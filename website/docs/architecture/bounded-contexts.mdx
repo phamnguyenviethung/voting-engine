@@ -1,0 +1,64 @@
+---
+title: Bounded contexts & data ownership
+sidebar_position: 2
+description: Mỗi context sở hữu dữ liệu nào, schema nào và giao tiếp ra sao.
+---
+
+:::tip[TL;DR]
+- 4 context: **Voting**, **Ranking projection**, **Campaign & Rules**, **Credit**. Mỗi context một schema trên cùng một PostgreSQL instance.
+- Không service nào ghi vào schema của service khác. Ranh giới được DB enforce: mỗi service có role riêng, chỉ sở hữu schema của mình.
+- Voting Core là **authority duy nhất** cho tính hợp lệ của vote; nó giữ bản sao campaign (read model) để không phải gọi campaign-service trên hot path.
+:::
+
+## Bản đồ ownership
+
+| Context | Owner | Bảng chính | Schema | Loại dữ liệu |
+|---|---|---|---|---|
+| Voting | Go | `vote`, `vote_ledger_entry`, `vote_quota_usage`, `idempotency_record`, `vote_attempt`, `final_tally_run`, `final_tally`, `outbox_event` | `voting` | <span className="badge-strong">authoritative</span> |
+| Voting (read model) | Go | `campaign_snapshot`, `candidate_snapshot` | `voting` | <span className="badge-eventual">replica</span> |
+| Ranking projection | Go worker | `candidate_tally`, `applied_ledger_entry` + Redis sorted set | `ranking` | <span className="badge-derived">derived</span> |
+| Campaign & Rules | campaign-service | `campaign`, `candidate`, `campaign_transition`, `rule_set_history`, `outbox_event` | `campaign` | <span className="badge-strong">authoritative</span> |
+| Credit | credit-service | `credit_account`, `credit_reservation`, `credit_ledger_entry` | `credit` | <span className="badge-strong">authoritative</span> |
+
+## Context map
+
+```mermaid
+flowchart LR
+  campaign["Campaign & Rules<br/>(upstream)"] -- "CampaignSnapshotPublished<br/>FinalizationRequested" --> voting["Voting<br/>(core)"]
+  voting -- "FinalTallyComputed" --> campaign
+  voting -- "reserve (sync, idempotent)" --> credit["Credit"]
+  voting -- "VoteAccepted → capture<br/>CreditReleaseRequested → release" --> credit
+  credit -- "resolution? (sync)" --> voting
+  voting -- "VoteAccepted / VoteInvalidated" --> ranking["Ranking projection<br/>(downstream, derived)"]
+```
+
+| Quan hệ | Kiểu | Ghi chú |
+|---|---|---|
+| Campaign → Voting | Published language (snapshot event) | Voting giữ snapshot mới nhất theo `snapshot_version` |
+| Voting → Credit | Customer/supplier, saga | Voting điều phối; Credit không cần biết rules (giá đã cố định trên attempt) |
+| Voting → Ranking | Projection | Ranking có thể xoá và rebuild từ ledger bất cứ lúc nào |
+| Voting → Campaign | Event | Campaign chuyển `FINALIZING → FINALIZED` khi nhận tally |
+
+## Ranh giới được enforce ở DB
+
+```sql title="deploy/postgres/init/01-schemas.sql"
+CREATE ROLE voting_service        LOGIN PASSWORD 'voting_service';
+CREATE ROLE campaign_service LOGIN PASSWORD 'campaign_service';
+CREATE ROLE credit_service   LOGIN PASSWORD 'credit_service';
+
+CREATE SCHEMA voting   AUTHORIZATION voting_service;
+CREATE SCHEMA ranking  AUTHORIZATION voting_service;
+CREATE SCHEMA campaign AUTHORIZATION campaign_service;
+CREATE SCHEMA credit   AUTHORIZATION credit_service;
+```
+
+Một instance cho đơn giản khi phát triển local; tách thành nhiều database sau này không cần đổi code vì không có query cross-schema.
+
+## Vì sao không chia sẻ domain code giữa hai Spring service?
+
+`platform-common` chỉ chứa hạ tầng (outbox, envelope, error handling). Nếu chia sẻ entity hoặc rule, hai service sẽ phải deploy cùng nhau mỗi khi model đổi: mất lợi ích của ownership độc lập, vốn là mục tiêu học của việc tách hai service.
+
+## Tham chiếu
+
+- [ADR-0001: System decomposition](/reference/adr/0001-system-decomposition)
+- [Database: schemas & ownership](../database/schemas)

@@ -1,0 +1,60 @@
+---
+title: Migrations
+sidebar_position: 2
+description: goose (embedded) cho Voting Core, Flyway cho Spring service; danh sách migration và quy tắc thay đổi schema.
+---
+
+:::tip[TL;DR]
+- **Go:** goose, file SQL embed vào binary; chạy bằng `make migrate` (`voting-migrate`) hoặc `postgres.Migrate` trong test. Bảng version: `voting.goose_db_version`.
+- **Spring:** Flyway chạy khi service khởi động, mỗi service chỉ migrate schema của mình.
+- Mọi migration Go có `Up` và `Down`; constraint được đổi tên tường minh khi thay thế.
+:::
+
+## Danh sách migration
+
+| File | Nội dung |
+|---|---|
+| `voting-service/migrations/00001_voting_core.sql` | `campaign_snapshot`, `candidate_snapshot`, `vote`, `vote_ledger_entry`, `vote_quota_usage`, `idempotency_record`, `outbox_event` |
+| `voting-service/migrations/00002_append_only_audit.sql` | Hàm `voting.forbid_mutation()` + trigger UPDATE/DELETE/TRUNCATE cho `vote`, `vote_ledger_entry` |
+| `voting-service/migrations/00003_ranking_projection.sql` | `ranking.candidate_tally`, `ranking.applied_ledger_entry` |
+| `voting-service/migrations/00004_paid_vote_attempts.sql` | `vote_attempt`; cột `attempt_id`, `credit_reservation_id` trên `vote`; trạng thái `PENDING` cho idempotency |
+| `voting-service/migrations/00005_final_tally.sql` | `final_tally_run`, `final_tally` + trigger append-only |
+| `campaign-service/src/main/resources/db/migration/V1__campaign.sql` | Toàn bộ schema `campaign` |
+| `credit-service/src/main/resources/db/migration/V1__credit.sql` | Toàn bộ schema `credit` + trigger append-only cho ledger |
+
+## Ví dụ: tiến hoá constraint an toàn (00004)
+
+Phase paid vote cần trạng thái mới `PENDING` cho idempotency record. Migration **thay** constraint cũ thay vì sửa tại chỗ:
+
+```sql title="voting-service/migrations/00004_paid_vote_attempts.sql"
+ALTER TABLE voting.idempotency_record ADD COLUMN attempt_id uuid;
+ALTER TABLE voting.idempotency_record DROP CONSTRAINT idempotency_record_status_check;
+ALTER TABLE voting.idempotency_record ADD CONSTRAINT idempotency_record_status_check
+    CHECK (status IN ('IN_PROGRESS', 'PENDING', 'COMPLETED'));
+ALTER TABLE voting.idempotency_record ADD CONSTRAINT idempotency_record_pending_has_attempt
+    CHECK (status <> 'PENDING' OR attempt_id IS NOT NULL);
+ALTER TABLE voting.idempotency_record DROP CONSTRAINT idempotency_record_check;
+ALTER TABLE voting.idempotency_record ADD CONSTRAINT idempotency_record_completed_has_outcome
+    CHECK (status <> 'COMPLETED' OR outcome IS NOT NULL);
+```
+
+:::info[Bài học từ lỗi thật]
+Constraint gốc `CHECK (status = 'IN_PROGRESS' OR outcome IS NOT NULL)` (tên tự sinh `idempotency_record_check`) làm mọi record `PENDING` vi phạm vì chưa có outcome. Integration test bắt được ngay; migration thay bằng constraint có tên rõ nghĩa `completed_has_outcome`. Đặt tên constraint tường minh giúp migration sau dễ đọc và dễ drop.
+:::
+
+## Cách chạy
+
+```bash
+make migrate                                   # goose up cho voting + ranking
+cd voting-service && go run ./cmd/voting-migrate
+```
+
+`postgres.Migrate` tạo schema nếu chưa có (cho DB test tạo mới), rồi `goose.UpContext`. Spring service: Flyway với `spring.flyway.schemas` = schema của service.
+
+## Quy tắc khi thêm migration
+
+1. **Không sửa** migration đã merge; thêm file mới.
+2. Thay constraint: `DROP` theo tên, `ADD` với tên mới có nghĩa.
+3. Bảng append-only: không thêm cột `NOT NULL` không có default (trigger chặn UPDATE để backfill).
+4. Viết `Down` cho mọi `Up` (Go).
+5. Chạy `make test`: mọi test package tạo DB mới và migrate từ đầu, nên migration lỗi bị phát hiện ngay.

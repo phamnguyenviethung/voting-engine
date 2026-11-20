@@ -1,0 +1,302 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/votee/voting-service/internal/ranking"
+	"github.com/votee/voting-service/internal/voting"
+)
+
+type fakeVotes struct {
+	gotCmd   voting.CastVoteCommand
+	result   voting.CastResult
+	err      error
+	gotQuery voting.HistoryQuery
+	page     voting.VotePage
+}
+
+func (f *fakeVotes) CastVote(_ context.Context, cmd voting.CastVoteCommand) (voting.CastResult, error) {
+	f.gotCmd = cmd
+	return f.result, f.err
+}
+
+func (f *fakeVotes) ListActorVotes(_ context.Context, q voting.HistoryQuery) (voting.VotePage, error) {
+	f.gotQuery = q
+	return f.page, f.err
+}
+
+func do(t *testing.T, h http.Handler, method, path, body string, headers map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func errorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	var body errorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode error body %q: %v", rec.Body.String(), err)
+	}
+	return body.Error.Code
+}
+
+func TestHealth(t *testing.T) {
+	rec := do(t, NewRouter(Deps{}), http.MethodGet, "/healthz", "", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+}
+
+func TestCastVoteMapsCommandAndAcceptedResponse(t *testing.T) {
+	campaignID, candidateID := uuid.New(), uuid.New()
+	vote := voting.Vote{VoteID: uuid.New(), CampaignID: campaignID, CandidateID: candidateID,
+		VoteType: voting.VoteFree, VoteCount: 3, Points: 3, AcceptedAt: time.Now()}
+	f := &fakeVotes{result: voting.CastResult{Outcome: voting.OutcomeAccepted, Vote: &vote, Replayed: true}}
+	h := NewRouter(Deps{Votes: f})
+
+	rec := do(t, h, http.MethodPost, "/v1/campaigns/"+campaignID.String()+"/votes",
+		`{"candidate_id":"`+candidateID.String()+`","vote_count":3}`,
+		map[string]string{HeaderActorID: "actor-1", HeaderIdempotencyKey: "k1"})
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want 201: %s", rec.Code, rec.Body)
+	}
+	if rec.Header().Get(HeaderReplayed) != "true" {
+		t.Fatal("replayed header missing")
+	}
+	want := voting.CastVoteCommand{ActorID: "actor-1", CampaignID: campaignID, CandidateID: candidateID,
+		VoteType: voting.VoteFree, VoteCount: 3, IdempotencyKey: "k1"}
+	if f.gotCmd != want {
+		t.Fatalf("command = %+v, want %+v", f.gotCmd, want)
+	}
+	var resp voteResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.VoteID != vote.VoteID || resp.Status != "ACCEPTED" {
+		t.Fatalf("unexpected response %+v", resp)
+	}
+}
+
+func TestCastVoteDefaultsToOneFreeVote(t *testing.T) {
+	vote := voting.Vote{VoteID: uuid.New()}
+	f := &fakeVotes{result: voting.CastResult{Outcome: voting.OutcomeAccepted, Vote: &vote}}
+	rec := do(t, NewRouter(Deps{Votes: f}), http.MethodPost, "/v1/campaigns/"+uuid.NewString()+"/votes",
+		`{"candidate_id":"`+uuid.NewString()+`"}`,
+		map[string]string{HeaderActorID: "a", HeaderIdempotencyKey: "k"})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if f.gotCmd.VoteCount != 1 || f.gotCmd.VoteType != voting.VoteFree {
+		t.Fatalf("defaults not applied: %+v", f.gotCmd)
+	}
+	if rec.Header().Get(HeaderReplayed) != "" {
+		t.Fatal("first execution must not be marked as replayed")
+	}
+}
+
+func TestCastVoteRequestErrors(t *testing.T) {
+	path := "/v1/campaigns/" + uuid.NewString() + "/votes"
+	body := `{"candidate_id":"` + uuid.NewString() + `"}`
+	full := map[string]string{HeaderActorID: "a", HeaderIdempotencyKey: "k"}
+	tests := []struct {
+		name    string
+		path    string
+		body    string
+		headers map[string]string
+		status  int
+		code    string
+	}{
+		{"missing actor", path, body, map[string]string{HeaderIdempotencyKey: "k"}, 401, "UNAUTHENTICATED"},
+		{"missing idempotency key", path, body, map[string]string{HeaderActorID: "a"}, 400, "INVALID_REQUEST"},
+		{"bad campaign id", "/v1/campaigns/nope/votes", body, full, 400, "INVALID_REQUEST"},
+		{"malformed json", path, `{`, full, 400, "INVALID_REQUEST"},
+		{"unknown field", path, `{"candidate_id":"` + uuid.NewString() + `","x":1}`, full, 400, "INVALID_REQUEST"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := do(t, NewRouter(Deps{Votes: &fakeVotes{}}), http.MethodPost, tt.path, tt.body, tt.headers)
+			if rec.Code != tt.status || errorCode(t, rec) != tt.code {
+				t.Fatalf("got %d %s, want %d %s", rec.Code, rec.Body, tt.status, tt.code)
+			}
+		})
+	}
+}
+
+func TestCastVoteOutcomeMapping(t *testing.T) {
+	tests := []struct {
+		name   string
+		result voting.CastResult
+		err    error
+		status int
+		code   string
+	}{
+		{"rejection", voting.CastResult{Outcome: voting.OutcomeRejected, Rejection: voting.RejectQuotaExceeded}, nil, 409, "QUOTA_EXCEEDED"},
+		{"validation", voting.CastResult{}, &voting.ValidationError{Reason: "bad"}, 400, "INVALID_REQUEST"},
+		{"campaign not found", voting.CastResult{}, voting.ErrCampaignNotFound, 404, "CAMPAIGN_NOT_FOUND"},
+		{"candidate not found", voting.CastResult{}, voting.ErrCandidateNotFound, 404, "CANDIDATE_NOT_FOUND"},
+		{"key reused", voting.CastResult{}, voting.ErrIdempotencyKeyReused, 422, "IDEMPOTENCY_KEY_REUSED"},
+		{"infrastructure", voting.CastResult{}, errors.New("connection reset"), 503, "TEMPORARILY_UNAVAILABLE"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeVotes{result: tt.result, err: tt.err}
+			rec := do(t, NewRouter(Deps{Votes: f}), http.MethodPost, "/v1/campaigns/"+uuid.NewString()+"/votes",
+				`{"candidate_id":"`+uuid.NewString()+`"}`, map[string]string{HeaderActorID: "a", HeaderIdempotencyKey: "k"})
+			if rec.Code != tt.status || errorCode(t, rec) != tt.code {
+				t.Fatalf("got %d %s, want %d %s", rec.Code, rec.Body, tt.status, tt.code)
+			}
+		})
+	}
+}
+
+func TestListMyVotesCursorRoundTrip(t *testing.T) {
+	next := voting.HistoryCursor{AcceptedAt: time.Date(2026, 12, 1, 1, 2, 3, 456000, time.UTC), VoteID: uuid.New()}
+	f := &fakeVotes{page: voting.VotePage{Votes: []voting.Vote{{VoteID: uuid.New()}}, Next: &next}}
+	h := NewRouter(Deps{Votes: f})
+
+	rec := do(t, h, http.MethodGet, "/v1/me/votes?limit=1", "", map[string]string{HeaderActorID: "a"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	var resp historyResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.NextCursor == nil || len(resp.Votes) != 1 {
+		t.Fatalf("unexpected response %s", rec.Body)
+	}
+
+	rec = do(t, h, http.MethodGet, "/v1/me/votes?cursor="+*resp.NextCursor, "", map[string]string{HeaderActorID: "a"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if f.gotQuery.After == nil || !f.gotQuery.After.AcceptedAt.Equal(next.AcceptedAt) || f.gotQuery.After.VoteID != next.VoteID {
+		t.Fatalf("cursor not round-tripped: %+v", f.gotQuery.After)
+	}
+	if f.gotQuery.Limit != defaultHistoryLimit {
+		t.Fatalf("limit = %d, want default", f.gotQuery.Limit)
+	}
+}
+
+func TestListMyVotesRejectsBadParams(t *testing.T) {
+	h := NewRouter(Deps{Votes: &fakeVotes{}})
+	for _, q := range []string{"limit=0", "limit=201", "limit=x", "cursor=bm90LWpzb24", "cursor=***", "campaign_id=nope"} {
+		rec := do(t, h, http.MethodGet, "/v1/me/votes?"+q, "", map[string]string{HeaderActorID: "a"})
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400", q, rec.Code)
+		}
+	}
+}
+
+func TestInternalRoutesAreNotOnThePublicListener(t *testing.T) {
+	for _, path := range []string{"/internal/v1/campaign-snapshots/" + uuid.NewString(),
+		"/internal/v1/vote-attempts/" + uuid.NewString() + "/resolution"} {
+		rec := do(t, NewRouter(Deps{Votes: &fakeVotes{}}), http.MethodGet, path, ``, nil)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("%s: status = %d, want 404 on public router", path, rec.Code)
+		}
+	}
+	rec := do(t, NewInternalRouter(InternalDeps{}), http.MethodPut, "/internal/v1/campaign-snapshots/"+uuid.NewString(), `{}`, nil)
+	if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("snapshot seeding must be off unless configured, got %d", rec.Code)
+	}
+}
+
+type fakeResolver struct{ abandonAfter time.Duration }
+
+func (f *fakeResolver) ResolveAttempt(_ context.Context, id uuid.UUID, abandonAfter time.Duration) (voting.Resolution, error) {
+	f.abandonAfter = abandonAfter
+	return voting.Resolution{AttemptID: id, Outcome: voting.ResolutionPending, Reason: "IN_PROGRESS"}, nil
+}
+
+func TestResolveAttemptEndpoint(t *testing.T) {
+	f := &fakeResolver{}
+	h := NewInternalRouter(InternalDeps{Attempts: f, AbandonAfter: 2 * time.Minute})
+	rec := do(t, h, http.MethodGet, "/internal/v1/vote-attempts/"+uuid.NewString()+"/resolution", "", nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"outcome":"PENDING"`) || f.abandonAfter != 2*time.Minute {
+		t.Fatalf("got %d %s (abandonAfter=%s)", rec.Code, rec.Body, f.abandonAfter)
+	}
+}
+
+type fakeRanking struct {
+	limit     int
+	standings []ranking.Standing
+}
+
+func (f *fakeRanking) Live(_ context.Context, _ uuid.UUID, limit int) (ranking.LiveView, error) {
+	f.limit = limit
+	return ranking.LiveView{Standings: f.standings, Source: "redis"}, nil
+}
+
+type fakeFinal struct{ err error }
+
+func (f fakeFinal) FinalTally(_ context.Context, id uuid.UUID) (voting.FinalTally, error) {
+	return voting.FinalTally{CampaignID: id, TallyVersion: 2, Checksum: "c"}, f.err
+}
+
+type fakeLimiter struct {
+	allow bool
+	err   error
+}
+
+func (f fakeLimiter) Allow(context.Context, string) (bool, time.Duration, error) {
+	return f.allow, 300 * time.Millisecond, f.err
+}
+
+func TestRankingKinds(t *testing.T) {
+	f := &fakeRanking{standings: []ranking.Standing{{Rank: 1, CandidateID: uuid.New(), Points: 9}}}
+	h := NewRouter(Deps{Ranking: f, Final: fakeFinal{}})
+	path := "/v1/campaigns/" + uuid.NewString() + "/ranking"
+
+	rec := do(t, h, http.MethodGet, path, "", nil)
+	var live rankingResponse
+	if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &live) != nil || live.Kind != "LIVE" || live.Source != "redis" || f.limit != defaultRankingLimit {
+		t.Fatalf("live: %d %s", rec.Code, rec.Body)
+	}
+	rec = do(t, h, http.MethodGet, path+"?kind=final", "", nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"kind":"FINAL"`) || !strings.Contains(rec.Body.String(), `"tally_version":2`) {
+		t.Fatalf("final: %d %s", rec.Code, rec.Body)
+	}
+	h = NewRouter(Deps{Final: fakeFinal{err: voting.ErrNoFinalTally}})
+	if rec := do(t, h, http.MethodGet, path+"?kind=final", "", nil); rec.Code != 404 || errorCode(t, rec) != "NOT_FINALIZED" {
+		t.Fatalf("not finalized: %d %s", rec.Code, rec.Body)
+	}
+	for _, q := range []string{"?limit=0", "?kind=best"} {
+		if rec := do(t, NewRouter(Deps{Ranking: f}), http.MethodGet, path+q, "", nil); rec.Code != 400 {
+			t.Errorf("%s: %d", q, rec.Code)
+		}
+	}
+}
+
+func TestRateLimitedVotes(t *testing.T) {
+	path := "/v1/campaigns/" + uuid.NewString() + "/votes"
+	body := `{"candidate_id":"` + uuid.NewString() + `"}`
+	headers := map[string]string{HeaderActorID: "a", HeaderIdempotencyKey: "k"}
+	vote := voting.Vote{VoteID: uuid.New()}
+	accepted := voting.CastResult{Outcome: voting.OutcomeAccepted, Vote: &vote}
+
+	rec := do(t, NewRouter(Deps{Votes: &fakeVotes{result: accepted}, Limiter: fakeLimiter{allow: false}}), http.MethodPost, path, body, headers)
+	if rec.Code != 429 || rec.Header().Get("Retry-After") != "1" || errorCode(t, rec) != "RATE_LIMITED" {
+		t.Fatalf("limited: %d %v %s", rec.Code, rec.Header(), rec.Body)
+	}
+	// Redis down: fail open.
+	rec = do(t, NewRouter(Deps{Votes: &fakeVotes{result: accepted}, Limiter: fakeLimiter{err: errors.New("down")}}), http.MethodPost, path, body, headers)
+	if rec.Code != 201 {
+		t.Fatalf("fail open: %d", rec.Code)
+	}
+}

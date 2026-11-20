@@ -1,0 +1,151 @@
+---
+title: HTTP API & rate limiting
+sidebar_label: HTTP API & rate limit
+sidebar_position: 9
+description: Router public/internal, mapping lỗi domain ra HTTP, header idempotency, rate limit fail-open.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** `httpapi` dịch HTTP ⇄ command/result của domain; hai router riêng: **public** (`:8080`) và **internal** (`127.0.0.1:8090`).
+- **Invariant chính:** mọi lỗi mà client có thể retry an toàn đều trả `503` kèm thông điệp "retrying with the same Idempotency-Key is safe"; rejection nghiệp vụ là `409` và được replay.
+- **Code:** `voting-service/internal/httpapi/` (`router.go`, `votes.go`, `ranking.go`), `voting-service/internal/ratelimit/ratelimit.go`.
+:::
+
+## 1. Bài toán
+
+- Client cần biết **retry hay không**: lỗi tạm thời, lỗi nghiệp vụ cuối cùng và lỗi request sai phải phân biệt rõ.
+- Endpoint nội bộ (resolution, invalidate, metrics, seed snapshot) không được lộ ra public.
+- Chặn abuse (một actor spam vote) mà không biến Redis thành điểm chết của correctness.
+
+## 2. Thiết kế
+
+| Quyết định | Vì sao |
+|---|---|
+| Handler phụ thuộc **interface** (`VoteService`, `RankingService`, `AttemptResolver`…) | Unit test router bằng fake, không cần DB |
+| Hai listener, internal bind `127.0.0.1` | Endpoint nội bộ không thể truy cập từ ngoài kể cả khi cấu hình nhầm route |
+| Route theo Go 1.22+ `ServeMux` pattern (`POST /v1/campaigns/{campaignID}/votes`) | Không cần router lib; `r.Pattern` dùng làm label metric (cardinality có giới hạn) |
+| JSON body tối đa 4 KiB, `DisallowUnknownFields` | Fail sớm khi client gửi sai field |
+| Rate limit trước khi đọc body, **fail open** | Rate limit bảo vệ capacity; correctness nằm ở Postgres |
+| Fixed window `INCR` + `PEXPIRE` trong Lua | Atomic: key không bao giờ bị kẹt không có TTL |
+| Middleware `withRecovery`, `withAccessLog` | Panic ⇒ `500` JSON; metric latency theo route |
+
+### Mapping lỗi
+
+| Nguồn | HTTP | Code | Lưu cho key? |
+|---|---|---|---|
+| Thiếu `X-Actor-Id` | 401 | `UNAUTHENTICATED` | không |
+| `ValidationError`, body sai, thiếu `Idempotency-Key` | 400 | `INVALID_REQUEST` | không |
+| `ErrPaidVotingUnavailable` | 400 | `PAID_VOTING_UNAVAILABLE` | không |
+| `ErrCampaignNotFound` / `ErrCandidateNotFound` | 404 | `CAMPAIGN_NOT_FOUND` / `CANDIDATE_NOT_FOUND` | không |
+| Outcome `REJECTED` | 409 | mã rejection (`QUOTA_EXCEEDED`…) | **có** |
+| `ErrIdempotencyKeyReused` | 422 | `IDEMPOTENCY_KEY_REUSED` | — |
+| Rate limited | 429 | `RATE_LIMITED` + `Retry-After` | không |
+| Mọi lỗi khác | 503 | `TEMPORARILY_UNAVAILABLE` | không |
+
+## 3. Invariants
+
+| Invariant | Ai đảm bảo |
+|---|---|
+| `201` chỉ khi `CastVote` trả `ACCEPTED` không lỗi (tức là đã commit) | `castVote` handler |
+| Replay luôn có `Idempotent-Replayed: true` và cùng status/body | `res.Replayed` |
+| Route internal không có trên listener public | Hai `ServeMux` riêng; test kiểm chứng |
+| Lỗi rate limiter không làm fail request | Nhánh `err != nil` ⇒ log + metric + cho qua |
+
+## 4. Data model / DB
+
+Không áp dụng: tầng HTTP không truy cập DB trực tiếp. Rate limiter dùng Redis key `<prefix>rl:{actor}:<window>`.
+
+## 5. Code walkthrough
+
+| File | Vai trò |
+|---|---|
+| `httpapi/router.go` | `NewRouter`, `NewInternalRouter`, interfaces, `writeError`, middleware |
+| `httpapi/votes.go` | `castVote`, `writeVoteError`, `listMyVotes` (cursor base64), `resolveAttempt`, `invalidateVote`, `putCampaignSnapshot` |
+| `httpapi/ranking.go` | `?kind=live` (mặc định) / `?kind=final`, `limit` 1..200 |
+| `ratelimit/ratelimit.go` | Fixed window trên Redis |
+| `cmd/voting-api/main.go` | Lắp ráp: pool, store, credit client, Redis, hai server, graceful shutdown |
+
+```go title="voting-service/internal/httpapi/votes.go"
+if h.deps.Limiter != nil {
+	allowed, retryAfter, err := h.deps.Limiter.Allow(r.Context(), actorID)
+	if err != nil {
+		// Fail open: rate limiting protects capacity, correctness lives in PostgreSQL.
+		metrics.RateLimiterErrors.Inc()
+		h.log.Warn("rate limiter unavailable; allowing request", "error", err)
+	} else if !allowed {
+		metrics.RateLimited.Inc()
+		w.Header().Set("Retry-After", strconv.Itoa(max(1, int(retryAfter.Round(time.Second)/time.Second))))
+		writeError(w, http.StatusTooManyRequests, "RATE_LIMITED", "too many vote requests; slow down")
+		return
+	}
+}
+```
+
+```go title="voting-service/internal/httpapi/votes.go (writeVoteError)"
+default:
+	// Either nothing was committed or the commit result was lost; in both cases a retry
+	// with the same idempotency key yields exactly one outcome.
+	h.log.Error("cast vote failed", "error", err, "path", r.URL.Path)
+	writeError(w, http.StatusServiceUnavailable, "TEMPORARILY_UNAVAILABLE",
+		"the outcome is unknown; retrying with the same Idempotency-Key is safe")
+```
+
+Vote history dùng **keyset pagination** `(accepted_at, vote_id) < cursor`, khớp index `vote_actor_history_idx`; cursor là JSON `{t, id}` mã hoá base64url.
+
+## 6. Failure modes
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| Redis down | Rate limit fail open; ranking fallback Postgres | Metric `votee_rate_limiter_errors_total` |
+| DB down | `/readyz` trả `503 NOT_READY`; vote trả `503` | Load balancer rút instance |
+| SIGTERM | `Shutdown` cả hai server với `VOTEE_SHUTDOWN_TIMEOUT` (10 s) | Request đang chạy hoàn tất |
+| Cursor bị sửa | `400 INVALID_REQUEST` | — |
+
+## 7. Testing
+
+| Test (`voting-service/internal/httpapi/router_test.go`) | Chứng minh |
+|---|---|
+| `TestCastVoteMapsCommandAndAcceptedResponse` | Header/body → command; `201` body |
+| `TestCastVoteDefaultsToOneFreeVote` | Mặc định `vote_count=1`, `FREE` |
+| `TestCastVoteRequestErrors` | 400/401 cho request sai |
+| `TestCastVoteOutcomeMapping` | 409/404/422/503 + header replay |
+| `TestListMyVotesCursorRoundTrip`, `TestListMyVotesRejectsBadParams` | Pagination |
+| `TestInternalRoutesAreNotOnThePublicListener` | Tách listener |
+| `TestRankingKinds` | live/final, `NOT_FINALIZED` |
+| `TestRateLimitedVotes` | `429` + `Retry-After`, fail open |
+| `TestFixedWindow` (`ratelimit_test.go`) | Limiter trên Redis thật |
+| `TestVoteFlowOverHTTP` (`e2e/api_test.go`) | HTTP thật + Postgres thật |
+
+## 8. Observability
+
+- `votee_http_requests_total{method,route,status}`, `votee_http_request_duration_seconds{method,route}`.
+- `votee_rate_limited_total`, `votee_rate_limiter_errors_total`.
+- Log JSON (`slog`) mỗi request ở mức debug; lỗi `cast vote failed` ở mức error.
+
+## 9. Câu hỏi ôn tập
+
+<details>
+<summary>Vì sao rate limiter fail open mà không fail closed?</summary>
+
+Rate limit chỉ bảo vệ capacity. Mọi bất biến (idempotency, quota) nằm trong Postgres. Fail closed sẽ biến sự cố Redis thành sự cố toàn hệ thống (không ai vote được), dù vote vẫn có thể xử lý đúng.
+
+</details>
+
+<details>
+<summary>Vì sao <code>404 CAMPAIGN_NOT_FOUND</code> không phải là <code>409</code>?</summary>
+
+Nó không phải quyết định nghiệp vụ về attempt mà là trạng thái tạm thời của read model (snapshot chưa tới). Không lưu, client retry cùng key được.
+
+</details>
+
+<details>
+<summary>Dùng <code>r.URL.Path</code> làm label metric thì có vấn đề gì?</summary>
+
+Mỗi `campaign_id` sinh một time series mới ⇒ cardinality bùng nổ trong Prometheus. `r.Pattern` là template route nên số label cố định.
+
+</details>
+
+## 10. Tham chiếu
+
+- [HTTP APIs (EN)](/reference/api)
+- [Idempotency](./idempotency) · [Ranking](./ranking)

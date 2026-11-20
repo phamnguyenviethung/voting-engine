@@ -1,0 +1,62 @@
+---
+title: "Platform Common: overview"
+sidebar_label: Overview
+sidebar_position: 0
+description: Thư viện hạ tầng dùng chung của hai Spring service. Không chứa domain code.
+---
+
+:::tip[TL;DR]
+- **platform-common** là Maven module chứa **hạ tầng**: outbox writer/relay, event envelope + reader, Kafka error policy, error format HTTP, `Uuid7`.
+- Service bật nó bằng `@Import(PlatformConfiguration.class)`.
+- Quy tắc: **không có domain code**: hai service vẫn deploy và tiến hoá độc lập.
+:::
+
+## 1. Trách nhiệm & ranh giới
+
+| Có | Không có |
+|---|---|
+| `OutboxWriter`, `OutboxRelay`, `OutboxProperties` | Entity, rule, DTO nghiệp vụ |
+| `EventEnvelope`, `EventReader`, `PoisonEventException` | Payload cụ thể của từng event (mỗi service tự khai báo record) |
+| `KafkaErrorHandling.deadLetterOnPoison` | Topic cụ thể |
+| `ApiException`, `ApiExceptionHandler` | Mapping lỗi domain (mỗi service có advice riêng, ví dụ `LifecycleErrors`) |
+| `Uuid7` | |
+| Test-jar: `DatabaseFixture`, `KafkaFixture` | |
+
+## 2. Cấu trúc package
+
+```text
+platform-common/src/main/java/io/votee/platform/
+├── PlatformConfiguration.java   # beans + @EnableScheduling + RelaySchedule
+├── Uuid7.java
+├── events/   # EventEnvelope, EventReader, PoisonEventException
+├── kafka/    # KafkaErrorHandling
+├── outbox/   # OutboxWriter, OutboxRelay, OutboxProperties
+└── web/      # ApiException, ApiExceptionHandler
+src/test/java/io/votee/platform/testing/   # DatabaseFixture, KafkaFixture (test-jar)
+```
+
+## 3. Process & port
+
+Không có process riêng: chạy bên trong service import nó. Relay chạy theo `@Scheduled(fixedDelay = ${votee.outbox.poll-interval:200ms})` và có thể tắt bằng `votee.outbox.relay-enabled=false`.
+
+## 4. Config
+
+| Key | Ý nghĩa |
+|---|---|
+| `votee.outbox.routes` | Map event type → topic (thiếu ⇒ relay fail loudly) |
+| `votee.outbox.batch-size` | Số row mỗi batch (mặc định 200) |
+| `votee.outbox.relay-enabled` | Mặc định `true`; credit-service đặt `false`, test tự gọi relay |
+| `votee.outbox.poll-interval` | Mặc định 200 ms |
+
+## 5. Dependencies
+
+Spring Boot (JDBC, Kafka, Web), Jackson 3 (`tools.jackson`).
+
+## 6. Danh sách module
+
+| Module | Câu hỏi |
+|---|---|
+| [Outbox writer & relay](./outbox) | Java làm outbox giống Go thế nào? |
+| [Event envelope & reader](./events) | Parse event an toàn, phân biệt poison ra sao? |
+| [Kafka error handling & DLQ](./kafka-errors) | Poison vs transient trong Spring Kafka? |
+| [API errors](./api-errors) | Error format chung giữa Go và Java? |

@@ -1,0 +1,71 @@
+---
+title: API errors
+sidebar_position: 4
+description: Error format chung giữa Go và Java, ApiException và ApiExceptionHandler.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** mọi service trả lỗi dạng `{"error": {"code": "…", "message": "…"}}` với `code` ổn định để client switch.
+- **Invariant chính:** client không cần biết service viết bằng ngôn ngữ nào để xử lý lỗi.
+- **Code:** `platform-common/src/main/java/io/votee/platform/web/` (`ApiException`, `ApiExceptionHandler`); Go: `writeError` trong `voting-service/internal/httpapi/router.go`.
+:::
+
+## 1. Bài toán
+
+Ba service, hai ngôn ngữ, một client. Format lỗi khác nhau buộc client viết ba bộ parser và dễ sai khi quyết định retry.
+
+## 2. Thiết kế
+
+| Exception (Java) | HTTP | Code |
+|---|---|---|
+| `ApiException` (tự mang status + code) | tuỳ | tuỳ (`INSUFFICIENT_CREDIT`, `NOT_FOUND`, …) |
+| `OptimisticLockingFailureException` | 409 | `CONCURRENT_MODIFICATION` |
+| `MethodArgumentNotValidException` (Bean Validation), JSON hỏng | 400 | `INVALID_REQUEST` |
+| Exception không xác định | 500 | `INTERNAL` (log error) |
+| Advice riêng của service (ví dụ `LifecycleErrors`) | 400/409 | `INVALID_REQUEST`/`INVALID_STATE` |
+
+Helper `ApiException.notFound(…)`, `invalid(…)`, `conflict(code, …)`; `ApiExceptionHandler.body(status, code, message)` là `public static` để advice của service tái sử dụng.
+
+## 3. Invariants
+
+| Invariant | Ai đảm bảo |
+|---|---|
+| Mọi lỗi có `error.code` và `error.message` | `ApiExceptionHandler.body` / Go `writeError` |
+| Advice của service thắng advice chung | `@Order(Ordered.HIGHEST_PRECEDENCE)` trên `LifecycleErrors` |
+
+## 4. Data model / DB
+
+Không áp dụng.
+
+## 5. Code walkthrough
+
+```java title="platform-common/src/main/java/io/votee/platform/web/ApiException.java"
+public static ApiException conflict(String code, String message) {
+    return new ApiException(HttpStatus.CONFLICT, code, message);
+}
+```
+
+## 6. Failure modes
+
+Không áp dụng (chỉ là format).
+
+## 7. Testing
+
+`CampaignServiceIntegrationTest.validationErrorsUseTheSharedFormat`; Go `TestCastVoteRequestErrors`, `TestCastVoteOutcomeMapping`.
+
+## 8. Observability
+
+Status code trong metric HTTP của từng service.
+
+## 9. Câu hỏi ôn tập
+
+<details>
+<summary>Vì sao trả về một <code>code</code> ổn định thay vì chỉ dùng HTTP status?</summary>
+
+Cùng `409` có thể là `QUOTA_EXCEEDED` (dùng key mới) hoặc `CONCURRENT_MODIFICATION` (đọc lại rồi thử lại). Client cần mã máy đọc được để quyết định hành động.
+
+</details>
+
+## 10. Tham chiếu
+
+- [HTTP APIs (EN)](/reference/api) · [Voting Service: HTTP API](../voting-service/http-api)

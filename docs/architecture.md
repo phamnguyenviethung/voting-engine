@@ -32,15 +32,15 @@ are out of scope.
 
 | Deployable | Language | Responsibility |
 |---|---|---|
-| `vote-api` | Go | Public API (`:8080`): votes (free and paid), vote history, live/final ranking. Internal API (`127.0.0.1:8090`): attempt resolution, vote invalidation, `/metrics`, optional dev snapshot seeding |
-| `vote-worker` | Go | One subcommand per worker: `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `idempotency-cleanup`, plus operations commands (`kafka-topics`, `ranking-rebuild`, `ranking-reconcile`, `ranking-cache-warm`) |
+| `voting-api` | Go | Public API (`:8080`): votes (free and paid), vote history, live/final ranking. Internal API (`127.0.0.1:8090`): attempt resolution, vote invalidation, `/metrics`, optional dev snapshot seeding |
+| `voting-worker` | Go | One subcommand per worker: `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `idempotency-cleanup`, plus operations commands (`kafka-topics`, `ranking-rebuild`, `ranking-reconcile`, `ranking-cache-warm`) |
 | `campaign-service` | Java / Spring Boot | Campaign lifecycle, candidates, versioned rule sets, scheduler, finalization orchestration |
 | `credit-service` | Java / Spring Boot | Credit accounts, reservations, credit ledger, capture/release, reservation expiry |
 | PostgreSQL | — | Source of truth (one instance, one schema per context) |
 | Kafka | — | Domain event distribution |
 | Redis | — | Live ranking cache and rate limiting |
 
-`vote-api` and `vote-worker` are built from one Go module (`services/vote-core`) with
+`voting-api` and `voting-worker` are built from one Go module (`voting-service`) with
 separate `cmd/` entry points so that workers can be scaled and restarted independently.
 The two Spring services share only infrastructure code (`platform-common`: outbox relay,
 event envelope), never domain code.
@@ -93,7 +93,7 @@ transactional outbox, idempotent consumers, and reconciliation.
   statements and unique constraints, not from isolation level.
 - No network call to Kafka, Redis, or other services inside the transaction.
 - A success response (`201`) is returned only after `COMMIT` succeeds.
-- `transaction_timeout = 5s` is set on every vote-api connection (closing barrier, §5.4);
+- `transaction_timeout = 5s` is set on every voting-api connection (closing barrier, §5.4);
   requires PostgreSQL 17+. Workers that hold locks across network calls (outbox relay) use
   their own pool with a longer timeout.
 
@@ -118,7 +118,7 @@ transactional outbox, idempotent consumers, and reconciliation.
 - Business rejections roll back partial quota claims with a `SAVEPOINT` while keeping the
   idempotency record in the same transaction.
 - Records expire after 7 days and are deleted in small batches by
-  `vote-worker idempotency-cleanup`; after deletion the key is a fresh attempt again.
+  `voting-worker idempotency-cleanup`; after deletion the key is a fresh attempt again.
   `vote.idempotency_key` keeps the audit trail.
 
 ### 5.3 Quota — [ADR-0004](adr/0004-quota-counters.md)
@@ -176,14 +176,14 @@ DRAFT | SCHEDULED → CANCELLED
   locking (`@Version`); the scheduler (`@Scheduled`, every second) locks due campaigns with
   `FOR UPDATE SKIP LOCKED`, so several instances can run it. Every committed change appends a
   full `campaign.CampaignSnapshotPublished` event (event-carried state transfer) to the outbox;
-  `vote-worker campaign-sync` applies only newer `snapshot_version`s. Transitions are audited
+  `voting-worker campaign-sync` applies only newer `snapshot_version`s. Transitions are audited
   in `campaign_transition`, rule set versions in `rule_set_history`.
 
 #### Finalization
 
 1. campaign-service moves ENDED → FINALIZING once `now ≥ ends_at + grace` (grace 10 s >
    5 s transaction timeout) and publishes `campaign.FinalizationRequested{snapshot_version}`.
-2. `vote-worker finalizer` computes the tally only if Voting Core's **own** snapshot is at least
+2. `voting-worker finalizer` computes the tally only if Voting Core's **own** snapshot is at least
    that version and closed. Otherwise it retries: a manual END reaches Voting Core through
    campaign-sync, and until it does Voting Core may still accept votes, so finalizing earlier
    could miss them. The smoke test hits this race in practice (one retry, ~100 ms).
@@ -241,7 +241,7 @@ reservations`. Capture of a released reservation (or the reverse) is refused and
 
 ### 5.7 Ranking — [ADR-0008](adr/0008-ranking-projection.md)
 
-- **Live ranking (Phase 2, PostgreSQL):** `vote-worker ranking-projector` consumes vote events
+- **Live ranking (Phase 2, PostgreSQL):** `voting-worker ranking-projector` consumes vote events
   and, in one transaction, inserts `ranking.applied_ledger_entry` rows and updates
   `ranking.candidate_tally`.
   - **Deduplication is keyed on `ledger_entry_id`** (the identity of the fact), not on the
@@ -269,18 +269,18 @@ reservations`. Capture of a released reservation (or the reverse) is refused and
   `voting.VoteInvalidated`; if the campaign is already finalized, a new tally version with the
   reason is computed in the same transaction. Quota is not refunded and paid credit is not
   returned: refunds are a separate business process.
-- **Recovery:** `vote-worker ranking-rebuild -campaign ID|-all` recomputes a campaign from the
+- **Recovery:** `voting-worker ranking-rebuild -campaign ID|-all` recomputes a campaign from the
   ledger. Projectors take a **shared** advisory lock per campaign (they never block each
   other); a rebuild takes it **exclusively**. Marking entries applied and computing tallies
   happen in one statement (writable CTEs), i.e. from one snapshot, so no entry can be counted
   without being marked or vice versa. Replaying Kafka after a rebuild changes nothing.
-- **Reconciliation:** `vote-worker ranking-reconcile` reports *lag* (ledger entries not yet
+- **Reconciliation:** `voting-worker ranking-reconcile` reports *lag* (ledger entries not yet
   applied) separately from *drift* (tally ≠ sum of the entries it claims to have applied);
   only drift is an error, fixed by a rebuild.
 
 ### 5.8 Events and reliability — [ADR-0007](adr/0007-transactional-outbox.md)
 
-- Transactional outbox per service. `vote-worker outbox-relay` locks a batch with
+- Transactional outbox per service. `voting-worker outbox-relay` locks a batch with
   `FOR UPDATE SKIP LOCKED` (several relays may run), produces with the idempotent producer and
   `acks=all`, waits for every acknowledgement, then marks the rows published in the same
   transaction. A crash after the acknowledgement re-publishes the batch, so consumers must be
@@ -295,7 +295,7 @@ reservations`. Capture of a released reservation (or the reverse) is refused and
     and origin headers, and the partition moves on.
   - **Transient** failures (database or DLQ unavailable) are retried with backoff and never
     skipped: the partition lags until the dependency recovers. Skipping would lose data.
-- Topics are created explicitly (`vote-worker kafka-topics`); broker auto-creation is off.
+- Topics are created explicitly (`voting-worker kafka-topics`); broker auto-creation is off.
   Vote events: `votee.voting.vote-events.v1` (6 partitions) and its `.dlq`.
 - Not implemented: retention jobs deleting published outbox rows and old
   `applied_ledger_entry` rows.
@@ -337,10 +337,10 @@ Deviations from the initial plan:
 - **No `testcontainers-go`.** Integration tests create a throwaway, migrated database per test
   package on the PostgreSQL from `deploy/docker-compose.yml` (`internal/platform/testdb`).
   This is faster and has fewer dependencies; CI uses service containers. The Java tests use
-  the same approach (`TestDatabase`, unique Kafka topics) instead of Testcontainers.
+  the same approach (`DatabaseFixture`, unique Kafka topics) instead of Testcontainers.
 - **credit-service has no outbox.** It publishes no events yet; the shared relay is disabled.
 - **Java internal endpoints share the public port.** `/internal/**` on credit-service must be
-  restricted at the network level; vote-api uses a separate loopback listener instead.
+  restricted at the network level; voting-api uses a separate loopback listener instead.
 - **No Toxiproxy.** Credit-service failures are injected in Go tests with an in-process fake
   (timeouts, insufficient credit, state changes mid-reservation) and an HTTP test server.
 - **No OpenTelemetry tracing.** Metrics and structured logs only; tracing is the next step.
@@ -351,22 +351,22 @@ Deviations from the initial plan:
 
 | Job | Detects |
 |---|---|
-| Idempotency cleanup | Expired idempotency records (implemented: `vote-worker idempotency-cleanup`) |
+| Idempotency cleanup | Expired idempotency records (implemented: `voting-worker idempotency-cleanup`) |
 | Outbox lag | Oldest unpublished event age (`votee_outbox_lag_seconds`) |
-| Attempt sweeper | Pending paid attempts older than 2 min → ABANDONED + release (`vote-worker attempt-sweeper`) |
+| Attempt sweeper | Pending paid attempts older than 2 min → ABANDONED + release (`voting-worker attempt-sweeper`) |
 | Reservation expiry | Reservations past TTL, resolved via Voting Core (credit-service job, every 5 s) |
-| Tally reconciler | Lag and drift between `candidate_tally` and the ledger (implemented: `vote-worker ranking-reconcile`) |
+| Tally reconciler | Lag and drift between `candidate_tally` and the ledger (implemented: `voting-worker ranking-reconcile`) |
 | Credit invariants | Account balances = credit ledger sums (asserted in tests; no scheduled job yet) |
 
 Each job is idempotent and runnable manually from the CLI.
 
 ## 8. Observability
 
-- Prometheus metrics: vote-api on the internal listener (`/metrics`), workers on
+- Prometheus metrics: voting-api on the internal listener (`/metrics`), workers on
   `VOTEE_METRICS_ADDR`, Spring services on `/actuator/prometheus`. Metric list and alerts in
   [`operations.md`](operations.md).
 - Structured JSON logs (Go `slog`, Spring Boot defaults).
-- Load generator `cmd/vote-load`, cross-service smoke test `internal/smoke` (build tag `smoke`).
+- Load generator `cmd/voting-load`, cross-service smoke test `internal/smoke` (build tag `smoke`).
 
 ## 9. Roadmap
 

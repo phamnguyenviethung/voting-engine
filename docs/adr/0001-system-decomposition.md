@@ -8,13 +8,13 @@ The project must apply Go, Spring Boot, Kafka, PostgreSQL, and Redis meaningfull
 creating microservices only to demonstrate technology.
 
 ## Decision
-- Go module `vote-core` with two deployables: `vote-api` and `vote-worker`.
+- Go module `voting-service` with two deployables: `voting-api` and `voting-worker`.
 - Two Spring Boot services: `campaign-service` and `credit-service`, sharing only
   infrastructure code (`platform-common`).
 - One PostgreSQL instance with one schema per context (`voting`, `ranking`, `campaign`,
   `credit`). A service writes only to its own schema.
 - Kafka for domain events; Redis for live ranking and rate limiting.
-- vote-api serves internal endpoints (attempt resolution, corrections, metrics) on a separate
+- voting-api serves internal endpoints (attempt resolution, corrections, metrics) on a separate
   loopback listener.
 
 ## Alternatives considered

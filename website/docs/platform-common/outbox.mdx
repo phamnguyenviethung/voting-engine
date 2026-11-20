@@ -1,0 +1,103 @@
+---
+title: Outbox writer & relay (Java)
+sidebar_label: Outbox writer & relay
+sidebar_position: 1
+description: OutboxWriter bắt buộc chạy trong transaction có sẵn; OutboxRelay cùng thuật toán với relay Go.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** `OutboxWriter.append` INSERT event vào `outbox_event` của service, **bắt buộc** trong transaction hiện tại; `OutboxRelay.publishBatch` khoá batch `SKIP LOCKED`, gửi Kafka, chờ mọi ack (30 s), mark published, commit.
+- **Invariant chính:** event tồn tại ⇔ thay đổi nghiệp vụ commit; mọi row đã commit được publish ít nhất một lần.
+- **Code:** `platform-common/src/main/java/io/votee/platform/outbox/`.
+:::
+
+## 1. Bài toán
+
+Giống [Outbox Go](../voting-service/outbox): dual-write DB + Kafka. Thêm một rủi ro riêng của Spring: gọi `append` ngoài `@Transactional` sẽ tự commit ngay ⇒ event có thể tồn tại khi thay đổi nghiệp vụ rollback.
+
+## 2. Thiết kế
+
+| Quyết định | Vì sao |
+|---|---|
+| `@Transactional(propagation = MANDATORY)` trên `append` | Gọi ngoài transaction ⇒ exception ngay, không âm thầm tạo event mồ côi |
+| Payload là JSON (`CAST(:payload AS jsonb)`), envelope dựng lúc relay | Bảng outbox giống hệt Go; envelope tạo ở một chỗ |
+| `TransactionTemplate` trong relay | Lock row, gửi, mark trong cùng một transaction lập trình được |
+| `CompletableFuture.allOf(acks).get(30s)` | Chỉ mark khi **mọi** record được ack |
+| `drain()` lặp khi batch đầy; lỗi chỉ log | Bắt kịp nhanh; lỗi ⇒ rollback, tick sau thử lại |
+| Header `event_id`, `event_type` | Giống Go |
+
+## 3. Invariants
+
+| Invariant | Ai đảm bảo |
+|---|---|
+| Không có event ngoài transaction nghiệp vụ | `Propagation.MANDATORY` |
+| Mark sau ack | Thứ tự trong `publishBatch` |
+| Không publish đồng thời cùng row | `FOR UPDATE SKIP LOCKED` |
+| Event type không có route ⇒ không publish gì | `IllegalStateException` trong `toRecord` |
+
+## 4. Data model / DB
+
+Mỗi service có bảng `outbox_event` trong schema của mình (ví dụ `V1__campaign.sql`), cùng cột và partial index `WHERE published_at IS NULL` như Voting Core.
+
+## 5. Code walkthrough
+
+```java title="platform-common/src/main/java/io/votee/platform/outbox/OutboxWriter.java"
+/** Must be called inside an existing transaction. */
+@Transactional(propagation = Propagation.MANDATORY)
+public UUID append(String eventType, String aggregateType, String aggregateId, String partitionKey,
+                   Object payload, Instant occurredAt) {
+    UUID eventId = Uuid7.next();
+    jdbc.sql("""
+            INSERT INTO outbox_event
+                (event_id, event_type, schema_version, aggregate_type, aggregate_id, partition_key, payload, occurred_at)
+            VALUES (:eventId, :eventType, 1, :aggregateType, :aggregateId, :partitionKey, CAST(:payload AS jsonb), :occurredAt)
+            """)
+            // ... params
+            .update();
+    return eventId;
+}
+```
+
+```java title="platform-common/src/main/java/io/votee/platform/outbox/OutboxRelay.java"
+List<CompletableFuture<?>> acks = new ArrayList<>(rows.size());
+for (Row row : rows) {
+    acks.add(kafka.send(toRecord(row)));
+}
+try {
+    CompletableFuture.allOf(acks.toArray(CompletableFuture[]::new)).get(30, TimeUnit.SECONDS);
+} catch (Exception e) {
+    throw new IllegalStateException("publish " + rows.size() + " outbox events", e);
+}
+jdbc.sql("UPDATE outbox_event SET published_at = now() WHERE id = ANY(:ids)")
+        .param("ids", rows.stream().map(Row::id).toArray(Long[]::new))
+        .update();
+```
+
+## 6. Failure modes
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| Kafka chậm > 30 s | Exception ⇒ rollback | Tick sau gửi lại (có thể trùng) |
+| JVM chết sau ack | Batch publish lại | Consumer idempotent |
+| Thiếu route | Relay fail mỗi tick, log error | Thêm route vào `votee.outbox.routes` |
+
+## 7. Testing
+
+`CampaignServiceIntegrationTest.relayPublishesSnapshotsMatchingTheVotingCoreContract` chạy relay thật trên Kafka thật và kiểm envelope + payload khớp contract mà Voting Core (Go) decode được.
+
+## 8. Observability
+
+Log `outbox relay pass failed; rows stay unpublished and are retried`. Lag = tuổi row cũ nhất `WHERE published_at IS NULL`.
+
+## 9. Câu hỏi ôn tập
+
+<details>
+<summary><code>Propagation.MANDATORY</code> khác <code>REQUIRED</code> thế nào và vì sao chọn nó ở đây?</summary>
+
+`REQUIRED` tạo transaction mới nếu chưa có, nên gọi nhầm ngoài transaction sẽ commit event ngay, độc lập với thay đổi nghiệp vụ. `MANDATORY` ném exception nếu không có transaction, biến lỗi lập trình thành lỗi rõ ràng lúc chạy.
+
+</details>
+
+## 10. Tham chiếu
+
+- [ADR-0007](/reference/adr/0007-transactional-outbox) · [Outbox (Go)](../voting-service/outbox)

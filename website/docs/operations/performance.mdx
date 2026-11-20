@@ -1,0 +1,102 @@
+---
+title: Performance & chaos results
+sidebar_position: 3
+description: Kết quả load test, contention test và chaos drill đã đo trên laptop.
+---
+
+:::tip[TL;DR]
+- **3,392 req/s**, p99 63.5 ms, 0 deadlock; votes = ledger = idempotency ACCEPTED = 61,741.
+- Quota dưới contention: 200 actor × quota 20 ⇒ **đúng 4,000** vote.
+- Chaos (`kill -9` projector/relay, dừng Redis): 100 % vote accepted, projection và Redis hội tụ **91,801 = 91,801**.
+:::
+
+:::note
+Đo trên một laptop Apple Silicon chạy mọi thứ cùng lúc (PostgreSQL 17, Kafka, Redis trong Docker, voting-api, relay, projector và load generator). Con số cho biết hành vi tương đối và invariant, không phải capacity production.
+:::
+
+## Cách chạy lại
+
+```bash
+make infra-up && make migrate && make kafka-topics && make build
+VOTEE_INTERNAL_API_ENABLED=true VOTEE_RATE_LIMIT_PER_SEC=0 VOTEE_DB_MAX_CONNS=40 VOTEE_CREDIT_URL= voting-service/bin/voting-api &
+voting-service/bin/voting-worker outbox-relay &
+voting-service/bin/voting-worker ranking-projector &
+voting-service/bin/voting-load -concurrency 64 -duration 20s -actors 5000 -retry-every 10
+voting-service/bin/voting-worker ranking-reconcile -campaign <printed campaign id>
+```
+
+## Kịch bản 1: free vote đều + retry storm
+
+64 client, 5,000 actor, 10 candidate; cứ 10 request thì gửi lại một request cùng key.
+
+| Metric | Giá trị |
+|---|---|
+| Request | 67,888 trong 20.0 s (**3,392 req/s**) |
+| Latency | p50 16.8 ms · p95 24.3 ms · p99 63.5 ms · max 616 ms |
+| Vote accepted trong DB | 61,741 |
+| Idempotent replay | 6,147 (đúng bằng số request gửi lại) |
+| votes = ledger = idempotency ACCEPTED | 61,741 = 61,741 = 61,741 |
+| Deadlock / serialization conflict | 0 / 0 |
+| Outbox sau run | 0 chưa publish |
+| Reconcile | 0 unapplied, 0 drift |
+
+Thời gian từng statement trong vote transaction (`pg_stat_statements`, mean/call):
+
+| Statement | Mean |
+|---|---|
+| Quota conditional upsert | 0.139 ms |
+| Idempotency completion (UPDATE) | 0.114 ms |
+| Ledger insert | 0.105 ms |
+| Idempotency claim | 0.099 ms |
+| Vote insert | 0.056 ms |
+| Outbox insert | 0.041 ms |
+| Campaign + candidate snapshot (1 statement) | 0.038 ms |
+| Projector: mark applied (batch ~380 entry) | 4.5 ms/batch |
+
+SQL phía server ~0.6 ms/vote; phần còn lại của 17 ms median là round trip, commit (WAL flush) và hàng đợi trên laptop dùng chung với load generator.
+
+## Kịch bản 2: candidate hot + quota contention
+
+64 client, 200 actor, quota 20 free/actor, 90 % vote dồn vào một candidate.
+
+| Metric | Giá trị |
+|---|---|
+| Request | 67,015 trong 15.1 s (**4,443 req/s**) |
+| Latency | p50 12.5 ms · p95 18.2 ms · p99 32.6 ms |
+| Accepted | **đúng 4,000** = 200 × 20 |
+| Rejected | 62,646 `QUOTA_EXCEEDED` |
+| Deadlock | 0 |
+
+Candidate hot **không** tạo hot row trong vote path vì tổng theo candidate không được duy trì đồng bộ.
+
+## Kịch bản 3: chaos trong lúc vote
+
+| t | Lỗi |
+|---|---|
+| 5 s | `kill -9` ranking-projector |
+| 10 s | khởi động lại projector |
+| 12 s | `kill -9` outbox-relay |
+| 16 s | khởi động lại relay |
+| 18 s | dừng Redis |
+| 24 s | bật Redis |
+
+| Kết quả | Giá trị |
+|---|---|
+| Vote API | 100,968 request, **100 % accepted**, p99 17.7 ms |
+| Vote / điểm trong PostgreSQL | 91,801 / 91,801 |
+| Projection sau phục hồi | 91,801 điểm, 0 unapplied, 0 drift |
+| Redis sau phục hồi | 91,801 điểm |
+| Duplicate bị projector bỏ qua | 221 |
+
+**Phát hiện:** sau `kill -9`, projection lag ~45 s vì member chết vẫn giữ partition tới khi session hết hạn (mặc định franz-go 45 s). Đã giảm session timeout xuống **15 s**. Dừng êm (SIGTERM) rời group ngay.
+
+## Smoke test xuyên service
+
+`go test -tags smoke ./internal/smoke` (~16 s): tạo & schedule campaign, sync snapshot, free + paid vote, capture credit, insufficient credit, live ranking, END sớm, closing barrier, FINALIZED với checksum khớp, correction ⇒ tally v2. Hai hành vi eventual của END thủ công đã quan sát được và là đúng thiết kế:
+
+- Một vote gửi ngay sau END vẫn được accept (snapshot ENDED tới Voting Core sau vài trăm ms), và được tính trong final tally.
+- Finalizer nhận `FinalizationRequested` trước khi campaign-sync áp dụng snapshot mới, nên retry một lần (~100 ms) thay vì finalize quá sớm.
+
+## Tham chiếu
+
+- [Performance (EN)](/reference/performance)

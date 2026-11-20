@@ -1,9 +1,10 @@
 COMPOSE  := docker compose -f deploy/docker-compose.yml
-GO_DIR   := services/vote-core
-JAVA_DIR := services/java
+GO_DIR   := voting-service
+JAVA_DIR := .
+DOCS_DIR := website
 JAVA     ?= $(if $(JAVA_HOME),$(JAVA_HOME)/bin/java,java)
 
-.PHONY: run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
+.PHONY: docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
 
 infra-up:
 	$(COMPOSE) up -d --wait
@@ -18,25 +19,25 @@ infra-ps:
 	$(COMPOSE) ps
 
 migrate:
-	cd $(GO_DIR) && go run ./cmd/vote-migrate
+	cd $(GO_DIR) && go run ./cmd/voting-migrate
 
 kafka-topics:
-	cd $(GO_DIR) && go run ./cmd/vote-worker kafka-topics
+	cd $(GO_DIR) && go run ./cmd/voting-worker kafka-topics
 
 run-api: migrate
-	cd $(GO_DIR) && go run ./cmd/vote-api
+	cd $(GO_DIR) && go run ./cmd/voting-api
 
 run-relay:
-	cd $(GO_DIR) && go run ./cmd/vote-worker outbox-relay
+	cd $(GO_DIR) && go run ./cmd/voting-worker outbox-relay
 
 run-projector:
-	cd $(GO_DIR) && go run ./cmd/vote-worker ranking-projector
+	cd $(GO_DIR) && go run ./cmd/voting-worker ranking-projector
 
 reconcile:
-	cd $(GO_DIR) && go run ./cmd/vote-worker ranking-reconcile -all
+	cd $(GO_DIR) && go run ./cmd/voting-worker ranking-reconcile -all
 
 cleanup-once:
-	cd $(GO_DIR) && go run ./cmd/vote-worker idempotency-cleanup -once
+	cd $(GO_DIR) && go run ./cmd/voting-worker idempotency-cleanup -once
 
 test: ## Unit + PostgreSQL/Kafka integration tests (requires `make infra-up`)
 	cd $(GO_DIR) && go test -race -count=1 ./...
@@ -66,13 +67,25 @@ run-credit: java-build
 	cd $(JAVA_DIR) && $(JAVA) -jar credit-service/target/credit-service-0.1.0-SNAPSHOT.jar
 
 run-sync:
-	cd $(GO_DIR) && go run ./cmd/vote-worker campaign-sync
+	cd $(GO_DIR) && go run ./cmd/voting-worker campaign-sync
 
 run-sweeper:
-	cd $(GO_DIR) && go run ./cmd/vote-worker attempt-sweeper
+	cd $(GO_DIR) && go run ./cmd/voting-worker attempt-sweeper
 
 run-finalizer:
-	cd $(GO_DIR) && go run ./cmd/vote-worker finalizer
+	cd $(GO_DIR) && go run ./cmd/voting-worker finalizer
 
 cache-warm:
-	cd $(GO_DIR) && go run ./cmd/vote-worker ranking-cache-warm -all
+	cd $(GO_DIR) && go run ./cmd/voting-worker ranking-cache-warm -all
+
+docs-install: ## Study docs site dependencies (Node 22)
+	cd $(DOCS_DIR) && npm ci
+
+docs-dev: ## Study docs on http://localhost:3000 with hot reload
+	cd $(DOCS_DIR) && npm start
+
+docs-check: ## Every repo path and test name referenced by the docs exists
+	cd $(DOCS_DIR) && npm run check-paths
+
+docs-build: docs-check ## Static build; fails on broken links
+	cd $(DOCS_DIR) && npm run build

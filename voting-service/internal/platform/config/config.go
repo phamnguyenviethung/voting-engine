@@ -1,0 +1,102 @@
+// Package config loads process configuration from environment variables.
+package config
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Config holds settings shared by voting-service processes.
+type Config struct {
+	HTTPAddr           string
+	DatabaseURL        string
+	DBMaxConns         int32
+	InternalAPIEnabled bool // development-only snapshot seeding endpoint
+	ShutdownTimeout    time.Duration
+	KafkaBrokers       []string
+	TopicVoteEvents    string
+	TopicCampaign      string
+	TopicTally         string
+	InternalHTTPAddr   string
+	CreditURL          string
+	AbandonAfter       time.Duration
+	RedisAddr          string
+	RedisPrefix        string
+	RateLimitPerSecond int // per actor; 0 disables
+	FinalizationGrace  time.Duration
+}
+
+// Load reads configuration from the environment, applying development defaults.
+func Load() (Config, error) {
+	cfg := Config{
+		HTTPAddr:           getenv("VOTEE_HTTP_ADDR", ":8080"),
+		DatabaseURL:        getenv("VOTEE_DATABASE_URL", "postgres://voting_service:voting_service@localhost:15432/votee?sslmode=disable"),
+		DBMaxConns:         20,
+		InternalAPIEnabled: false,
+		ShutdownTimeout:    10 * time.Second,
+		KafkaBrokers:       strings.Split(getenv("VOTEE_KAFKA_BROKERS", "localhost:19092"), ","),
+		TopicVoteEvents:    getenv("VOTEE_TOPIC_VOTE_EVENTS", "votee.voting.vote-events.v1"),
+		TopicCampaign:      getenv("VOTEE_TOPIC_CAMPAIGN_EVENTS", "votee.campaign.campaign-events.v1"),
+		TopicTally:         getenv("VOTEE_TOPIC_TALLY_EVENTS", "votee.voting.tally-events.v1"),
+		InternalHTTPAddr:   getenv("VOTEE_INTERNAL_HTTP_ADDR", "127.0.0.1:8090"),
+		CreditURL:          getenv("VOTEE_CREDIT_URL", "http://localhost:8082"),
+		AbandonAfter:       2 * time.Minute,
+		RedisAddr:          getenv("VOTEE_REDIS_ADDR", "localhost:16379"),
+		RedisPrefix:        getenv("VOTEE_REDIS_PREFIX", "votee:"),
+		RateLimitPerSecond: 20,
+		FinalizationGrace:  10 * time.Second,
+	}
+	if raw := os.Getenv("VOTEE_RATE_LIMIT_PER_SEC"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 0 {
+			return Config{}, fmt.Errorf("VOTEE_RATE_LIMIT_PER_SEC must be a non-negative integer")
+		}
+		cfg.RateLimitPerSecond = n
+	}
+	if raw := os.Getenv("VOTEE_FINALIZATION_GRACE"); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d <= 5*time.Second {
+			return Config{}, fmt.Errorf("VOTEE_FINALIZATION_GRACE must exceed the 5s transaction timeout")
+		}
+		cfg.FinalizationGrace = d
+	}
+	if raw := os.Getenv("VOTEE_DB_MAX_CONNS"); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 32)
+		if err != nil || n < 1 {
+			return Config{}, fmt.Errorf("VOTEE_DB_MAX_CONNS must be a positive integer")
+		}
+		cfg.DBMaxConns = int32(n)
+	}
+	if raw := os.Getenv("VOTEE_INTERNAL_API_ENABLED"); raw != "" {
+		b, err := strconv.ParseBool(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("parse VOTEE_INTERNAL_API_ENABLED: %w", err)
+		}
+		cfg.InternalAPIEnabled = b
+	}
+	if raw := os.Getenv("VOTEE_ATTEMPT_ABANDON_AFTER"); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d < 30*time.Second {
+			return Config{}, fmt.Errorf("VOTEE_ATTEMPT_ABANDON_AFTER must be a duration >= 30s")
+		}
+		cfg.AbandonAfter = d
+	}
+	if raw := os.Getenv("VOTEE_SHUTDOWN_TIMEOUT"); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil {
+			return Config{}, fmt.Errorf("parse VOTEE_SHUTDOWN_TIMEOUT: %w", err)
+		}
+		cfg.ShutdownTimeout = d
+	}
+	return cfg, nil
+}
+
+func getenv(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}

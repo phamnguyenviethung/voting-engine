@@ -9,7 +9,7 @@ All services use snake_case JSON and the same error format:
 Authentication is out of scope: `X-Actor-Id` identifies voters and `X-Admin-Id` administrators
 (a gateway would set them from verified tokens).
 
-## Voting Core (vote-api, public `:8080`)
+## Voting Core (voting-api, public `:8080`)
 
 ### Cast a vote
 
@@ -80,7 +80,7 @@ before finalization:
 |---|---|---|
 | `GET /internal/v1/vote-attempts/{attempt_id}/resolution` | credit-service | `{ "outcome": "CAPTURE" \| "RELEASE" \| "PENDING", "reason": … }` for an expired reservation |
 | `POST /internal/v1/votes/{vote_id}/invalidate` `{ "reason": … }` | operators | correction; returns the ledger entry and, if finalized, the new tally version |
-| `PUT /internal/v1/campaign-snapshots/{campaign_id}` | development only (`VOTEE_INTERNAL_API_ENABLED=true`) | seed a snapshot without campaign-service (used by `vote-load`) |
+| `PUT /internal/v1/campaign-snapshots/{campaign_id}` | development only (`VOTEE_INTERNAL_API_ENABLED=true`) | seed a snapshot without campaign-service (used by `voting-load`) |
 | `GET /metrics` | Prometheus | |
 
 ## campaign-service (`:8081`)

@@ -1,0 +1,149 @@
+---
+title: Concurrency patterns cheat sheet
+sidebar_label: Concurrency patterns
+sidebar_position: 3
+description: Các pattern PostgreSQL giữ correctness dưới concurrency trong Votee, mỗi pattern một ví dụ thật.
+---
+
+:::tip[TL;DR]
+Votee chạy ở **READ COMMITTED** và giữ correctness bằng 9 pattern dưới đây. Mỗi pattern: vấn đề → câu SQL → nơi dùng.
+:::
+
+| # | Pattern | Giải quyết | Dùng ở |
+|---|---|---|---|
+| 1 | `INSERT … ON CONFLICT DO NOTHING` làm claim | Chống trùng, xếp hàng request song song | Idempotency, reservation, applied entry |
+| 2 | Conditional upsert `ON CONFLICT DO UPDATE … WHERE` | Check-then-act atomic | Quota, campaign snapshot |
+| 3 | Conditional `UPDATE … WHERE <điều kiện>` | Chuyển trạng thái/số dư atomic | Credit balance, reservation, attempt |
+| 4 | `SAVEPOINT` | Rollback một phần, giữ phần còn lại | Quota claims |
+| 5 | `FOR UPDATE SKIP LOCKED` | Hàng đợi nhiều worker | Outbox relay, scheduler, sweeper, expiry, cleanup |
+| 6 | `SELECT … FOR UPDATE` | Serialize tác nhân trên một row | Vote attempt |
+| 7 | Advisory lock (shared/exclusive) | Lock logic không gắn row | Projector vs rebuild, finalize vs invalidate |
+| 8 | Một statement (CTE) = một snapshot | Đọc/ghi nhất quán dưới READ COMMITTED | Snapshot read, rebuild, reconcile, final tally |
+| 9 | Thứ tự lock cố định | Tránh deadlock | Quota claims, projector |
+| + | `transaction_timeout` | Giới hạn thời gian txn | Closing barrier |
+| + | Trigger append-only | Lịch sử bất biến | Vote, ledger, tally |
+
+## 1. Claim bằng `ON CONFLICT DO NOTHING`
+
+```sql
+INSERT INTO voting.idempotency_record (...) VALUES (...) ON CONFLICT DO NOTHING;
+-- RowsAffected = 1 ⇒ mình là người đầu tiên; 0 ⇒ đã có, đọc lại
+```
+
+Nếu transaction khác đang giữ cùng key (chưa commit), INSERT **chờ** tới khi nó commit (⇒ conflict) hoặc abort (⇒ insert thành công). Đây là cơ chế xếp hàng tự nhiên, không cần lock riêng.
+
+## 2. Conditional upsert
+
+```sql
+INSERT INTO voting.vote_quota_usage (scope_key, period_start, ..., used) VALUES ($1, $2, ..., $6)
+ON CONFLICT (scope_key, period_start) DO UPDATE
+   SET used = vote_quota_usage.used + EXCLUDED.used
+ WHERE vote_quota_usage.used + EXCLUDED.used <= $8
+RETURNING used;   -- không có row ⇒ vượt limit
+```
+
+Postgres khoá row xung đột và đánh giá lại `WHERE` trên phiên bản mới nhất. **Bẫy:** `WHERE` không áp dụng cho nhánh INSERT ⇒ cần pre-check `amount ≤ limit` ([Quota](../voting-service/quota)).
+
+## 3. Conditional UPDATE
+
+```sql
+UPDATE credit_account SET available = available - :amount, reserved = reserved + :amount
+ WHERE account_id = :a AND available >= :amount;      -- 0 row ⇒ không đủ
+
+UPDATE credit_reservation SET state = 'CAPTURED' WHERE reservation_id = :id AND state = 'RESERVED';
+```
+
+Thay cho "đọc, kiểm tra trong code, ghi". Số row bị ảnh hưởng chính là kết quả kiểm tra.
+
+## 4. SAVEPOINT
+
+```go
+sp, _ := tx.Begin(ctx)   // SAVEPOINT
+// nhiều upsert...
+sp.Rollback(ctx)         // ROLLBACK TO SAVEPOINT: huỷ quota, giữ idempotency record
+sp.Commit(ctx)           // RELEASE SAVEPOINT
+```
+
+## 5. `FOR UPDATE SKIP LOCKED`
+
+```sql
+SELECT ... FROM voting.outbox_event WHERE published_at IS NULL ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED;
+```
+
+Mỗi worker lấy một tập row khác nhau, không chờ nhau. Kết hợp với `UPDATE … WHERE id IN (SELECT … SKIP LOCKED) RETURNING` (credit `claimDue`, idempotency cleanup) để "claim" rồi nhả lock ngay trước khi gọi network.
+
+## 6. `SELECT … FOR UPDATE` trên một row
+
+```sql
+SELECT ... FROM voting.vote_attempt WHERE attempt_id = $1 FOR UPDATE;
+```
+
+Txn B, sweeper và resolution endpoint đều khoá attempt trước khi quyết định ⇒ chỉ một tác nhân chuyển nó ra khỏi pending.
+
+## 7. Advisory lock
+
+```sql
+SELECT pg_advisory_xact_lock_shared(0x52414e4b, <hash(campaign)>);   -- projector
+SELECT pg_advisory_xact_lock(0x52414e4b, <hash(campaign)>);          -- rebuild
+SELECT pg_advisory_xact_lock(0x46494e4c, hashtext(campaign::text));  -- finalize / invalidate
+```
+
+Namespace (`"RANK"`, `"FINL"`) tách các nhóm lock. `_xact_` ⇒ tự nhả khi transaction kết thúc. Hash collision chỉ làm hai campaign chờ nhau, không sai.
+
+## 8. Một statement = một snapshot
+
+Dưới READ COMMITTED, **mỗi statement** có snapshot riêng. Hai statement liên tiếp có thể thấy dữ liệu khác nhau nếu transaction khác commit ở giữa. Giải pháp: gộp vào một statement (JOIN hoặc writable CTE).
+
+```sql
+WITH src AS (SELECT ... FROM voting.vote_ledger_entry ...),
+     marked AS (INSERT INTO ranking.applied_ledger_entry SELECT ... FROM src RETURNING 1),
+     tallied AS (INSERT INTO ranking.candidate_tally SELECT ... FROM src GROUP BY ... RETURNING 1)
+SELECT (SELECT count(*) FROM marked), (SELECT count(*) FROM tallied);
+```
+
+## 9. Thứ tự lock cố định
+
+| Nơi | Thứ tự |
+|---|---|
+| Quota claims | Sort theo `scope_key` |
+| Projector: applied entries | `entry_id` tăng dần (`unnest … WITH ORDINALITY ORDER BY ord`) |
+| Projector: tally rows | `(campaign_id, candidate_id)` |
+| Advisory locks nhiều campaign | Sort + compact key |
+
+Test `TestConcurrentOverlappingApplies` đã bắt được deadlock thật trước khi thêm sort.
+
+## `transaction_timeout` (PostgreSQL 17)
+
+Đặt ở mức session qua connection param: `transaction_timeout=5s` cho voting-api, `30s` cho relay. Khác `statement_timeout`: giới hạn **cả transaction**, kể cả thời gian idle giữa các statement ⇒ là cơ sở của closing barrier.
+
+## Trigger append-only
+
+```sql
+CREATE TRIGGER vote_append_only BEFORE UPDATE OR DELETE ON voting.vote
+    FOR EACH ROW EXECUTE FUNCTION voting.forbid_mutation();
+CREATE TRIGGER vote_no_truncate BEFORE TRUNCATE ON voting.vote
+    FOR EACH STATEMENT EXECUTE FUNCTION voting.forbid_mutation();
+```
+
+## Câu hỏi ôn tập
+
+<details>
+<summary>READ COMMITTED + conditional upsert có bị lost update không?</summary>
+
+Không. Khi hai transaction cùng upsert một row, transaction sau chờ row lock; sau khi transaction trước commit, Postgres đánh giá lại `WHERE` và `SET` trên phiên bản mới nhất của row (EvalPlanQual). Lost update chỉ xảy ra với mẫu đọc rồi ghi giá trị tính trong app.
+
+</details>
+
+<details>
+<summary>Khi nào dùng <code>SKIP LOCKED</code>, khi nào dùng <code>FOR UPDATE</code> thường?</summary>
+
+`SKIP LOCKED` khi bất kỳ row nào cũng được, chỉ cần không trùng với worker khác (hàng đợi). `FOR UPDATE` thường khi cần đúng row đó và phải chờ để quyết định dựa trên trạng thái mới nhất (attempt).
+
+</details>
+
+<details>
+<summary>Vì sao advisory lock thay vì khoá row campaign?</summary>
+
+Ranking schema không có row campaign để khoá, và cần hai chế độ (shared cho nhiều projector, exclusive cho rebuild). Advisory lock cho đúng ngữ nghĩa đó mà không phải tạo bảng lock giả.
+
+</details>

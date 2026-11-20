@@ -1,0 +1,84 @@
+---
+title: Testing strategy
+sidebar_position: 1
+description: Các tầng test của Votee, chúng chứng minh điều gì và vì sao test trên hạ tầng thật.
+---
+
+:::tip[TL;DR]
+- Sáu tầng: **unit** (domain thuần) → **integration** (Postgres/Kafka/Redis thật) → **e2e** (HTTP + pipeline) → **smoke** (mọi service đang chạy) → **load** → **chaos**.
+- Test concurrency là trọng tâm: 100 goroutine cùng key, 40 request/actor vượt quota, projector chồng lấn, 50 reserve song song.
+- Mọi integration test kết thúc bằng **kiểm tra invariant** trên dữ liệu (không chỉ kiểm response).
+:::
+
+## Kim tự tháp
+
+```mermaid
+flowchart BT
+  U["Unit (domain thuần)<br/>decision_test.go · CampaignTest<br/>nhanh, không I/O"]
+  I["Integration (Postgres/Kafka/Redis thật)<br/>pgstore · ranking · outbox · Spring *IntegrationTest"]
+  E["E2E<br/>e2e/api_test.go · e2e/pipeline_test.go"]
+  S["Smoke<br/>internal/smoke (build tag smoke)"]
+  L["Load & chaos<br/>cmd/voting-load + kill -9 / docker stop"]
+  U --> I --> E --> S --> L
+```
+
+| Tầng | Ví dụ | Chứng minh | Chạy |
+|---|---|---|---|
+| Unit | `TestDecideRejections`, `CampaignTest.invalidTransitionsAreRejected` | Rules, biên thời gian, state machine | `make test-unit` |
+| Integration | `TestConcurrentVotesNeverExceedQuota`, `concurrentReservationsNeverOverdraw` | SQL + locking đúng dưới concurrency | `make test`, `make java-test` |
+| E2E | `TestVoteFlowOverHTTP`, `TestPipelineSurvivesDuplicatesPoisonAndReplay` | Lắp ráp HTTP / relay → Kafka → projector | `make test` |
+| Smoke | `TestFullFlow` | Hai Spring service + voting-api + mọi worker phối hợp đúng | `go test -tags smoke ./internal/smoke` |
+| Load | `voting-load` 3 kịch bản | Throughput, latency, invariant dưới tải | [Performance](../operations/performance) |
+| Chaos | `kill -9` projector/relay, dừng Redis | Không mất dữ liệu, hội tụ | [Performance](../operations/performance) |
+
+## Nguyên tắc
+
+| Nguyên tắc | Vì sao |
+|---|---|
+| **Hạ tầng thật, không mock DB** | Bug quan trọng nằm ở locking, constraint, isolation; mock không tái hiện được |
+| **Mỗi test package một DB mới đã migrate** | Cô lập, chạy song song, kiểm migration mỗi lần |
+| **Fake ở ranh giới network** (`fakeCredit`, `httptest`) | Giả lập timeout/lỗi chính xác, deterministic (thay Toxiproxy) |
+| **Concurrency test dùng barrier** (`start := make(chan struct{})`) | Tất cả goroutine xuất phát cùng lúc ⇒ tối đa tranh chấp |
+| **Kiểm invariant trên dữ liệu** | Response đúng nhưng dữ liệu lệch vẫn là bug |
+| **`-race` luôn bật** | Bắt data race trong Go |
+| **Domain thuần ⇒ unit test** | `Decide`, `Campaign.advance` nhận `now` làm tham số |
+
+## Invariant được kiểm sau test
+
+| Ở đâu | Invariant |
+|---|---|
+| `assertInvariants` (`pgstore/store_test.go`) | `Σ vote.points = Σ ledger.points_delta`; #`VoteAccepted` = #vote; #idempotency `ACCEPTED` = #vote; quota `used` = Σ `vote_count` free theo actor |
+| `assertLedgerConsistent` (`CreditServiceIntegrationTest`) | `available = Σ available_delta`, `reserved = Σ reserved_delta` |
+| `Reconcile` (ranking) | 0 lag, 0 drift |
+| Load test | `votes = ledger = idempotency ACCEPTED`; outbox 0 unpublished |
+
+## Ví dụ: test concurrency điển hình
+
+```go title="voting-service/internal/voting/pgstore/store_test.go"
+func TestConcurrentRetriesWithSameKeyAcceptExactlyOnce(t *testing.T) {
+	f := newFixture(t, nil)
+	const n = 100
+
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	results := make([]voting.CastResult, n)
+	errs := make([]error, n)
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			results[i], errs[i] = f.store.CastVote(context.Background(), f.cmd("alice", "same-key", 0, 1))
+		}()
+	}
+	close(start)
+	wg.Wait()
+	// ... đúng 1 response không-replay, mọi response cùng vote_id, đúng 1 row vote
+	assertInvariants(t, f.campaign.CampaignID)
+}
+```
+
+## Đọc tiếp
+
+- [Fixtures & commands](./fixtures)
+- [Suites: test nào chứng minh gì](./suites)

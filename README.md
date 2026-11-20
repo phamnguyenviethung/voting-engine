@@ -6,13 +6,15 @@ recoverable live rankings and auditable final rankings.
 
 | Service | Stack | Responsibility |
 |---|---|---|
-| `services/vote-core` | Go | Voting Core: vote API, idempotency, quota, ledger, paid vote saga, outbox relay, ranking projector, finalizer, campaign sync |
-| `services/java/campaign-service` | Spring Boot | Campaigns, candidates, rules, lifecycle scheduler |
-| `services/java/credit-service` | Spring Boot | Credit accounts, reservations, credit ledger |
+| `voting-service` | Go | Voting Core: vote API, idempotency, quota, ledger, paid vote saga, outbox relay, ranking projector, finalizer, campaign sync |
+| `campaign-service` | Spring Boot | Campaigns, candidates, rules, lifecycle scheduler |
+| `credit-service` | Spring Boot | Credit accounts, reservations, credit ledger |
 | PostgreSQL · Kafka · Redis | Docker Compose | source of truth · events · live ranking cache and rate limiting |
 
 Documentation:
 
+- **Study guide** (Vietnamese, Docusaurus): per-service and per-module walkthroughs of design,
+  code, database and tests in [`website/`](website/), run with `make docs-install docs-dev`
 - [Architecture](docs/architecture.md) and [decisions (ADRs)](docs/adr/)
 - [HTTP APIs](docs/api.md) and [event contracts](contracts/events/)
 - [Operations runbook](docs/operations.md)
@@ -31,7 +33,7 @@ make migrate        # Voting Core schema
 make kafka-topics   # topics and dead-letter topics
 make run-campaign   # campaign-service on :8081 (separate terminal)
 make run-credit     # credit-service on :8082 (separate terminal)
-make run-api        # vote-api on :8080, internal API on 127.0.0.1:8090
+make run-api        # voting-api on :8080, internal API on 127.0.0.1:8090
 make run-relay      # outbox → Kafka
 make run-projector  # live ranking
 make run-sync       # campaign snapshots → Voting Core
@@ -47,7 +49,7 @@ Kafka `19092`, Redis `16379` (`VOTEE_REDIS_PORT`).
 ```bash
 make test        # Go unit + PostgreSQL/Kafka/Redis integration tests
 make java-test   # Spring services unit + integration tests
-cd services/vote-core && go test -tags smoke -count=1 ./internal/smoke   # full flow against running services
+cd voting-service && go test -tags smoke -count=1 ./internal/smoke   # full flow against running services
 ```
 
 Load test: see [performance.md](docs/performance.md).

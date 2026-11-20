@@ -1,0 +1,144 @@
+---
+title: End-to-end flows
+sidebar_position: 5
+description: Sequence diagram cho free vote, paid vote saga, campaign sync, finalization và correction.
+---
+
+:::tip[TL;DR]
+Năm luồng nghiệp vụ chính, mỗi luồng một sequence diagram. Đọc trang này trước khi đi vào từng module để thấy module đó nằm ở đâu trong bức tranh.
+:::
+
+## 1. Free vote
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Client
+  participant API as voting-api
+  participant PG as PostgreSQL (voting)
+  participant R as outbox-relay
+  participant K as Kafka
+  participant P as ranking-projector
+  C->>API: POST /v1/campaigns/{id}/votes<br/>X-Actor-Id, Idempotency-Key
+  API->>API: rate limit (Redis, fail open)
+  API->>PG: BEGIN (READ COMMITTED)
+  API->>PG: SELECT now()
+  API->>PG: INSERT idempotency_record IN_PROGRESS ON CONFLICT DO NOTHING
+  alt key đã tồn tại
+    PG-->>API: 0 row → đọc record → replay (Idempotent-Replayed: true)
+  else key mới
+    API->>PG: campaign + candidate snapshot (1 statement)
+    API->>API: Decide(): window, candidate, rules → claims
+    API->>PG: SAVEPOINT + quota conditional upsert
+    API->>PG: INSERT vote, ledger entry, outbox VoteAccepted
+    API->>PG: UPDATE idempotency_record COMPLETED/ACCEPTED
+    API->>PG: COMMIT
+    API-->>C: 201 Created
+  end
+  R->>PG: SELECT … FOR UPDATE SKIP LOCKED
+  R->>K: produce (acks=all) rồi mark published
+  K->>P: VoteAccepted
+  P->>PG: applied_ledger_entry + candidate_tally (1 txn)
+  P->>P: Redis ZADD (Lua version guard)
+```
+
+Module: [Vote acceptance](../voting-service/vote-acceptance) · [Idempotency](../voting-service/idempotency) · [Quota](../voting-service/quota) · [Outbox](../voting-service/outbox) · [Ranking](../voting-service/ranking)
+
+## 2. Paid vote saga
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Client
+  participant API as voting-api
+  participant PG as PostgreSQL (voting)
+  participant CS as credit-service
+  participant K as Kafka
+  C->>API: POST votes (vote_type=PAID)
+  rect rgba(99,102,241,0.08)
+  Note over API,PG: Txn A
+  API->>PG: claim idempotency key, Decide()
+  API->>PG: INSERT vote_attempt PENDING_RESERVATION<br/>idempotency → PENDING
+  end
+  API->>CS: POST /internal/v1/reservations<br/>reservation_key = attempt_id
+  CS-->>API: 201/200 RESERVED (hoặc 409 INSUFFICIENT_CREDIT)
+  rect rgba(99,102,241,0.08)
+  Note over API,PG: Txn B
+  API->>PG: SELECT attempt FOR UPDATE
+  API->>PG: re-check rules + quota (clock mới)
+  alt accept
+    API->>PG: vote + ledger + outbox VoteAccepted{reservation_id}
+  else reject
+    API->>PG: attempt REJECTED + outbox CreditReleaseRequested
+  end
+  end
+  API-->>C: 201 hoặc 409
+  K->>CS: VoteAccepted → capture / CreditReleaseRequested → release
+```
+
+Khi có sự cố (timeout, crash giữa các bước, reservation hết hạn): xem bảng failure modes ở [Paid vote saga](../voting-service/paid-vote-saga) và [Saga participant](../credit-service/saga-participant).
+
+## 3. Campaign change → Voting Core
+
+```mermaid
+sequenceDiagram
+  participant A as Admin
+  participant CS as campaign-service
+  participant PG as PostgreSQL (campaign)
+  participant K as Kafka
+  participant S as campaign-sync
+  participant V as PostgreSQL (voting)
+  A->>CS: POST /v1/campaigns/{id}/pause
+  CS->>PG: 1 txn: campaign (@Version, snapshot_version+1)<br/>+ campaign_transition + outbox snapshot
+  CS->>K: relay: CampaignSnapshotPublished (key campaign_id)
+  K->>S: snapshot
+  S->>V: upsert WHERE stored.snapshot_version < new
+  Note over V: Vote tiếp theo đọc status PAUSED → reject
+```
+
+Module: [Lifecycle](../campaign-service/lifecycle) · [Scheduler & snapshot](../campaign-service/scheduler-snapshot) · [Campaign snapshot](../voting-service/campaign-snapshot)
+
+## 4. Finalization
+
+```mermaid
+sequenceDiagram
+  participant Sch as campaign scheduler
+  participant K as Kafka
+  participant F as finalizer
+  participant V as PostgreSQL (voting)
+  participant CS as campaign-service
+  Note over Sch: now ≥ ends_at → ENDED
+  Note over Sch: now ≥ ends_at + 10s → FINALIZING
+  Sch->>K: CampaignSnapshotPublished(ENDED/FINALIZING)<br/>FinalizationRequested{snapshot_version}
+  K->>F: FinalizationRequested
+  F->>V: advisory lock, đọc snapshot local
+  alt snapshot local < version hoặc chưa qua barrier
+    V-->>F: ErrNotCaughtUp / ErrBarrierNotPassed → retry
+  else đủ điều kiện
+    F->>V: 1 statement: final_tally_run + final_tally + outbox
+  end
+  K->>CS: FinalTallyComputed
+  CS->>CS: FINALIZING → FINALIZED (ghi version + checksum)
+```
+
+Module: [Finalization](../voting-service/finalization) · [Finalization handshake](../campaign-service/finalization-handshake)
+
+## 5. Correction (huỷ vote gian lận)
+
+```mermaid
+sequenceDiagram
+  participant O as Operator
+  participant API as voting-api (internal)
+  participant V as PostgreSQL (voting)
+  participant K as Kafka
+  O->>API: POST /internal/v1/votes/{id}/invalidate {reason}
+  API->>V: advisory lock (cùng lock với finalizer)
+  API->>V: INSERT ledger VOTE_INVALIDATED (âm) ON CONFLICT DO NOTHING
+  API->>V: outbox VoteInvalidated
+  opt campaign đã có final tally
+    API->>V: tally version mới (reason = correction…) + outbox FinalTallyComputed
+  end
+  K-->>K: projector trừ điểm, campaign-service ghi correction
+```
+
+Vote row không bao giờ bị sửa/xoá (trigger append-only). Quota không được hoàn, credit không được trả: refund là quy trình nghiệp vụ khác.

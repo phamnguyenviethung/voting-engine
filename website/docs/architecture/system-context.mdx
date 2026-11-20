@@ -1,0 +1,98 @@
+---
+title: System context & containers
+sidebar_position: 1
+description: Các deployable, giao tiếp giữa chúng và vai trò của từng công nghệ.
+---
+
+:::tip[TL;DR]
+- 2 deployable Go (`voting-api`, `voting-worker`) + 2 Spring Boot (`campaign-service`, `credit-service`) + PostgreSQL, Kafka, Redis.
+- Giao tiếp **sync** chỉ ở 2 chỗ: Voting Core → credit-service (reserve) và credit-service → Voting Core (resolution). Còn lại đều qua **Kafka event**.
+- Mỗi service chỉ ghi vào **schema của mình**.
+:::
+
+## Container diagram
+
+```mermaid
+flowchart LR
+  subgraph clients[Clients]
+    voter([Voter])
+    admin([Admin])
+    ops([Operator])
+  end
+
+  subgraph vc[Voting Core - Go]
+    api["voting-api<br/>public :8080<br/>internal 127.0.0.1:8090"]
+    relay[outbox-relay]
+    proj[ranking-projector]
+    sync[campaign-sync]
+    fin[finalizer]
+    sweep[attempt-sweeper]
+    clean[idempotency-cleanup]
+  end
+
+  camp["campaign-service :8081"]
+  cred["credit-service :8082"]
+  pg[(PostgreSQL)]
+  kafka{{Kafka}}
+  redis[(Redis)]
+
+  voter -->|vote, history, ranking| api
+  admin -->|campaign commands| camp
+  admin -->|grant credit| cred
+  ops -->|invalidate vote| api
+
+  api -->|vote txn| pg
+  api -->|rate limit, ranking read| redis
+  api -->|POST /internal/v1/reservations| cred
+  cred -->|GET resolution| api
+
+  relay -->|poll outbox| pg
+  relay -->|vote/tally events| kafka
+  kafka -->|vote events| proj
+  proj --> pg
+  proj --> redis
+  camp -->|campaign events| kafka
+  kafka -->|snapshots| sync --> pg
+  kafka -->|FinalizationRequested| fin --> pg
+  kafka -->|VoteAccepted / CreditReleaseRequested| cred
+  kafka -->|FinalTallyComputed| camp
+  sweep --> pg
+  clean --> pg
+  camp --> pg
+  cred --> pg
+```
+
+## Deployables
+
+| Deployable | Entry point | Scale | Ghi chú |
+|---|---|---|---|
+| `voting-api` | `voting-service/cmd/voting-api/main.go` | horizontal | Hai listener: public và internal (loopback) |
+| `voting-worker <name>` | `voting-service/cmd/voting-worker/main.go` | tuỳ worker | Mỗi worker một subcommand để scale/restart độc lập |
+| `voting-migrate` | `voting-service/cmd/voting-migrate/main.go` | một lần | goose, migration embedded |
+| `voting-load` | `voting-service/cmd/voting-load/main.go` | — | Load generator cho [performance](../operations/performance) |
+| `campaign-service` | `campaign-service` | nhiều instance | Scheduler dùng `SKIP LOCKED` |
+| `credit-service` | `credit-service` | nhiều instance | Expiry job dùng `SKIP LOCKED` |
+
+## Vai trò công nghệ
+
+| Công nghệ | Dùng cho | Không dùng cho | Vì sao |
+|---|---|---|---|
+| **PostgreSQL** | Vote, quota, idempotency, credit, campaign, outbox | — | ACID, conditional upsert, unique constraint, `SKIP LOCKED`, `transaction_timeout` (PG17) |
+| **Kafka** | Phân phối event, replay, consumer group | Quyết định vote hợp lệ | Ordering theo partition, replay để rebuild |
+| **Redis** | Sorted set cho live ranking, rate limit | Quota, idempotency | Đọc top-N nhanh; mất dữ liệu không ảnh hưởng correctness |
+| **Go** | Hot path + workers | — | Concurrency, kiểm soát transaction tường minh với `pgx` |
+| **Spring Boot** | Lifecycle, scheduler, ledger | Hot path vote | `@Transactional`, JPA optimistic lock, `@Scheduled` |
+
+## Hai đường gọi sync duy nhất
+
+| Gọi | Khi nào | Timeout / retry | Nếu lỗi |
+|---|---|---|---|
+| Voting Core → `POST /internal/v1/reservations` | Paid vote, giữa Txn A và Txn B | 2 lần × 3 s, idempotent theo `reservation_key` | Attempt giữ pending, client nhận `503` và retry cùng key |
+| credit-service → `GET /internal/v1/vote-attempts/{id}/resolution` | Reservation quá TTL | connect 2 s, read 3 s | Giữ nguyên reserved, hỏi lại sau 30 s |
+
+Chi tiết: [Paid vote saga](../voting-service/paid-vote-saga) và [Saga participant](../credit-service/saga-participant).
+
+## Tham chiếu
+
+- [ADR-0001: System decomposition](/reference/adr/0001-system-decomposition)
+- [Architecture §2, §6 (EN)](/reference/architecture)

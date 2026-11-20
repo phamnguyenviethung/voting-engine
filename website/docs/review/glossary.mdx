@@ -1,0 +1,66 @@
+---
+title: Glossary
+sidebar_position: 1
+description: Thuật ngữ tiếng Anh dùng trong Votee, giải thích ngắn bằng tiếng Việt và nơi xuất hiện.
+---
+
+:::tip[TL;DR]
+Thuật ngữ được giữ nguyên tiếng Anh trong toàn bộ tài liệu. Bảng này giải thích nghĩa **trong ngữ cảnh Votee** và trỏ tới trang chi tiết.
+:::
+
+## Domain
+
+| Thuật ngữ | Nghĩa trong Votee | Xem |
+|---|---|---|
+| **Actor** | Người vote, định danh bằng `X-Actor-Id`; cũng là `account_id` ở credit | [Overview](../getting-started/overview) |
+| **Campaign** | Một cuộc bình chọn có window, rules, candidates | [Lifecycle](../campaign-service/lifecycle) |
+| **Candidate** | Đối tượng được vote; có thể `WITHDRAWN` | |
+| **Free vote / Paid vote** | Vote dùng quota miễn phí / vote mua bằng credit | [Quota](../voting-service/quota), [Paid vote saga](../voting-service/paid-vote-saga) |
+| **Points** | Trọng số: `vote_count × points_per_vote` (free và paid có thể khác) | |
+| **Quota period** | `DAY` (nửa đêm theo timezone campaign) hoặc `CAMPAIGN` | [Quota](../voting-service/quota) |
+| **Rule set** | Bộ luật có version gắn với campaign | [Lifecycle](../campaign-service/lifecycle) |
+| **Vote attempt** | Trạng thái saga của một paid vote | [Paid vote saga](../voting-service/paid-vote-saga) |
+| **Reservation** | Credit bị giữ cho một attempt; sau đó capture hoặc release | [Reservations](../credit-service/accounts-ledger-reservations) |
+| **Capture / Release** | Trừ hẳn credit đã giữ / trả credit đã giữ về available | |
+| **Final tally** | Kết quả cuối, có version, tính từ ledger | [Finalization](../voting-service/finalization) |
+| **Correction / Invalidation** | Huỷ vote bằng ledger entry âm, tạo tally version mới | [Finalization](../voting-service/finalization) |
+
+## Kỹ thuật
+
+| Thuật ngữ | Nghĩa | Xem |
+|---|---|---|
+| **Source of truth / authoritative** | Dữ liệu quyết định đúng sai (Postgres), khác với bản sao/derived | [Bounded contexts](../architecture/bounded-contexts) |
+| **Bounded context** | Vùng mô hình có owner và ngôn ngữ riêng (Voting, Campaign, Credit, Ranking) | [Bounded contexts](../architecture/bounded-contexts) |
+| **Idempotency / idempotency key** | Thực hiện lại cùng thao tác không đổi kết quả; key xác định một attempt | [Idempotency](../voting-service/idempotency) |
+| **Fingerprint** | SHA-256 của payload canonical gắn với key | [Idempotency](../voting-service/idempotency) |
+| **Replay** | Trả lại kết quả đã lưu cho request lặp (`Idempotent-Replayed: true`) | |
+| **Conditional upsert** | `INSERT … ON CONFLICT DO UPDATE … WHERE` atomic | [Concurrency patterns](../database/concurrency-patterns) |
+| **Check-then-act** | Đọc rồi ghi dựa trên giá trị đọc được: race condition kinh điển | |
+| **Savepoint** | Điểm rollback một phần bên trong transaction | |
+| **SKIP LOCKED** | Bỏ qua row đang bị khoá, dùng làm hàng đợi | |
+| **Advisory lock** | Lock logic theo khoá số, không gắn row | |
+| **READ COMMITTED** | Isolation mặc định; mỗi statement một snapshot | [Consistency](../architecture/consistency) |
+| **transaction_timeout** | Giới hạn thời gian cả transaction (PG17) | |
+| **Closing barrier** | `ends_at + grace` với `grace > transaction_timeout`: sau mốc này không vote nào còn commit được | [Consistency](../architecture/consistency#closing-barrier) |
+| **Append-only** | Chỉ được INSERT; UPDATE/DELETE bị trigger chặn | |
+| **Ledger** | Sổ ghi các thay đổi (điểm, credit) theo thời gian | |
+| **Watermark** | Entry id lớn nhất đã được tính | [Finalization](../voting-service/finalization) |
+| **Transactional outbox** | Ghi event cùng transaction nghiệp vụ, relay publish sau | [Outbox](../voting-service/outbox) |
+| **Relay** | Worker chuyển outbox ⇒ Kafka | |
+| **At-least-once** | Mỗi message được xử lý ≥ 1 lần (có thể trùng) | [Platform](../voting-service/platform) |
+| **Poison message** | Message không bao giờ xử lý được ⇒ DLQ | [Kafka errors](../platform-common/kafka-errors) |
+| **DLQ (dead-letter queue)** | Topic `<topic>.dlq` chứa poison message | |
+| **Consumer group / rebalance** | Nhóm consumer chia partition; rebalance khi member vào/ra | |
+| **Partition key** | Key quyết định partition, đảm bảo thứ tự theo key | [Event catalog](../architecture/event-catalog) |
+| **Envelope** | Lớp bọc chung của mọi event (`event_id`, `event_type`, …) | |
+| **Event-carried state transfer** | Event mang toàn bộ state, consumer giữ bản mới nhất | [Campaign snapshot](../voting-service/campaign-snapshot) |
+| **Read model / snapshot** | Bản sao dữ liệu của context khác để đọc local | |
+| **Projection** | Dữ liệu dẫn xuất từ event/ledger, rebuild được | [Ranking](../voting-service/ranking) |
+| **Lag vs drift** | Lag: chưa áp dụng (bình thường). Drift: áp dụng sai (lỗi) | [Ranking](../voting-service/ranking) |
+| **Saga** | Workflow nhiều bước xuyên service, bù trừ thay vì distributed transaction | [Paid vote saga](../voting-service/paid-vote-saga) |
+| **Orchestrator / participant** | Bên điều phối saga (Voting Core) / bên tham gia (credit-service) | |
+| **Resolution** | Câu trả lời CAPTURE/RELEASE/PENDING cho reservation quá hạn | [Saga participant](../credit-service/saga-participant) |
+| **Optimistic locking** | Phát hiện xung đột bằng cột version khi ghi (`@Version`) | [Lifecycle](../campaign-service/lifecycle) |
+| **Fail open** | Khi dependency lỗi thì cho request đi qua (rate limiter) | [HTTP API](../voting-service/http-api) |
+| **UUIDv7** | UUID có tiền tố thời gian, sắp xếp được | |
+| **Hot row** | Row bị nhiều transaction tranh lock cùng lúc | [Quota](../voting-service/quota) |

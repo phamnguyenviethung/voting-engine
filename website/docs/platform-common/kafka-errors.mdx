@@ -1,0 +1,84 @@
+---
+title: Kafka error handling & DLQ
+sidebar_position: 3
+description: Chính sách lỗi consumer chung giữa Go và Java. Poison đi DLQ ngay, lỗi khác retry vô hạn.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** `KafkaErrorHandling.deadLetterOnPoison(template)` tạo `DefaultErrorHandler`: `PoisonEventException` ⇒ `<topic>.dlq` ngay; mọi lỗi khác ⇒ exponential backoff 200 ms…10 s, **không giới hạn**.
+- **Invariant chính:** không message hợp lệ nào bị bỏ qua vì dependency tạm thời lỗi; message hỏng không bao giờ chặn partition.
+- **Code:** `platform-common/src/main/java/io/votee/platform/kafka/KafkaErrorHandling.java`; bản Go: `voting-service/internal/platform/kafka/consumer.go`.
+:::
+
+## 1. Bài toán
+
+Mặc định của Spring Kafka retry vài lần rồi log và bỏ qua (mất dữ liệu), còn mặc định "retry mãi" thì một message hỏng sẽ chặn partition mãi. Cần phân loại.
+
+## 2. Thiết kế
+
+| | Poison | Transient |
+|---|---|---|
+| Ví dụ | JSON hỏng, version lạ, vi phạm nghiệp vụ không sửa được | DB down, timeout, deadlock |
+| Retry giúp không? | Không | Có |
+| Hành động | DLQ ngay, commit offset, đi tiếp | Backoff và retry tới khi thành công |
+| Hệ quả | Partition chạy tiếp | Partition lag + alert |
+
+```java title="platform-common/src/main/java/io/votee/platform/kafka/KafkaErrorHandling.java"
+public static DefaultErrorHandler deadLetterOnPoison(KafkaTemplate<?, ?> template) {
+    var recoverer = new DeadLetterPublishingRecoverer(template,
+            (record, ex) -> new TopicPartition(record.topic() + DLQ_SUFFIX, -1));
+    var backOff = new ExponentialBackOff(200, 2.0);
+    backOff.setMaxInterval(10_000);
+    backOff.setMaxElapsedTime(Long.MAX_VALUE);
+    var handler = new DefaultErrorHandler(recoverer, backOff);
+    handler.addNotRetryableExceptions(PoisonEventException.class);
+    return handler;
+}
+```
+
+Partition `-1` ⇒ để producer tự chọn partition theo key của record gốc.
+
+## 3. Invariants
+
+| Invariant | Go | Java |
+|---|---|---|
+| Poison ⇒ DLQ | `Decoder` trả error ⇒ `DeadLetter` | `PoisonEventException` ⇒ `DeadLetterPublishingRecoverer` |
+| Transient ⇒ retry vô hạn | `Retry` 100 ms…10 s | `ExponentialBackOff` 200 ms…10 s, `maxElapsedTime = ∞` |
+| Commit sau side effect | `CommitRecords` sau `handle` | Spring container commit sau listener thành công |
+
+## 4. Data model / DB
+
+Không áp dụng. Topic DLQ được tạo cùng topic chính (`KafkaConfig` của mỗi service, `voting-worker kafka-topics` cho Go).
+
+## 5. Code walkthrough
+
+Service đăng ký bean `DefaultErrorHandler` trong `messaging/KafkaConfig.java`; Spring Boot tự gắn nó vào listener container factory.
+
+## 6. Failure modes
+
+| Tình huống | Kết quả |
+|---|---|
+| DB down khi capture | Retry backoff; partition lag; khi DB hồi xử lý tiếp |
+| DLQ topic không ghi được | Recoverer lỗi ⇒ record được retry |
+| Message hỏng | DLQ, đi tiếp |
+
+## 7. Testing
+
+`voteEventsSettleReservationsAndPoisonGoesToDlq` (credit-service), `TestPipelineSurvivesDuplicatesPoisonAndReplay` (Go).
+
+## 8. Observability
+
+DLQ có record ⇒ điều tra ngay ([Runbook](../operations/runbook)). Consumer lag theo group bằng `kafka-consumer-groups.sh --describe --group <g>`.
+
+## 9. Câu hỏi ôn tập
+
+<details>
+<summary>Vì sao <code>maxElapsedTime</code> là vô hạn? Không sợ kẹt partition à?</summary>
+
+Kẹt có chủ đích: lỗi transient nghĩa là dependency down; bỏ qua message là mất dữ liệu (ví dụ không capture credit). Partition lag sẽ hiện ra trên metric/alert và tự hết khi dependency hồi. Message thật sự hỏng đã được tách ra bằng `PoisonEventException`.
+
+</details>
+
+## 10. Tham chiếu
+
+- [Platform (Go): BatchConsumer](../voting-service/platform) · [Runbook: messages in a .dlq topic](../operations/runbook)

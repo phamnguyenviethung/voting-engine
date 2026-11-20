@@ -1,0 +1,64 @@
+---
+title: Runbook & jobs
+sidebar_position: 1
+description: Process, thứ tự khởi động, job định kỳ và cách xử lý các sự cố thường gặp.
+---
+
+:::tip[TL;DR]
+- Mọi process chịu được dependency khởi động muộn; mọi job idempotent và chạy tay được từ CLI.
+- Sự cố Redis/Kafka/credit-service **không** làm sai dữ liệu vote. Hệ quả chỉ là lag hoặc paid vote tạm thời trả `503`.
+- Công cụ chính: `ranking-reconcile`, `ranking-rebuild`, `ranking-cache-warm`, endpoint invalidate.
+:::
+
+## Process & scale
+
+| Process | Lệnh | Scale |
+|---|---|---|
+| voting-api | `bin/voting-api` | ngang |
+| outbox-relay | `voting-worker outbox-relay` | nhiều (SKIP LOCKED) |
+| ranking-projector | `voting-worker ranking-projector` | ≤ số partition (6) |
+| campaign-sync | `voting-worker campaign-sync` | ≤ số partition |
+| finalizer | `voting-worker finalizer` | ≤ số partition |
+| attempt-sweeper | `voting-worker attempt-sweeper` | nhiều (SKIP LOCKED) |
+| idempotency-cleanup | `voting-worker idempotency-cleanup` | một là đủ |
+| campaign-service | `java -jar campaign-service.jar` | nhiều (scheduler SKIP LOCKED) |
+| credit-service | `java -jar credit-service.jar` | nhiều |
+
+Thứ tự khởi động: `make infra-up` → `make migrate` → `make kafka-topics` → Spring services (Flyway) → voting-api + workers.
+
+## Job định kỳ & reconciliation
+
+| Job | Tần suất | Phát hiện / làm gì |
+|---|---|---|
+| `idempotency-cleanup` | 10 phút, batch 1000 | Xoá record quá 7 ngày |
+| `attempt-sweeper` | 30 s, batch 100 | Attempt pending > 2 phút ⇒ `ABANDONED` + release |
+| Reservation expiry (credit) | 5 s, batch 50 | Hỏi resolution cho reservation quá TTL |
+| `ranking-reconcile -campaign ID \| -all` | tay / cron | Lag vs drift; exit 1 khi drift |
+| Outbox lag | liên tục | `votee_outbox_lag_seconds` |
+| Credit invariants | trong test | Số dư = Σ ledger (chưa có job định kỳ) |
+
+## Sự cố thường gặp
+
+| Triệu chứng | Chẩn đoán | Xử lý |
+|---|---|---|
+| **Live ranking cũ** | `voting-worker ranking-reconcile -campaign <id>`: *unapplied* = lag, *drift* = projection sai | Lag: kiểm tra relay (`votee_outbox_lag_seconds`) và consumer lag projector. Drift: `voting-worker ranking-rebuild -campaign <id>` (an toàn khi projector đang chạy) |
+| **Redis mất dữ liệu / down** | `source: postgres` trong response ranking; `votee_rate_limiter_errors_total` tăng | Không cần làm gì cho correctness. Warm toàn bộ: `voting-worker ranking-cache-warm -all` |
+| **Có message trong `.dlq`** | Header `dlq_error`, `dlq_original_*` (Go) hoặc `kafka_dlt-*` (Spring) | Sửa producer/thêm hỗ trợ version, re-publish về topic gốc (consumer idempotent); với projection có thể rebuild thay vì re-publish |
+| **Outbox lag tăng** | Relay down hoặc Kafka không khả dụng | Khởi động lại relay; có thể chạy nhiều relay. Không mất gì |
+| **Paid vote trả 503** | credit-service không truy cập được | Attempt giữ pending; client retry cùng key sẽ resume. Sau 2 phút sweeper abandon + release |
+| **Reservation kẹt RESERVED** | credit-service không gọi được internal listener của voting-api | Kiểm tra `votee.credit.voting-internal-url`; job hỏi lại mỗi 30 s, không bao giờ tự release |
+| **Campaign kẹt FINALIZING** | Snapshot của Voting Core cũ hơn request, hoặc chưa qua barrier | Kiểm tra consumer lag của campaign-sync và log finalizer |
+| **Cần huỷ vote gian lận** | — | `POST 127.0.0.1:8090/internal/v1/votes/{vote_id}/invalidate {"reason": "..."}`. Idempotent; campaign đã finalize tự có tally version mới |
+
+```bash
+# Consumer lag theo group
+kafka-consumer-groups.sh --bootstrap-server localhost:19092 --describe --group votee-ranking-projector
+```
+
+## Diễn tập phục hồi (đã kiểm chứng)
+
+Trong load test 30 s: `kill -9` projector (5 s), khởi động lại (10 s), `kill -9` relay (12 s), khởi động lại (16 s), dừng Redis (18 s), bật lại (24 s). Kết quả: 100 % vote accepted, projection và Redis hội tụ đúng ledger. Chi tiết: [Performance & chaos](./performance).
+
+## Tham chiếu
+
+- [Operations (EN)](/reference/operations)

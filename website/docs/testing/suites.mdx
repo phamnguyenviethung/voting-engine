@@ -1,0 +1,117 @@
+---
+title: "Suites: test nào chứng minh gì"
+sidebar_label: Test suites
+sidebar_position: 3
+description: Bảng tra cứu toàn bộ test theo package, kèm invariant mà mỗi test chứng minh.
+---
+
+:::tip[TL;DR]
+Bảng tra cứu: khi sửa một module, chạy các test trong nhóm tương ứng và đọc cột "Chứng minh" để biết bạn có thể đang phá invariant nào.
+:::
+
+## Go: `internal/voting` (unit)
+
+| Test | Chứng minh |
+|---|---|
+| `TestAcceptsVotesAtWindowBoundaries` | `[starts_at, ends_at)`: biên dưới inclusive, biên trên exclusive |
+| `TestAcceptsVotesAtByStatus` | Chỉ `SCHEDULED`/`ACTIVE` nhận vote |
+| `TestDecideRejections` | Thứ tự và mã rejection |
+| `TestDecideAcceptedProducesSortedClaims` | Claims sort theo `ScopeKey` |
+| `TestQuotaPeriodStartUsesCampaignTimezone` | Kỳ "ngày" theo timezone campaign |
+| `TestFingerprint` | Fingerprint ổn định, nhạy với payload |
+| `TestCommandValidate`, `TestSnapshotValidate` | Validation cấu trúc |
+| `TestDecidePaidVotes` | Giá, điểm, cap paid |
+
+## Go: `internal/voting/pgstore` (integration)
+
+| Test | Chứng minh |
+|---|---|
+| `TestAcceptedVoteWritesAllRecordsAtomically` | Vote + ledger + outbox + idempotency cùng commit |
+| `TestRetryWithSameKeyReplaysOriginalVote` | Replay |
+| `TestSameKeyWithDifferentPayloadIsRejected` | Fingerprint mismatch ⇒ 422 |
+| `TestConcurrentRetriesWithSameKeyAcceptExactlyOnce` | 100 request cùng key ⇒ 1 vote |
+| `TestConcurrentVotesNeverExceedQuota` | 5 × 40 song song, quota 10 ⇒ đúng 10/actor |
+| `TestFailedCandidateClaimRollsBackCampaignClaim` | SAVEPOINT |
+| `TestZeroQuotaNeverCreatesCounterRow` | Pre-check nhánh INSERT |
+| `TestRejectionIsFinalForItsKey` | Rejection final |
+| `TestVotesOutsideWindowAreRejected` | Window |
+| `TestUnknownCampaignIsNotRecorded` | 404 không lưu |
+| `TestUnknownAndWithdrawnCandidates` | Candidate not found / not eligible |
+| `TestStaleSnapshotIsIgnored` | Version guard |
+| `TestActorHistoryPagination` | Keyset pagination |
+| `TestPoolEnforcesTransactionTimeout` | `transaction_timeout` |
+| `TestAcceptedAtIsUTC` | UTC |
+| `TestVoteAndLedgerAreAppendOnly` | Trigger append-only |
+| `TestDeleteExpiredIdempotencyRecords` | Cleanup theo batch |
+| `TestPaidVoteAcceptedAndCaptureEventEmitted` | Saga happy path |
+| `TestInsufficientCreditIsFinal` | `INSUFFICIENT_CREDIT` final |
+| `TestUnknownReservationOutcomeIsResumedWithSameKey` | Resume sau timeout |
+| `TestRejectionAfterReservationRequestsRelease` | Release qua outbox |
+| `TestConcurrentPaidRetriesProduceOneVoteAndOneReservation` | Retry song song paid |
+| `TestSweeperAbandonsStuckAttemptsForever` | `ABANDONED` terminal |
+| `TestResolveAttempt` | CAPTURE / RELEASE / PENDING |
+| `TestPaidAntiWhaleCap` | Cap paid riêng |
+| `TestPaidVotesUnavailableWithoutCreditService` | Không cấu hình credit |
+| `TestFinalTallyFollowsTheLedgerAndIsIdempotent` | Tally = ledger, idempotent |
+| `TestFinalizationWaitsForSnapshotAndBarrier` | Điều kiện finalize |
+| `TestInvalidationIsIdempotentAndCorrectsFinalTally` | Correction ⇒ version mới |
+
+## Go: ranking, outbox, consumers
+
+| Test | Chứng minh |
+|---|---|
+| `TestApplyIsIdempotent` | Dedup theo entry id |
+| `TestConcurrentOverlappingApplies` | Không deadlock, đúng tổng |
+| `TestRebuildMatchesProjectionAndIgnoresLaterReplays` | Rebuild = projection |
+| `TestRebuildConcurrentWithApplies` | Advisory lock |
+| `TestReconcileDetectsLagAndDrift` | Lag vs drift |
+| `TestLiveRankingSharesRankOnTies` | Đồng hạng |
+| `TestDecode` (ranking, campaignsync, finalizer) | Decode / poison |
+| `TestCacheNeverMovesBackwards` | Lua version guard |
+| `TestReaderUsesCacheAndFallsBackToPostgres` | Fallback |
+| `TestInvalidationEntriesLowerTheTally` | Entry âm |
+| `TestRelayPublishesEnvelopesOnce` | Relay |
+| `TestPublishFailureLeavesRowsForRetry` | Không mark khi lỗi |
+| `TestConcurrentRelaysDoNotPublishTheSameRow` | `SKIP LOCKED` |
+| `TestUnknownEventTypeFailsLoudly` | Không bỏ qua âm thầm |
+| `TestFixedWindow` | Rate limiter |
+| `TestReserve` | Credit client mapping |
+
+## Go: HTTP & end-to-end
+
+| Test | Chứng minh |
+|---|---|
+| `TestHealth`, `TestCastVote*`, `TestListMyVotes*`, `TestRankingKinds`, `TestRateLimitedVotes`, `TestResolveAttemptEndpoint` | Router (fake services) |
+| `TestInternalRoutesAreNotOnThePublicListener` | Tách listener |
+| `TestVoteFlowOverHTTP` | HTTP thật + Postgres thật |
+| `TestPipelineSurvivesDuplicatesPoisonAndReplay` | Relay crash, poison, replay, rebuild |
+| `TestFullFlow` (smoke) | Toàn hệ thống |
+
+## Java: campaign-service
+
+| Test | Chứng minh |
+|---|---|
+| `CampaignTest.fullLifecycleIsTimeDriven` | Lifecycle theo thời gian |
+| `CampaignTest.scheduledCampaignWhoseWindowPassedEndsWithoutActivating` | SCHEDULED ⇒ ENDED |
+| `CampaignTest.finalTallyIsIdempotentAndCorrectionsKeepFinalized` | Tally idempotent |
+| `CampaignTest.invalidTransitionsAreRejected` | Guard |
+| `CampaignTest.windowCanOnlyBeExtendedOnceVotingStarted` | Reschedule |
+| `CampaignTest.earlyEndCutsTheWindowAtNow` | END sớm |
+| `CampaignTest.candidatesAreFixedOnceVotingStarts` | Candidate |
+| `CampaignTest.rulesAreValidatedLikeVotingCore` | Rules mirror Go |
+| `CampaignServiceIntegrationTest.lifecycleOverHttpWithAuditAndOutbox` | HTTP + audit + outbox |
+| `CampaignServiceIntegrationTest.validationErrorsUseTheSharedFormat` | Error format |
+| `CampaignServiceIntegrationTest.relayPublishesSnapshotsMatchingTheVotingCoreContract` | Contract với Go |
+| `CampaignServiceIntegrationTest.finalizationWaitsForTheClosingBarrierThenRecordsTheTally` | Barrier + tally |
+| `CampaignServiceIntegrationTest.concurrentCommandsChangeStateOnce` | Optimistic lock |
+
+## Java: credit-service
+
+| Test | Chứng minh |
+|---|---|
+| `grantsAreIdempotentByPaymentReference` | Grant idempotent |
+| `concurrentReservationsNeverOverdraw` | Không âm số dư |
+| `reservationsAreIdempotentByKey` | Reserve idempotent |
+| `captureAndReleaseAreIdempotentAndExclusive` | Settle idempotent, loại trừ nhau |
+| `voteEventsSettleReservationsAndPoisonGoesToDlq` | Kafka listener + DLQ |
+| `expiredReservationsAreOnlySettledOnADefinitiveAnswer` | Expiry an toàn |

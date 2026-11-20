@@ -1,0 +1,119 @@
+---
+title: Finalization handshake
+sidebar_position: 3
+description: campaign-service yêu cầu finalize sau closing barrier và ghi nhận FinalTallyComputed, kể cả correction.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** `ENDED → FINALIZING` (sau `ends_at + grace`) phát `FinalizationRequested`; `TallyListener` nhận `FinalTallyComputed` và gọi `Campaign.recordFinalTally` ⇒ `FINALIZED`, hoặc ghi nhận correction nếu đã `FINALIZED`.
+- **Invariant chính:** ghi nhận tally idempotent: version ≤ version đã có bị bỏ qua; campaign chưa ở `FINALIZING`/`FINALIZED` thì event là poison.
+- **Code:** `campaign-service/src/main/java/io/votee/campaign/messaging/TallyListener.java`, `Campaign.recordFinalTally`, `CampaignService.recordFinalTally`.
+:::
+
+## 1. Bài toán
+
+- campaign-service không tự tính tally (dữ liệu vote nằm ở Voting Core), nhưng cần biết khi nào campaign "xong" và giữ checksum để đối chiếu.
+- Event có thể trùng; correction có thể đến sau khi đã `FINALIZED`.
+
+## 2. Thiết kế
+
+```mermaid
+sequenceDiagram
+  participant Sch as Scheduler
+  participant O as outbox
+  participant VC as Voting Core finalizer
+  participant L as TallyListener
+  Sch->>O: FINALIZING + FinalizationRequested{snapshot_version}
+  O-->>VC: (Kafka) request
+  VC-->>L: FinalTallyComputed{tally_version, checksum}
+  L->>L: recordFinalTally(version, checksum, now)
+  alt FINALIZING
+    L->>O: FINALIZED + snapshot + audit
+  else FINALIZED, version mới hơn
+    L->>O: audit "final tally corrected to vN" + snapshot
+  else version cũ/trùng
+    L->>L: no-op
+  end
+```
+
+| Quyết định | Vì sao |
+|---|---|
+| campaign-service chỉ **yêu cầu**, Voting Core quyết định khi nào an toàn | Chỉ Voting Core biết snapshot của nó đã bắt kịp chưa |
+| Lưu `final_tally_version` + `checksum` trên campaign | Đối chiếu với `GET ranking?kind=final`; smoke test so checksum hai bên |
+| Correction trên campaign đã FINALIZED vẫn là FINALIZED | Kết quả được cập nhật có audit, không quay lại trạng thái cũ |
+| `LifecycleException` ⇒ `PoisonEventException` | Event cho campaign ở trạng thái sai sẽ không bao giờ thành công khi retry ⇒ DLQ |
+
+## 3. Invariants
+
+| Invariant | Ai đảm bảo |
+|---|---|
+| Version tally chỉ tăng | `tallyVersion <= finalTallyVersion` ⇒ `Optional.empty()` |
+| Chỉ `FINALIZING`/`FINALIZED` nhận tally | Guard trong `recordFinalTally` |
+| Mỗi ghi nhận ⇒ audit + snapshot mới | `CampaignService.recordFinalTally` |
+
+## 4. Data model / DB
+
+Cột `final_tally_version`, `final_tally_checksum` trên bảng `campaign`; audit trong `campaign_transition` (actor `voting-core`).
+
+## 5. Code walkthrough
+
+```java title="campaign-service/src/main/java/io/votee/campaign/domain/Campaign.java"
+public Optional<Transition> recordFinalTally(int tallyVersion, String checksum, Instant now) {
+    if (status != CampaignStatus.FINALIZING && status != CampaignStatus.FINALIZED) {
+        throw new LifecycleException("final tally received for campaign in status " + status);
+    }
+    if (finalTallyVersion != null && tallyVersion <= finalTallyVersion) {
+        return Optional.empty();
+    }
+    finalTallyVersion = tallyVersion;
+    finalTallyChecksum = checksum;
+    if (status == CampaignStatus.FINALIZING) {
+        return Optional.of(move(CampaignStatus.FINALIZED, "final tally v" + tallyVersion + " " + checksum, now));
+    }
+    touch(now);
+    return Optional.of(new Transition(status, status, "final tally corrected to v" + tallyVersion + " " + checksum));
+}
+```
+
+`TallyListener` dùng `EventReader` của platform-common: envelope sai hoặc `schema_version` ≠ 1 ⇒ `PoisonEventException` ⇒ DLQ ngay; lỗi khác (DB) ⇒ retry backoff vô hạn.
+
+## 6. Failure modes
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| `FinalTallyComputed` trùng | No-op | — |
+| Tally cho campaign đang ACTIVE (bug) | Poison ⇒ `votee.voting.tally-events.v1.dlq` | Điều tra producer |
+| Campaign kẹt `FINALIZING` | Voting Core chưa trả tally (snapshot chưa bắt kịp, finalizer down) | [Runbook](../operations/runbook) |
+
+## 7. Testing
+
+| Test | Chứng minh |
+|---|---|
+| `CampaignTest.finalTallyIsIdempotentAndCorrectionsKeepFinalized` | Idempotent; correction giữ FINALIZED |
+| `CampaignServiceIntegrationTest.finalizationWaitsForTheClosingBarrierThenRecordsTheTally` | Barrier + ghi nhận tally qua Kafka thật |
+| Smoke `TestFullFlow` (`voting-service/internal/smoke/smoke_test.go`) | Checksum khớp giữa hai service; correction ⇒ v2 được campaign-service ghi nhận |
+
+## 8. Observability
+
+Log `final tally recorded campaign=… version=… checksum=…`; DLQ `votee.voting.tally-events.v1.dlq`.
+
+## 9. Câu hỏi ôn tập
+
+<details>
+<summary>Vì sao event tally cho campaign sai trạng thái là poison chứ không retry?</summary>
+
+Trạng thái campaign sẽ không tự chuyển thành FINALIZING chỉ vì retry; retry vô hạn sẽ chặn cả partition. Đưa vào DLQ để người vận hành điều tra.
+
+</details>
+
+<details>
+<summary>Correction đến trước <code>FINALIZED</code> (khi đang FINALIZING) thì sao?</summary>
+
+Voting Core chỉ tạo version mới cho correction khi campaign đã có final tally. Nếu tally v1 chưa được campaign-service ghi nhận mà v2 đến trước, `recordFinalTally(2)` chuyển thẳng sang FINALIZED với v2; v1 đến sau bị bỏ qua vì version nhỏ hơn.
+
+</details>
+
+## 10. Tham chiếu
+
+- [ADR-0009](/reference/adr/0009-finalization-and-corrections)
+- [Voting Service: finalization](../voting-service/finalization)

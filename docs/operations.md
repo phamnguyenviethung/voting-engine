@@ -4,18 +4,18 @@
 
 | Process | Command | Port | Scales |
 |---|---|---|---|
-| vote-api | `bin/vote-api` | `:8080` public, `127.0.0.1:8090` internal + `/metrics` | horizontally |
-| outbox relay | `vote-worker outbox-relay` | `VOTEE_METRICS_ADDR` | several (SKIP LOCKED) |
-| ranking projector | `vote-worker ranking-projector` | idem | ≤ partitions (6) |
-| campaign sync | `vote-worker campaign-sync` | idem | ≤ partitions |
-| finalizer | `vote-worker finalizer` | idem | ≤ partitions |
-| attempt sweeper | `vote-worker attempt-sweeper` | idem | several (SKIP LOCKED) |
-| idempotency cleanup | `vote-worker idempotency-cleanup` | idem | one is enough |
+| voting-api | `bin/voting-api` | `:8080` public, `127.0.0.1:8090` internal + `/metrics` | horizontally |
+| outbox relay | `voting-worker outbox-relay` | `VOTEE_METRICS_ADDR` | several (SKIP LOCKED) |
+| ranking projector | `voting-worker ranking-projector` | idem | ≤ partitions (6) |
+| campaign sync | `voting-worker campaign-sync` | idem | ≤ partitions |
+| finalizer | `voting-worker finalizer` | idem | ≤ partitions |
+| attempt sweeper | `voting-worker attempt-sweeper` | idem | several (SKIP LOCKED) |
+| idempotency cleanup | `voting-worker idempotency-cleanup` | idem | one is enough |
 | campaign-service | `java -jar campaign-service.jar` | `:8081` (`/actuator/prometheus`) | several (scheduler uses SKIP LOCKED) |
 | credit-service | `java -jar credit-service.jar` | `:8082` | several |
 
 Start order: `make infra-up`, `make migrate`, `make kafka-topics`, the Spring services (Flyway
-migrates their schemas), then vote-api and workers. Every process tolerates its dependencies
+migrates their schemas), then voting-api and workers. Every process tolerates its dependencies
 starting later. The Spring jars need Java 25.
 
 Key configuration (Go, environment): `VOTEE_DATABASE_URL`, `VOTEE_KAFKA_BROKERS`,
@@ -33,20 +33,20 @@ Key configuration (Go, environment): `VOTEE_DATABASE_URL`, `VOTEE_KAFKA_BROKERS`
 | `votee_consumer_records_total{consumer,result}` | handled / skipped / poison | any `poison` |
 | `votee_consumer_retries_total{consumer}` | transient failures | sustained increase |
 | `votee_ranking_entries_total{result}` | applied / duplicate | — |
-| `votee_paid_attempts_abandoned_total` | sweeper abandonments | > 0 means credit-service or vote-api trouble |
+| `votee_paid_attempts_abandoned_total` | sweeper abandonments | > 0 means credit-service or voting-api trouble |
 | `votee_rate_limited_total`, `votee_rate_limiter_errors_total` | rate limiting | limiter errors > 0 (Redis down, failing open) |
 
 Kafka consumer lag per group is visible with `kafka-consumer-groups.sh --describe --group <g>`.
 
 ## Runbooks
 
-**Live ranking is stale.** `vote-worker ranking-reconcile -campaign <id>`. *Unapplied entries*
+**Live ranking is stale.** `voting-worker ranking-reconcile -campaign <id>`. *Unapplied entries*
 means lag: check `votee_outbox_lag_seconds` (relay) and consumer lag (projector). *Drift* means
-the projection is wrong: `vote-worker ranking-rebuild -campaign <id>` (safe while projectors
+the projection is wrong: `voting-worker ranking-rebuild -campaign <id>` (safe while projectors
 run; replays afterwards change nothing).
 
 **Redis lost data or was down.** Nothing to do for correctness: reads fall back to PostgreSQL and
-re-warm the cache. To warm everything at once: `vote-worker ranking-cache-warm -all`. While
+re-warm the cache. To warm everything at once: `voting-worker ranking-cache-warm -all`. While
 Redis is down the rate limiter fails open.
 
 **Messages in a `.dlq` topic.** These are poison records (malformed or unsupported schema
@@ -61,7 +61,7 @@ restart the relay. Several relays may run at once.
 with the same key resume them. After 2 min the sweeper abandons them and requests release.
 
 **Reservations stay RESERVED.** The expiry job asks Voting Core every 30 s and never releases
-without a definitive answer. Check that credit-service reaches vote-api's internal listener
+without a definitive answer. Check that credit-service reaches voting-api's internal listener
 (`votee.credit.voting-internal-url`).
 
 **Campaign stuck in FINALIZING.** The finalizer retries while Voting Core's snapshot is older than

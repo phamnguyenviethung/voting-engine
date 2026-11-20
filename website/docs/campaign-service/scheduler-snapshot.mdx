@@ -1,0 +1,128 @@
+---
+title: Scheduler & snapshot publishing
+sidebar_position: 2
+description: Scheduler chuyển trạng thái theo DB clock với SKIP LOCKED, và publish snapshot đầy đủ qua outbox.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** mỗi giây scheduler chọn campaign "đến hạn" bằng `FOR UPDATE SKIP LOCKED`, gọi `Campaign.advance(now, grace)`, rồi trong cùng transaction ghi audit + outbox `CampaignSnapshotPublished` (và `FinalizationRequested` khi vào `FINALIZING`).
+- **Invariant chính:** mọi thay đổi đã commit đều có đúng một snapshot event mô tả **chính xác** trạng thái đã commit; nhiều instance không xử lý trùng một campaign.
+- **Code:** `advanceDueCampaigns`, `publish` trong `campaign-service/src/main/java/io/votee/campaign/app/CampaignService.java`; `CampaignScheduler.java`, `DbClock.java`, `SnapshotPayloads.java`.
+:::
+
+## 1. Bài toán
+
+- Chuyển `SCHEDULED → ACTIVE → ENDED → FINALIZING` đúng giờ, kể cả khi chạy nhiều instance.
+- Clock của các instance có thể lệch nhau và lệch Voting Core.
+- Voting Core phải thấy mọi thay đổi theo đúng trạng thái đã commit, kể cả khi event đến trùng/sai thứ tự.
+
+## 2. Thiết kế
+
+```mermaid
+sequenceDiagram
+  participant S1 as Instance 1 scheduler
+  participant S2 as Instance 2 scheduler
+  participant PG as campaign schema
+  S1->>PG: SELECT campaign_id … due … LIMIT 50 FOR UPDATE SKIP LOCKED
+  S2->>PG: (cùng query) → bỏ qua row S1 đang khoá
+  S1->>S1: c.advance(now, grace) → transitions
+  S1->>PG: save + campaign_transition + outbox snapshot (+ FinalizationRequested)
+  S1->>PG: COMMIT
+```
+
+```sql title="CampaignService.advanceDueCampaigns"
+SELECT campaign_id FROM campaign
+ WHERE (status = 'SCHEDULED' AND starts_at <= now())
+    OR (status IN ('SCHEDULED', 'ACTIVE', 'PAUSED') AND ends_at <= now())
+    OR (status = 'ENDED' AND ends_at + make_interval(secs => :grace) <= now())
+ ORDER BY campaign_id
+ LIMIT 50
+   FOR UPDATE SKIP LOCKED
+```
+
+| Quyết định | Vì sao |
+|---|---|
+| `DbClock`: `SELECT now()` | Cùng clock với Voting Core ⇒ đồng ý về biên window |
+| `SKIP LOCKED` | Nhiều instance chia việc, không chờ nhau, không xử lý trùng |
+| `advance()` có thể sinh **nhiều** transition một lần | Service down qua cả window ⇒ bắt kịp trong một tick |
+| **Event-carried state transfer**: snapshot chứa toàn bộ campaign + candidates | Consumer chỉ giữ version lớn nhất (xem [Voting Service: snapshot](../voting-service/campaign-snapshot)) |
+| Outbox trong cùng transaction | Event phản ánh đúng trạng thái đã commit; rollback ⇒ không có event |
+| `FinalizationRequested` mang `snapshot_version` | Finalizer biết phải chờ Voting Core bắt kịp tới version nào |
+| Partition key `campaign_id` | Snapshot của cùng campaign theo thứ tự trong một partition |
+| Index partial `campaign_due_idx` | Query scheduler chỉ quét campaign còn sống |
+
+## 3. Invariants
+
+| Invariant | Ai đảm bảo |
+|---|---|
+| Một campaign không được hai instance xử lý cùng lúc | `FOR UPDATE SKIP LOCKED` |
+| `FINALIZING` chỉ sau `ends_at + grace` | Điều kiện trong `advance` và query |
+| Mỗi commit thay đổi ⇒ một snapshot event | `publish()` trong cùng `@Transactional` |
+| `FinalizationRequested` chỉ phát khi chuyển vào `FINALIZING` | `transitions.stream().anyMatch(t -> t.to() == FINALIZING)` |
+
+## 4. Data model / DB
+
+`campaign.outbox_event` cùng cấu trúc với Voting Core (xem [Outbox](../platform-common/outbox)); index `campaign_due_idx ON campaign (status, starts_at, ends_at) WHERE status IN ('SCHEDULED','ACTIVE','PAUSED','ENDED')`.
+
+## 5. Code walkthrough
+
+```java title="campaign-service/src/main/java/io/votee/campaign/app/CampaignService.java"
+private void publish(Campaign c, List<Transition> transitions, Instant now) {
+    outbox.append(SnapshotPayloads.SNAPSHOT_PUBLISHED, "campaign", c.id().toString(), c.id().toString(),
+            SnapshotPayloads.snapshot(c), now);
+    if (transitions.stream().anyMatch(t -> t.to() == CampaignStatus.FINALIZING)) {
+        outbox.append(SnapshotPayloads.FINALIZATION_REQUESTED, "campaign", c.id().toString(), c.id().toString(),
+                new SnapshotPayloads.FinalizationRequested(c.id(), c.endsAt(), c.snapshotVersion()), now);
+    }
+}
+```
+
+| File | Vai trò |
+|---|---|
+| `app/CampaignScheduler.java` | `@Scheduled(fixedDelay 1s)`, nuốt exception để tick sau chạy lại |
+| `app/DbClock.java` | Transaction timestamp của Postgres |
+| `app/SnapshotPayloads.java` | Record payload (snake_case qua Jackson) |
+| `domain/Campaign.java`: `advance` | Logic thời gian thuần, unit-testable |
+
+## 6. Failure modes
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| Instance chết giữa tick | Transaction rollback, lock nhả | Instance khác/tick sau xử lý |
+| Scheduler trễ vài giây | Campaign vẫn `SCHEDULED` sau `starts_at` | Voting Core vẫn nhận vote (status `SCHEDULED` được chấp nhận trong window) |
+| Kafka down | Outbox tích luỹ | Relay publish khi Kafka hồi |
+| Lỗi trong một tick | Log error | Tick sau thử lại |
+
+## 7. Testing
+
+| Test | Chứng minh |
+|---|---|
+| `CampaignTest.fullLifecycleIsTimeDriven` | `advance` đúng mốc thời gian |
+| `CampaignServiceIntegrationTest.relayPublishesSnapshotsMatchingTheVotingCoreContract` | Snapshot trên Kafka khớp contract Go (snake_case, field bắt buộc) |
+| `CampaignServiceIntegrationTest.finalizationWaitsForTheClosingBarrierThenRecordsTheTally` | `FINALIZING` chỉ sau grace; `FinalizationRequested` có `snapshot_version` |
+
+## 8. Observability
+
+- Log `scheduler pass failed` (error).
+- Lag outbox: đếm `campaign.outbox_event WHERE published_at IS NULL`.
+
+## 9. Câu hỏi ôn tập
+
+<details>
+<summary>Vì sao scheduler đọc <code>now()</code> từ DB thay vì <code>Instant.now()</code>?</summary>
+
+Clock của JVM có thể lệch so với Voting Core. Voting Core dùng `now()` của Postgres để quyết định vote; nếu campaign-service dùng clock khác, hai bên có thể bất đồng về việc window đã đóng hay chưa.
+
+</details>
+
+<details>
+<summary>Vì sao publish toàn bộ campaign thay vì chỉ trường thay đổi?</summary>
+
+Full state + version làm consumer idempotent và chịu out-of-order: chỉ cần so version. Delta đòi hỏi thứ tự và không được thiếu.
+
+</details>
+
+## 10. Tham chiếu
+
+- [ADR-0005](/reference/adr/0005-campaign-snapshot-and-time-semantics) · [ADR-0007](/reference/adr/0007-transactional-outbox)
+- [Event catalog](../architecture/event-catalog)

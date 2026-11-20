@@ -1,0 +1,158 @@
+---
+title: Finalization & corrections
+sidebar_label: Finalization & corrections
+sidebar_position: 8
+description: Final tally tính từ ledger sau closing barrier, version append-only, correction bằng ledger entry âm.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** khi nhận `FinalizationRequested{snapshot_version}`, finalizer chỉ tính tally nếu snapshot **của chính Voting Core** ≥ version đó, campaign đã đóng và `now ≥ ends_at + grace`. Tally tính từ **ledger** trong một statement, lưu thành version append-only có checksum.
+- **Invariant chính:** final tally không bỏ sót vote nào được accept; không version nào bị sửa; correction tạo version mới có lý do.
+- **Code:** `voting-service/internal/voting/pgstore/final.go`, `voting-service/internal/finalizer/finalizer.go`.
+:::
+
+## 1. Bài toán
+
+- Không được finalize khi còn vote transaction có thể commit (bắt đầu trước `ends_at`, commit sau).
+- END thủ công là eventual: campaign-service đã `ENDED` nhưng Voting Core có thể vẫn đang nhận vote vì snapshot chưa tới.
+- Phải chứng minh được final tally khớp dữ liệu (checksum, watermark).
+- Vote gian lận phát hiện sau khi finalize: phải sửa được mà vẫn giữ lịch sử.
+
+## 2. Thiết kế
+
+Ba điều kiện, kiểm tra trong cùng transaction có advisory lock theo campaign:
+
+| Điều kiện | Không thoả ⇒ | Loại lỗi |
+|---|---|---|
+| Snapshot local tồn tại và `snapshot_version ≥ req.snapshot_version` | `ErrNotCaughtUp` | transient ⇒ retry |
+| Status ∈ `ENDED`/`FINALIZING`/`FINALIZED` | `ErrCampaignNotClosed` | log + bỏ qua |
+| `now() ≥ ends_at + grace` | `ErrBarrierNotPassed` | transient ⇒ retry |
+
+```sql title="voting-service/internal/voting/pgstore/final.go (computeTallyVersion)"
+WITH totals AS (
+    SELECT l.candidate_id,
+           sum(l.points_delta)::bigint AS points,
+           sum(CASE l.entry_type WHEN 'VOTE_ACCEPTED' THEN v.vote_count ELSE -v.vote_count END)::bigint AS votes
+      FROM voting.vote_ledger_entry l JOIN voting.vote v ON v.vote_id = l.vote_id
+     WHERE l.campaign_id = $1 AND l.entry_id <= $3
+     GROUP BY l.candidate_id
+), ranked AS (
+    SELECT candidate_id, points, votes, rank() OVER (ORDER BY points DESC) AS rnk FROM totals
+), digest AS (
+    SELECT md5(coalesce(string_agg(candidate_id::text || ':' || points || ':' || votes, ',' ORDER BY candidate_id), '')) AS checksum
+      FROM ranked
+), run AS (
+    INSERT INTO voting.final_tally_run (...) SELECT $1, $2, $3, $4, checksum, $5, now() FROM digest
+    RETURNING checksum, computed_at
+), rows AS (
+    INSERT INTO voting.final_tally (...) SELECT $1, $2, candidate_id, rnk, points, votes FROM ranked
+    RETURNING 1
+)
+SELECT checksum, computed_at FROM run, (SELECT count(*) FROM rows) r
+```
+
+| Quyết định | Vì sao |
+|---|---|
+| Chờ snapshot **của Voting Core** chứ không tin campaign-service | Chỉ khi Voting Core đã thấy trạng thái đóng thì nó mới ngừng nhận vote |
+| `grace` (10 s) > `transaction_timeout` (5 s) | Mọi vote txn bắt đầu trước `ends_at` đã commit hoặc bị huỷ |
+| Tính từ **ledger**, không từ projection | Ledger là authoritative; projection có thể lag/drift |
+| `ledger_watermark` = `max(entry_id)` | Xác định chính xác tập entry đã tính; dùng để idempotent |
+| Một statement (CTE) | Run, rows, checksum mô tả cùng một trạng thái ledger |
+| Version append-only + trigger | Không bao giờ ghi đè kết quả đã công bố |
+| Correction = ledger entry **âm** + tally version mới | Vote row bất biến; lịch sử đầy đủ |
+| Advisory lock dùng chung cho finalize và invalidate | Correction và tính tally không xen kẽ |
+
+## 3. Invariants
+
+| Invariant | Ai đảm bảo |
+|---|---|
+| Không finalize trước barrier hoặc khi snapshot local cũ | Ba điều kiện trên |
+| Request trùng không tạo version mới | So `latest.LedgerWatermark == watermark` |
+| `final_tally_run`, `final_tally` không bị sửa/xoá | Trigger `forbid_mutation` (migration 00005) |
+| Mỗi vote bị invalidate tối đa một lần | `UNIQUE (vote_id, entry_type)` + `ON CONFLICT DO NOTHING` |
+| Campaign đã có tally ⇒ correction tự tạo version mới | `InvalidateVote` gọi `computeTallyVersion` trong cùng txn |
+
+## 4. Data model / DB
+
+| Bảng | Khoá | Nội dung |
+|---|---|---|
+| `voting.final_tally_run` | `(campaign_id, tally_version)` | `ledger_watermark`, `entry_count`, `checksum`, `reason`, `computed_at` |
+| `voting.final_tally` | `(campaign_id, tally_version, candidate_id)` | `rank`, `points`, `vote_count`; FK tới run |
+
+Migration: `voting-service/migrations/00005_final_tally.sql`.
+
+## 5. Code walkthrough
+
+| Hàm | Vai trò |
+|---|---|
+| `finalizer.Decode` | Chỉ lấy `campaign.FinalizationRequested` v1 |
+| `finalizer.NewConsumer` | `ErrCampaignNotClosed` ⇒ log và bỏ qua; lỗi khác ⇒ retry (transient) |
+| `pgstore.ComputeFinalTally` | Advisory lock, kiểm 3 điều kiện, gọi `computeTallyVersion` |
+| `pgstore.computeTallyVersion` | Watermark, so version mới nhất, CTE, outbox `FinalTallyComputed` |
+| `pgstore.InvalidateVote` | Ledger entry âm, outbox `VoteInvalidated`, tally mới nếu đã finalize |
+| `pgstore.FinalTally` | Đọc version mới nhất cho `GET ranking?kind=final` |
+
+```go title="voting-service/internal/voting/pgstore/final.go"
+switch {
+case version < req.SnapshotVersion:
+	return voting.ErrNotCaughtUp
+case status != string(voting.CampaignEnded) && status != string(voting.CampaignFinalizing) && status != string(voting.CampaignFinalized):
+	return fmt.Errorf("%w: status %s", voting.ErrCampaignNotClosed, status)
+case !barrierPassed:
+	return voting.ErrBarrierNotPassed
+}
+out, created, err = computeTallyVersion(ctx, tx, req.CampaignID, "finalization")
+```
+
+## 6. Failure modes
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| `FinalizationRequested` đến trước snapshot ENDED | `ErrNotCaughtUp` ⇒ retry backoff | Smoke test: 1 retry ~100 ms |
+| Request trùng | Trả version hiện có, không publish lại | — |
+| Finalizer crash sau commit, trước commit offset | Redeliver ⇒ watermark trùng ⇒ no-op | — |
+| Invalidate vote 2 lần | Lần 2 `already_invalidated: true`, không tạo entry mới | — |
+| Invalidate trước khi finalize | Chỉ ghi entry âm + event; tally tính sau sẽ bao gồm | — |
+
+## 7. Testing
+
+| Test (`voting-service/internal/voting/pgstore/final_test.go`) | Chứng minh |
+|---|---|
+| `TestFinalTallyFollowsTheLedgerAndIsIdempotent` | Tally = Σ ledger; request lặp không tạo version |
+| `TestFinalizationWaitsForSnapshotAndBarrier` | `ErrNotCaughtUp`, `ErrBarrierNotPassed` |
+| `TestInvalidationIsIdempotentAndCorrectsFinalTally` | Correction ⇒ tally v2, v1 còn nguyên |
+| `TestDecode` (`finalizer_test.go`) | Decode request |
+| `TestRankingKinds` (`httpapi/router_test.go`) | `kind=final` / `404 NOT_FINALIZED` |
+
+## 8. Observability
+
+- Log `final tally` với `version`, `created`, `checksum`.
+- Consumer lag của `votee-voting-finalizer`; campaign kẹt `FINALIZING` ⇒ xem [Runbook](../operations/runbook).
+
+## 9. Câu hỏi ôn tập
+
+<details>
+<summary>Vì sao finalizer không tin luôn <code>FinalizationRequested</code> và tính ngay?</summary>
+
+Với END thủ công, campaign-service đã đóng nhưng Voting Core chưa nhận snapshot ENDED, nên vẫn có thể accept vote. Tính tally lúc đó sẽ bỏ sót các vote đó. Điều kiện `snapshot local ≥ request.snapshot_version` đảm bảo Voting Core đã ngừng nhận vote.
+
+</details>
+
+<details>
+<summary><code>grace</code> = 3 s thì sai thế nào?</summary>
+
+Vote txn bắt đầu lúc `ends_at - 1ms` có thể commit tới `ends_at + 5s`. Nếu finalize ở `ends_at + 3s`, vote đó chưa nằm trong ledger ⇒ bị bỏ sót. Config Go từ chối `grace ≤ 5s`.
+
+</details>
+
+<details>
+<summary>Vì sao correction không sửa trực tiếp tally cũ?</summary>
+
+Kết quả đã công bố là dữ kiện lịch sử; sửa nó làm mất khả năng giải thích. Version mới với `reason` cho biết điều gì thay đổi, khi nào, vì sao; checksum và watermark của mỗi version vẫn kiểm chứng được.
+
+</details>
+
+## 10. Tham chiếu
+
+- [ADR-0009: Finalization protocol and corrections](/reference/adr/0009-finalization-and-corrections)
+- [Finalization handshake (campaign-service)](../campaign-service/finalization-handshake) · [Flow: finalization](../architecture/flows#4-finalization)

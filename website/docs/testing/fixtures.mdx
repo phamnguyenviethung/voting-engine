@@ -1,0 +1,74 @@
+---
+title: Fixtures & commands
+sidebar_position: 2
+description: Helper tạo DB/topic/Redis tạm cho Go và Java, biến môi trường và lệnh chạy test.
+---
+
+:::tip[TL;DR]
+- Go: `testdb` (DB tạm đã migrate), `testkafka` (topic + `.dlq` tạm), `testredis` (prefix riêng), `testfixture` (campaign + vote mẫu).
+- Java: `DatabaseFixture`, `KafkaFixture` trong test-jar của `platform-common`.
+- Cần `make infra-up`; CI dùng service container với cùng port.
+:::
+
+## Go helpers
+
+| Package | API | Ghi chú |
+|---|---|---|
+| `internal/platform/testdb` | `Create(ctx) (*Database, error)`, `Drop()` | DB `votee_test_<random>`, migrate bằng `postgres.Migrate`; drop `WITH (FORCE)` |
+| `internal/platform/testkafka` | `Brokers()`, `Topic(t, partitions)`, `ReadAll`, `WaitCaughtUp` | Topic tên ngẫu nhiên + DLQ, xoá khi test xong |
+| `internal/platform/testredis` | `Client(t) (client, prefix)` | Prefix ngẫu nhiên để test không đụng nhau |
+| `internal/platform/testfixture` | `NewCampaign(t, pool, n)`, `Cast`, `CastMany` | Campaign ACTIVE (mở 1 giờ), quota rộng |
+
+Mỗi package integration có `main_test.go` với `TestMain` tạo DB một lần cho cả package:
+
+```go title="voting-service/internal/voting/pgstore/main_test.go"
+func TestMain(m *testing.M) {
+	flag.Parse()
+	if testing.Short() {
+		fmt.Println("skipping PostgreSQL integration tests in -short mode")
+		os.Exit(0)
+	}
+	os.Exit(run(m)) // run: testdb.Create → postgres.NewPool → m.Run() → Drop
+}
+```
+
+## Java fixtures
+
+| Class | Vai trò |
+|---|---|
+| `DatabaseFixture.create(prefix)` | Tạo DB tạm, drop khi JVM thoát; trả JDBC URL cho `@DynamicPropertySource` |
+| `KafkaFixture.brokers()`, `KafkaFixture.topic(base)` | Broker test và tên topic duy nhất; service dưới test tự tạo topic qua bean `NewTopics` |
+
+Tên kết thúc bằng `Fixture` (không phải `Test…`) để Surefire không nhận nhầm là test class. Integration test đặt tên `*IntegrationTest` để Surefire chạy mặc định.
+
+## Biến môi trường
+
+| Biến | Mặc định |
+|---|---|
+| `VOTEE_TEST_ADMIN_DATABASE_URL` (Go) | `postgres://postgres:postgres@localhost:15432/postgres?sslmode=disable` |
+| `VOTEE_TEST_ADMIN_JDBC_URL` / `_USER` / `_PASSWORD` (Java) | `jdbc:postgresql://localhost:15432/postgres`, `postgres`/`postgres` |
+| `VOTEE_TEST_KAFKA_BROKERS` | `localhost:19092` |
+| `VOTEE_TEST_REDIS_ADDR` | `localhost:16379` |
+
+## Lệnh
+
+```bash
+make infra-up
+make test                       # Go: go test -race -count=1 ./...
+make test-unit                  # Go: -short (bỏ qua integration)
+make java-test                  # Java: ./mvnw -B -q install
+cd voting-service && go test -race -count=1 -run TestConcurrent ./internal/voting/pgstore
+cd voting-service && go test -tags smoke -count=1 -v ./internal/smoke   # cần mọi service đang chạy
+```
+
+:::warning[JDK]
+`make java-test` cần `JAVA_HOME` trỏ tới JDK 25; nếu không Maven báo `release 25 not supported`.
+:::
+
+## CI
+
+`.github/workflows/ci.yml` có các job:
+
+- **voting-service:** service container Postgres 17, Kafka 4.1 (KRaft), Redis 7 trên cùng port với local; chạy `gofmt` check, `go vet`, `go test -race`.
+- **java:** cùng hạ tầng; chạy `./mvnw install`.
+- **docs:** `npm ci && npm run build` cho trang này (broken link ⇒ fail).

@@ -1,0 +1,64 @@
+---
+title: Cách đọc tài liệu & lộ trình học
+sidebar_position: 2
+description: Bố cục chuẩn của mỗi trang module và lộ trình học đề xuất.
+---
+
+:::tip[TL;DR]
+- Mọi trang **module** dùng **cùng 10 section** theo cùng thứ tự: biết section số mấy là biết tìm gì.
+- Đọc theo lộ trình 6 chặng bên dưới; mỗi chặng có mục tiêu và câu hỏi tự kiểm tra.
+- Thuật ngữ giữ tiếng Anh (transaction, idempotency, outbox…); tra nghĩa ở [Glossary](../review/glossary).
+:::
+
+## Bố cục chuẩn của trang module
+
+| # | Section | Bạn tìm thấy gì |
+|---|---|---|
+| — | **TL;DR** | 3 dòng: module làm gì, invariant chính, code nằm đâu |
+| 1 | **Bài toán** | Requirement và vì sao khó (concurrency, failure, thời gian) |
+| 2 | **Thiết kế** | Diagram, quyết định chính, alternatives bị loại → ADR |
+| 3 | **Invariants** | Điều luôn đúng + cơ chế đảm bảo (constraint, transaction, code) |
+| 4 | **Data model / DB** | Bảng, key, constraint, index, migration |
+| 5 | **Code walkthrough** | Bản đồ file + trích đoạn critical path |
+| 6 | **Failure modes** | Tình huống lỗi → hệ thống làm gì → phục hồi ra sao |
+| 7 | **Testing** | Test nào chứng minh điều gì, lệnh chạy |
+| 8 | **Observability** | Metric và log liên quan |
+| 9 | **Câu hỏi ôn tập** | Câu hỏi có đáp án gập lại (bấm để mở) |
+| 10 | **Tham chiếu** | ADR, file, trang liên quan |
+
+Trang **overview của service** dùng bố cục ngắn hơn: trách nhiệm & ranh giới → cấu trúc package → process & port → config → dependencies → danh sách module.
+
+:::note[Quy ước]
+- Đường dẫn file luôn tính từ gốc repo, ví dụ `voting-service/internal/voting/pgstore/store.go`.
+- Trích đoạn code được copy nguyên văn từ code hiện tại; có thể lược bớt dòng không liên quan, đánh dấu bằng `// ...`.
+- **[Reference (EN)](/reference/architecture)** là tài liệu gốc tiếng Anh (architecture, API, operations, ADR). Trang study guide giải thích lại và đi sâu vào code; khi hai nơi khác nhau, code là chuẩn.
+:::
+
+## Lộ trình học đề xuất
+
+```mermaid
+flowchart LR
+  A[1. Tổng quan<br/>& kiến trúc] --> B[2. Vote acceptance<br/>idempotency · quota]
+  B --> C[3. Outbox → Kafka<br/>→ projection]
+  C --> D[4. Campaign lifecycle<br/>& snapshot]
+  D --> E[5. Paid vote saga<br/>Go + Credit]
+  E --> F[6. Finalization<br/>& corrections]
+```
+
+| Chặng | Đọc | Mục tiêu | Tự kiểm tra |
+|---|---|---|---|
+| 1 | [Overview](./overview), [System context](../architecture/system-context), [Consistency](../architecture/consistency) | Biết ai sở hữu dữ liệu nào, cái gì strong, cái gì eventual | Vì sao Redis không được dùng để kiểm tra quota? |
+| 2 | [Vote acceptance](../voting-service/vote-acceptance), [Idempotency](../voting-service/idempotency), [Quota](../voting-service/quota), [Concurrency patterns](../database/concurrency-patterns) | Hiểu một vote được accept trong một transaction thế nào | 100 request cùng key song song → bao nhiêu vote? Vì sao? |
+| 3 | [Outbox](../voting-service/outbox), [Ranking](../voting-service/ranking), [Kafka error handling](../platform-common/kafka-errors) | Hiểu at-least-once end-to-end và dedup | Relay chết sau khi Kafka ack nhưng trước khi mark published thì sao? |
+| 4 | [Lifecycle](../campaign-service/lifecycle), [Scheduler & snapshot](../campaign-service/scheduler-snapshot), [Campaign snapshot](../voting-service/campaign-snapshot) | Hiểu event-carried state transfer và time semantics | Vì sao `SCHEDULED` vẫn được nhận vote? |
+| 5 | [Paid vote saga](../voting-service/paid-vote-saga), [Reservations](../credit-service/accounts-ledger-reservations), [Saga participant](../credit-service/saga-participant) | Hiểu saga không có distributed transaction | Vì sao credit-service không tự release khi reservation hết hạn? |
+| 6 | [Finalization](../voting-service/finalization), [Finalization handshake](../campaign-service/finalization-handshake) | Hiểu closing barrier, tally version và correction | Vì sao finalizer phải chờ snapshot của chính Voting Core? |
+
+Sau đó: [Testing strategy](../testing/strategy) → [Runbook](../operations/runbook) → [Câu hỏi ôn tập tổng hợp](../review/questions).
+
+## Cách học hiệu quả với repo này
+
+1. **Đọc trang → mở file code tương ứng** trong section 5, đọc nguyên hàm.
+2. **Chạy test của module** trong section 7 (cần `make infra-up`), đọc assertion để thấy invariant được kiểm chứng ra sao.
+3. **Phá thử**: bỏ một dòng quan trọng (ví dụ `ORDER BY` trong projector, hoặc pre-check `Amount > Limit` trong quota) rồi chạy lại test, xem test nào fail.
+4. **Trả lời câu hỏi ôn tập** trước khi mở đáp án.

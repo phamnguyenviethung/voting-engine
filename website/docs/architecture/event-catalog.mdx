@@ -1,0 +1,112 @@
+---
+title: Event catalog
+sidebar_position: 4
+description: Mọi domain event, topic, partition key, producer, consumer và khoá dedup.
+---
+
+:::tip[TL;DR]
+- 6 event type trên 3 topic (mỗi topic có `.dlq`). Contract là JSON Schema trong `contracts/events/`.
+- Mọi event đi qua **envelope** chung: `event_id` (UUIDv7), `event_type`, `schema_version`, `aggregate_id`, `occurred_at`, `trace_id`, `payload`.
+- Delivery là **at-least-once** ⇒ mọi consumer **idempotent**, dedup theo **identity của fact** (ledger entry, snapshot version, reservation state), không theo message.
+:::
+
+## Topics
+
+| Topic | Partitions | Event | Partition key |
+|---|---|---|---|
+| `votee.voting.vote-events.v1` | 6 | `voting.VoteAccepted`, `voting.VoteInvalidated` | `candidate_id` |
+| | | `voting.CreditReleaseRequested` | `attempt_id` (= `reservation_key`) |
+| `votee.campaign.campaign-events.v1` | 6 | `campaign.CampaignSnapshotPublished`, `campaign.FinalizationRequested` | `campaign_id` |
+| `votee.voting.tally-events.v1` | 6 | `voting.FinalTallyComputed` | `campaign_id` |
+
+Mỗi topic có `<topic>.dlq` cho poison record. Topic được tạo tường minh bằng `voting-worker kafka-topics` (auto-create của broker tắt). Go và Java dùng cùng **murmur2 key partitioner**, nên một key luôn rơi vào cùng partition dù producer là ngôn ngữ nào.
+
+## Events
+
+| Event | Producer | Consumer | Dedup / idempotency |
+|---|---|---|---|
+| `voting.VoteAccepted` | Voting Core (outbox, cùng txn với vote) | ranking-projector; credit-service (chỉ `PAID`) | Projector: `ledger_entry_id` vào `applied_ledger_entry`. Credit: `UPDATE … WHERE state = 'RESERVED'` |
+| `voting.VoteInvalidated` | Voting Core (`InvalidateVote`) | ranking-projector | `ledger_entry_id` |
+| `voting.CreditReleaseRequested` | Voting Core (attempt rejected/abandoned) | credit-service | `UPDATE … WHERE reservation_key = ? AND state = 'RESERVED'` |
+| `voting.FinalTallyComputed` | Voting Core (finalizer, correction) | campaign-service | Bỏ qua `tally_version` ≤ version đã ghi |
+| `campaign.CampaignSnapshotPublished` | campaign-service (mỗi thay đổi) | campaign-sync | Chỉ apply nếu `snapshot_version` lớn hơn |
+| `campaign.FinalizationRequested` | campaign-service (`ENDED → FINALIZING`) | finalizer | Tally mới chỉ khi ledger watermark đổi |
+
+## Envelope
+
+```go title="voting-service/internal/events/events.go"
+type Envelope struct {
+	EventID       uuid.UUID       `json:"event_id"`
+	EventType     string          `json:"event_type"`
+	SchemaVersion int             `json:"schema_version"`
+	AggregateID   string          `json:"aggregate_id"`
+	OccurredAt    time.Time       `json:"occurred_at"`
+	TraceID       string          `json:"trace_id,omitempty"`
+	Payload       json.RawMessage `json:"payload"`
+}
+```
+
+Header Kafka `event_id` và `event_type` cũng được set để debug/route mà không phải parse body.
+
+## Payload chính
+
+<details>
+<summary><code>voting.VoteAccepted</code> v1</summary>
+
+| Field | Ghi chú |
+|---|---|
+| `vote_id`, `campaign_id`, `candidate_id`, `actor_id` | |
+| `vote_type` | `FREE` / `PAID` |
+| `vote_count`, `points` | `points = vote_count × points_per_vote` |
+| `accepted_at` | DB transaction time |
+| `ledger_entry_id` | **khoá dedup** của projector |
+| `campaign_snapshot_version`, `rule_set_version` | audit: vote được quyết định theo phiên bản nào |
+| `attempt_id`, `reservation_id`, `credit_amount` | chỉ cho paid vote; credit-service capture theo `reservation_id` |
+
+</details>
+
+<details>
+<summary><code>voting.VoteInvalidated</code> v1</summary>
+
+`vote_id`, `campaign_id`, `candidate_id`, `ledger_entry_id`, `points_delta` (âm), `vote_count` (số vote bị trừ), `reason`, `invalidated_at`.
+
+</details>
+
+<details>
+<summary><code>voting.CreditReleaseRequested</code> v1</summary>
+
+`reservation_key` (= `attempt_id`, bắt buộc), `reservation_id` (có thể trống nếu reservation chưa từng được ghi nhận), `account_id`, `reason` (mã rejection, ví dụ `QUOTA_EXCEEDED`, `ATTEMPT_ABANDONED`).
+
+</details>
+
+<details>
+<summary><code>voting.FinalTallyComputed</code> v1</summary>
+
+`campaign_id`, `tally_version`, `checksum` (MD5), `ledger_watermark`, `entry_count`, `reason`, `computed_at`, `standings[]` (`rank`, `candidate_id`, `points`, `vote_count`).
+
+</details>
+
+<details>
+<summary><code>campaign.CampaignSnapshotPublished</code> v1</summary>
+
+Toàn bộ state của campaign (event-carried state transfer): `campaign_id`, `name`, `status`, `starts_at`, `ends_at`, `timezone`, `snapshot_version`, `rule_set_version`, `rules`, `candidates[]` (`candidate_id`, `name`, `status`).
+
+</details>
+
+<details>
+<summary><code>campaign.FinalizationRequested</code> v1</summary>
+
+`campaign_id`, `ends_at`, `snapshot_version`: finalizer chỉ chạy khi snapshot của chính Voting Core ≥ version này.
+
+</details>
+
+## Schema evolution
+
+- Consumer kiểm tra `schema_version`; version không hỗ trợ ⇒ **poison** ⇒ DLQ, partition tiếp tục chạy.
+- Thay đổi không tương thích ⇒ event type/version mới; topic có hậu tố `.v1` để có đường chuyển sang `.v2`.
+
+## Tham chiếu
+
+- `contracts/events/envelope.schema.json` và các `*.v1.schema.json`
+- [ADR-0007: Transactional outbox](/reference/adr/0007-transactional-outbox)
+- [Kafka error handling & DLQ](../platform-common/kafka-errors)

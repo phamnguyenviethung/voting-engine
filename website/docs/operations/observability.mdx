@@ -1,0 +1,48 @@
+---
+title: Observability
+sidebar_position: 2
+description: Metric Prometheus, log có cấu trúc và gợi ý alert.
+---
+
+:::tip[TL;DR]
+- Prometheus: voting-api ở internal listener `/metrics`; worker ở `VOTEE_METRICS_ADDR`; Spring ở `/actuator/prometheus`.
+- Log JSON (`slog` ở Go, mặc định Spring Boot ở Java).
+- Chưa có tracing (OpenTelemetry là bước tiếp theo); envelope đã có `trace_id` để chuẩn bị.
+:::
+
+## Metric (Go)
+
+| Metric | Labels | Ý nghĩa | Gợi ý alert |
+|---|---|---|---|
+| `votee_votes_total` | `vote_type`, `outcome`, `code`, `replayed` | Kết quả vote | `outcome="ERROR"` tăng đột biến |
+| `votee_http_requests_total` | `method`, `route`, `status` | Request | 5xx rate |
+| `votee_http_request_duration_seconds` | `method`, `route` | Latency | p99 > 250 ms |
+| `votee_rate_limited_total` | — | Request bị 429 | — |
+| `votee_rate_limiter_errors_total` | — | Redis lỗi, fail open | > 0 |
+| `votee_outbox_published_total` | — | Event đã publish | — |
+| `votee_outbox_lag_seconds` | — | Tuổi event cũ nhất chưa publish | > 30 s |
+| `votee_consumer_records_total` | `consumer`, `result` | handled / skipped / poison | `poison` > 0 |
+| `votee_consumer_retries_total` | `consumer` | Lỗi transient | Tăng liên tục |
+| `votee_ranking_entries_total` | `result` | applied / duplicate | — |
+| `votee_paid_attempts_abandoned_total` | — | Sweeper abandon | > 0 |
+
+Nguồn: `voting-service/internal/platform/metrics/metrics.go`.
+
+## Tín hiệu quan trọng theo câu hỏi
+
+| Câu hỏi | Xem |
+|---|---|
+| Vote có đang được nhận bình thường? | `votee_votes_total{outcome}` theo thời gian, p99 latency |
+| Downstream có bị trễ? | `votee_outbox_lag_seconds`, consumer lag theo group |
+| Có message hỏng? | `votee_consumer_records_total{result="poison"}`, số record trong `.dlq` |
+| Paid vote có ổn? | `votee_votes_total{vote_type="PAID",outcome="ERROR"}`, `votee_paid_attempts_abandoned_total`, reservation RESERVED quá hạn |
+| Redis có ổn? | `votee_rate_limiter_errors_total`, `source` trong response ranking |
+| DB có tranh chấp? | `pg_stat_statements` (extension đã bật trong init), `pg_locks`, deadlock count |
+
+## Label cardinality
+
+Route dùng `r.Pattern` (template như `POST /v1/campaigns/{campaignID}/votes`), không dùng path thật ⇒ số time series cố định dù có hàng nghìn campaign.
+
+## Tham chiếu
+
+- [Operations (EN)](/reference/operations)

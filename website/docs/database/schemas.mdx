@@ -1,0 +1,231 @@
+---
+title: Schemas & ownership
+sidebar_position: 1
+description: Bốn schema trên một PostgreSQL instance, ER diagram và vai trò của từng bảng.
+---
+
+:::tip[TL;DR]
+- Một PostgreSQL 17 instance, **bốn schema**: `voting`, `ranking` (Go), `campaign` (campaign-service), `credit` (credit-service). Mỗi schema thuộc một role riêng.
+- Ba loại bảng: **authoritative** (vote, ledger, credit, campaign), **replica/read model** (`campaign_snapshot`), **derived** (`ranking.*`, rebuild được).
+- Bảng lịch sử (`vote`, `vote_ledger_entry`, `final_tally*`, `credit_ledger_entry`) là **append-only**, được DB enforce bằng trigger.
+:::
+
+## Tổng quan
+
+| Schema | Owner role | Migration tool | Bảng |
+|---|---|---|---|
+| `voting` | `voting_service` | goose (`voting-service/migrations`) | 10 bảng + `goose_db_version` |
+| `ranking` | `voting_service` | goose | `candidate_tally`, `applied_ledger_entry` |
+| `campaign` | `campaign_service` | Flyway (`V1__campaign.sql`) | `campaign`, `candidate`, `campaign_transition`, `rule_set_history`, `outbox_event` |
+| `credit` | `credit_service` | Flyway (`V1__credit.sql`) | `credit_account`, `credit_reservation`, `credit_ledger_entry` |
+
+## Schema `voting`
+
+```mermaid
+erDiagram
+  campaign_snapshot ||--o{ candidate_snapshot : has
+  vote ||--|{ vote_ledger_entry : "ACCEPTED (+ INVALIDATED)"
+  vote ||--o| idempotency_record : "outcome ACCEPTED"
+  vote_attempt |o--o| vote : "paid: ACCEPTED"
+  idempotency_record |o--o| vote_attempt : "PENDING"
+  final_tally_run ||--|{ final_tally : rows
+
+  campaign_snapshot {
+    uuid campaign_id PK
+    text status
+    timestamptz starts_at
+    timestamptz ends_at
+    text timezone
+    bigint snapshot_version
+    int rule_set_version
+    jsonb rules
+  }
+  candidate_snapshot {
+    uuid campaign_id PK
+    uuid candidate_id PK
+    text status
+  }
+  vote {
+    uuid vote_id PK
+    uuid campaign_id
+    uuid candidate_id
+    text actor_id
+    text vote_type
+    int vote_count
+    int points
+    timestamptz accepted_at
+    text idempotency_key
+    bigint campaign_snapshot_version
+    uuid attempt_id
+    uuid credit_reservation_id
+  }
+  vote_ledger_entry {
+    bigint entry_id PK
+    uuid vote_id FK
+    uuid candidate_id
+    text entry_type "UNIQUE(vote_id, entry_type)"
+    int points_delta
+  }
+  vote_quota_usage {
+    text scope_key PK
+    timestamptz period_start PK
+    text scope_type
+    int used "CHECK used >= 0"
+  }
+  idempotency_record {
+    text actor_id PK
+    uuid campaign_id PK
+    text operation PK
+    text idempotency_key PK
+    bytea request_fingerprint
+    text status "IN_PROGRESS|PENDING|COMPLETED"
+    text outcome
+    uuid vote_id FK
+    uuid attempt_id
+    timestamptz expires_at
+  }
+  vote_attempt {
+    uuid attempt_id PK "= reservation_key"
+    text state
+    bigint credit_amount
+    uuid reservation_id
+    uuid vote_id FK
+  }
+  final_tally_run {
+    uuid campaign_id PK
+    int tally_version PK
+    bigint ledger_watermark
+    text checksum
+    text reason
+  }
+  final_tally {
+    uuid campaign_id PK
+    int tally_version PK
+    uuid candidate_id PK
+    bigint rank
+    bigint points
+  }
+  outbox_event {
+    bigint id PK
+    uuid event_id UK
+    text event_type
+    text partition_key
+    jsonb payload
+    timestamptz published_at
+  }
+```
+
+| Bảng | Loại | Trang |
+|---|---|---|
+| `campaign_snapshot`, `candidate_snapshot` | <span className="badge-eventual">replica</span> | [Campaign snapshot](../voting-service/campaign-snapshot) |
+| `vote`, `vote_ledger_entry` | <span className="badge-strong">authoritative, append-only</span> | [Vote acceptance](../voting-service/vote-acceptance) |
+| `vote_quota_usage` | <span className="badge-strong">authoritative</span> | [Quota](../voting-service/quota) |
+| `idempotency_record` | <span className="badge-strong">authoritative, TTL 7 ngày</span> | [Idempotency](../voting-service/idempotency) |
+| `vote_attempt` | <span className="badge-strong">saga state</span> | [Paid vote saga](../voting-service/paid-vote-saga) |
+| `final_tally_run`, `final_tally` | <span className="badge-strong">append-only</span> | [Finalization](../voting-service/finalization) |
+| `outbox_event` | <span className="badge-strong">transactional outbox</span> | [Outbox](../voting-service/outbox) |
+
+## Schema `ranking`
+
+```mermaid
+erDiagram
+  candidate_tally {
+    uuid campaign_id PK
+    uuid candidate_id PK
+    bigint points
+    bigint vote_count
+    bigint entries_applied "version cho cache"
+  }
+  applied_ledger_entry {
+    bigint entry_id PK "dedup key"
+    uuid campaign_id
+  }
+```
+
+<span className="badge-derived">derived</span> Có thể xoá và rebuild từ `voting.vote_ledger_entry` bất kỳ lúc nào. Xem [Ranking](../voting-service/ranking).
+
+## Schema `campaign`
+
+```mermaid
+erDiagram
+  campaign ||--|{ candidate : has
+  campaign ||--o{ campaign_transition : audit
+  campaign ||--|{ rule_set_history : versions
+  campaign {
+    uuid campaign_id PK
+    text status
+    timestamptz starts_at
+    timestamptz ends_at
+    bigint snapshot_version
+    int rule_set_version
+    int free_votes_per_period
+    int paid_vote_price
+    int final_tally_version
+    bigint version "optimistic lock"
+  }
+  candidate {
+    uuid candidate_id PK
+    uuid campaign_id FK
+    text name "UNIQUE(campaign_id, name)"
+    text status
+    int position
+  }
+  campaign_transition {
+    bigint id PK
+    uuid campaign_id FK
+    text from_status
+    text to_status
+    text reason
+    text actor
+  }
+  rule_set_history {
+    uuid campaign_id PK
+    int rule_set_version PK
+    jsonb rules
+  }
+```
+
+Cộng thêm `outbox_event` cùng cấu trúc với Voting Core. Xem [Lifecycle](../campaign-service/lifecycle).
+
+## Schema `credit`
+
+```mermaid
+erDiagram
+  credit_account ||--o{ credit_reservation : "account_id (không FK)"
+  credit_account ||--o{ credit_ledger_entry : "account_id"
+  credit_account {
+    text account_id PK
+    bigint available "CHECK >= 0"
+    bigint reserved "CHECK >= 0"
+  }
+  credit_reservation {
+    uuid reservation_id PK
+    uuid reservation_key UK "= attempt_id"
+    text account_id
+    bigint amount
+    text state "RESERVED|CAPTURED|RELEASED"
+    timestamptz expires_at
+    timestamptz next_check_at
+  }
+  credit_ledger_entry {
+    bigint entry_id PK
+    text account_id
+    text entry_type "UNIQUE(entry_type, reference)"
+    bigint available_delta
+    bigint reserved_delta
+    text reference
+  }
+```
+
+Xem [Accounts, ledger & reservations](../credit-service/accounts-ledger-reservations).
+
+## Ghi chú thiết kế chung
+
+| Quy ước | Ví dụ | Vì sao |
+|---|---|---|
+| ID nghiệp vụ là **UUIDv7** | `vote_id`, `event_id`, `campaign_id` | Sinh ở app, tăng theo thời gian ⇒ B-tree insert gọn |
+| ID ledger/outbox là **identity bigint** | `entry_id`, `outbox_event.id` | Thứ tự tăng dùng làm watermark/cursor |
+| `timestamptz` khắp nơi, giá trị từ `now()` | `accepted_at` | Một clock, không mơ hồ timezone |
+| CHECK constraint cho state machine | `state IN (…)`, `ACCEPTED ⇒ vote_id NOT NULL` | Lưới an toàn khi code sai |
+| Partial index cho hàng đợi | `WHERE published_at IS NULL`, `WHERE state = 'RESERVED'` | Index nhỏ, query worker luôn nhanh |
+| Trigger `forbid_mutation` | `vote`, ledger, final tally, credit ledger | Lịch sử không sửa được kể cả bằng SQL tay |

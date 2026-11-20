@@ -1,0 +1,60 @@
+---
+title: Code review checklist
+sidebar_position: 3
+description: Checklist khi review thay đổi trong Votee, theo từng loại thay đổi.
+---
+
+:::tip[TL;DR]
+Dùng checklist này khi review PR. Mỗi mục là một lỗi đã từng xảy ra hoặc một invariant dễ bị phá.
+:::
+
+## Transaction & SQL
+
+- [ ] Có network call (Kafka, Redis, HTTP) nào nằm **trong** transaction không? (Ngoại lệ có chủ đích: outbox relay.)
+- [ ] Có mẫu "SELECT rồi kiểm tra trong code rồi INSERT/UPDATE" không? Thay bằng conditional statement.
+- [ ] Hai đọc liên tiếp cần nhất quán? Gộp vào **một statement**.
+- [ ] Nhiều row được khoá trong một transaction có **thứ tự cố định** không?
+- [ ] Thời gian lấy từ `now()` của DB chứ không phải `time.Now()` / `Instant.now()`?
+- [ ] Constraint mới có **tên tường minh**?
+- [ ] Bảng append-only có bị UPDATE/DELETE không (trigger sẽ chặn)?
+
+## Idempotency
+
+- [ ] Thao tác mới có thể bị retry không? Khoá idempotency là gì?
+- [ ] Rejection nghiệp vụ có được lưu để replay không? Lỗi tạm thời có **không** được lưu không?
+- [ ] Fingerprint có bao gồm mọi field ảnh hưởng tới kết quả không?
+
+## Events & consumers
+
+- [ ] Event được ghi qua **outbox** trong cùng transaction với thay đổi?
+- [ ] Event type mới đã có **route** tới topic chưa (Go `outboxRoutes`, Java `votee.outbox.routes`)?
+- [ ] Contract trong `contracts/events/` đã cập nhật? Thay đổi không tương thích ⇒ version mới.
+- [ ] Consumer **idempotent** không? Dedup theo identity của fact (ledger entry, version, state), không theo message?
+- [ ] Consumer có dựa vào thứ tự giữa các partition/batch không? (Không được.)
+- [ ] Lỗi được phân loại đúng: poison ⇒ DLQ, transient ⇒ retry?
+- [ ] Partition key có đảm bảo thứ tự cần thiết?
+
+## Saga & cross-service
+
+- [ ] Có trạng thái nào mà hai tác nhân (request, sweeper, resolution) cùng có thể quyết định? Có `FOR UPDATE` + điều kiện state không?
+- [ ] Trạng thái terminal có thể bị "hồi sinh" không?
+- [ ] Bên participant có tự quyết định khi chưa chắc chắn không (ví dụ tự release)?
+
+## Campaign & time
+
+- [ ] Thay đổi Voting Core cần biết có tăng `snapshotVersion` (qua `touch()`) không?
+- [ ] Validation rules ở Java và Go có còn khớp nhau không?
+- [ ] Thay đổi có ảnh hưởng closing barrier (`transaction_timeout`, `finalization-grace`) không?
+
+## Testing
+
+- [ ] Có integration test trên hạ tầng thật cho SQL/locking mới?
+- [ ] Code concurrency có test song song với barrier và `-race`?
+- [ ] Test có kiểm **invariant trên dữ liệu** (không chỉ response)?
+- [ ] Java test class mới tên `*IntegrationTest` / `*Test`; helper không được tên `Test*`?
+
+## Observability & vận hành
+
+- [ ] Label metric có cardinality bị chặn (không dùng ID làm label)?
+- [ ] Job mới có idempotent, chạy tay được, an toàn khi nhiều instance (`SKIP LOCKED`)?
+- [ ] Runbook/ADR có cần cập nhật không?

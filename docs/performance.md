@@ -1,18 +1,18 @@
 # Votee — Measured performance and recovery
 
 All numbers were measured on one Apple Silicon laptop running everything at once: PostgreSQL 17,
-Kafka and Redis in Docker, `vote-api`, `outbox-relay`, `ranking-projector` and the load
+Kafka and Redis in Docker, `voting-api`, `outbox-relay`, `ranking-projector` and the load
 generator. They show relative behaviour and invariants, not production capacity.
 
 Reproduce:
 
 ```bash
 make infra-up && make migrate && make kafka-topics && make build
-VOTEE_INTERNAL_API_ENABLED=true VOTEE_RATE_LIMIT_PER_SEC=0 VOTEE_DB_MAX_CONNS=40 VOTEE_CREDIT_URL= services/vote-core/bin/vote-api &
-services/vote-core/bin/vote-worker outbox-relay &
-services/vote-core/bin/vote-worker ranking-projector &
-services/vote-core/bin/vote-load -concurrency 64 -duration 20s -actors 5000 -retry-every 10
-services/vote-core/bin/vote-worker ranking-reconcile -campaign <printed campaign id>
+VOTEE_INTERNAL_API_ENABLED=true VOTEE_RATE_LIMIT_PER_SEC=0 VOTEE_DB_MAX_CONNS=40 VOTEE_CREDIT_URL= voting-service/bin/voting-api &
+voting-service/bin/voting-worker outbox-relay &
+voting-service/bin/voting-worker ranking-projector &
+voting-service/bin/voting-load -concurrency 64 -duration 20s -actors 5000 -retry-every 10
+voting-service/bin/voting-worker ranking-reconcile -campaign <printed campaign id>
 ```
 
 ## Scenario 1 — uniform free votes with a retry storm
@@ -98,7 +98,7 @@ the group immediately.
 
 ## Cross-service smoke test
 
-`go test -tags smoke ./internal/smoke` against campaign-service, credit-service, vote-api and
+`go test -tags smoke ./internal/smoke` against campaign-service, credit-service, voting-api and
 all workers passes in ~16 s: campaign creation and scheduling, snapshot sync, free and paid
 votes, credit capture, insufficient credit, live ranking, early end, closing barrier,
 FINALIZED with matching checksums, and a correction producing tally version 2 recorded by

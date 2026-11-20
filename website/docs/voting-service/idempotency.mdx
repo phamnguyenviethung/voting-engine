@@ -1,0 +1,182 @@
+---
+title: Idempotency
+sidebar_position: 2
+description: Idempotency record commit cùng vote, fingerprint, replay theo outcome và cleanup.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** mỗi `Idempotency-Key` xác định **một attempt**; outcome của nó (accepted hoặc business-rejected) là **cuối cùng** và được replay cho mọi retry.
+- **Invariant chính:** cùng `(actor, campaign, operation, key)` ⇒ tối đa một vote, kể cả khi 100 request đến cùng lúc.
+- **Code:** `claimIdempotencyKey`, `readIdempotency`, `replay` trong `voting-service/internal/voting/pgstore/store.go`; `Fingerprint` trong `voting-service/internal/voting/vote.go`.
+:::
+
+## 1. Bài toán
+
+- Client retry khi timeout; gateway có thể gửi trùng; người dùng bấm hai lần.
+- Hai request cùng key có thể **chạy song song**: request thứ hai đến khi request đầu chưa commit.
+- Cùng key nhưng payload khác (bug client) phải bị phát hiện, không được âm thầm trả kết quả của payload cũ.
+- Lỗi tạm thời (DB down, snapshot chưa tới) **không** được "khoá" key: retry phải có cơ hội thành công.
+
+## 2. Thiết kế
+
+```mermaid
+sequenceDiagram
+  participant A as Request A (key k)
+  participant B as Request B (key k)
+  participant PG as PostgreSQL
+  A->>PG: INSERT idempotency (IN_PROGRESS) → 1 row
+  B->>PG: INSERT idempotency … ON CONFLICT DO NOTHING
+  Note over B,PG: B CHỜ trên unique index<br/>tới khi A commit/abort
+  A->>PG: … vote … UPDATE → COMPLETED/ACCEPTED, COMMIT
+  PG-->>B: 0 row (conflict)
+  B->>PG: SELECT record → fingerprint khớp → replay vote của A
+```
+
+| Quyết định | Vì sao |
+|---|---|
+| Claim key bằng `INSERT … ON CONFLICT DO NOTHING` ở **đầu** transaction | Request song song cùng key tự xếp hàng trên unique index; không cần lock riêng |
+| `IN_PROGRESS` → `COMPLETED` trong **cùng** transaction | `IN_PROGRESS` không bao giờ được transaction khác nhìn thấy (với free vote) |
+| Lưu **outcome** (`ACCEPTED` + `vote_id` hoặc `REJECTED` + `rejection_code`), không lưu HTTP response | Replay dựng lại response từ vote row bất biến; DB không dính chi tiết HTTP |
+| Fingerprint = SHA-256 của payload canonical | Phát hiện cùng key khác payload → `422 IDEMPOTENCY_KEY_REUSED` |
+| Mọi **business rejection là final** cho key đó | Retry cùng key nhận lại đúng rejection; muốn thử lại phải dùng key mới |
+| Không lưu `400`, `404`, `503` | Lỗi validation, snapshot chưa tới, lỗi hạ tầng: retry cùng key vẫn có thể thành công |
+| TTL 7 ngày + cleanup theo batch | Bảng không phình vô hạn; `vote.idempotency_key` giữ audit trail |
+
+```go title="voting-service/internal/voting/vote.go"
+// Fingerprint identifies the request payload bound to an idempotency key. The actor,
+// campaign and key are part of the record's primary key and are not repeated here.
+func (c CastVoteCommand) Fingerprint() []byte {
+	canonical := "v1|" + c.CandidateID.String() + "|" + string(c.VoteType) + "|" + strconv.Itoa(c.VoteCount)
+	sum := sha256.Sum256([]byte(canonical))
+	return sum[:]
+}
+```
+
+Tiền tố `v1|` cho phép đổi cách canonical hoá sau này mà không va chạm với fingerprint cũ.
+
+## 3. Invariants
+
+| Invariant | Ai đảm bảo |
+|---|---|
+| Một key ⇒ tối đa một vote | PK `(actor_id, campaign_id, operation, idempotency_key)` + claim đầu transaction |
+| `COMPLETED` luôn có outcome | `CHECK (status <> 'COMPLETED' OR outcome IS NOT NULL)` |
+| `ACCEPTED` luôn có `vote_id`; `REJECTED` luôn có `rejection_code` | CHECK constraint (migration 00001) |
+| `PENDING` (paid) luôn có `attempt_id` | `idempotency_record_pending_has_attempt` (migration 00004) |
+| Cùng key khác payload không bao giờ được replay | So sánh fingerprint trong `readIdempotency` |
+
+## 4. Data model / DB
+
+```sql title="voting-service/migrations/00001_voting_core.sql"
+CREATE TABLE voting.idempotency_record (
+    actor_id            text        NOT NULL,
+    campaign_id         uuid        NOT NULL,
+    operation           text        NOT NULL,
+    idempotency_key     text        NOT NULL,
+    request_fingerprint bytea       NOT NULL,
+    status              text        NOT NULL CHECK (status IN ('IN_PROGRESS', 'COMPLETED')),
+    outcome             text        CHECK (outcome IN ('ACCEPTED', 'REJECTED')),
+    rejection_code      text,
+    vote_id             uuid        REFERENCES voting.vote (vote_id),
+    created_at          timestamptz NOT NULL,
+    expires_at          timestamptz NOT NULL,
+    PRIMARY KEY (actor_id, campaign_id, operation, idempotency_key),
+    -- ...
+);
+CREATE INDEX idempotency_record_expires_idx ON voting.idempotency_record (expires_at);
+```
+
+Migration 00004 thêm `attempt_id`, trạng thái `PENDING` cho paid vote và đổi constraint thành `completed_has_outcome`.
+
+Key được scope theo actor và campaign: hai actor dùng cùng chuỗi key không đụng nhau.
+
+## 5. Code walkthrough
+
+| Hàm | Vai trò |
+|---|---|
+| `claimIdempotencyKey` | `INSERT … IN_PROGRESS … ON CONFLICT DO NOTHING`; `RowsAffected()==1` ⇒ key mới |
+| `readIdempotency` | Đọc record, so fingerprint, trả `ErrIdempotencyKeyReused` nếu khác |
+| `idempotencyRecord.replay` | `ACCEPTED` ⇒ load vote; `REJECTED` ⇒ trả rejection; `Replayed: true` |
+| `completeAccepted` / `storeRejection` | Đưa record về `COMPLETED` trong cùng txn |
+| `DeleteExpiredIdempotencyRecords` (`maintenance.go`) | Xoá theo batch với `FOR UPDATE SKIP LOCKED` |
+
+```go title="voting-service/internal/voting/pgstore/store.go"
+// claimIdempotencyKey inserts an IN_PROGRESS record. A concurrent transaction holding the same
+// key makes this INSERT wait until it commits (→ false, replay) or aborts (→ true).
+func (s *Store) claimIdempotencyKey(ctx context.Context, tx pgx.Tx, cmd voting.CastVoteCommand, now time.Time) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO voting.idempotency_record
+		    (actor_id, campaign_id, operation, idempotency_key, request_fingerprint, status, created_at, expires_at)
+		VALUES ($1, $2, $3, $4, $5, 'IN_PROGRESS', $6, $7)
+		ON CONFLICT DO NOTHING`,
+		cmd.ActorID, cmd.CampaignID, voting.OperationCastVote, cmd.IdempotencyKey, cmd.Fingerprint(),
+		now, now.Add(s.idempotencyTTL))
+	// ...
+	return tag.RowsAffected() == 1, nil
+}
+```
+
+Rejection vẫn được lưu dù quota claim đã chạy một phần: quota nằm trong `SAVEPOINT`, rollback về savepoint chỉ huỷ quota, idempotency record vẫn còn để ghi `REJECTED` (xem [Quota](./quota)).
+
+## 6. Failure modes
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| Request A abort (lỗi DB) khi B đang chờ cùng key | Insert của B thành công ⇒ B xử lý như request đầu | Không cần gì |
+| Record hết hạn bị xoá giữa lúc conflict và lúc đọc | `readIdempotency` trả lỗi "disappeared during replay" ⇒ `503` | Retry: key giờ là attempt mới |
+| Cùng key, khác `candidate_id`/`vote_count`/`vote_type` | `422 IDEMPOTENCY_KEY_REUSED` | Bug client; dùng key mới |
+| Rejection `QUOTA_EXCEEDED`, ngày hôm sau retry cùng key | Replay `QUOTA_EXCEEDED` | Dùng key mới. Key = attempt, không phải "ý định" |
+| Record quá 7 ngày bị cleanup | Key dùng lại được như mới | `vote.idempotency_key` vẫn giữ audit |
+
+## 7. Testing
+
+| Test | Chứng minh |
+|---|---|
+| `TestRetryWithSameKeyReplaysOriginalVote` | Retry trả cùng `vote_id`, `Replayed=true` |
+| `TestSameKeyWithDifferentPayloadIsRejected` | Fingerprint mismatch ⇒ `ErrIdempotencyKeyReused` |
+| `TestConcurrentRetriesWithSameKeyAcceptExactlyOnce` | 100 goroutine cùng key ⇒ đúng 1 response không-replay, 1 vote |
+| `TestRejectionIsFinalForItsKey` | Rejection được replay dù điều kiện đã thay đổi |
+| `TestUnknownCampaignIsNotRecorded` | `404` không lưu record |
+| `TestDeleteExpiredIdempotencyRecords` (`maintenance_test.go`) | Cleanup theo batch, chỉ xoá record hết hạn |
+| `TestFingerprint` (`decision_test.go`) | Fingerprint ổn định và nhạy với payload |
+| `TestCastVoteOutcomeMapping` (`httpapi/router_test.go`) | Header `Idempotent-Replayed: true` khi replay |
+
+## 8. Observability
+
+- `votee_votes_total{replayed="true"}`: tỉ lệ retry. Load test: 6,147 replay đúng bằng số request gửi lại.
+- Kích thước `voting.idempotency_record` và thời gian chạy `idempotency-cleanup`.
+
+## 9. Câu hỏi ôn tập
+
+<details>
+<summary>Vì sao không cần trạng thái <code>IN_PROGRESS</code> nhìn thấy được cho free vote?</summary>
+
+Vì claim và complete nằm trong cùng transaction. Transaction khác chỉ thấy record sau khi commit, lúc đó nó đã `COMPLETED`. Request song song không đọc được `IN_PROGRESS`; nó bị chặn trên unique index cho tới khi transaction đầu kết thúc.
+
+</details>
+
+<details>
+<summary>Vì sao lưu outcome thay vì lưu nguyên HTTP response body?</summary>
+
+Vote row là bất biến nên response dựng lại từ nó luôn giống lần đầu. Không lưu response giữ DB độc lập với format HTTP (đổi JSON không cần migrate dữ liệu cũ) và nhỏ hơn.
+
+</details>
+
+<details>
+<summary>Vì sao <code>404 CAMPAIGN_NOT_FOUND</code> không được lưu, còn <code>409 QUOTA_EXCEEDED</code> thì có?</summary>
+
+`404` thường là tạm thời: snapshot campaign có thể chưa replicate tới Voting Core, retry sau vài giây có thể thành công. `QUOTA_EXCEEDED` là quyết định nghiệp vụ tại thời điểm attempt; nếu không lưu, một retry sau nửa đêm sẽ được accept với cùng key, nghĩa là một "attempt" có hai kết quả khác nhau.
+
+</details>
+
+<details>
+<summary>Hai actor khác nhau dùng cùng key <code>abc</code> có ảnh hưởng nhau không?</summary>
+
+Không. Primary key gồm `actor_id` và `campaign_id`, nên key chỉ có nghĩa trong phạm vi một actor trong một campaign.
+
+</details>
+
+## 10. Tham chiếu
+
+- [ADR-0003: Idempotency records committed with the vote](/reference/adr/0003-idempotency)
+- [HTTP APIs: bảng status/retry (EN)](/reference/api)
+- Trang liên quan: [Vote acceptance](./vote-acceptance), [Paid vote saga](./paid-vote-saga) (trạng thái `PENDING`)

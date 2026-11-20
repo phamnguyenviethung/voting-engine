@@ -1,0 +1,195 @@
+---
+title: Lifecycle state machine & Rules
+sidebar_label: Lifecycle & Rules
+sidebar_position: 1
+description: Campaign aggregate, state machine, các lệnh admin, rule set có version và optimistic locking.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** aggregate `Campaign` chứa toàn bộ luật lifecycle dưới dạng method thuần nhận `now` (DB clock); mỗi thay đổi Voting Core cần biết làm tăng `snapshotVersion`.
+- **Invariant chính:** chỉ các transition hợp lệ xảy ra; sau khi bắt đầu, window chỉ được **kéo dài**; candidate cố định sau khi bắt đầu; rules không đổi sau khi đóng.
+- **Code:** `campaign-service/src/main/java/io/votee/campaign/domain/Campaign.java`, `Rules.java`; `CampaignService.command` trong `app/CampaignService.java`.
+:::
+
+## 1. Bài toán
+
+- Nhiều admin (hoặc admin + scheduler) có thể sửa cùng campaign đồng thời.
+- Sửa window hay candidate **sau khi đã có vote** có thể làm vote đã accept trở thành "sai".
+- Rules phải được Voting Core chấp nhận: rule campaign-service cho qua mà Voting Core từ chối thì snapshot bị kẹt.
+- Mọi thay đổi phải audit được (ai, khi nào, vì sao).
+
+## 2. Thiết kế
+
+```mermaid
+stateDiagram-v2
+  [*] --> DRAFT: create
+  DRAFT --> SCHEDULED: schedule (≥1 candidate active, ends_at tương lai)
+  DRAFT --> CANCELLED: cancel
+  SCHEDULED --> CANCELLED: cancel (trước starts_at)
+  SCHEDULED --> ACTIVE: scheduler (starts_at)
+  ACTIVE --> PAUSED: pause
+  PAUSED --> ACTIVE: resume (trước ends_at)
+  SCHEDULED --> ENDED: scheduler (ends_at)
+  ACTIVE --> ENDED: scheduler (ends_at) / end (sớm)
+  PAUSED --> ENDED: scheduler (ends_at) / end (sớm)
+  ENDED --> FINALIZING: scheduler (ends_at + grace)
+  FINALIZING --> FINALIZED: FinalTallyComputed
+  FINALIZED --> FINALIZED: tally version mới (correction)
+```
+
+| Lệnh | Điều kiện | Ghi chú |
+|---|---|---|
+| `schedule` | `DRAFT`, có candidate active, `ends_at > now` | |
+| `pause` / `resume` | `ACTIVE` / `PAUSED` (resume khi còn trong window) | |
+| `endEarly` | `ACTIVE` hoặc `PAUSED` | Cắt `ends_at = now` (tối thiểu `starts_at + 1ms`), có lý do |
+| `cancel` | `DRAFT`, hoặc `SCHEDULED` trước `starts_at` | |
+| `reschedule` | Trước start: đổi tự do. Sau start: chỉ **kéo dài** `ends_at`, không đổi `starts_at` | Rút ngắn = `end` |
+| `replaceRules` | Chưa đóng | `ruleSetVersion++`, ghi `rule_set_history` |
+| `addCandidate` | Trước start | Tên không trùng (không phân biệt hoa thường) |
+| `withdrawCandidate` | Chưa đóng | Idempotent |
+
+| Quyết định | Vì sao |
+|---|---|
+| Luật nằm trong aggregate, method nhận `Instant now` | Test không cần Spring/DB; clock do caller cung cấp (DB clock) |
+| Mọi thay đổi qua `touch()` ⇒ `snapshotVersion++` | Voting Core chỉ áp dụng version lớn hơn; không thể quên tăng version |
+| `@Version` (optimistic lock) cho lệnh admin | Hai lệnh đồng thời: một thắng, một nhận `409 CONCURRENT_MODIFICATION` |
+| `Rules` validate **giống hệt** Voting Core | Không bao giờ publish snapshot mà Voting Core sẽ từ chối |
+| `command()` no-op nếu `snapshotVersion` không đổi | Không publish event thừa (ví dụ withdraw candidate đã withdraw) |
+
+## 3. Invariants
+
+| Invariant | Ai đảm bảo |
+|---|---|
+| Chỉ transition hợp lệ | `expect(...)` và các guard trong `Campaign` |
+| `ends_at > starts_at` | `requireWindow` + `CHECK` trong DB |
+| Sau start, window chỉ kéo dài | `reschedule` |
+| Mọi thay đổi ⇒ version tăng + audit + outbox | `CampaignService.command` trong một `@Transactional` |
+| Không mất cập nhật khi đồng thời | `@Version` ⇒ `OptimisticLockingFailureException` ⇒ `409 CONCURRENT_MODIFICATION` (`ApiExceptionHandler` trong platform-common) |
+| Rule hợp lệ ở Voting Core | `Rules.violations()` mirror `voting.Rules.Validate()` |
+
+## 4. Data model / DB
+
+| Bảng | Nội dung |
+|---|---|
+| `campaign` | State, window, timezone, `snapshot_version`, `rule_set_version`, các cột rules (embedded), `final_tally_*`, `version` (optimistic lock) |
+| `candidate` | `UNIQUE (campaign_id, name)`, `position`, `status` |
+| `campaign_transition` | Audit: `from_status`, `to_status`, `reason`, `actor`, `occurred_at` |
+| `rule_set_history` | PK `(campaign_id, rule_set_version)`, `rules jsonb` |
+
+Migration: `campaign-service/src/main/resources/db/migration/V1__campaign.sql`.
+
+## 5. Code walkthrough
+
+| File | Vai trò |
+|---|---|
+| `domain/Campaign.java` | Aggregate: `draft`, `schedule`, `pause`, `resume`, `endEarly`, `cancel`, `advance`, `recordFinalTally`, `reschedule`, `replaceRules`, … |
+| `domain/Rules.java` | `@Embeddable record` + `violations()` |
+| `domain/CampaignStatus.java` | Enum + `closed()` |
+| `app/CampaignService.java` | `command(id, actor, fn)`: load → fn → save (version check) → audit → rule history → outbox |
+| `web/CampaignController.java` | Endpoint; mỗi lệnh là một lambda `(c, now) -> c.xxx(now)` |
+| `web/LifecycleErrors.java` | Map `InvalidInputException` → `400 INVALID_REQUEST`, `LifecycleException` → `409 INVALID_STATE` |
+
+```java title="campaign-service/src/main/java/io/votee/campaign/app/CampaignService.java"
+@Transactional
+public Campaign command(UUID id, String actor, BiFunction<Campaign, Instant, Transition> fn) {
+    Instant now = clock.now();
+    Campaign c = load(id);
+    int rulesBefore = c.ruleSetVersion();
+    long snapshotBefore = c.snapshotVersion();
+    Transition t = fn.apply(c, now);
+    if (c.snapshotVersion() == snapshotBefore) {
+        return c; // no-op
+    }
+    campaigns.saveAndFlush(c); // optimistic lock check happens here
+    if (t != null) {
+        audit(c, t, actor, now);
+    }
+    if (c.ruleSetVersion() != rulesBefore) {
+        recordRuleSet(c, now);
+    }
+    publish(c, t == null ? List.of() : List.of(t), now);
+    return c;
+}
+```
+
+```java title="campaign-service/src/main/java/io/votee/campaign/domain/Campaign.java"
+public void reschedule(Instant newStartsAt, Instant newEndsAt, Instant now) {
+    requireWindow(newStartsAt, newEndsAt);
+    boolean beforeStart = status == CampaignStatus.DRAFT
+            || (status == CampaignStatus.SCHEDULED && now.isBefore(startsAt));
+    if (beforeStart) {
+        // ... đổi tự do
+    } else if (status == CampaignStatus.ACTIVE || status == CampaignStatus.PAUSED || status == CampaignStatus.SCHEDULED) {
+        // Votes may already exist: only extending the end is allowed; shortening is END.
+        if (!newStartsAt.equals(startsAt)) throw new LifecycleException("starts_at cannot change after the start");
+        if (!newEndsAt.isAfter(endsAt)) throw new LifecycleException("ends_at can only be extended; use end to stop early");
+        endsAt = newEndsAt;
+    } else {
+        throw new LifecycleException("cannot reschedule a campaign in status " + status);
+    }
+    touch(now);
+}
+```
+
+## 6. Failure modes
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| Hai admin cùng `pause` | Một thắng; một `409 CONCURRENT_MODIFICATION` | Đọc lại và thử lại nếu cần |
+| Lệnh không hợp lệ (pause khi DRAFT) | `409 INVALID_STATE` | — |
+| Rule không hợp lệ | `400 INVALID_REQUEST` với danh sách vi phạm | — |
+| Commit lỗi | Rollback cả campaign, audit, outbox | Gửi lại lệnh |
+
+## 7. Testing
+
+| Test | Chứng minh |
+|---|---|
+| `CampaignTest.fullLifecycleIsTimeDriven` | DRAFT → … → FINALIZING theo `advance(now)` |
+| `CampaignTest.scheduledCampaignWhoseWindowPassedEndsWithoutActivating` | SCHEDULED quá hạn ⇒ ENDED trực tiếp |
+| `CampaignTest.invalidTransitionsAreRejected` | Guard hoạt động |
+| `CampaignTest.windowCanOnlyBeExtendedOnceVotingStarted` | Luật reschedule |
+| `CampaignTest.earlyEndCutsTheWindowAtNow` | `endEarly` cắt window |
+| `CampaignTest.candidatesAreFixedOnceVotingStarts` | Luật candidate |
+| `CampaignTest.rulesAreValidatedLikeVotingCore` | Validation mirror Go |
+| `CampaignServiceIntegrationTest.lifecycleOverHttpWithAuditAndOutbox` | HTTP + audit + outbox |
+| `CampaignServiceIntegrationTest.concurrentCommandsChangeStateOnce` | Optimistic lock |
+| `CampaignServiceIntegrationTest.validationErrorsUseTheSharedFormat` | Error format chung |
+
+`CampaignTest` nằm ở `campaign-service/src/test/java/io/votee/campaign/domain/CampaignTest.java`.
+
+```bash
+./mvnw -pl campaign-service -am test
+```
+
+## 8. Observability
+
+- `GET /v1/campaigns/{id}/transitions`: audit trail.
+- `/actuator/prometheus`: metric HTTP mặc định của Spring.
+
+## 9. Câu hỏi ôn tập
+
+<details>
+<summary>Vì sao <code>SCHEDULED</code> cũng có thể chuyển thẳng sang <code>ENDED</code>?</summary>
+
+Nếu scheduler không chạy suốt window (service down), campaign chưa bao giờ ACTIVE nhưng window đã qua. Chuyển thẳng sang ENDED giữ state machine đúng với thời gian thực.
+
+</details>
+
+<details>
+<summary>Optimistic lock hay pessimistic lock cho lệnh admin? Vì sao?</summary>
+
+Optimistic (`@Version`): xung đột hiếm, không giữ lock khi user suy nghĩ, không có nguy cơ deadlock. Scheduler dùng `FOR UPDATE SKIP LOCKED` vì nó chọn hàng loạt row và cần nhiều instance không đụng nhau.
+
+</details>
+
+<details>
+<summary>Nếu quên tăng <code>snapshotVersion</code> khi đổi rules thì Voting Core sẽ ra sao?</summary>
+
+Voting Core bỏ qua snapshot vì version không lớn hơn ⇒ vẫn dùng rules cũ. Thiết kế tránh lỗi này bằng cách mọi thay đổi đều đi qua `touch()`.
+
+</details>
+
+## 10. Tham chiếu
+
+- [ADR-0005](/reference/adr/0005-campaign-snapshot-and-time-semantics)
+- [Scheduler & snapshot](./scheduler-snapshot) · [Voting Service: campaign snapshot](../voting-service/campaign-snapshot)

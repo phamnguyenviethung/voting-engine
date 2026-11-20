@@ -1,0 +1,212 @@
+---
+title: Vote acceptance transaction
+sidebar_label: Vote acceptance
+sidebar_position: 1
+description: Một free vote được nhận trong đúng một PostgreSQL transaction như thế nào.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** nhận/reject một free vote trong **một** transaction READ COMMITTED: idempotency → snapshot → `Decide()` → quota → vote + ledger + outbox → hoàn tất idempotency.
+- **Invariant chính:** `201` chỉ trả sau `COMMIT`; vote, ledger entry, quota, idempotency record và outbox event cùng tồn tại hoặc cùng không tồn tại.
+- **Code:** `voting-service/internal/voting/pgstore/store.go` (`CastVote`, `castFreeVote`), `voting-service/internal/voting/decision.go` (`Decide`).
+:::
+
+## 1. Bài toán
+
+- Vote phải **durable và auditable**; client chỉ được biết "thành công" khi dữ liệu đã commit.
+- Hàng nghìn request/giây, nhiều request của cùng actor chạy song song.
+- Không được gọi network (Kafka, Redis, service khác) trong transaction: giữ lock qua network là công thức cho latency spike và deadlock dây chuyền.
+- Event cho downstream (ranking, credit) phải được phát **khi và chỉ khi** vote commit.
+
+## 2. Thiết kế
+
+```mermaid
+flowchart TD
+  A[Validate command<br/>không cần DB] --> B[BEGIN READ COMMITTED]
+  B --> C["now := SELECT now()"]
+  C --> D{"claim idempotency key<br/>INSERT … ON CONFLICT DO NOTHING"}
+  D -- "0 row" --> R[đọc record → replay]
+  D -- "1 row" --> E["load campaign + candidate<br/>(1 statement)"]
+  E --> F{"Decide(campaign, candidate, cmd, now)"}
+  F -- rejection --> G[store REJECTED]
+  F -- claims --> H{"claimQuotas<br/>SAVEPOINT"}
+  H -- exceeded --> G
+  H -- ok --> I[INSERT vote + ledger + outbox]
+  I --> J[idempotency COMPLETED/ACCEPTED]
+  G --> K[COMMIT]
+  J --> K
+  R --> K
+```
+
+Quyết định chính:
+
+| Quyết định | Vì sao |
+|---|---|
+| Một transaction, READ COMMITTED | Correctness đến từ unique constraint + conditional statement; không cần trả giá retry của SERIALIZABLE |
+| Tách **domain thuần** (`Decide`) khỏi **store** | Rules test bằng unit test, không cần DB; store chỉ lo thứ tự statement và locking |
+| `now()` của DB là clock duy nhất | Window check, quota period, `accepted_at` nhất quán giữa mọi instance |
+| Đọc campaign + candidate trong **một** statement | Dưới READ COMMITTED mỗi statement có snapshot riêng; hai statement có thể thấy hai phiên bản snapshot khác nhau |
+| Outbox trong cùng transaction | Event tồn tại khi và chỉ khi vote commit, xem [Outbox](./outbox) |
+| `transaction_timeout = 5s` trên pool của voting-api | Chặn trên thời gian một vote txn có thể commit sau `ends_at` → [closing barrier](../architecture/consistency#closing-barrier) |
+
+Alternatives bị loại: Redis-first rồi ghi DB async (nhanh nhưng mất tính authoritative); SERIALIZABLE (đúng nhưng abort nhiều dưới tải); gọi Kafka trực tiếp sau commit (mất event nếu crash giữa commit và produce). Xem [ADR-0002](/reference/adr/0002-single-transaction-vote-acceptance).
+
+## 3. Invariants
+
+| Invariant | Ai đảm bảo |
+|---|---|
+| Mỗi vote có đúng một ledger entry `VOTE_ACCEPTED` với `points_delta = vote.points` | Cùng transaction + `UNIQUE (vote_id, entry_type)` |
+| Mỗi vote có đúng một outbox `VoteAccepted` | Cùng transaction |
+| Mỗi vote có đúng một idempotency record `ACCEPTED` trỏ tới nó | Cùng transaction + PK idempotency |
+| `Σ vote.points = Σ ledger.points_delta` (khi chưa có correction) | Test `assertInvariants` |
+| Vote và ledger không bao giờ bị sửa/xoá | Trigger `forbid_mutation` (migration 00002) |
+| Vote chỉ được accept trong `[starts_at, ends_at)` với status `SCHEDULED`/`ACTIVE` | `CampaignSnapshot.AcceptsVotesAt` |
+
+## 4. Data model / DB
+
+| Bảng | Vai trò | Ràng buộc đáng chú ý |
+|---|---|---|
+| `voting.vote` | Một row cho mỗi hành động vote được accept | `vote_count > 0`, `points > 0`; index `(actor_id, accepted_at DESC, vote_id DESC)` cho history |
+| `voting.vote_ledger_entry` | Thay đổi điểm theo candidate | `entry_id` identity (dùng làm watermark), `UNIQUE (vote_id, entry_type)`, `points_delta <> 0` |
+| `voting.outbox_event` | Event chờ publish | partial index `WHERE published_at IS NULL` |
+
+Migration: `voting-service/migrations/00001_voting_core.sql`, `00002_append_only_audit.sql`.
+
+## 5. Code walkthrough
+
+| File | Vai trò |
+|---|---|
+| `voting-service/internal/voting/vote.go` | `CastVoteCommand`, `Validate`, `Fingerprint`, rejection codes |
+| `voting-service/internal/voting/decision.go` | `Decide`: rules stateless → `Decision{Rejection, Points, Claims}` |
+| `voting-service/internal/voting/campaign.go` | `CampaignSnapshot.AcceptsVotesAt`, `Rules.Validate` |
+| `voting-service/internal/voting/pgstore/store.go` | `CastVote`, `castFreeVote`, `insertAcceptedVote`, `loadCampaignAndCandidate` |
+| `voting-service/internal/platform/postgres/postgres.go` | Pool với `transaction_timeout` |
+
+Critical path:
+
+```go title="voting-service/internal/voting/pgstore/store.go"
+func (s *Store) castFreeVote(ctx context.Context, tx pgx.Tx, cmd voting.CastVoteCommand) (voting.CastResult, error) {
+	now, err := txNow(ctx, tx)
+	// ...
+	claimed, err := s.claimIdempotencyKey(ctx, tx, cmd, now)
+	// ...
+	if !claimed {
+		rec, err := readIdempotency(ctx, tx, cmd)
+		// ...
+		return rec.replay(ctx, tx)
+	}
+
+	campaign, candidate, err := loadCampaignAndCandidate(ctx, tx, cmd.CampaignID, cmd.CandidateID)
+	// ...
+	decision, err := voting.Decide(campaign, candidate, cmd, now)
+	// ...
+	if decision.Rejection != "" {
+		return completeRejected(ctx, tx, cmd, decision.Rejection)
+	}
+	// Quota claims run inside a savepoint: if a later claim fails, earlier claims are undone
+	// while the idempotency record survives to store the rejection.
+	ok, err := claimQuotas(ctx, tx, cmd, decision.Claims, now)
+	// ...
+	if !ok {
+		return completeRejected(ctx, tx, cmd, voting.RejectQuotaExceeded)
+	}
+
+	vote := newVote(cmd, campaign, decision, now)
+	if err := insertAcceptedVote(ctx, tx, vote, 0); err != nil {
+		return voting.CastResult{}, err
+	}
+	if err := completeAccepted(ctx, tx, cmd, vote.VoteID); err != nil {
+		return voting.CastResult{}, err
+	}
+	return voting.CastResult{Outcome: voting.OutcomeAccepted, Vote: &vote}, nil
+}
+```
+
+Đọc campaign và candidate trong một statement:
+
+```go title="voting-service/internal/voting/pgstore/store.go"
+// loadCampaignAndCandidate reads both snapshots in ONE statement. Under READ COMMITTED each
+// statement sees its own snapshot, so two separate reads could observe campaign version N and
+// candidate rows from version N+1 if ApplyCampaignSnapshot commits in between.
+err := tx.QueryRow(ctx, `
+	SELECT c.status, c.starts_at, c.ends_at, c.timezone, c.snapshot_version, c.rule_set_version, c.rules,
+	       cs.status
+	  FROM voting.campaign_snapshot c
+	  LEFT JOIN voting.candidate_snapshot cs
+	    ON cs.campaign_id = c.campaign_id AND cs.candidate_id = $2
+	 WHERE c.campaign_id = $1`, campaignID, candidateID,
+).Scan(/* ... */)
+```
+
+`Decide` là hàm thuần, thứ tự kiểm tra cố định: window/status → candidate → `max_votes_per_request` → loại vote (free/paid) → claims → pre-check `amount > limit` → sort claims theo `ScopeKey`.
+
+## 6. Failure modes
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| Lỗi DB/timeout trước `COMMIT` | Rollback toàn bộ, trả `503 TEMPORARILY_UNAVAILABLE` | Client retry cùng key: chưa có gì được ghi |
+| Commit thành công nhưng response mất | Vote đã ghi | Client retry cùng key → replay vote gốc |
+| Campaign snapshot chưa tới (`404`) | Không ghi idempotency | Retry cùng key sau khi snapshot tới |
+| Vote txn chạy quá 5 s | Postgres huỷ (`transaction_timeout`) | Như lỗi DB; đồng thời bảo đảm closing barrier |
+| Panic trong handler | `withRecovery` trả `500`, transaction rollback | Retry cùng key |
+
+## 7. Testing
+
+| Test (`voting-service/internal/voting/pgstore/store_test.go`) | Chứng minh |
+|---|---|
+| `TestAcceptedVoteWritesAllRecordsAtomically` | Vote, ledger, outbox, idempotency cùng được ghi |
+| `TestVotesOutsideWindowAreRejected` | Biên `[starts_at, ends_at)` |
+| `TestUnknownCampaignIsNotRecorded` | `404` không lưu idempotency, retry được |
+| `TestUnknownAndWithdrawnCandidates` | `CANDIDATE_NOT_FOUND` vs `CANDIDATE_NOT_ELIGIBLE` |
+| `TestPoolEnforcesTransactionTimeout` | Pool thật sự set `transaction_timeout` |
+| `TestAcceptedAtIsUTC` | `accepted_at` luôn UTC |
+| `TestVoteAndLedgerAreAppendOnly` (`audit_test.go`) | UPDATE/DELETE/TRUNCATE bị trigger chặn |
+
+Unit test domain (`voting-service/internal/voting/decision_test.go`): `TestAcceptsVotesAtWindowBoundaries`, `TestAcceptsVotesAtByStatus`, `TestDecideRejections`, `TestCommandValidate`.
+
+Mọi integration test gọi `assertInvariants`: `Σ vote points = Σ ledger points`, số `VoteAccepted` = số vote, số idempotency `ACCEPTED` = số vote, quota `used` = tổng `vote_count` free theo actor.
+
+```bash
+cd voting-service && go test -race -count=1 ./internal/voting/...
+```
+
+## 8. Observability
+
+- `votee_votes_total{vote_type,outcome,code,replayed}`: `outcome="ERROR"` tăng đột biến ⇒ DB có vấn đề.
+- `votee_http_request_duration_seconds{route="POST /v1/campaigns/{campaignID}/votes"}`: p99.
+- `pg_stat_statements`: thời gian từng statement trong vote txn (xem [Performance](../operations/performance)).
+
+## 9. Câu hỏi ôn tập
+
+<details>
+<summary>Vì sao không publish Kafka ngay sau <code>COMMIT</code> thay vì dùng outbox?</summary>
+
+Process có thể crash giữa `COMMIT` và `produce`: vote đã ghi nhưng event mất vĩnh viễn, ranking và credit capture không bao giờ thấy nó. Outbox ghi event trong cùng transaction nên event tồn tại khi và chỉ khi vote commit; relay publish sau với at-least-once.
+
+</details>
+
+<details>
+<summary>Nếu đọc campaign và candidate bằng hai query riêng thì có thể sai thế nào?</summary>
+
+Dưới READ COMMITTED, mỗi statement có snapshot riêng. Nếu campaign-sync commit snapshot mới giữa hai query, vote có thể được quyết định với status/rules của version N nhưng trạng thái candidate của version N+1 (ví dụ candidate vừa bị withdraw). Một statement là một snapshot.
+
+</details>
+
+<details>
+<summary>Vì sao <code>Decide</code> nhận <code>now</code> làm tham số thay vì tự gọi <code>time.Now()</code>?</summary>
+
+Để clock duy nhất là `now()` của transaction (nhất quán với mọi instance và với campaign-service), và để unit test truyền thời điểm tuỳ ý (biên `ends_at - 1ns`, `ends_at`).
+
+</details>
+
+<details>
+<summary>Client nhận <code>503</code>. Retry cùng key có thể tạo 2 vote không?</summary>
+
+Không. Hoặc transaction đã rollback (không có record, retry là lần đầu), hoặc đã commit (record `COMPLETED`, retry được replay). Không có trạng thái thứ ba nhìn thấy được vì `IN_PROGRESS` chỉ tồn tại bên trong transaction chưa commit.
+
+</details>
+
+## 10. Tham chiếu
+
+- [ADR-0002: Single-transaction vote acceptance](/reference/adr/0002-single-transaction-vote-acceptance)
+- Trang liên quan: [Idempotency](./idempotency), [Quota](./quota), [Concurrency patterns](../database/concurrency-patterns)

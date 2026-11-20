@@ -1,0 +1,81 @@
+---
+title: Quickstart
+sidebar_position: 3
+description: Chạy hạ tầng, các service và test của Votee trên máy local.
+---
+
+:::tip[TL;DR]
+- Cần Docker, Go 1.27+, JDK 25 (`JAVA_HOME` trỏ tới JDK 25), Node 22 (chỉ cho trang docs này).
+- `make infra-up && make migrate && make kafka-topics`, rồi chạy từng process trong terminal riêng.
+- Port host tránh đụng service khác: PostgreSQL `15432`, Kafka `19092`, Redis `16379`.
+:::
+
+## 1. Hạ tầng
+
+```bash
+make infra-up       # PostgreSQL 17, Kafka (KRaft), Redis, chờ healthy
+make migrate        # schema voting + ranking (goose, embedded)
+make kafka-topics   # topic + .dlq, auto-create của broker đã tắt
+```
+
+`deploy/postgres/init/01-schemas.sql` tạo một role và một schema cho mỗi bounded context (`voting_service` → `voting`, `ranking`; `campaign_service` → `campaign`; `credit_service` → `credit`). Spring service tự chạy Flyway cho schema của mình khi khởi động.
+
+## 2. Các process
+
+Mỗi lệnh một terminal (thứ tự khuyến nghị; process nào cũng chịu được dependency khởi động muộn):
+
+```bash
+make run-campaign   # campaign-service :8081
+make run-credit     # credit-service   :8082
+make run-api        # voting-api :8080, internal 127.0.0.1:8090
+make run-relay      # outbox → Kafka
+make run-projector  # live ranking
+make run-sync       # campaign snapshot → Voting Core
+make run-finalizer  # final tally
+make run-sweeper    # abandon paid attempt bị kẹt
+```
+
+:::warning[JDK 25]
+Spring service target Java 25. Nếu `java` mặc định là bản khác, đặt `JAVA_HOME` tới JDK 25 trước khi chạy `make run-campaign`, `make run-credit`, `make java-test`.
+:::
+
+## 3. Thử một vòng
+
+```bash
+# Tạo campaign (DRAFT) với 2 candidate, mở ngay bây giờ, đóng sau 1 giờ
+curl -s localhost:8081/v1/campaigns -H 'Content-Type: application/json' -H 'X-Admin-Id: admin' -d '{
+  "name": "Demo", "timezone": "Asia/Ho_Chi_Minh",
+  "starts_at": "2026-11-20T00:00:00Z", "ends_at": "2026-11-21T00:00:00Z",
+  "rules": {"free_votes_per_period": 10, "quota_period": "DAY", "max_votes_per_request": 5,
+            "free_vote_points": 1, "paid_vote_price": 10, "paid_vote_points": 10},
+  "candidates": ["Alice", "Bob"]}'
+
+curl -s -X POST localhost:8081/v1/campaigns/<campaign_id>/schedule -H 'X-Admin-Id: admin'
+
+# Vote (cùng Idempotency-Key gửi lại → replay, header Idempotent-Replayed: true)
+curl -si localhost:8080/v1/campaigns/<campaign_id>/votes \
+  -H 'X-Actor-Id: user-1' -H 'Idempotency-Key: k-1' -H 'Content-Type: application/json' \
+  -d '{"candidate_id": "<candidate_id>", "vote_count": 2}'
+
+curl -s 'localhost:8080/v1/campaigns/<campaign_id>/ranking?kind=live'
+```
+
+Điều chỉnh `starts_at`/`ends_at` theo thời điểm bạn chạy. Danh sách endpoint đầy đủ ở [HTTP APIs (EN)](/reference/api).
+
+## 4. Test
+
+```bash
+make test        # Go: unit + integration trên PostgreSQL/Kafka/Redis thật (-race)
+make java-test   # Spring: unit + integration
+cd voting-service && go test -tags smoke -count=1 ./internal/smoke   # full flow, cần mọi process đang chạy
+```
+
+Chi tiết từng suite: [Testing strategy](../testing/strategy).
+
+## 5. Trang docs này
+
+```bash
+make docs-install   # npm ci trong website/
+make docs-dev       # http://localhost:3000, hot reload
+make docs-build     # build tĩnh, fail nếu có broken link
+```

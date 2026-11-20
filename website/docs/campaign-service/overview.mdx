@@ -1,0 +1,81 @@
+---
+title: "Campaign Service: overview"
+sidebar_label: Overview
+sidebar_position: 0
+description: Trách nhiệm, cấu trúc package, process, config và danh sách module của campaign-service.
+---
+
+:::tip[TL;DR]
+- **campaign-service** sở hữu campaign, candidate, rule set và lifecycle. Mọi thay đổi đi kèm một **snapshot đầy đủ** vào outbox để Voting Core đồng bộ.
+- Domain rules nằm trong **aggregate `Campaign`** (Java thuần, nhận `now` làm tham số) ⇒ unit test không cần Spring.
+- Concurrency: **optimistic lock** (`@Version`) cho lệnh admin, **`FOR UPDATE SKIP LOCKED`** cho scheduler chạy nhiều instance.
+:::
+
+## 1. Trách nhiệm & ranh giới
+
+| Làm | Không làm |
+|---|---|
+| CRUD campaign, candidate, rule set có version | Nhận vote, đếm quota |
+| State machine `DRAFT → … → FINALIZED` | Tính tally (Voting Core làm) |
+| Scheduler chuyển trạng thái theo thời gian (DB clock) | Gọi HTTP sang Voting Core |
+| Audit transition, lịch sử rule set | |
+| Publish `CampaignSnapshotPublished`, `FinalizationRequested` | |
+| Ghi nhận `FinalTallyComputed` (FINALIZED, correction) | |
+
+## 2. Cấu trúc package
+
+```text
+campaign-service/src/main/java/io/votee/campaign/
+├── CampaignApplication.java     # @Import(PlatformConfiguration)
+├── domain/                      # Campaign (aggregate), Candidate, Rules, CampaignStatus, Transition, exceptions
+├── app/                         # CampaignService, CampaignScheduler, DbClock, SnapshotPayloads, properties, repository
+├── messaging/                   # TallyListener, KafkaConfig
+└── web/                         # CampaignController, CampaignView, LifecycleErrors
+src/main/resources/
+├── application.yml
+└── db/migration/V1__campaign.sql
+```
+
+```mermaid
+flowchart LR
+  web[web] --> app[app]
+  messaging[messaging] --> app
+  app --> domain[domain]
+  app --> platform["platform-common<br/>OutboxWriter, ApiException"]
+  messaging --> platform
+```
+
+`domain` không phụ thuộc Spring (ngoài annotation JPA) ⇒ `CampaignTest` chạy như unit test thuần.
+
+## 3. Process & port
+
+| Thành phần | Giá trị |
+|---|---|
+| HTTP | `:8081`; `/actuator/prometheus`, `/actuator/health` |
+| Scheduler | `@Scheduled(fixedDelay = 1s)`, bật/tắt bằng `votee.campaign.scheduler-enabled` |
+| Outbox relay | `platform-common`, poll 200 ms |
+| Kafka consumer | group `votee-campaign-service` trên `votee.voting.tally-events.v1` |
+| DB | schema `campaign`, role `campaign_service`, Flyway khi khởi động |
+
+## 4. Config chính (`application.yml`)
+
+| Key | Mặc định | Ý nghĩa |
+|---|---|---|
+| `votee.campaign.finalization-grace` | `10s` | Chờ sau `ends_at` trước khi `FINALIZING` (phải > 5 s) |
+| `votee.campaign.campaign-events-topic` | `votee.campaign.campaign-events.v1` | |
+| `votee.campaign.tally-events-topic` | `votee.voting.tally-events.v1` | |
+| `votee.outbox.routes` | event type → topic | Relay fail nếu thiếu route |
+| `spring.jackson.property-naming-strategy` | `SNAKE_CASE` | JSON khớp contract |
+| `spring.kafka.producer.acks` / `enable.idempotence` | `all` / `true` | |
+
+## 5. Dependencies
+
+Spring Boot 4.2 (Jackson 3 `tools.jackson`), Spring Data JPA (aggregate + `@Version`), `JdbcClient` (audit, scheduler query, outbox), Flyway, Spring Kafka, Micrometer Prometheus, `platform-common`.
+
+## 6. Danh sách module
+
+| Module | Câu hỏi nó trả lời |
+|---|---|
+| [Lifecycle & Rules](./lifecycle) | Trạng thái nào được chuyển sang trạng thái nào, ai kiểm tra? |
+| [Scheduler & snapshot publishing](./scheduler-snapshot) | Chuyển trạng thái theo thời gian thế nào khi chạy nhiều instance? Voting Core thấy thay đổi ra sao? |
+| [Finalization handshake](./finalization-handshake) | `FINALIZING → FINALIZED` và correction được ghi nhận thế nào? |

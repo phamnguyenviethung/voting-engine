@@ -1,0 +1,83 @@
+---
+title: Event envelope & reader
+sidebar_position: 2
+description: EventEnvelope, EventReader và cách biến input hỏng thành PoisonEventException.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** `EventReader.envelope(json)` parse envelope; `EventReader.payload(env, version, type)` kiểm `schema_version` rồi map payload sang record của service.
+- **Invariant chính:** mọi input không bao giờ xử lý được (JSON hỏng, thiếu field, version lạ) đều thành `PoisonEventException` ⇒ DLQ, không bao giờ retry vô hạn.
+- **Code:** `platform-common/src/main/java/io/votee/platform/events/`.
+:::
+
+## 1. Bài toán
+
+Consumer cần phân biệt chắc chắn "message hỏng" (retry vô ích) với "dependency lỗi" (phải retry). Nếu nhầm: retry message hỏng ⇒ partition kẹt mãi; DLQ lỗi DB ⇒ mất dữ liệu.
+
+## 2. Thiết kế
+
+| Quyết định | Vì sao |
+|---|---|
+| Một exception riêng `PoisonEventException` | Error handler đánh dấu nó là not-retryable |
+| `JacksonException` ⇒ poison | Parse lỗi không tự hết khi retry |
+| Kiểm `schema_version` trước khi map payload | Version mới chưa hỗ trợ ⇒ DLQ thay vì map sai |
+| Payload record do từng service khai báo, chỉ chứa field cần | Thêm field ở producer không làm consumer vỡ; không chia sẻ domain DTO |
+| `EventEnvelope` là record giống Go `Envelope` (snake_case qua Jackson) | Hai ngôn ngữ đọc/ghi cùng contract |
+
+## 3. Invariants
+
+| Invariant | Ai đảm bảo |
+|---|---|
+| Envelope thiếu `event_id`/`event_type`/`payload` ⇒ poison | `EventReader.envelope` |
+| Version không hỗ trợ ⇒ poison | `EventReader.payload` |
+| Lỗi khác (DB…) không phải poison | Chỉ `PoisonEventException` được đánh dấu not-retryable |
+
+## 4. Data model / DB
+
+Không áp dụng. Contract nằm ở `contracts/events/*.schema.json`.
+
+## 5. Code walkthrough
+
+```java title="platform-common/src/main/java/io/votee/platform/events/EventReader.java"
+public <T> T payload(EventEnvelope env, int supportedVersion, Class<T> type) {
+    if (env.schemaVersion() != supportedVersion) {
+        throw new PoisonEventException(env.eventType() + " schema version " + env.schemaVersion() + " not supported");
+    }
+    try {
+        return mapper.treeToValue(env.payload(), type);
+    } catch (JacksonException e) {
+        throw new PoisonEventException("malformed " + env.eventType() + " payload", e);
+    }
+}
+```
+
+Dùng trong `TallyListener` (campaign-service) và `VoteEventsListener` (credit-service); listener cũng tự ném `PoisonEventException` cho vi phạm nghiệp vụ không thể sửa bằng retry (ví dụ paid vote không có `reservation_id`).
+
+## 6. Failure modes
+
+| Tình huống | Kết quả |
+|---|---|
+| `not-json` | Poison ⇒ DLQ |
+| `schema_version: 2` | Poison ⇒ DLQ; nâng cấp consumer rồi re-publish |
+| Field thừa trong payload | Bỏ qua (record chỉ map field biết) |
+
+## 7. Testing
+
+`CreditServiceIntegrationTest.voteEventsSettleReservationsAndPoisonGoesToDlq` gửi record hỏng thật lên Kafka và kiểm nó nằm trong `.dlq`.
+
+## 8. Observability
+
+DLQ record có header `kafka_dlt-exception-message`, `kafka_dlt-original-topic`, … do Spring `DeadLetterPublishingRecoverer` thêm.
+
+## 9. Câu hỏi ôn tập
+
+<details>
+<summary>Vì sao payload record của consumer chỉ khai báo field cần dùng?</summary>
+
+Tolerant reader: producer thêm field mới không làm consumer vỡ, và consumer không vô tình phụ thuộc vào field nó không cần. Hai service không phải chia sẻ class.
+
+</details>
+
+## 10. Tham chiếu
+
+- [Event catalog](../architecture/event-catalog) · [Kafka error handling](./kafka-errors)

@@ -1,0 +1,68 @@
+---
+title: Consistency model & transaction boundaries
+sidebar_position: 3
+description: Cái gì strong consistent trong một transaction, cái gì eventual và hệ quả của lag.
+---
+
+:::tip[TL;DR]
+- **Strong:** mỗi thay đổi nghiệp vụ + audit + outbox event nằm trong **một** PostgreSQL transaction của **một** service.
+- **Eventual:** mọi thứ đi qua Kafka (snapshot, ranking, capture credit, FINALIZED).
+- **Không có distributed transaction.** Workflow xuyên service = saga + outbox + idempotent consumer + reconciliation.
+:::
+
+## Transaction boundaries
+
+| Context | Một transaction chứa | Isolation |
+|---|---|---|
+| Voting: free vote | idempotency record + quota counters + vote + ledger entry + outbox `VoteAccepted` | READ COMMITTED |
+| Voting: paid vote, Txn A | idempotency (`PENDING`) + `vote_attempt(PENDING_RESERVATION)` | READ COMMITTED |
+| Voting: paid vote, Txn B | lock attempt + quota + vote + ledger + idempotency + outbox (`VoteAccepted` hoặc `CreditReleaseRequested`) | READ COMMITTED |
+| Voting: finalization | advisory lock + tally run + tally rows + outbox `FinalTallyComputed` | READ COMMITTED |
+| Campaign: command | campaign row (`@Version`) + `campaign_transition` + `rule_set_history` + outbox snapshot | READ COMMITTED |
+| Credit: reserve | reservation row + account conditional update + ledger entry | READ COMMITTED |
+
+:::info[Vì sao READ COMMITTED đủ?]
+Correctness đến từ **atomic conditional statement** và **unique constraint**, không đến từ isolation level. Ví dụ quota dùng `INSERT … ON CONFLICT DO UPDATE … WHERE used + n <= limit`: Postgres khoá row và đánh giá lại điều kiện trên phiên bản mới nhất. SERIALIZABLE cũng đúng nhưng sinh lỗi `40001` cần retry khi tải cao. Xem [Concurrency patterns](../database/concurrency-patterns).
+:::
+
+## Eventually consistent
+
+| Dữ liệu | Nguồn | Lag ảnh hưởng gì | Không ảnh hưởng gì |
+|---|---|---|---|
+| `campaign_snapshot` | `CampaignSnapshotPublished` | Lệnh PAUSE/END thủ công có hiệu lực trễ vài trăm ms | Biên `starts_at`/`ends_at` (deterministic, tính bằng DB clock) |
+| Live ranking (PG + Redis) | `VoteAccepted`, `VoteInvalidated` | Bảng xếp hạng chậm vài trăm ms | Việc nhận vote |
+| Capture credit | `VoteAccepted` (paid) | Credit ở trạng thái reserved lâu hơn | Số dư khả dụng (đã trừ lúc reserve) |
+| Campaign `FINALIZED` | `FinalTallyComputed` | Trạng thái campaign cập nhật trễ | Final ranking (đọc trực tiếp từ Voting Core) |
+
+## Một clock duy nhất: `now()` của PostgreSQL
+
+Cả Go và Spring đều đọc thời gian từ `SELECT now()` (transaction timestamp), không dùng clock của process:
+
+- Window check, quota period, `accepted_at` trong Voting Core: `txNow` trong `voting-service/internal/voting/pgstore/store.go`.
+- Lifecycle trong campaign-service: `DbClock` trong `campaign-service/src/main/java/io/votee/campaign/app/DbClock.java`.
+
+Hai service cùng một nguồn thời gian nên luôn đồng ý về biên của window, kể cả khi clock của host lệch nhau.
+
+## Closing barrier
+
+```mermaid
+sequenceDiagram
+  participant T as Vote txn (bắt đầu trước ends_at)
+  participant PG as PostgreSQL
+  participant S as Scheduler / Finalizer
+  Note over T,PG: transaction_timeout = 5s cho mọi vote txn
+  T->>PG: BEGIN, now() < ends_at → accept
+  Note over PG: ends_at
+  T-->>PG: COMMIT (muộn nhất ends_at + 5s)
+  Note over PG: ends_at + grace (10s > 5s)
+  S->>PG: FINALIZING / compute tally
+  Note over S: Không còn txn nào có thể commit vote hợp lệ
+```
+
+`grace` (10 s) phải lớn hơn `transaction_timeout` (5 s); config Go từ chối giá trị không thoả (`VOTEE_FINALIZATION_GRACE must exceed the 5s transaction timeout`).
+
+## Tham chiếu
+
+- [ADR-0002: Single-transaction vote acceptance](/reference/adr/0002-single-transaction-vote-acceptance)
+- [ADR-0005: Campaign snapshot and time semantics](/reference/adr/0005-campaign-snapshot-and-time-semantics)
+- [Architecture §4 (EN)](/reference/architecture)
