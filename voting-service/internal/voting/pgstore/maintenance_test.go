@@ -14,7 +14,7 @@ func TestDeleteExpiredIdempotencyRecords(t *testing.T) {
 	actor := "cleanup-" + uuid.NewString()
 
 	// A live record created through the normal path must survive.
-	mustCast(t, f.store, f.cmd(actor, "live", 0, 1))
+	mustCast(t, f.votes, f.cmd(actor, "live", 0, 1))
 
 	for i := range 5 {
 		if _, err := testPool.Exec(ctx, `
@@ -40,7 +40,7 @@ func TestDeleteExpiredIdempotencyRecords(t *testing.T) {
 	}
 
 	// An expired key is a fresh attempt again.
-	if res := mustCast(t, f.store, f.cmd(actor, "expired-0", 0, 1)); res.Replayed {
+	if res := mustCast(t, f.votes, f.cmd(actor, "expired-0", 0, 1)); res.Replayed {
 		t.Fatalf("expired key replayed: %+v", res)
 	}
 }

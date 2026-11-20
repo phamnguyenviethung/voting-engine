@@ -38,8 +38,8 @@ Correctness đến từ **atomic conditional statement** và **unique constraint
 
 Cả Go và Spring đều đọc thời gian từ `SELECT now()` (transaction timestamp), không dùng clock của process:
 
-- Window check, quota period, `accepted_at` trong Voting Core: `txNow` trong `voting-service/internal/voting/pgstore/store.go`.
-- Lifecycle trong campaign-service: `DbClock` trong `campaign-service/src/main/java/io/votee/campaign/app/DbClock.java`.
+- Window check, quota period, `accepted_at` trong Voting Core: `txNow` trong `voting-service/internal/voting/pgstore/store.go`, đưa vào use case qua port `Tx.Now`.
+- Lifecycle trong campaign-service: `DbClock` (adapter của port `Clock`) trong `campaign-service/src/main/java/io/votee/campaign/infrastructure/persistence/DbClock.java`.
 
 Hai service cùng một nguồn thời gian nên luôn đồng ý về biên của window, kể cả khi clock của host lệch nhau.
 

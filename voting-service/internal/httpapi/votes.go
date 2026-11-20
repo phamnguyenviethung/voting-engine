@@ -270,7 +270,14 @@ func (h *internalHandlers) resolveAttempt(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusServiceUnavailable, "TEMPORARILY_UNAVAILABLE", "try again later")
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	writeJSON(w, http.StatusOK, resolutionResponse{AttemptID: res.AttemptID, Outcome: string(res.Outcome), Reason: res.Reason})
+}
+
+// resolutionResponse is read by credit-service's expiry job.
+type resolutionResponse struct {
+	AttemptID uuid.UUID `json:"attempt_id"`
+	Outcome   string    `json:"outcome"`
+	Reason    string    `json:"reason"`
 }
 
 type invalidateRequest struct {

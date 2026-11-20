@@ -22,7 +22,7 @@ Ba service, hai ngôn ngữ, một client. Format lỗi khác nhau buộc client
 | `OptimisticLockingFailureException` | 409 | `CONCURRENT_MODIFICATION` |
 | `MethodArgumentNotValidException` (Bean Validation), JSON hỏng | 400 | `INVALID_REQUEST` |
 | Exception không xác định | 500 | `INTERNAL` (log error) |
-| Advice riêng của service (ví dụ `LifecycleErrors`) | 400/409 | `INVALID_REQUEST`/`INVALID_STATE` |
+| Advice riêng của service (`DomainErrorAdvice`: map exception của domain) | 400/404/409/422 | ví dụ `INVALID_REQUEST`, `INVALID_STATE`, `INSUFFICIENT_CREDIT` |
 
 Helper `ApiException.notFound(…)`, `invalid(…)`, `conflict(code, …)`; `ApiExceptionHandler.body(status, code, message)` là `public static` để advice của service tái sử dụng.
 
@@ -31,7 +31,7 @@ Helper `ApiException.notFound(…)`, `invalid(…)`, `conflict(code, …)`; `Api
 | Invariant | Ai đảm bảo |
 |---|---|
 | Mọi lỗi có `error.code` và `error.message` | `ApiExceptionHandler.body` / Go `writeError` |
-| Advice của service thắng advice chung | `@Order(Ordered.HIGHEST_PRECEDENCE)` trên `LifecycleErrors` |
+| Advice của service thắng advice chung | `@Order(Ordered.HIGHEST_PRECEDENCE)` trên `DomainErrorAdvice` |
 
 ## 4. Data model / DB
 

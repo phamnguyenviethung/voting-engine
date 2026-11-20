@@ -11,7 +11,7 @@ import (
 
 func TestVoteAndLedgerAreAppendOnly(t *testing.T) {
 	f := newFixture(t, nil)
-	res := mustCast(t, f.store, f.cmd("audit-"+uuid.NewString(), "k1", 0, 1))
+	res := mustCast(t, f.votes, f.cmd("audit-"+uuid.NewString(), "k1", 0, 1))
 	id := res.Vote.VoteID
 
 	statements := map[string]string{

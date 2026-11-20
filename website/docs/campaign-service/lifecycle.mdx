@@ -8,7 +8,7 @@ description: Campaign aggregate, state machine, các lệnh admin, rule set có 
 :::tip[TL;DR]
 - **Làm gì:** aggregate `Campaign` chứa toàn bộ luật lifecycle dưới dạng method thuần nhận `now` (DB clock); mỗi thay đổi Voting Core cần biết làm tăng `snapshotVersion`.
 - **Invariant chính:** chỉ các transition hợp lệ xảy ra; sau khi bắt đầu, window chỉ được **kéo dài**; candidate cố định sau khi bắt đầu; rules không đổi sau khi đóng.
-- **Code:** `campaign-service/src/main/java/io/votee/campaign/domain/Campaign.java`, `Rules.java`; `CampaignService.command` trong `app/CampaignService.java`.
+- **Code:** `campaign-service/src/main/java/io/votee/campaign/domain/model/Campaign.java`, `Rules.java`; use case trong `campaign-service/src/main/java/io/votee/campaign/application/CampaignCommandService.java`.
 :::
 
 ## 1. Bài toán
@@ -63,7 +63,7 @@ stateDiagram-v2
 | Chỉ transition hợp lệ | `expect(...)` và các guard trong `Campaign` |
 | `ends_at > starts_at` | `requireWindow` + `CHECK` trong DB |
 | Sau start, window chỉ kéo dài | `reschedule` |
-| Mọi thay đổi ⇒ version tăng + audit + outbox | `CampaignService.command` trong một `@Transactional` |
+| Mọi thay đổi ⇒ version tăng + domain event ⇒ audit + outbox | Aggregate ghi event; `CampaignCommandService.apply` biến event thành audit/outbox trong một `@Transactional` |
 | Không mất cập nhật khi đồng thời | `@Version` ⇒ `OptimisticLockingFailureException` ⇒ `409 CONCURRENT_MODIFICATION` (`ApiExceptionHandler` trong platform-common) |
 | Rule hợp lệ ở Voting Core | `Rules.violations()` mirror `voting.Rules.Validate()` |
 
@@ -82,42 +82,52 @@ Migration: `campaign-service/src/main/resources/db/migration/V1__campaign.sql`.
 
 | File | Vai trò |
 |---|---|
-| `domain/Campaign.java` | Aggregate: `draft`, `schedule`, `pause`, `resume`, `endEarly`, `cancel`, `advance`, `recordFinalTally`, `reschedule`, `replaceRules`, … |
-| `domain/Rules.java` | `@Embeddable record` + `violations()` |
-| `domain/CampaignStatus.java` | Enum + `closed()` |
-| `app/CampaignService.java` | `command(id, actor, fn)`: load → fn → save (version check) → audit → rule history → outbox |
-| `web/CampaignController.java` | Endpoint; mỗi lệnh là một lambda `(c, now) -> c.xxx(now)` |
-| `web/LifecycleErrors.java` | Map `InvalidInputException` → `400 INVALID_REQUEST`, `LifecycleException` → `409 INVALID_STATE` |
+| `domain/model/Campaign.java` | Aggregate root (Java thuần): `draft`, `schedule`, `pause`, `resume`, `endEarly`, `cancel`, `advance`, `recordFinalTally`, `reschedule`, `replaceRules`, …; mỗi thay đổi ghi một domain event, `pullEvents()` lấy ra |
+| `domain/event/*.java` | `CampaignTransitioned`, `RuleSetReplaced`, `VotingWindowChanged`, `CandidateAdded`, `CandidateWithdrawn` |
+| `domain/model/Rules.java` | Value object `record` + `violations()` |
+| `domain/model/CampaignStatus.java` | Enum + `closed()` |
+| `application/CampaignCommandService.java` | Một method cho mỗi use case; `apply(id, actor, command)`: load → command → không có event thì no-op → save (version check) → dispatch event |
+| `infrastructure/persistence/JpaCampaignRepository.java` | Map aggregate ↔ `CampaignJpaEntity`; `@Version` kiểm tra khi flush |
+| `infrastructure/web/CampaignController.java` | Endpoint gọi use case theo tên (`commands.pause(id, admin)`) |
+| `infrastructure/web/DomainErrorAdvice.java` | Map `InvalidInputException` → `400 INVALID_REQUEST`, `LifecycleException` → `409 INVALID_STATE`, `CampaignNotFoundException` → `404` |
 
-```java title="campaign-service/src/main/java/io/votee/campaign/app/CampaignService.java"
-@Transactional
-public Campaign command(UUID id, String actor, BiFunction<Campaign, Instant, Transition> fn) {
+```java title="campaign-service/src/main/java/io/votee/campaign/application/CampaignCommandService.java"
+private Applied apply(UUID id, String actor, BiConsumer<Campaign, Instant> command) {
     Instant now = clock.now();
-    Campaign c = load(id);
-    int rulesBefore = c.ruleSetVersion();
-    long snapshotBefore = c.snapshotVersion();
-    Transition t = fn.apply(c, now);
-    if (c.snapshotVersion() == snapshotBefore) {
-        return c; // no-op
+    Campaign c = campaigns.findById(id).orElseThrow(() -> new CampaignNotFoundException(id));
+    command.accept(c, now);
+    List<CampaignEvent> events = c.pullEvents();
+    if (events.isEmpty()) {
+        return new Applied(c, false); // no-op command: nothing to save, audit or publish
     }
-    campaigns.saveAndFlush(c); // optimistic lock check happens here
-    if (t != null) {
-        audit(c, t, actor, now);
+    campaigns.save(c); // optimistic lock check happens here
+    dispatch(c, events, actor, now);
+    return new Applied(c, true);
+}
+
+private void dispatch(Campaign c, List<CampaignEvent> events, String actor, Instant now) {
+    boolean finalizing = false;
+    for (CampaignEvent e : events) {
+        switch (e) {
+            case CampaignTransitioned t -> {
+                transitions.record(c.id(), t.from(), t.to(), t.reason(), actor, now);
+                finalizing |= t.entersFinalizing();
+            }
+            case RuleSetReplaced r -> ruleSets.record(c.id(), r.ruleSetVersion(), r.rules(), now);
+            default -> { /* window and candidate changes are carried by the snapshot below */ }
+        }
     }
-    if (c.ruleSetVersion() != rulesBefore) {
-        recordRuleSet(c, now);
-    }
-    publish(c, t == null ? List.of() : List.of(t), now);
-    return c;
+    publisher.snapshotChanged(c, now);
+    if (finalizing) publisher.finalizationRequested(c, now);
 }
 ```
 
-```java title="campaign-service/src/main/java/io/votee/campaign/domain/Campaign.java"
+Các method public (`pause`, `replaceRules`, …) đều `@Transactional` và gọi `apply` với một lambda, ví dụ `apply(id, actor, Campaign::pause)`. Lambda không còn rò ra web layer như trước.
+
+```java title="campaign-service/src/main/java/io/votee/campaign/domain/model/Campaign.java"
 public void reschedule(Instant newStartsAt, Instant newEndsAt, Instant now) {
     requireWindow(newStartsAt, newEndsAt);
-    boolean beforeStart = status == CampaignStatus.DRAFT
-            || (status == CampaignStatus.SCHEDULED && now.isBefore(startsAt));
-    if (beforeStart) {
+    if (beforeStart(now)) { // DRAFT, or SCHEDULED before starts_at
         // ... đổi tự do
     } else if (status == CampaignStatus.ACTIVE || status == CampaignStatus.PAUSED || status == CampaignStatus.SCHEDULED) {
         // Votes may already exist: only extending the end is allowed; shortening is END.
@@ -128,6 +138,7 @@ public void reschedule(Instant newStartsAt, Instant newEndsAt, Instant now) {
         throw new LifecycleException("cannot reschedule a campaign in status " + status);
     }
     touch(now);
+    events.add(new VotingWindowChanged(campaignId, startsAt, endsAt));
 }
 ```
 
@@ -144,6 +155,7 @@ public void reschedule(Instant newStartsAt, Instant newEndsAt, Instant now) {
 
 | Test | Chứng minh |
 |---|---|
+| `CampaignTest.creationRecordsTheDraftTransitionAndTheFirstRuleSet` | Domain event khi tạo |
 | `CampaignTest.fullLifecycleIsTimeDriven` | DRAFT → … → FINALIZING theo `advance(now)` |
 | `CampaignTest.scheduledCampaignWhoseWindowPassedEndsWithoutActivating` | SCHEDULED quá hạn ⇒ ENDED trực tiếp |
 | `CampaignTest.invalidTransitionsAreRejected` | Guard hoạt động |
@@ -155,7 +167,7 @@ public void reschedule(Instant newStartsAt, Instant newEndsAt, Instant now) {
 | `CampaignServiceIntegrationTest.concurrentCommandsChangeStateOnce` | Optimistic lock |
 | `CampaignServiceIntegrationTest.validationErrorsUseTheSharedFormat` | Error format chung |
 
-`CampaignTest` nằm ở `campaign-service/src/test/java/io/votee/campaign/domain/CampaignTest.java`.
+`CampaignTest` nằm ở `campaign-service/src/test/java/io/votee/campaign/domain/model/CampaignTest.java`; luật phụ thuộc giữa các layer ở `ArchitectureTest` (ArchUnit).
 
 ```bash
 ./mvnw -pl campaign-service -am test

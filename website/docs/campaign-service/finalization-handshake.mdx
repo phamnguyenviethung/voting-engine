@@ -7,7 +7,7 @@ description: campaign-service yêu cầu finalize sau closing barrier và ghi nh
 :::tip[TL;DR]
 - **Làm gì:** `ENDED → FINALIZING` (sau `ends_at + grace`) phát `FinalizationRequested`; `TallyListener` nhận `FinalTallyComputed` và gọi `Campaign.recordFinalTally` ⇒ `FINALIZED`, hoặc ghi nhận correction nếu đã `FINALIZED`.
 - **Invariant chính:** ghi nhận tally idempotent: version ≤ version đã có bị bỏ qua; campaign chưa ở `FINALIZING`/`FINALIZED` thì event là poison.
-- **Code:** `campaign-service/src/main/java/io/votee/campaign/messaging/TallyListener.java`, `Campaign.recordFinalTally`, `CampaignService.recordFinalTally`.
+- **Code:** `campaign-service/src/main/java/io/votee/campaign/infrastructure/messaging/TallyListener.java`, `Campaign.recordFinalTally`, `CampaignCommandService.recordFinalTally`.
 :::
 
 ## 1. Bài toán
@@ -47,9 +47,9 @@ sequenceDiagram
 
 | Invariant | Ai đảm bảo |
 |---|---|
-| Version tally chỉ tăng | `tallyVersion <= finalTallyVersion` ⇒ `Optional.empty()` |
+| Version tally chỉ tăng | `tallyVersion <= finalTallyVersion` ⇒ không ghi event nào (no-op) |
 | Chỉ `FINALIZING`/`FINALIZED` nhận tally | Guard trong `recordFinalTally` |
-| Mỗi ghi nhận ⇒ audit + snapshot mới | `CampaignService.recordFinalTally` |
+| Mỗi ghi nhận ⇒ audit + snapshot mới | `CampaignTransitioned` ⇒ `CampaignCommandService.dispatch` |
 
 ## 4. Data model / DB
 
@@ -57,21 +57,23 @@ Cột `final_tally_version`, `final_tally_checksum` trên bảng `campaign`; aud
 
 ## 5. Code walkthrough
 
-```java title="campaign-service/src/main/java/io/votee/campaign/domain/Campaign.java"
-public Optional<Transition> recordFinalTally(int tallyVersion, String checksum, Instant now) {
+```java title="campaign-service/src/main/java/io/votee/campaign/domain/model/Campaign.java"
+public void recordFinalTally(int tallyVersion, String checksum, Instant now) {
     if (status != CampaignStatus.FINALIZING && status != CampaignStatus.FINALIZED) {
         throw new LifecycleException("final tally received for campaign in status " + status);
     }
     if (finalTallyVersion != null && tallyVersion <= finalTallyVersion) {
-        return Optional.empty();
+        return;
     }
     finalTallyVersion = tallyVersion;
     finalTallyChecksum = checksum;
     if (status == CampaignStatus.FINALIZING) {
-        return Optional.of(move(CampaignStatus.FINALIZED, "final tally v" + tallyVersion + " " + checksum, now));
+        move(CampaignStatus.FINALIZED, "final tally v" + tallyVersion + " " + checksum, now);
+        return;
     }
     touch(now);
-    return Optional.of(new Transition(status, status, "final tally corrected to v" + tallyVersion + " " + checksum));
+    events.add(new CampaignTransitioned(campaignId, status, status,
+            "final tally corrected to v" + tallyVersion + " " + checksum));
 }
 ```
 

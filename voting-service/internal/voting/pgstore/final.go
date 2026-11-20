@@ -11,6 +11,7 @@ import (
 
 	"github.com/votee/voting-service/internal/events"
 	"github.com/votee/voting-service/internal/voting"
+	"github.com/votee/voting-service/internal/voting/app"
 )
 
 const finalizeLockNamespace int32 = 0x46494e4c // "FINL"
@@ -116,9 +117,12 @@ func computeTallyVersion(ctx context.Context, tx pgx.Tx, campaignID uuid.UUID, r
 	for i, s := range tally.Standings {
 		standings[i] = events.FinalStanding{Rank: s.Rank, CandidateID: s.CandidateID, Points: s.Points, VoteCount: s.VoteCount}
 	}
-	if err := insertOutbox(ctx, tx, events.TypeFinalTallyComputed, "campaign", campaignID.String(), campaignID.String(),
-		events.FinalTallyComputedV1{CampaignID: campaignID, TallyVersion: next, Checksum: checksum, LedgerWatermark: watermark,
-			EntryCount: entries, Reason: reason, ComputedAt: computedAt.UTC(), Standings: standings}, computedAt); err != nil {
+	if err := insertOutbox(ctx, tx, app.OutboxEvent{
+		Type: events.TypeFinalTallyComputed, AggregateType: "campaign", AggregateID: campaignID.String(),
+		PartitionKey: campaignID.String(), OccurredAt: computedAt,
+		Payload: events.FinalTallyComputedV1{CampaignID: campaignID, TallyVersion: next, Checksum: checksum, LedgerWatermark: watermark,
+			EntryCount: entries, Reason: reason, ComputedAt: computedAt.UTC(), Standings: standings},
+	}); err != nil {
 		return voting.FinalTally{}, false, err
 	}
 	return tally, true, nil
@@ -203,9 +207,12 @@ func (s *Store) InvalidateVote(ctx context.Context, voteID uuid.UUID, reason str
 		if err != nil {
 			return fmt.Errorf("insert invalidation: %w", err)
 		}
-		if err := insertOutbox(ctx, tx, events.TypeVoteInvalidated, "vote", voteID.String(), v.CandidateID.String(),
-			events.VoteInvalidatedV1{VoteID: voteID, CampaignID: v.CampaignID, CandidateID: v.CandidateID,
-				LedgerEntryID: out.LedgerEntryID, PointsDelta: -v.Points, VoteCount: v.VoteCount, Reason: reason, InvalidatedAt: now}, now); err != nil {
+		if err := insertOutbox(ctx, tx, app.OutboxEvent{
+			Type: events.TypeVoteInvalidated, AggregateType: "vote", AggregateID: voteID.String(),
+			PartitionKey: v.CandidateID.String(), OccurredAt: now,
+			Payload: events.VoteInvalidatedV1{VoteID: voteID, CampaignID: v.CampaignID, CandidateID: v.CandidateID,
+				LedgerEntryID: out.LedgerEntryID, PointsDelta: -v.Points, VoteCount: v.VoteCount, Reason: reason, InvalidatedAt: now},
+		}); err != nil {
 			return err
 		}
 		if _, err := loadFinalTally(ctx, tx, v.CampaignID, 0); err == nil {

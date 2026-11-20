@@ -8,7 +8,7 @@ description: Enforce quota bằng conditional upsert trên counter row, không S
 :::tip[TL;DR]
 - **Làm gì:** mỗi scope quota là một **counter row**; tiêu quota bằng một `INSERT … ON CONFLICT DO UPDATE … WHERE used + n <= limit RETURNING used`.
 - **Invariant chính:** `used ≤ limit` cho mọi counter, dưới bất kỳ mức concurrency nào; nhiều scope được tiêu **tất cả hoặc không gì cả**.
-- **Code:** `claimQuotas` trong `voting-service/internal/voting/pgstore/store.go`; claims sinh ra bởi `Decide` trong `voting-service/internal/voting/decision.go`.
+- **Code:** `ClaimQuotas` trong `voting-service/internal/voting/pgstore/tx.go` (adapter, gọi từ use case `voting-service/internal/voting/app/service.go`); claims sinh ra bởi `Decide` trong `voting-service/internal/voting/decision.go`.
 :::
 
 ## 1. Bài toán
@@ -28,7 +28,7 @@ description: Enforce quota bằng conditional upsert trên counter row, không S
 
 `scope_key` mã hoá loại scope và identifiers, ví dụ `FREE_ACTOR_CAMPAIGN:<campaign>:<actor>`; `period_start` là nửa đêm theo timezone campaign (`DAY`) hoặc `starts_at` (`CAMPAIGN`).
 
-```sql title="voting-service/internal/voting/pgstore/store.go (claimQuotas)"
+```sql title="voting-service/internal/voting/pgstore/tx.go (ClaimQuotas)"
 INSERT INTO voting.vote_quota_usage
     (scope_key, period_start, scope_type, campaign_id, actor_id, used, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -97,9 +97,9 @@ CREATE TABLE voting.vote_quota_usage (
 |---|---|
 | `decision.go`: `Decide` | Sinh `QuotaClaim` theo loại vote và rules, pre-check, sort |
 | `decision.go`: `quotaPeriodStart` | `DAY`: nửa đêm theo `time.LoadLocation(campaign.Timezone)`; `CAMPAIGN`: `StartsAt` |
-| `pgstore/store.go`: `claimQuotas` | `tx.Begin` (SAVEPOINT) → upsert từng claim → `sp.Rollback` (ROLLBACK TO) nếu hết quota → `sp.Commit` (RELEASE) |
+| `pgstore/tx.go`: `ClaimQuotas` | `tx.Begin` (SAVEPOINT) → upsert từng claim → `sp.Rollback` (ROLLBACK TO) nếu hết quota → `sp.Commit` (RELEASE) |
 
-```go title="voting-service/internal/voting/pgstore/store.go"
+```go title="voting-service/internal/voting/pgstore/tx.go"
 sp, err := tx.Begin(ctx) // SAVEPOINT
 // ...
 for _, c := range claims {

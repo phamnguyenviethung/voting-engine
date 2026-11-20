@@ -20,6 +20,7 @@ import (
 	"github.com/votee/voting-service/internal/httpapi"
 	"github.com/votee/voting-service/internal/platform/postgres"
 	"github.com/votee/voting-service/internal/platform/testdb"
+	"github.com/votee/voting-service/internal/voting/app"
 	"github.com/votee/voting-service/internal/voting/pgstore"
 )
 
@@ -93,7 +94,7 @@ func errCode(r response) string {
 
 func TestVoteFlowOverHTTP(t *testing.T) {
 	store := pgstore.New(pool)
-	srv := httptest.NewServer(httpapi.NewRouter(httpapi.Deps{Votes: store, Ready: store}))
+	srv := httptest.NewServer(httpapi.NewRouter(httpapi.Deps{Votes: app.New(store, store), Ready: store}))
 	defer srv.Close()
 	internal := httptest.NewServer(httpapi.NewInternalRouter(httpapi.InternalDeps{Snapshots: store}))
 	defer internal.Close()

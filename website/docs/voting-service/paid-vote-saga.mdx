@@ -8,7 +8,7 @@ description: Điều phối reservation saga giữa Voting Core và credit-servi
 :::tip[TL;DR]
 - **Làm gì:** Txn A tạo `vote_attempt` → gọi HTTP reserve (ngoài transaction) → Txn B khoá attempt và accept (`VoteAccepted` → capture) hoặc reject (`CreditReleaseRequested` → release).
 - **Invariant chính:** mỗi attempt có **đúng một** kết cục cuối (`ACCEPTED` / `REJECTED` / `ABANDONED`); `ABANDONED` là terminal nên **release không bao giờ đua với một acceptance muộn**.
-- **Code:** `voting-service/internal/voting/pgstore/paid.go`, `voting-service/internal/creditclient/client.go`, `voting-service/internal/voting/credit.go`.
+- **Code:** `voting-service/internal/voting/app/paid.go` (điều phối saga), `voting-service/internal/voting/attempt.go` (entity `Attempt`, `Resolve`), `voting-service/internal/voting/pgstore/paid.go` (SQL của `vote_attempt`), `voting-service/internal/creditclient/client.go`, `voting-service/internal/voting/credit.go`.
 :::
 
 ## 1. Bài toán
@@ -90,22 +90,24 @@ Partial index giúp sweeper chỉ quét attempt còn pending.
 
 ## 5. Code walkthrough
 
-| Hàm (`pgstore/paid.go`) | Vai trò |
+| Hàm (`app/paid.go`) | Vai trò |
 |---|---|
 | `castPaidVote` | Txn A → `Reserve` → Txn B; resume attempt khi idempotency record đang `PENDING` |
 | `commitPaidVote` | Txn B: lock, mark `RESERVED`, `Decide`, quota, accept |
 | `rejectWithoutReservation` | `INSUFFICIENT_CREDIT`: reject, **không** cần release |
 | `finishAttempt` | Đưa attempt pending về terminal, lưu rejection, tuỳ chọn ghi `CreditReleaseRequested` |
-| `ResolveAttempt` | Trả `CAPTURE` / `RELEASE` / `PENDING` cho credit-service |
-| `SweepStaleAttempts` | `FOR UPDATE SKIP LOCKED` attempt quá hạn ⇒ `ABANDONED` + release |
+| `ResolveAttempt` | Khoá attempt, hỏi `Attempt.Resolve`, abandon trước nếu cần; trả `CAPTURE` / `RELEASE` / `PENDING` cho credit-service |
+| `SweepStaleAttempts` | `tx.LockStaleAttempts` (`FOR UPDATE SKIP LOCKED`) ⇒ `ABANDONED` + release |
 
-```go title="voting-service/internal/voting/pgstore/paid.go"
+Quy tắc trạng thái nằm trong domain (`voting/attempt.go`: `NewAttempt`, `Resolve`); `pgstore/paid.go` chỉ còn SQL (`CreateAttempt`, `LockAttempt`, `MarkAttemptReserved`, `FinishAttempt`, …). Nhờ vậy saga được unit test bằng port in-memory (`app/fake_test.go`) mà không cần PostgreSQL.
+
+```go title="voting-service/internal/voting/app/paid.go"
 // Reserve outside any transaction: no locks are held across the network call.
 res, err := s.credit.Reserve(ctx, voting.ReservationRequest{
-	ReservationKey: att.id, AccountID: cmd.ActorID, Amount: att.amount, TTL: s.reservationTTL,
+	ReservationKey: att.ID, AccountID: cmd.ActorID, Amount: att.Amount, TTL: s.reservationTTL,
 })
 if errors.Is(err, voting.ErrInsufficientCredit) {
-	return s.rejectWithoutReservation(ctx, cmd, att.id)
+	return s.rejectWithoutReservation(ctx, att.ID)
 }
 if err != nil {
 	// Unknown outcome: the attempt stays pending; a retry with the same key resumes it.
@@ -115,21 +117,20 @@ if err != nil {
 
 Resolution: quyết định chắc chắn, chỉ `PENDING` khi attempt còn trẻ:
 
-```go title="voting-service/internal/voting/pgstore/paid.go (ResolveAttempt)"
+```go title="voting-service/internal/voting/attempt.go (Attempt.Resolve)"
 switch {
-case a.state == voting.AttemptAccepted:
-	res.Outcome, res.Reason = voting.ResolutionCapture, "VOTE_ACCEPTED"
-case !a.state.Pending():
-	res.Outcome, res.Reason = voting.ResolutionRelease, *a.rejection
-case now.Sub(a.createdAt) < abandonAfter:
-	res.Outcome, res.Reason = voting.ResolutionPending, "IN_PROGRESS"
+case a.State == AttemptAccepted:
+	res.Outcome, res.Reason = ResolutionCapture, "VOTE_ACCEPTED"
+case !a.State.Pending():
+	res.Outcome, res.Reason = ResolutionRelease, string(*a.Rejection)
+case now.Sub(a.CreatedAt) < abandonAfter:
+	res.Outcome, res.Reason = ResolutionPending, "IN_PROGRESS"
 default:
-	if _, err := finishAttempt(ctx, tx, a, voting.AttemptAbandoned, voting.RejectAttemptAbandoned, false, now); err != nil {
-		return err
-	}
-	res.Outcome, res.Reason = voting.ResolutionRelease, string(voting.RejectAttemptAbandoned)
+	res.Outcome, res.Reason, abandon = ResolutionRelease, string(RejectAttemptAbandoned), true
 }
 ```
+
+`app.Service.ResolveAttempt` khoá attempt (`FOR UPDATE`), gọi `Resolve`, và nếu `abandon` thì ghi `ABANDONED` trong **cùng** transaction trước khi trả `RELEASE`.
 
 `creditclient` phân loại lỗi: `409 INSUFFICIENT_CREDIT` là câu trả lời chắc chắn; `5xx`/network là retryable; `4xx` khác là bug contract (không retry).
 
@@ -148,7 +149,9 @@ default:
 
 ## 7. Testing
 
-Test dùng `fakeCredit` trong `voting-service/internal/voting/pgstore/paid_test.go` (in-process, có hook để giả lập timeout và thay đổi state giữa chừng) thay cho Toxiproxy.
+Hai tầng test:
+- Integration: `fakeCredit` trong `voting-service/internal/voting/pgstore/paid_test.go` (in-process, có hook để giả lập timeout và thay đổi state giữa chừng) chạy `app.Service` trên PostgreSQL thật, thay cho Toxiproxy.
+- Unit: `voting-service/internal/voting/app/service_test.go` chạy cùng use case trên port in-memory; `TestAttemptResolve` (`voting/attempt_test.go`) kiểm tra quy tắc resolution thuần.
 
 | Test | Chứng minh |
 |---|---|
@@ -160,6 +163,8 @@ Test dùng `fakeCredit` trong `voting-service/internal/voting/pgstore/paid_test.
 | `TestSweeperAbandonsStuckAttemptsForever` | `ABANDONED` là terminal |
 | `TestResolveAttempt` | Đủ các nhánh `CAPTURE`/`RELEASE`/`PENDING`/unknown |
 | `TestPaidVotesUnavailableWithoutCreditService` | Không cấu hình credit ⇒ lỗi rõ ràng |
+| `TestUnknownReservationOutcomeKeepsAttemptPendingAndRetryResumesIt` (`app/service_test.go`) | Unit: retry dùng lại attempt id làm reservation key |
+| `TestAttemptResolve` (`voting/attempt_test.go`) | Bảng quyết định resolution, không cần DB |
 | `TestReserve` (`creditclient/client_test.go`) | Mapping HTTP status ⇒ retryable/definitive |
 | `TestResolveAttemptEndpoint` (`httpapi/router_test.go`) | Endpoint internal |
 

@@ -12,12 +12,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/votee/voting-service/internal/voting"
+	"github.com/votee/voting-service/internal/voting/app"
 	"github.com/votee/voting-service/internal/voting/pgstore"
 )
 
 // Campaign is an open campaign with active candidates.
 type Campaign struct {
 	Store      *pgstore.Store
+	Votes      *app.Service
 	ID         uuid.UUID
 	Candidates []uuid.UUID
 }
@@ -34,7 +36,8 @@ func NewCampaign(t testing.TB, pool *pgxpool.Pool, n int) *Campaign {
 		Rules: voting.Rules{FreeVotesPerPeriod: 1000, QuotaPeriod: voting.QuotaPeriodDay,
 			MaxVotesPerRequest: 10, FreeVotePoints: 1},
 	}
-	c := &Campaign{Store: pgstore.New(pool), ID: snap.CampaignID}
+	store := pgstore.New(pool)
+	c := &Campaign{Store: store, Votes: app.New(store, store), ID: snap.CampaignID}
 	for range n {
 		id := uuid.New()
 		c.Candidates = append(c.Candidates, id)
@@ -49,7 +52,7 @@ func NewCampaign(t testing.TB, pool *pgxpool.Pool, n int) *Campaign {
 // Cast casts count votes for candidate index i by actor and fails the test unless accepted.
 func (c *Campaign) Cast(t testing.TB, actor string, i, count int) voting.Vote {
 	t.Helper()
-	res, err := c.Store.CastVote(context.Background(), voting.CastVoteCommand{
+	res, err := c.Votes.CastVote(context.Background(), voting.CastVoteCommand{
 		ActorID: actor, CampaignID: c.ID, CandidateID: c.Candidates[i],
 		VoteType: voting.VoteFree, VoteCount: count, IdempotencyKey: uuid.NewString(),
 	})

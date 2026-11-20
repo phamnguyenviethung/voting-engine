@@ -14,3 +14,4 @@ New ADRs copy [`0000-template.md`](0000-template.md).
 | [0007](0007-transactional-outbox.md) | Transactional outbox with polling relay |
 | [0008](0008-ranking-projection.md) | Ranking as a recoverable projection |
 | [0009](0009-finalization-and-corrections.md) | Finalization protocol and corrections |
+| [0013](0013-layered-code-structure.md) | Layered code structure: domain, application, infrastructure |

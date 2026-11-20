@@ -26,6 +26,7 @@ import (
 	"github.com/votee/voting-service/internal/platform/metrics"
 	"github.com/votee/voting-service/internal/platform/postgres"
 	"github.com/votee/voting-service/internal/ranking"
+	"github.com/votee/voting-service/internal/voting/app"
 	"github.com/votee/voting-service/internal/voting/pgstore"
 )
 
@@ -175,9 +176,9 @@ func runAttemptSweeper(ctx context.Context, log *slog.Logger, cfg config.Config,
 		return err
 	}
 	defer pool.Close()
-	store := pgstore.New(pool)
+	votes := app.New(pgstore.New(pool), nil)
 	pass := func() {
-		n, err := store.SweepStaleAttempts(ctx, cfg.AbandonAfter, 100)
+		n, err := votes.SweepStaleAttempts(ctx, cfg.AbandonAfter, 100)
 		if err != nil {
 			log.Error("attempt sweep failed", "error", err)
 			return

@@ -8,7 +8,7 @@ description: Ghi event cùng transaction nghiệp vụ, relay publish lên Kafka
 :::tip[TL;DR]
 - **Làm gì:** event được INSERT vào `voting.outbox_event` trong cùng transaction với thay đổi nghiệp vụ; `outbox-relay` khoá batch bằng `FOR UPDATE SKIP LOCKED`, produce (`acks=all`), chờ ack, đánh dấu `published_at`, commit.
 - **Invariant chính:** mọi outbox row đã commit được publish **ít nhất một lần**; không có event cho thay đổi bị rollback.
-- **Code:** `voting-service/internal/outbox/relay.go`, `insertOutbox` trong `voting-service/internal/voting/pgstore/store.go`.
+- **Code:** `voting-service/internal/outbox/relay.go`, `insertOutbox` trong `voting-service/internal/voting/pgstore/store.go` (sự kiện do use case trong `voting-service/internal/voting/app` dựng, ghi qua port `Tx.AppendOutbox`).
 :::
 
 ## 1. Bài toán
@@ -86,6 +86,7 @@ Partial index chỉ chứa row chưa publish ⇒ nhỏ, query relay luôn nhanh 
 | `outbox/relay.go` | `PublishBatch`, `toRecord` (dựng envelope + header), `Run` (loop + backoff), `Lag` |
 | `platform/kafka/kafka.go` | `NewClient` (acks all ISR, murmur2 partitioner), `Publisher.Publish` (`ProduceSync`) |
 | `cmd/voting-worker/main.go`: `outboxRoutes` | Bản đồ event type → topic |
+| `app/service.go`, `app/paid.go`: `AppendOutbox` | Use case quyết định event nào (`VoteAccepted`, `CreditReleaseRequested`) và payload |
 | `pgstore/store.go`: `insertOutbox` | Ghi row trong transaction nghiệp vụ |
 
 ```go title="voting-service/internal/outbox/relay.go"

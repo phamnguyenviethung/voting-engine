@@ -1,0 +1,31 @@
+package io.votee.campaign.infrastructure.persistence;
+
+import jakarta.persistence.Embeddable;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+
+import io.votee.campaign.domain.model.QuotaPeriod;
+import io.votee.campaign.domain.model.Rules;
+
+/** Rule columns of the {@code campaign} table. */
+@Embeddable
+record RulesEmbeddable(
+        int freeVotesPerPeriod,
+        Integer freeVotesPerCandidatePerPeriod,
+        @Enumerated(EnumType.STRING) QuotaPeriod quotaPeriod,
+        int maxVotesPerRequest,
+        int freeVotePoints,
+        int paidVotePrice,
+        int paidVotePoints,
+        Integer paidVotesPerPeriod) {
+
+    static RulesEmbeddable of(Rules r) {
+        return new RulesEmbeddable(r.freeVotesPerPeriod(), r.freeVotesPerCandidatePerPeriod(), r.quotaPeriod(),
+                r.maxVotesPerRequest(), r.freeVotePoints(), r.paidVotePrice(), r.paidVotePoints(), r.paidVotesPerPeriod());
+    }
+
+    Rules toDomain() {
+        return new Rules(freeVotesPerPeriod, freeVotesPerCandidatePerPeriod, quotaPeriod, maxVotesPerRequest,
+                freeVotePoints, paidVotePrice, paidVotePoints, paidVotesPerPeriod);
+    }
+}

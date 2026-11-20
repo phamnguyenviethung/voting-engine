@@ -11,11 +11,14 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/votee/voting-service/internal/voting"
+	"github.com/votee/voting-service/internal/voting/app"
 	"github.com/votee/voting-service/internal/voting/pgstore"
 )
 
+// fixture wires the vote use cases (app) to the PostgreSQL adapter under test.
 type fixture struct {
 	store      *pgstore.Store
+	votes      *app.Service
 	campaign   voting.CampaignSnapshot
 	candidates []uuid.UUID
 }
@@ -39,7 +42,8 @@ func newFixture(t *testing.T, mutate func(*voting.CampaignSnapshot)) *fixture {
 			FreeVotePoints:     1,
 		},
 	}
-	f := &fixture{store: pgstore.New(testPool)}
+	store := pgstore.New(testPool)
+	f := &fixture{store: store, votes: app.New(store, store)}
 	for range 3 {
 		id := uuid.New()
 		f.candidates = append(f.candidates, id)
@@ -75,7 +79,7 @@ func (f *fixture) cmd(actor, key string, candidate int, count int) voting.CastVo
 	}
 }
 
-func mustCast(t *testing.T, s *pgstore.Store, cmd voting.CastVoteCommand) voting.CastResult {
+func mustCast(t *testing.T, s *app.Service, cmd voting.CastVoteCommand) voting.CastResult {
 	t.Helper()
 	res, err := s.CastVote(context.Background(), cmd)
 	if err != nil {
@@ -146,7 +150,7 @@ func assertInvariants(t *testing.T, campaignID uuid.UUID) {
 
 func TestAcceptedVoteWritesAllRecordsAtomically(t *testing.T) {
 	f := newFixture(t, nil)
-	res := mustCast(t, f.store, f.cmd("alice", "k1", 0, 3))
+	res := mustCast(t, f.votes, f.cmd("alice", "k1", 0, 3))
 
 	if res.Outcome != voting.OutcomeAccepted || res.Replayed {
 		t.Fatalf("unexpected result %+v", res)
@@ -166,8 +170,8 @@ func TestAcceptedVoteWritesAllRecordsAtomically(t *testing.T) {
 
 func TestRetryWithSameKeyReplaysOriginalVote(t *testing.T) {
 	f := newFixture(t, nil)
-	first := mustCast(t, f.store, f.cmd("alice", "k1", 0, 1))
-	second := mustCast(t, f.store, f.cmd("alice", "k1", 0, 1))
+	first := mustCast(t, f.votes, f.cmd("alice", "k1", 0, 1))
+	second := mustCast(t, f.votes, f.cmd("alice", "k1", 0, 1))
 
 	if !second.Replayed || second.Outcome != voting.OutcomeAccepted {
 		t.Fatalf("second call not replayed: %+v", second)
@@ -183,18 +187,18 @@ func TestRetryWithSameKeyReplaysOriginalVote(t *testing.T) {
 
 func TestSameKeyWithDifferentPayloadIsRejected(t *testing.T) {
 	f := newFixture(t, nil)
-	mustCast(t, f.store, f.cmd("alice", "k1", 0, 1))
+	mustCast(t, f.votes, f.cmd("alice", "k1", 0, 1))
 
 	for name, cmd := range map[string]voting.CastVoteCommand{
 		"other candidate": f.cmd("alice", "k1", 1, 1),
 		"other count":     f.cmd("alice", "k1", 0, 2),
 	} {
-		if _, err := f.store.CastVote(context.Background(), cmd); !errors.Is(err, voting.ErrIdempotencyKeyReused) {
+		if _, err := f.votes.CastVote(context.Background(), cmd); !errors.Is(err, voting.ErrIdempotencyKeyReused) {
 			t.Errorf("%s: err = %v, want ErrIdempotencyKeyReused", name, err)
 		}
 	}
 	// Keys are scoped per actor: another actor may use the same key.
-	if res := mustCast(t, f.store, f.cmd("bob", "k1", 1, 1)); res.Outcome != voting.OutcomeAccepted || res.Replayed {
+	if res := mustCast(t, f.votes, f.cmd("bob", "k1", 1, 1)); res.Outcome != voting.OutcomeAccepted || res.Replayed {
 		t.Fatalf("same key for another actor: %+v", res)
 	}
 }
@@ -212,7 +216,7 @@ func TestConcurrentRetriesWithSameKeyAcceptExactlyOnce(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			results[i], errs[i] = f.store.CastVote(context.Background(), f.cmd("alice", "same-key", 0, 1))
+			results[i], errs[i] = f.votes.CastVote(context.Background(), f.cmd("alice", "same-key", 0, 1))
 		}()
 	}
 	close(start)
@@ -262,7 +266,7 @@ func TestConcurrentVotesNeverExceedQuota(t *testing.T) {
 				defer wg.Done()
 				<-start
 				actor := fmt.Sprintf("actor-%d", a)
-				res, err := f.store.CastVote(context.Background(), f.cmd(actor, fmt.Sprintf("k-%d", i), i%3, 1))
+				res, err := f.votes.CastVote(context.Background(), f.cmd(actor, fmt.Sprintf("k-%d", i), i%3, 1))
 				mu.Lock()
 				defer mu.Unlock()
 				switch {
@@ -296,11 +300,11 @@ func TestFailedCandidateClaimRollsBackCampaignClaim(t *testing.T) {
 	limit := 2
 	f := newFixture(t, func(c *voting.CampaignSnapshot) { c.Rules.FreeVotesPerCandidatePerPeriod = &limit })
 
-	if res := mustCast(t, f.store, f.cmd("alice", "k1", 0, 2)); res.Outcome != voting.OutcomeAccepted {
+	if res := mustCast(t, f.votes, f.cmd("alice", "k1", 0, 2)); res.Outcome != voting.OutcomeAccepted {
 		t.Fatalf("first vote: %+v", res)
 	}
 	// Campaign scope (2+1 <= 10) succeeds first, then candidate scope (2+1 > 2) fails.
-	res := mustCast(t, f.store, f.cmd("alice", "k2", 0, 1))
+	res := mustCast(t, f.votes, f.cmd("alice", "k2", 0, 1))
 	if res.Rejection != voting.RejectQuotaExceeded {
 		t.Fatalf("second vote: %+v, want QUOTA_EXCEEDED", res)
 	}
@@ -310,7 +314,7 @@ func TestFailedCandidateClaimRollsBackCampaignClaim(t *testing.T) {
 		t.Fatalf("campaign quota used = %d, want 2 (savepoint must undo the partial claim)", used)
 	}
 	// Another candidate still has room.
-	if res := mustCast(t, f.store, f.cmd("alice", "k3", 1, 2)); res.Outcome != voting.OutcomeAccepted {
+	if res := mustCast(t, f.votes, f.cmd("alice", "k3", 1, 2)); res.Outcome != voting.OutcomeAccepted {
 		t.Fatalf("vote for another candidate: %+v", res)
 	}
 	assertInvariants(t, f.campaign.CampaignID)
@@ -318,7 +322,7 @@ func TestFailedCandidateClaimRollsBackCampaignClaim(t *testing.T) {
 
 func TestZeroQuotaNeverCreatesCounterRow(t *testing.T) {
 	f := newFixture(t, func(c *voting.CampaignSnapshot) { c.Rules.FreeVotesPerPeriod = 0 })
-	if res := mustCast(t, f.store, f.cmd("alice", "k1", 0, 1)); res.Rejection != voting.RejectQuotaExceeded {
+	if res := mustCast(t, f.votes, f.cmd("alice", "k1", 0, 1)); res.Rejection != voting.RejectQuotaExceeded {
 		t.Fatalf("result %+v, want QUOTA_EXCEEDED", res)
 	}
 	if n := countRows(t, `SELECT count(*) FROM voting.vote_quota_usage WHERE campaign_id = $1`, f.campaign.CampaignID); n != 0 {
@@ -328,7 +332,7 @@ func TestZeroQuotaNeverCreatesCounterRow(t *testing.T) {
 
 func TestRejectionIsFinalForItsKey(t *testing.T) {
 	f := newFixture(t, func(c *voting.CampaignSnapshot) { c.Status = voting.CampaignPaused })
-	if res := mustCast(t, f.store, f.cmd("alice", "k1", 0, 1)); res.Rejection != voting.RejectCampaignNotAccepting {
+	if res := mustCast(t, f.votes, f.cmd("alice", "k1", 0, 1)); res.Rejection != voting.RejectCampaignNotAccepting {
 		t.Fatalf("result %+v, want CAMPAIGN_NOT_ACCEPTING_VOTES", res)
 	}
 
@@ -337,11 +341,11 @@ func TestRejectionIsFinalForItsKey(t *testing.T) {
 	resumed.SnapshotVersion = 2
 	f.apply(t, resumed)
 
-	again := mustCast(t, f.store, f.cmd("alice", "k1", 0, 1))
+	again := mustCast(t, f.votes, f.cmd("alice", "k1", 0, 1))
 	if !again.Replayed || again.Rejection != voting.RejectCampaignNotAccepting {
 		t.Fatalf("retry with same key: %+v, want replayed rejection", again)
 	}
-	if res := mustCast(t, f.store, f.cmd("alice", "k2", 0, 1)); res.Outcome != voting.OutcomeAccepted {
+	if res := mustCast(t, f.votes, f.cmd("alice", "k2", 0, 1)); res.Outcome != voting.OutcomeAccepted {
 		t.Fatalf("new key after resume: %+v", res)
 	}
 }
@@ -355,7 +359,7 @@ func TestVotesOutsideWindowAreRejected(t *testing.T) {
 	for name, mutate := range tests {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t, mutate)
-			if res := mustCast(t, f.store, f.cmd("alice", "k1", 0, 1)); res.Rejection != voting.RejectCampaignNotAccepting {
+			if res := mustCast(t, f.votes, f.cmd("alice", "k1", 0, 1)); res.Rejection != voting.RejectCampaignNotAccepting {
 				t.Fatalf("result %+v, want CAMPAIGN_NOT_ACCEPTING_VOTES", res)
 			}
 		})
@@ -369,7 +373,7 @@ func TestUnknownCampaignIsNotRecorded(t *testing.T) {
 
 	cmd := f.cmd("alice", "k1", 0, 1)
 	cmd.CampaignID = pending.CampaignID
-	if _, err := f.store.CastVote(context.Background(), cmd); !errors.Is(err, voting.ErrCampaignNotFound) {
+	if _, err := f.votes.CastVote(context.Background(), cmd); !errors.Is(err, voting.ErrCampaignNotFound) {
 		t.Fatalf("err = %v, want ErrCampaignNotFound", err)
 	}
 	if n := countRows(t, `SELECT count(*) FROM voting.idempotency_record WHERE campaign_id = $1`, pending.CampaignID); n != 0 {
@@ -378,7 +382,7 @@ func TestUnknownCampaignIsNotRecorded(t *testing.T) {
 
 	// Once the snapshot arrives, the same key succeeds.
 	f.apply(t, pending)
-	if res := mustCast(t, f.store, cmd); res.Outcome != voting.OutcomeAccepted || res.Replayed {
+	if res := mustCast(t, f.votes, cmd); res.Outcome != voting.OutcomeAccepted || res.Replayed {
 		t.Fatalf("after snapshot: %+v", res)
 	}
 }
@@ -388,10 +392,10 @@ func TestUnknownAndWithdrawnCandidates(t *testing.T) {
 
 	cmd := f.cmd("alice", "k1", 0, 1)
 	cmd.CandidateID = uuid.New()
-	if _, err := f.store.CastVote(context.Background(), cmd); !errors.Is(err, voting.ErrCandidateNotFound) {
+	if _, err := f.votes.CastVote(context.Background(), cmd); !errors.Is(err, voting.ErrCandidateNotFound) {
 		t.Fatalf("err = %v, want ErrCandidateNotFound", err)
 	}
-	if res := mustCast(t, f.store, f.cmd("alice", "k2", 1, 1)); res.Rejection != voting.RejectCandidateNotEligible {
+	if res := mustCast(t, f.votes, f.cmd("alice", "k2", 1, 1)); res.Rejection != voting.RejectCandidateNotEligible {
 		t.Fatalf("withdrawn candidate: %+v", res)
 	}
 }
@@ -411,7 +415,7 @@ func TestStaleSnapshotIsIgnored(t *testing.T) {
 			t.Fatalf("version %d: applied=%v err=%v, want ignored", s.SnapshotVersion, applied, err)
 		}
 	}
-	if res := mustCast(t, f.store, f.cmd("alice", "k1", 0, 1)); res.Rejection != voting.RejectCampaignNotAccepting {
+	if res := mustCast(t, f.votes, f.cmd("alice", "k1", 0, 1)); res.Rejection != voting.RejectCampaignNotAccepting {
 		t.Fatalf("stale snapshot overwrote newer state: %+v", res)
 	}
 }
@@ -422,11 +426,11 @@ func TestActorHistoryPagination(t *testing.T) {
 	alice := "alice-" + uuid.NewString() // actors are shared across tests in this database
 	var want []uuid.UUID
 	for i := range 5 {
-		res := mustCast(t, f.store, f.cmd(alice, fmt.Sprintf("k%d", i), i%3, 1))
+		res := mustCast(t, f.votes, f.cmd(alice, fmt.Sprintf("k%d", i), i%3, 1))
 		want = append([]uuid.UUID{res.Vote.VoteID}, want...) // newest first
 	}
-	mustCast(t, other.store, other.cmd(alice, "k-other", 0, 1))
-	mustCast(t, f.store, f.cmd("bob", "k-bob", 0, 1))
+	mustCast(t, other.votes, other.cmd(alice, "k-other", 0, 1))
+	mustCast(t, f.votes, f.cmd("bob", "k-bob", 0, 1))
 
 	q := voting.HistoryQuery{ActorID: alice, CampaignID: &f.campaign.CampaignID, Limit: 2}
 	var got []uuid.UUID
@@ -470,7 +474,7 @@ func TestPoolEnforcesTransactionTimeout(t *testing.T) {
 
 func TestAcceptedAtIsUTC(t *testing.T) {
 	f := newFixture(t, nil)
-	res := mustCast(t, f.store, f.cmd("utc-"+uuid.NewString(), "k1", 0, 1))
+	res := mustCast(t, f.votes, f.cmd("utc-"+uuid.NewString(), "k1", 0, 1))
 	if res.Vote.AcceptedAt.Location() != time.UTC {
 		t.Fatalf("accepted_at location = %s, want UTC", res.Vote.AcceptedAt.Location())
 	}

@@ -12,7 +12,7 @@ import (
 
 	"github.com/votee/voting-service/internal/events"
 	"github.com/votee/voting-service/internal/voting"
-	"github.com/votee/voting-service/internal/voting/pgstore"
+	"github.com/votee/voting-service/internal/voting/app"
 )
 
 // fakeCredit simulates credit-service: idempotent reservations by key and a balance per
@@ -80,7 +80,7 @@ func newPaidFixture(t *testing.T, balance int64, mutate func(*voting.CampaignSna
 	})
 	actor := "payer-" + uuid.NewString()
 	credit := newFakeCredit(map[string]int64{actor: balance})
-	f.store = pgstore.New(testPool, pgstore.WithCredit(credit, time.Minute))
+	f.votes = app.New(f.store, f.store, app.WithCredit(credit, time.Minute))
 	return &paidFixture{fixture: f, credit: credit, actor: actor}
 }
 
@@ -132,7 +132,7 @@ func pendingAttempt(t *testing.T, actor string) uuid.UUID {
 
 func TestPaidVoteAcceptedAndCaptureEventEmitted(t *testing.T) {
 	f := newPaidFixture(t, 1000, func(c *voting.CampaignSnapshot) { c.Rules.FreeVotesPerPeriod = 0 })
-	res := mustCast(t, f.store, f.paid("p1", 3))
+	res := mustCast(t, f.votes, f.paid("p1", 3))
 	if res.Outcome != voting.OutcomeAccepted {
 		t.Fatalf("result %+v", res)
 	}
@@ -148,7 +148,7 @@ func TestPaidVoteAcceptedAndCaptureEventEmitted(t *testing.T) {
 		t.Fatalf("VoteAccepted payload %+v", ev)
 	}
 
-	again := mustCast(t, f.store, f.paid("p1", 3))
+	again := mustCast(t, f.votes, f.paid("p1", 3))
 	if !again.Replayed || again.Vote.VoteID != v.VoteID {
 		t.Fatalf("replay %+v", again)
 	}
@@ -160,7 +160,7 @@ func TestPaidVoteAcceptedAndCaptureEventEmitted(t *testing.T) {
 
 func TestInsufficientCreditIsFinal(t *testing.T) {
 	f := newPaidFixture(t, 50, nil)
-	res := mustCast(t, f.store, f.paid("p1", 1))
+	res := mustCast(t, f.votes, f.paid("p1", 1))
 	if res.Rejection != voting.RejectInsufficientCredit {
 		t.Fatalf("result %+v", res)
 	}
@@ -170,7 +170,7 @@ func TestInsufficientCreditIsFinal(t *testing.T) {
 	if ev := outboxPayloads(t, events.TypeCreditReleaseRequested, "account_id", f.actor); len(ev) != 0 {
 		t.Fatalf("nothing was reserved, but release requested: %+v", ev)
 	}
-	if again := mustCast(t, f.store, f.paid("p1", 1)); !again.Replayed || again.Rejection != voting.RejectInsufficientCredit {
+	if again := mustCast(t, f.votes, f.paid("p1", 1)); !again.Replayed || again.Rejection != voting.RejectInsufficientCredit {
 		t.Fatalf("replay %+v", again)
 	}
 }
@@ -179,7 +179,7 @@ func TestUnknownReservationOutcomeIsResumedWithSameKey(t *testing.T) {
 	f := newPaidFixture(t, 1000, nil)
 	f.credit.hook = func(voting.ReservationRequest) error { return errors.New("timeout") }
 
-	if _, err := f.store.CastVote(context.Background(), f.paid("p1", 1)); err == nil {
+	if _, err := f.votes.CastVote(context.Background(), f.paid("p1", 1)); err == nil {
 		t.Fatal("want error while credit-service times out")
 	}
 	id := pendingAttempt(t, f.actor)
@@ -188,7 +188,7 @@ func TestUnknownReservationOutcomeIsResumedWithSameKey(t *testing.T) {
 	}
 
 	f.credit.hook = nil
-	res := mustCast(t, f.store, f.paid("p1", 1))
+	res := mustCast(t, f.votes, f.paid("p1", 1))
 	if res.Outcome != voting.OutcomeAccepted || *res.Vote.AttemptID != id {
 		t.Fatalf("resumed result %+v, want acceptance of attempt %s", res, id)
 	}
@@ -207,7 +207,7 @@ func TestRejectionAfterReservationRequestsRelease(t *testing.T) {
 		_, err := f.store.ApplyCampaignSnapshot(context.Background(), paused)
 		return err
 	}
-	res := mustCast(t, f.store, f.paid("p1", 2))
+	res := mustCast(t, f.votes, f.paid("p1", 2))
 	if res.Rejection != voting.RejectCampaignNotAccepting {
 		t.Fatalf("result %+v", res)
 	}
@@ -226,7 +226,7 @@ func TestConcurrentPaidRetriesProduceOneVoteAndOneReservation(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			results[i], errs[i] = f.store.CastVote(context.Background(), f.paid("same", 1))
+			results[i], errs[i] = f.votes.CastVote(context.Background(), f.paid("same", 1))
 		}()
 	}
 	wg.Wait()
@@ -251,12 +251,12 @@ func TestConcurrentPaidRetriesProduceOneVoteAndOneReservation(t *testing.T) {
 func TestSweeperAbandonsStuckAttemptsForever(t *testing.T) {
 	f := newPaidFixture(t, 1000, nil)
 	f.credit.hook = func(voting.ReservationRequest) error { return errors.New("timeout") }
-	if _, err := f.store.CastVote(context.Background(), f.paid("p1", 1)); err == nil {
+	if _, err := f.votes.CastVote(context.Background(), f.paid("p1", 1)); err == nil {
 		t.Fatal("want error")
 	}
 	id := pendingAttempt(t, f.actor)
 
-	if n, err := f.store.SweepStaleAttempts(context.Background(), 0, 10); err != nil || n < 1 {
+	if n, err := f.votes.SweepStaleAttempts(context.Background(), 0, 10); err != nil || n < 1 {
 		t.Fatalf("sweep n=%d err=%v", n, err)
 	}
 	if got := attemptState(t, id); got != "ABANDONED" {
@@ -268,7 +268,7 @@ func TestSweeperAbandonsStuckAttemptsForever(t *testing.T) {
 
 	// Credit recovers, the client retries the same key: the abandoned attempt is never revived.
 	f.credit.hook = nil
-	res := mustCast(t, f.store, f.paid("p1", 1))
+	res := mustCast(t, f.votes, f.paid("p1", 1))
 	if res.Rejection != voting.RejectAttemptAbandoned || !res.Replayed {
 		t.Fatalf("retry after abandon: %+v", res)
 	}
@@ -281,28 +281,28 @@ func TestResolveAttempt(t *testing.T) {
 	ctx := context.Background()
 	f := newPaidFixture(t, 1000, nil)
 
-	accepted := mustCast(t, f.store, f.paid("ok", 1))
-	if r, _ := f.store.ResolveAttempt(ctx, *accepted.Vote.AttemptID, time.Minute); r.Outcome != voting.ResolutionCapture {
+	accepted := mustCast(t, f.votes, f.paid("ok", 1))
+	if r, _ := f.votes.ResolveAttempt(ctx, *accepted.Vote.AttemptID, time.Minute); r.Outcome != voting.ResolutionCapture {
 		t.Fatalf("accepted: %+v", r)
 	}
-	if r, _ := f.store.ResolveAttempt(ctx, uuid.New(), time.Minute); r.Outcome != voting.ResolutionRelease {
+	if r, _ := f.votes.ResolveAttempt(ctx, uuid.New(), time.Minute); r.Outcome != voting.ResolutionRelease {
 		t.Fatalf("unknown: %+v", r)
 	}
 
 	f.credit.hook = func(voting.ReservationRequest) error { return errors.New("timeout") }
-	if _, err := f.store.CastVote(ctx, f.paid("stuck", 1)); err == nil {
+	if _, err := f.votes.CastVote(ctx, f.paid("stuck", 1)); err == nil {
 		t.Fatal("want error")
 	}
 	id := pendingAttempt(t, f.actor)
-	if r, _ := f.store.ResolveAttempt(ctx, id, time.Hour); r.Outcome != voting.ResolutionPending {
+	if r, _ := f.votes.ResolveAttempt(ctx, id, time.Hour); r.Outcome != voting.ResolutionPending {
 		t.Fatalf("young pending attempt must not be released: %+v", r)
 	}
-	r, err := f.store.ResolveAttempt(ctx, id, 0)
+	r, err := f.votes.ResolveAttempt(ctx, id, 0)
 	if err != nil || r.Outcome != voting.ResolutionRelease || attemptState(t, id) != "ABANDONED" {
 		t.Fatalf("old pending: %+v %v state=%s", r, err, attemptState(t, id))
 	}
 	// Asking again is stable.
-	if r, _ := f.store.ResolveAttempt(ctx, id, 0); r.Outcome != voting.ResolutionRelease {
+	if r, _ := f.votes.ResolveAttempt(ctx, id, 0); r.Outcome != voting.ResolutionRelease {
 		t.Fatalf("second resolution: %+v", r)
 	}
 }
@@ -310,11 +310,11 @@ func TestResolveAttempt(t *testing.T) {
 func TestPaidAntiWhaleCap(t *testing.T) {
 	cap := 3
 	f := newPaidFixture(t, 10_000, func(c *voting.CampaignSnapshot) { c.Rules.PaidVotesPerPeriod = &cap })
-	mustCast(t, f.store, f.paid("p1", 2))
-	if res := mustCast(t, f.store, f.paid("p2", 2)); res.Rejection != voting.RejectQuotaExceeded {
+	mustCast(t, f.votes, f.paid("p1", 2))
+	if res := mustCast(t, f.votes, f.paid("p2", 2)); res.Rejection != voting.RejectQuotaExceeded {
 		t.Fatalf("over cap: %+v", res)
 	}
-	if res := mustCast(t, f.store, f.paid("p3", 1)); res.Outcome != voting.OutcomeAccepted {
+	if res := mustCast(t, f.votes, f.paid("p3", 1)); res.Outcome != voting.OutcomeAccepted {
 		t.Fatalf("within cap: %+v", res)
 	}
 }
@@ -323,7 +323,7 @@ func TestPaidVotesUnavailableWithoutCreditService(t *testing.T) {
 	f := newFixture(t, paidRules)
 	cmd := f.cmd("x", "k", 0, 1)
 	cmd.VoteType = voting.VotePaid
-	if _, err := f.store.CastVote(context.Background(), cmd); !errors.Is(err, voting.ErrPaidVotingUnavailable) {
+	if _, err := f.votes.CastVote(context.Background(), cmd); !errors.Is(err, voting.ErrPaidVotingUnavailable) {
 		t.Fatalf("err = %v", err)
 	}
 }

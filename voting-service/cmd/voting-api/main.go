@@ -21,6 +21,7 @@ import (
 	"github.com/votee/voting-service/internal/platform/postgres"
 	"github.com/votee/voting-service/internal/ranking"
 	"github.com/votee/voting-service/internal/ratelimit"
+	"github.com/votee/voting-service/internal/voting/app"
 	"github.com/votee/voting-service/internal/voting/pgstore"
 )
 
@@ -46,12 +47,13 @@ func run(logger *slog.Logger) error {
 	}
 	defer pool.Close()
 
-	var opts []pgstore.Option
+	store := pgstore.New(pool)
+	var opts []app.Option
 	if cfg.CreditURL != "" {
 		// 2 tries × 3 s stays far below the attempt abandon threshold.
-		opts = append(opts, pgstore.WithCredit(creditclient.New(cfg.CreditURL, 3*time.Second, 2), 10*time.Minute))
+		opts = append(opts, app.WithCredit(creditclient.New(cfg.CreditURL, 3*time.Second, 2), app.DefaultReservationTTL))
 	}
-	store := pgstore.New(pool, opts...)
+	votes := app.New(store, store, opts...)
 
 	// Redis is an optimization: the API starts and serves correctly without it.
 	rdb := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr, DialTimeout: time.Second, ReadTimeout: 300 * time.Millisecond, WriteTimeout: 300 * time.Millisecond})
@@ -61,7 +63,7 @@ func run(logger *slog.Logger) error {
 	}
 	cache := ranking.NewRedisCache(rdb, cfg.RedisPrefix)
 	deps := httpapi.Deps{
-		Votes:   store,
+		Votes:   votes,
 		Ranking: ranking.NewReader(ranking.NewProjector(pool, ranking.WithCache(cache, logger)), cache),
 		Final:   store,
 		Ready:   store,
@@ -71,7 +73,7 @@ func run(logger *slog.Logger) error {
 		deps.Limiter = ratelimit.New(rdb, cfg.RedisPrefix, cfg.RateLimitPerSecond, time.Second)
 	}
 	public := httpapi.NewRouter(deps)
-	internalDeps := httpapi.InternalDeps{Attempts: store, AbandonAfter: cfg.AbandonAfter, Corrections: store, Logger: logger}
+	internalDeps := httpapi.InternalDeps{Attempts: votes, AbandonAfter: cfg.AbandonAfter, Corrections: store, Logger: logger}
 	if cfg.InternalAPIEnabled {
 		internalDeps.Snapshots = store
 		logger.Warn("development snapshot seeding endpoint enabled")

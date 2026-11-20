@@ -6,9 +6,9 @@ description: Capture/release theo vote events và reservation expiry chỉ settl
 ---
 
 :::tip[TL;DR]
-- **Làm gì:** `VoteEventsListener` capture khi nhận `VoteAccepted` (PAID) và release khi nhận `CreditReleaseRequested`. `ReservationExpiryJob` hỏi Voting Core về reservation quá hạn và chỉ settle khi câu trả lời là `CAPTURE` hoặc `RELEASE`.
+- **Làm gì:** `VoteEventsListener` capture khi nhận `VoteAccepted` (PAID) và release khi nhận `CreditReleaseRequested`. `ReservationExpiryService` (kích hoạt bởi `ReservationExpiryJob`) hỏi Voting Core về reservation quá hạn và chỉ settle khi câu trả lời là `CAPTURE` hoặc `RELEASE`.
 - **Invariant chính:** credit **không bao giờ** được release khi kết cục của vote còn chưa rõ.
-- **Code:** `credit-service/src/main/java/io/votee/credit/messaging/VoteEventsListener.java`, `app/ReservationExpiryJob.java`, `app/ResolutionClient.java`.
+- **Code:** `credit-service/src/main/java/io/votee/credit/infrastructure/messaging/VoteEventsListener.java`, `application/ReservationExpiryService.java`, `infrastructure/scheduling/ReservationExpiryJob.java`, `infrastructure/client/VotingResolutionClient.java` (port `AttemptResolutionPort`).
 :::
 
 ## 1. Bài toán
@@ -59,14 +59,16 @@ flowchart TD
 
 ## 5. Code walkthrough
 
-```java title="credit-service/src/main/java/io/votee/credit/app/ReservationExpiryJob.java"
-for (var r : credit.claimDue(50, props.recheckDelay())) {
+```java title="credit-service/src/main/java/io/votee/credit/application/ReservationExpiryService.java"
+Instant now = clock.now();
+List<Reservation> due = reservations.claimDue(BATCH_SIZE, now, now.plus(recheckDelay));
+for (Reservation r : due) {
     try {
         var res = resolutions.resolve(r.reservationKey());
         switch (res.outcome()) {
-            case "CAPTURE" -> credit.capture(r.reservationId(), "resolved: " + res.reason());
-            case "RELEASE" -> credit.release(r.reservationId(), "resolved: " + res.reason());
-            default -> log.info("reservation {} still pending ({}); checking again later", r.reservationId(), res.reason());
+            case CAPTURE -> settlements.capture(r.reservationId(), "resolved: " + res.reason());
+            case RELEASE -> settlements.release(r.reservationId(), "resolved: " + res.reason());
+            case PENDING -> log.info("reservation {} still pending ({}); checking again later", r.reservationId(), res.reason());
         }
         handled++;
     } catch (RuntimeException e) {
@@ -75,13 +77,15 @@ for (var r : credit.claimDue(50, props.recheckDelay())) {
 }
 ```
 
-```java title="credit-service/src/main/java/io/votee/credit/messaging/VoteEventsListener.java"
+Adapter `VotingResolutionClient` map mọi outcome lạ thành `PENDING`, nên use case không bao giờ settle trên một câu trả lời nó không hiểu. Service này cố ý không `@Transactional`: claim là một câu SQL atomic, mỗi settlement là một transaction riêng, không transaction nào bị giữ qua lời gọi mạng.
+
+```java title="credit-service/src/main/java/io/votee/credit/infrastructure/messaging/VoteEventsListener.java"
 case "voting.CreditReleaseRequested" -> {
     CreditReleaseRequested e = reader.payload(env, 1, CreditReleaseRequested.class);
     if (e.reservationKey() == null) throw new PoisonEventException("release without reservation_key");
     // NOT_FOUND is normal: the attempt was abandoned before its reservation existed;
     // a late reservation is resolved by the expiry job.
-    var outcome = credit.releaseByKey(e.reservationKey(), "release requested: " + e.reason());
+    var outcome = settlements.releaseByKey(e.reservationKey(), "release requested: " + e.reason());
 }
 ```
 

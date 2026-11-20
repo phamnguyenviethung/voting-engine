@@ -25,9 +25,20 @@ description: Trách nhiệm, cấu trúc package, process, config và danh sách
 ```text
 credit-service/src/main/java/io/votee/credit/
 ├── CreditApplication.java
-├── app/        # CreditService, ReservationExpiryJob, ResolutionClient, CreditProperties
-├── messaging/  # VoteEventsListener, KafkaConfig
-└── web/        # CreditController
+├── domain/
+│   ├── model/          # Reservation, LedgerEntry, CreditAccount, AccountId, CreditAmount, ReservationTtl, …
+│   ├── exception/      # InsufficientCreditException, ReservationKeyReusedException, …
+│   └── repository/     # CreditAccountRepository, ReservationRepository, LedgerRepository (port, thao tác atomic)
+├── application/        # GrantCreditService, ReserveCreditService, SettleReservationService,
+│   │                   # ReservationExpiryService, CreditQueryService
+│   └── port/           # Clock, AttemptResolutionPort
+└── infrastructure/
+    ├── persistence/    # Jdbc*Repository (SQL điều kiện), DbClock
+    ├── client/         # VotingResolutionClient
+    ├── messaging/      # VoteEventsListener
+    ├── web/            # CreditController, response DTO, DomainErrorAdvice
+    ├── scheduling/     # ReservationExpiryJob (trigger)
+    └── config/         # ApplicationConfig, CreditProperties, KafkaConfig
 src/main/resources/
 ├── application.yml
 └── db/migration/V1__credit.sql

@@ -11,6 +11,9 @@ import (
 // ErrInsufficientCredit is a definitive answer from the credit service.
 var ErrInsufficientCredit = errors.New("insufficient credit")
 
+// ErrAttemptNotFound means no paid vote attempt exists with the given id.
+var ErrAttemptNotFound = errors.New("vote attempt not found")
+
 // ErrPaidVotingUnavailable means this deployment has no credit service configured.
 var ErrPaidVotingUnavailable = errors.New("paid voting is not available")
 
@@ -65,7 +68,7 @@ const (
 
 // Resolution is a definitive (or explicitly pending) answer about an attempt's outcome.
 type Resolution struct {
-	AttemptID uuid.UUID         `json:"attempt_id"`
-	Outcome   ResolutionOutcome `json:"outcome"`
-	Reason    string            `json:"reason"`
+	AttemptID uuid.UUID
+	Outcome   ResolutionOutcome
+	Reason    string
 }

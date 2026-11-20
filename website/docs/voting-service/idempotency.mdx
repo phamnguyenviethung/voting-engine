@@ -7,7 +7,7 @@ description: Idempotency record commit cùng vote, fingerprint, replay theo outc
 :::tip[TL;DR]
 - **Làm gì:** mỗi `Idempotency-Key` xác định **một attempt**; outcome của nó (accepted hoặc business-rejected) là **cuối cùng** và được replay cho mọi retry.
 - **Invariant chính:** cùng `(actor, campaign, operation, key)` ⇒ tối đa một vote, kể cả khi 100 request đến cùng lúc.
-- **Code:** `claimIdempotencyKey`, `readIdempotency`, `replay` trong `voting-service/internal/voting/pgstore/store.go`; `Fingerprint` trong `voting-service/internal/voting/vote.go`.
+- **Code:** `claimKey`, `replay` trong `voting-service/internal/voting/app/service.go` (quyết định); `ClaimIdempotencyKey`, `ReadIdempotency` trong `voting-service/internal/voting/pgstore/tx.go` (SQL); `Fingerprint`, `IdempotencyScope` trong `voting-service/internal/voting/vote.go`.
 :::
 
 ## 1. Bài toán
@@ -93,27 +93,32 @@ Key được scope theo actor và campaign: hai actor dùng cùng chuỗi key kh
 
 | Hàm | Vai trò |
 |---|---|
-| `claimIdempotencyKey` | `INSERT … IN_PROGRESS … ON CONFLICT DO NOTHING`; `RowsAffected()==1` ⇒ key mới |
-| `readIdempotency` | Đọc record, so fingerprint, trả `ErrIdempotencyKeyReused` nếu khác |
-| `idempotencyRecord.replay` | `ACCEPTED` ⇒ load vote; `REJECTED` ⇒ trả rejection; `Replayed: true` |
-| `completeAccepted` / `storeRejection` | Đưa record về `COMPLETED` trong cùng txn |
+| `txRepo.ClaimIdempotencyKey` (`pgstore/tx.go`) | `INSERT … IN_PROGRESS … ON CONFLICT DO NOTHING`; `RowsAffected()==1` ⇒ key mới |
+| `txRepo.ReadIdempotency` (`pgstore/tx.go`) | Đọc record; bị xoá giữa chừng ⇒ `app.ErrIdempotencyRecordGone` |
+| `Service.claimKey` (`app/service.go`) | Claim key; nếu đã có thì đọc record và so fingerprint, khác ⇒ `ErrIdempotencyKeyReused` |
+| `replay` (`app/service.go`) | `ACCEPTED` ⇒ load vote; `REJECTED` ⇒ trả rejection; `Replayed: true` |
+| `CompleteAccepted` / `CompleteRejected` (`pgstore/tx.go`) | Đưa record về `COMPLETED` trong cùng txn |
 | `DeleteExpiredIdempotencyRecords` (`maintenance.go`) | Xoá theo batch với `FOR UPDATE SKIP LOCKED` |
 
-```go title="voting-service/internal/voting/pgstore/store.go"
-// claimIdempotencyKey inserts an IN_PROGRESS record. A concurrent transaction holding the same
-// key makes this INSERT wait until it commits (→ false, replay) or aborts (→ true).
-func (s *Store) claimIdempotencyKey(ctx context.Context, tx pgx.Tx, cmd voting.CastVoteCommand, now time.Time) (bool, error) {
-	tag, err := tx.Exec(ctx, `
-		INSERT INTO voting.idempotency_record
-		    (actor_id, campaign_id, operation, idempotency_key, request_fingerprint, status, created_at, expires_at)
-		VALUES ($1, $2, $3, $4, $5, 'IN_PROGRESS', $6, $7)
-		ON CONFLICT DO NOTHING`,
-		cmd.ActorID, cmd.CampaignID, voting.OperationCastVote, cmd.IdempotencyKey, cmd.Fingerprint(),
-		now, now.Add(s.idempotencyTTL))
+```go title="voting-service/internal/voting/app/service.go"
+// claimKey claims cmd's idempotency key. If another request already owns it, the committed
+// record is returned instead (after verifying it belongs to the same request payload).
+func (s *Service) claimKey(ctx context.Context, tx Tx, cmd voting.CastVoteCommand, now time.Time) (IdempotencyRecord, bool, error) {
+	scope := cmd.IdempotencyScope()
+	claimed, err := tx.ClaimIdempotencyKey(ctx, scope, cmd.Fingerprint(), now, now.Add(s.idempotencyTTL))
+	if err != nil || claimed {
+		return IdempotencyRecord{}, claimed, err
+	}
+	rec, err := tx.ReadIdempotency(ctx, scope)
 	// ...
-	return tag.RowsAffected() == 1, nil
+	if string(rec.Fingerprint) != string(cmd.Fingerprint()) {
+		return rec, false, voting.ErrIdempotencyKeyReused
+	}
+	return rec, false, nil
 }
 ```
+
+Adapter chỉ chạy `INSERT … ON CONFLICT DO NOTHING`; một transaction khác đang giữ cùng key làm INSERT này chờ tới khi nó commit (→ `false`, replay) hoặc abort (→ `true`).
 
 Rejection vẫn được lưu dù quota claim đã chạy một phần: quota nằm trong `SAVEPOINT`, rollback về savepoint chỉ huỷ quota, idempotency record vẫn còn để ghi `REJECTED` (xem [Quota](./quota)).
 
@@ -122,7 +127,7 @@ Rejection vẫn được lưu dù quota claim đã chạy một phần: quota n�
 | Tình huống | Hệ thống làm gì | Phục hồi |
 |---|---|---|
 | Request A abort (lỗi DB) khi B đang chờ cùng key | Insert của B thành công ⇒ B xử lý như request đầu | Không cần gì |
-| Record hết hạn bị xoá giữa lúc conflict và lúc đọc | `readIdempotency` trả lỗi "disappeared during replay" ⇒ `503` | Retry: key giờ là attempt mới |
+| Record hết hạn bị xoá giữa lúc conflict và lúc đọc | `ReadIdempotency` trả `ErrIdempotencyRecordGone` ⇒ `503` | Retry: key giờ là attempt mới |
 | Cùng key, khác `candidate_id`/`vote_count`/`vote_type` | `422 IDEMPOTENCY_KEY_REUSED` | Bug client; dùng key mới |
 | Rejection `QUOTA_EXCEEDED`, ngày hôm sau retry cùng key | Replay `QUOTA_EXCEEDED` | Dùng key mới. Key = attempt, không phải "ý định" |
 | Record quá 7 ngày bị cleanup | Key dùng lại được như mới | `vote.idempotency_key` vẫn giữ audit |

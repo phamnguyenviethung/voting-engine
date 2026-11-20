@@ -312,6 +312,26 @@ reservations`. Capture of a released reservation (or the reverse) is refused and
 - Envelope: `event_id` (UUIDv7), `event_type`, `schema_version`, `aggregate_id`,
   `occurred_at`, `trace_id`, `payload`. JSON validated by JSON Schema in `contracts/`.
 
+### 5.9 Code structure and layering — [ADR-0013](adr/0013-layered-code-structure.md)
+
+Each service has three layers; dependencies point inward and are checked by tests (ArchUnit in
+the Spring services, `voting-service/internal/archtest` in Go).
+
+| Layer | Contains | campaign-service / credit-service | voting-service |
+|---|---|---|---|
+| Domain | Aggregates, value objects, domain events, domain exceptions, repository ports | `domain/{model,event,exception,repository}` (plain Java) | `internal/voting` |
+| Application | One method per use case; outbound ports | `application`, `application/port` | `internal/voting/app` (`Service`, ports `TxRunner`, `Tx`) |
+| Infrastructure | Inbound and outbound adapters | `infrastructure/{persistence,messaging,web,client,scheduling,config}` | `pgstore`, `httpapi`, `creditclient`, `campaignsync`, `finalizer`, `outbox`, `ranking` |
+
+- Invariants that need the database stay atomic statements behind repository ports
+  (conditional balance and reservation updates, quota upserts, row locks, `@Version`). The
+  domain decides what is legal; the adapter makes it atomic.
+- The Campaign aggregate records domain events; `CampaignCommandService` turns them into the
+  audit trail, rule-set history and outbox events. No events means the command was a no-op.
+- campaign-service maps the plain aggregate to a separate JPA model (`CampaignJpaEntity`).
+- Set-based reads and maintenance (history, final tally, snapshot replication, cleanup) remain
+  adapter methods; they have no use-case logic.
+
 ## 6. Technology justification
 
 | Technology | Usage | Why |
@@ -325,15 +345,15 @@ reservations`. Capture of a released reservation (or the reverse) is refused and
 
 Libraries: Go — `pgx/v5` with hand-written SQL, `goose` (embedded migrations), `google/uuid`
 (UUIDv7), `franz-go` (Kafka), `go-redis/v9`, `prometheus/client_golang`. Java — Java 25, Spring
-Boot 4.2 (Jackson 3), Spring Data JPA (campaign aggregate, optimistic locking), `JdbcClient`
+Boot 4.2 (Jackson 3), Spring Data JPA (campaign persistence model, optimistic locking), `JdbcClient`
 (credit conditional updates, outbox, scheduler queries), Flyway, Spring Kafka, Micrometer
 Prometheus, Maven multi-module with wrapper.
 
 Deviations from the initial plan:
 
 - **No `sqlc`.** The vote transaction is a handful of carefully ordered statements; keeping them
-  as explicit SQL in `pgstore` makes locking and ordering easy to read and review. Revisit if
-  query count grows.
+  as explicit SQL in `pgstore` (one method per statement behind the `app.Tx` port) makes
+  locking and ordering easy to read and review. Revisit if query count grows.
 - **No `testcontainers-go`.** Integration tests create a throwaway, migrated database per test
   package on the PostgreSQL from `deploy/docker-compose.yml` (`internal/platform/testdb`).
   This is faster and has fewer dependencies; CI uses service containers. The Java tests use

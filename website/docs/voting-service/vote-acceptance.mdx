@@ -8,7 +8,7 @@ description: Một free vote được nhận trong đúng một PostgreSQL trans
 :::tip[TL;DR]
 - **Làm gì:** nhận/reject một free vote trong **một** transaction READ COMMITTED: idempotency → snapshot → `Decide()` → quota → vote + ledger + outbox → hoàn tất idempotency.
 - **Invariant chính:** `201` chỉ trả sau `COMMIT`; vote, ledger entry, quota, idempotency record và outbox event cùng tồn tại hoặc cùng không tồn tại.
-- **Code:** `voting-service/internal/voting/pgstore/store.go` (`CastVote`, `castFreeVote`), `voting-service/internal/voting/decision.go` (`Decide`).
+- **Code:** `voting-service/internal/voting/app/service.go` (`CastVote`, `castFreeVote`: use case), `voting-service/internal/voting/pgstore/tx.go` (SQL adapter), `voting-service/internal/voting/decision.go` (`Decide`).
 :::
 
 ## 1. Bài toán
@@ -79,52 +79,55 @@ Migration: `voting-service/migrations/00001_voting_core.sql`, `00002_append_only
 | `voting-service/internal/voting/vote.go` | `CastVoteCommand`, `Validate`, `Fingerprint`, rejection codes |
 | `voting-service/internal/voting/decision.go` | `Decide`: rules stateless → `Decision{Rejection, Points, Claims}` |
 | `voting-service/internal/voting/campaign.go` | `CampaignSnapshot.AcceptsVotesAt`, `Rules.Validate` |
-| `voting-service/internal/voting/pgstore/store.go` | `CastVote`, `castFreeVote`, `insertAcceptedVote`, `loadCampaignAndCandidate` |
+| `voting-service/internal/voting/app/service.go` | Use case: `CastVote`, `castFreeVote`, `claimKey`, `replay`, `acceptVote` (điều phối qua port `app.Tx`) |
+| `voting-service/internal/voting/app/ports.go` | Port `TxRunner` (một transaction) và `Tx` (mỗi method là một thao tác storage, không có quyết định nghiệp vụ) |
+| `voting-service/internal/voting/pgstore/tx.go` | Adapter PostgreSQL: `ClaimIdempotencyKey`, `LoadCampaignAndCandidate`, `ClaimQuotas`, `InsertVote` |
 | `voting-service/internal/platform/postgres/postgres.go` | Pool với `transaction_timeout` |
 
 Critical path:
 
-```go title="voting-service/internal/voting/pgstore/store.go"
-func (s *Store) castFreeVote(ctx context.Context, tx pgx.Tx, cmd voting.CastVoteCommand) (voting.CastResult, error) {
-	now, err := txNow(ctx, tx)
+```go title="voting-service/internal/voting/app/service.go"
+func (s *Service) castFreeVote(ctx context.Context, tx Tx, cmd voting.CastVoteCommand) (voting.CastResult, error) {
+	now, err := tx.Now(ctx)
 	// ...
-	claimed, err := s.claimIdempotencyKey(ctx, tx, cmd, now)
+	rec, claimed, err := s.claimKey(ctx, tx, cmd, now)
 	// ...
 	if !claimed {
-		rec, err := readIdempotency(ctx, tx, cmd)
-		// ...
-		return rec.replay(ctx, tx)
+		// ... record phải COMPLETED
+		return replay(ctx, tx, rec)
 	}
 
-	campaign, candidate, err := loadCampaignAndCandidate(ctx, tx, cmd.CampaignID, cmd.CandidateID)
+	campaign, candidate, err := tx.LoadCampaignAndCandidate(ctx, cmd.CampaignID, cmd.CandidateID)
 	// ...
 	decision, err := voting.Decide(campaign, candidate, cmd, now)
 	// ...
 	if decision.Rejection != "" {
-		return completeRejected(ctx, tx, cmd, decision.Rejection)
+		return completeRejected(ctx, tx, cmd.IdempotencyScope(), decision.Rejection)
 	}
-	// Quota claims run inside a savepoint: if a later claim fails, earlier claims are undone
-	// while the idempotency record survives to store the rejection.
-	ok, err := claimQuotas(ctx, tx, cmd, decision.Claims, now)
+	// Quota claims are all-or-nothing: if a later claim fails, earlier ones are undone while
+	// the idempotency record survives to store the rejection.
+	ok, err := tx.ClaimQuotas(ctx, cmd.ActorID, cmd.CampaignID, decision.Claims, now)
 	// ...
 	if !ok {
-		return completeRejected(ctx, tx, cmd, voting.RejectQuotaExceeded)
+		return completeRejected(ctx, tx, cmd.IdempotencyScope(), voting.RejectQuotaExceeded)
 	}
 
-	vote := newVote(cmd, campaign, decision, now)
-	if err := insertAcceptedVote(ctx, tx, vote, 0); err != nil {
+	vote := voting.NewVote(s.newID(), cmd, campaign, decision, now)
+	if err := acceptVote(ctx, tx, vote, 0); err != nil { // vote + ledger entry + VoteAccepted outbox
 		return voting.CastResult{}, err
 	}
-	if err := completeAccepted(ctx, tx, cmd, vote.VoteID); err != nil {
+	if err := tx.CompleteAccepted(ctx, cmd.IdempotencyScope(), vote.VoteID); err != nil {
 		return voting.CastResult{}, err
 	}
 	return voting.CastResult{Outcome: voting.OutcomeAccepted, Vote: &vote}, nil
 }
 ```
 
+`CastVote` gói hàm này trong `s.tx.InTx(...)`: adapter `pgstore.Store.InTx` mở đúng một transaction READ COMMITTED, nên mọi lời gọi `tx.*` ở trên commit hoặc rollback cùng nhau. Use case quyết định *làm gì*; adapter chỉ chạy SQL.
+
 Đọc campaign và candidate trong một statement:
 
-```go title="voting-service/internal/voting/pgstore/store.go"
+```go title="voting-service/internal/voting/pgstore/tx.go"
 // loadCampaignAndCandidate reads both snapshots in ONE statement. Under READ COMMITTED each
 // statement sees its own snapshot, so two separate reads could observe campaign version N and
 // candidate rows from version N+1 if ApplyCampaignSnapshot commits in between.

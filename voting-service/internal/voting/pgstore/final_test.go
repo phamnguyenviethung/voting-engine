@@ -29,9 +29,9 @@ func TestFinalTallyFollowsTheLedgerAndIsIdempotent(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t, nil)
 	actor := "final-" + uuid.NewString()
-	mustCast(t, f.store, f.cmd(actor, "k1", 0, 3))
-	mustCast(t, f.store, f.cmd(actor, "k2", 1, 3))
-	mustCast(t, f.store, f.cmd(actor, "k3", 2, 1))
+	mustCast(t, f.votes, f.cmd(actor, "k1", 0, 3))
+	mustCast(t, f.votes, f.cmd(actor, "k2", 1, 3))
+	mustCast(t, f.votes, f.cmd(actor, "k3", 2, 1))
 
 	req := closeCampaign(t, f, time.Minute)
 	tally, created, err := f.store.ComputeFinalTally(ctx, req, 10*time.Second)
@@ -58,7 +58,7 @@ func TestFinalTallyFollowsTheLedgerAndIsIdempotent(t *testing.T) {
 func TestFinalizationWaitsForSnapshotAndBarrier(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t, nil)
-	mustCast(t, f.store, f.cmd("x-"+uuid.NewString(), "k1", 0, 1))
+	mustCast(t, f.votes, f.cmd("x-"+uuid.NewString(), "k1", 0, 1))
 
 	// The request is newer than the snapshot Voting Core has: it may still be accepting votes.
 	ahead := events.FinalizationRequestedV1{CampaignID: f.campaign.CampaignID, SnapshotVersion: f.campaign.SnapshotVersion + 5}
@@ -79,8 +79,8 @@ func TestInvalidationIsIdempotentAndCorrectsFinalTally(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t, nil)
 	actor := "fraud-" + uuid.NewString()
-	bad := mustCast(t, f.store, f.cmd(actor, "k1", 0, 5)).Vote
-	mustCast(t, f.store, f.cmd(actor, "k2", 1, 2))
+	bad := mustCast(t, f.votes, f.cmd(actor, "k1", 0, 5)).Vote
+	mustCast(t, f.votes, f.cmd(actor, "k2", 1, 2))
 
 	req := closeCampaign(t, f, time.Minute)
 	v1, _, err := f.store.ComputeFinalTally(ctx, req, time.Second)

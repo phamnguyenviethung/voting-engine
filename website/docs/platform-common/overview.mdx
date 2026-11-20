@@ -18,7 +18,7 @@ description: Thư viện hạ tầng dùng chung của hai Spring service. Khôn
 | `OutboxWriter`, `OutboxRelay`, `OutboxProperties` | Entity, rule, DTO nghiệp vụ |
 | `EventEnvelope`, `EventReader`, `PoisonEventException` | Payload cụ thể của từng event (mỗi service tự khai báo record) |
 | `KafkaErrorHandling.deadLetterOnPoison` | Topic cụ thể |
-| `ApiException`, `ApiExceptionHandler` | Mapping lỗi domain (mỗi service có advice riêng, ví dụ `LifecycleErrors`) |
+| `ApiException`, `ApiExceptionHandler` | Mapping lỗi domain (mỗi service có advice riêng, ví dụ `DomainErrorAdvice` trong `infrastructure/web`) |
 | `Uuid7` | |
 | Test-jar: `DatabaseFixture`, `KafkaFixture` | |
 

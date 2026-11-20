@@ -27,10 +27,19 @@ description: Trách nhiệm, cấu trúc package, process, config và danh sách
 ```text
 campaign-service/src/main/java/io/votee/campaign/
 ├── CampaignApplication.java     # @Import(PlatformConfiguration)
-├── domain/                      # Campaign (aggregate), Candidate, Rules, CampaignStatus, Transition, exceptions
-├── app/                         # CampaignService, CampaignScheduler, DbClock, SnapshotPayloads, properties, repository
-├── messaging/                   # TallyListener, KafkaConfig
-└── web/                         # CampaignController, CampaignView, LifecycleErrors
+├── domain/                      # Java thuần, không phụ thuộc Spring/JPA
+│   ├── model/                   # Campaign (aggregate root), Candidate, Rules, CampaignStatus, QuotaPeriod
+│   ├── event/                   # CampaignTransitioned, RuleSetReplaced, VotingWindowChanged, Candidate*
+│   ├── exception/               # LifecycleException, InvalidInputException, CampaignNotFoundException
+│   └── repository/              # CampaignRepository (port)
+├── application/                 # CampaignCommandService, CampaignQueryService
+│   └── port/                    # Clock, TransitionLog, RuleSetHistory, CampaignEventPublisher
+└── infrastructure/
+    ├── persistence/             # JPA entity + mapper, JpaCampaignRepository, Jdbc*, DbClock
+    ├── messaging/               # TallyListener (in), OutboxCampaignEventPublisher + SnapshotPayloads (out)
+    ├── web/                     # CampaignController, DTO, DomainErrorAdvice
+    ├── scheduling/              # CampaignScheduler
+    └── config/                  # ApplicationConfig (composition root), CampaignProperties, KafkaConfig
 src/main/resources/
 ├── application.yml
 └── db/migration/V1__campaign.sql
@@ -38,14 +47,18 @@ src/main/resources/
 
 ```mermaid
 flowchart LR
-  web[web] --> app[app]
-  messaging[messaging] --> app
-  app --> domain[domain]
-  app --> platform["platform-common<br/>OutboxWriter, ApiException"]
-  messaging --> platform
+  web[infrastructure.web] --> application
+  messaging[infrastructure.messaging] --> application
+  scheduling[infrastructure.scheduling] --> application
+  application --> domain
+  persistence[infrastructure.persistence] -. implements .-> domain
+  persistence -. implements .-> application
+  messaging -. implements .-> application
+  messaging --> platform["platform-common<br/>OutboxWriter, EventReader"]
+  web --> platform
 ```
 
-`domain` không phụ thuộc Spring (ngoài annotation JPA) ⇒ `CampaignTest` chạy như unit test thuần.
+`domain` là Java thuần (không Spring, không JPA): entity JPA nằm ở `infrastructure/persistence` và được map qua `CampaignMapper` ⇒ `CampaignTest` chạy như unit test thuần. Luật phụ thuộc được kiểm tra bằng ArchUnit (`campaign-service/src/test/java/io/votee/campaign/ArchitectureTest.java`).
 
 ## 3. Process & port
 

@@ -84,6 +84,19 @@ func validIdempotencyKey(k string) bool {
 	return true
 }
 
+// IdempotencyScope identifies one idempotency record: (actor, campaign, operation, key).
+// The operation is always OperationCastVote for vote commands.
+type IdempotencyScope struct {
+	ActorID    string
+	CampaignID uuid.UUID
+	Key        string
+}
+
+// IdempotencyScope returns the scope of cmd's idempotency key.
+func (c CastVoteCommand) IdempotencyScope() IdempotencyScope {
+	return IdempotencyScope{ActorID: c.ActorID, CampaignID: c.CampaignID, Key: c.IdempotencyKey}
+}
+
 // Fingerprint identifies the request payload bound to an idempotency key. The actor,
 // campaign and key are part of the record's primary key and are not repeated here.
 func (c CastVoteCommand) Fingerprint() []byte {
@@ -92,22 +105,40 @@ func (c CastVoteCommand) Fingerprint() []byte {
 	return sum[:]
 }
 
-// Vote is an accepted voting action.
+// Vote is an accepted voting action. Serialization lives in the adapters (HTTP responses,
+// event payloads), not here.
 type Vote struct {
-	VoteID                  uuid.UUID `json:"vote_id"`
-	CampaignID              uuid.UUID `json:"campaign_id"`
-	CandidateID             uuid.UUID `json:"candidate_id"`
-	ActorID                 string    `json:"actor_id"`
-	VoteType                VoteType  `json:"vote_type"`
-	VoteCount               int       `json:"vote_count"`
-	Points                  int       `json:"points"`
-	AcceptedAt              time.Time `json:"accepted_at"`
-	IdempotencyKey          string    `json:"idempotency_key"`
-	CampaignSnapshotVersion int64     `json:"campaign_snapshot_version"`
-	RuleSetVersion          int       `json:"rule_set_version"`
+	VoteID                  uuid.UUID
+	CampaignID              uuid.UUID
+	CandidateID             uuid.UUID
+	ActorID                 string
+	VoteType                VoteType
+	VoteCount               int
+	Points                  int
+	AcceptedAt              time.Time
+	IdempotencyKey          string
+	CampaignSnapshotVersion int64
+	RuleSetVersion          int
 	// Paid votes only.
-	AttemptID           *uuid.UUID `json:"attempt_id,omitempty"`
-	CreditReservationID *uuid.UUID `json:"credit_reservation_id,omitempty"`
+	AttemptID           *uuid.UUID
+	CreditReservationID *uuid.UUID
+}
+
+// NewVote builds the vote accepted for cmd under decision d at the transaction time now.
+func NewVote(id uuid.UUID, cmd CastVoteCommand, campaign CampaignSnapshot, d Decision, now time.Time) Vote {
+	return Vote{
+		VoteID:                  id,
+		CampaignID:              cmd.CampaignID,
+		CandidateID:             cmd.CandidateID,
+		ActorID:                 cmd.ActorID,
+		VoteType:                cmd.VoteType,
+		VoteCount:               cmd.VoteCount,
+		Points:                  d.Points,
+		AcceptedAt:              now,
+		IdempotencyKey:          cmd.IdempotencyKey,
+		CampaignSnapshotVersion: campaign.SnapshotVersion,
+		RuleSetVersion:          campaign.RuleSetVersion,
+	}
 }
 
 // Outcome is the final result of a cast-vote attempt.
