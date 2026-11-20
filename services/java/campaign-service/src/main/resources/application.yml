@@ -1,0 +1,47 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: campaign-service
+  datasource:
+    url: jdbc:postgresql://localhost:15432/votee?currentSchema=campaign
+    username: campaign_service
+    password: campaign_service
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+  flyway:
+    schemas: campaign
+    default-schema: campaign
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+  kafka:
+    bootstrap-servers: localhost:19092
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+votee:
+  campaign:
+    finalization-grace: 10s
+    campaign-events-topic: votee.campaign.campaign-events.v1
+    tally-events-topic: votee.voting.tally-events.v1
+  outbox:
+    routes:
+      "[campaign.CampaignSnapshotPublished]": ${votee.campaign.campaign-events-topic}
+      "[campaign.FinalizationRequested]": ${votee.campaign.campaign-events-topic}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus

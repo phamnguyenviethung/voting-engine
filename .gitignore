@@ -1,0 +1,18 @@
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+*.iml
+
+# Go
+/services/vote-core/bin/
+*.test
+*.out
+coverage.*
+
+# Java
+target/
+
+# Local env
+.env
+*.local

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://votee.local/contracts/events/voting.VoteInvalidated.v1.schema.json",
+  "title": "voting.VoteInvalidated v1 payload",
+  "description": "Correction of an accepted vote by a compensating ledger entry. Partition key: candidate_id.",
+  "type": "object",
+  "required": [
+    "vote_id",
+    "campaign_id",
+    "candidate_id",
+    "ledger_entry_id",
+    "points_delta",
+    "vote_count",
+    "reason",
+    "invalidated_at"
+  ],
+  "properties": {
+    "vote_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "campaign_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "candidate_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "ledger_entry_id": {
+      "type": "integer"
+    },
+    "points_delta": {
+      "type": "integer",
+      "maximum": -1
+    },
+    "vote_count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "reason": {
+      "type": "string"
+    },
+    "invalidated_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "additionalProperties": false
+}

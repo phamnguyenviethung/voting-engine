@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://votee.local/contracts/events/envelope.schema.json",
+  "title": "EventEnvelope",
+  "description": "Envelope shared by all domain events published to Kafka (see docs/adr/0007-transactional-outbox.md).",
+  "type": "object",
+  "required": [
+    "event_id",
+    "event_type",
+    "schema_version",
+    "aggregate_id",
+    "occurred_at",
+    "payload"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUIDv7; consumers deduplicate on this value."
+    },
+    "event_type": {
+      "type": "string",
+      "pattern": "^[a-z]+\\.[A-Za-z]+$",
+      "examples": [
+        "voting.VoteAccepted"
+      ]
+    },
+    "schema_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "aggregate_id": {
+      "type": "string"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "trace_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "payload": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": false
+}

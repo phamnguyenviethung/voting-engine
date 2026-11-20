@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://votee.local/contracts/events/campaign.FinalizationRequested.v1.schema.json",
+  "title": "campaign.FinalizationRequested v1 payload",
+  "description": "The closing barrier passed; Voting Core computes the final tally once its snapshot reaches snapshot_version. Partition key: campaign_id.",
+  "type": "object",
+  "required": [
+    "campaign_id",
+    "ends_at",
+    "snapshot_version"
+  ],
+  "properties": {
+    "campaign_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "ends_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "snapshot_version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false
+}

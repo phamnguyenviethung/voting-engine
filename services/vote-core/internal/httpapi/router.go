@@ -1,0 +1,212 @@
+// Package httpapi exposes the Voting Core HTTP API.
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/votee/vote-core/internal/platform/metrics"
+	"github.com/votee/vote-core/internal/ranking"
+	"github.com/votee/vote-core/internal/voting"
+)
+
+// VoteService is the vote use-case boundary used by the HTTP layer.
+type VoteService interface {
+	CastVote(ctx context.Context, cmd voting.CastVoteCommand) (voting.CastResult, error)
+	ListActorVotes(ctx context.Context, q voting.HistoryQuery) (voting.VotePage, error)
+}
+
+// SnapshotService applies campaign snapshots (internal API, development seeding only).
+type SnapshotService interface {
+	ApplyCampaignSnapshot(ctx context.Context, snap voting.CampaignSnapshot) (bool, error)
+}
+
+// AttemptResolver answers credit-service about expired reservations (internal API).
+type AttemptResolver interface {
+	ResolveAttempt(ctx context.Context, attemptID uuid.UUID, abandonAfter time.Duration) (voting.Resolution, error)
+}
+
+// RankingService reads live rankings (eventually consistent).
+type RankingService interface {
+	Live(ctx context.Context, campaignID uuid.UUID, limit int) (ranking.LiveView, error)
+}
+
+// FinalTallyService reads final rankings (versioned, authoritative).
+type FinalTallyService interface {
+	FinalTally(ctx context.Context, campaignID uuid.UUID) (voting.FinalTally, error)
+}
+
+// RateLimiter limits vote requests per actor. Errors fail open.
+type RateLimiter interface {
+	Allow(ctx context.Context, key string) (bool, time.Duration, error)
+}
+
+// VoteCorrector invalidates accepted votes (internal admin API).
+type VoteCorrector interface {
+	InvalidateVote(ctx context.Context, voteID uuid.UUID, reason string) (voting.Invalidation, error)
+}
+
+// Pinger reports readiness of a dependency.
+type Pinger interface {
+	Ping(ctx context.Context) error
+}
+
+// Deps are the collaborators of the public HTTP API. Nil services disable their routes.
+type Deps struct {
+	Votes   VoteService
+	Ranking RankingService
+	Final   FinalTallyService
+	Limiter RateLimiter
+	Ready   Pinger
+	Logger  *slog.Logger
+}
+
+// InternalDeps are the collaborators of the internal API, served on a separate listener that
+// is reachable only by other Votee services.
+type InternalDeps struct {
+	Snapshots    SnapshotService // nil unless development seeding is enabled
+	Attempts     AttemptResolver
+	AbandonAfter time.Duration
+	Corrections  VoteCorrector
+	Logger       *slog.Logger
+}
+
+// NewRouter builds the HTTP handler for vote-api.
+func NewRouter(d Deps) http.Handler {
+	if d.Logger == nil {
+		d.Logger = slog.New(slog.DiscardHandler)
+	}
+	h := &handlers{deps: d, log: d.Logger}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", h.health)
+	mux.HandleFunc("GET /readyz", h.ready)
+	if d.Votes != nil {
+		mux.HandleFunc("POST /v1/campaigns/{campaignID}/votes", h.castVote)
+		mux.HandleFunc("GET /v1/me/votes", h.listMyVotes)
+	}
+	if d.Ranking != nil || d.Final != nil {
+		mux.HandleFunc("GET /v1/campaigns/{campaignID}/ranking", h.ranking)
+	}
+	return withRecovery(d.Logger, withAccessLog(d.Logger, mux))
+}
+
+// NewInternalRouter builds the handler for the internal listener.
+func NewInternalRouter(d InternalDeps) http.Handler {
+	if d.Logger == nil {
+		d.Logger = slog.New(slog.DiscardHandler)
+	}
+	h := &internalHandlers{deps: d, log: d.Logger}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", (&handlers{}).health)
+	mux.Handle("GET /metrics", metrics.Handler())
+	if d.Snapshots != nil {
+		mux.HandleFunc("PUT /internal/v1/campaign-snapshots/{campaignID}", h.putCampaignSnapshot)
+	}
+	if d.Attempts != nil {
+		mux.HandleFunc("GET /internal/v1/vote-attempts/{attemptID}/resolution", h.resolveAttempt)
+	}
+	if d.Corrections != nil {
+		mux.HandleFunc("POST /internal/v1/votes/{voteID}/invalidate", h.invalidateVote)
+	}
+	return withRecovery(d.Logger, withAccessLog(d.Logger, mux))
+}
+
+type handlers struct {
+	deps Deps
+	log  *slog.Logger
+}
+
+type internalHandlers struct {
+	deps InternalDeps
+	log  *slog.Logger
+}
+
+func (h *handlers) health(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (h *handlers) ready(w http.ResponseWriter, r *http.Request) {
+	if h.deps.Ready != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := h.deps.Ready.Ping(ctx); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "NOT_READY", "database unavailable")
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
+}
+
+type errorBody struct {
+	Error errorDetail `json:"error"`
+}
+
+type errorDetail struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, errorBody{Error: errorDetail{Code: code, Message: message}})
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, maxBytes int64, dst any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBytes))
+	dec.DisallowUnknownFields()
+	return dec.Decode(dst)
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusRecorder) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
+}
+
+func withAccessLog(log *slog.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		elapsed := time.Since(start)
+		route := r.Pattern // matched mux pattern: bounded label cardinality
+		if route == "" {
+			route = "unmatched"
+		}
+		metrics.HTTPRequests.WithLabelValues(r.Method, route, strconv.Itoa(rec.status)).Inc()
+		metrics.HTTPDuration.WithLabelValues(r.Method, route).Observe(elapsed.Seconds())
+		log.Debug("http request", "method", r.Method, "path", r.URL.Path, "status", rec.status,
+			"duration_ms", elapsed.Milliseconds())
+	})
+}
+
+func withRecovery(log *slog.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				if v == http.ErrAbortHandler {
+					panic(v)
+				}
+				log.Error("panic in handler", "panic", v, "path", r.URL.Path)
+				writeError(w, http.StatusInternalServerError, "INTERNAL", "internal error")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}

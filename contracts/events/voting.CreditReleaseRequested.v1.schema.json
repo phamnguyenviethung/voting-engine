@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://votee.local/contracts/events/voting.CreditReleaseRequested.v1.schema.json",
+  "title": "voting.CreditReleaseRequested v1 payload",
+  "description": "A paid vote attempt can never be accepted; credit-service releases its reservation (if any). Partition key: reservation_key.",
+  "type": "object",
+  "required": [
+    "reservation_key",
+    "account_id",
+    "reason"
+  ],
+  "properties": {
+    "reservation_key": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "reservation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "account_id": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

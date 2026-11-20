@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://votee.local/contracts/events/campaign.CampaignSnapshotPublished.v1.schema.json",
+  "title": "campaign.CampaignSnapshotPublished v1 payload",
+  "description": "Full campaign state after every committed change (event-carried state transfer). Consumers keep the highest snapshot_version. Topic votee.campaign.campaign-events.v1, partition key: campaign_id.",
+  "type": "object",
+  "required": [
+    "campaign_id",
+    "status",
+    "starts_at",
+    "ends_at",
+    "timezone",
+    "snapshot_version",
+    "rule_set_version",
+    "rules",
+    "candidates"
+  ],
+  "properties": {
+    "campaign_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "name": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "DRAFT",
+        "SCHEDULED",
+        "ACTIVE",
+        "PAUSED",
+        "ENDED",
+        "FINALIZING",
+        "FINALIZED",
+        "CANCELLED"
+      ]
+    },
+    "starts_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "ends_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "timezone": {
+      "type": "string"
+    },
+    "snapshot_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "rule_set_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "rules": {
+      "type": "object",
+      "required": [
+        "free_votes_per_period",
+        "quota_period",
+        "max_votes_per_request",
+        "free_vote_points",
+        "paid_vote_price",
+        "paid_vote_points"
+      ],
+      "properties": {
+        "free_votes_per_period": {
+          "type": "integer"
+        },
+        "free_votes_per_candidate_per_period": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "quota_period": {
+          "enum": [
+            "DAY",
+            "CAMPAIGN"
+          ]
+        },
+        "max_votes_per_request": {
+          "type": "integer"
+        },
+        "free_vote_points": {
+          "type": "integer"
+        },
+        "paid_vote_price": {
+          "type": "integer"
+        },
+        "paid_vote_points": {
+          "type": "integer"
+        },
+        "paid_votes_per_period": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "candidate_id",
+          "status"
+        ],
+        "properties": {
+          "candidate_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "WITHDRAWN"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

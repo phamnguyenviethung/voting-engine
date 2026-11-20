@@ -1,0 +1,380 @@
+# Votee — Architecture
+
+Status: **Implemented**. Decisions are recorded as ADRs in [`docs/adr/`](adr/); operations in
+[`operations.md`](operations.md); measured performance in [`performance.md`](performance.md).
+
+Legend: **[R]** confirmed requirement · **[D]** decision · **[A]** assumption.
+
+## 1. Scope
+
+The system covers the core voting domain only: campaigns and candidates, voting rules,
+vote acceptance, quota, idempotency, paid voting through credits, live and final ranking,
+domain events, and audit records. Payment processing, CMS features, and user management
+are out of scope.
+
+### Confirmed product decisions
+
+- **[R]** Award-show style multi-vote: each actor has a free vote quota per period and may
+  cast additional paid votes using credits. Single-choice voting is the special case
+  `quota = 1`.
+- **[R]** Credit is handled by a Spring Boot service using a reservation workflow.
+- **[R]** Campaign & Rules are owned by a Spring Boot service and replicated to Voting Core.
+- **[R]** Two separate Spring Boot services: `campaign-service` and `credit-service`.
+
+### Assumptions
+
+- **[A]** Authentication is out of scope. `actor_id` comes from the `X-Actor-Id` header (a
+  trusted gateway would set it from a verified token); admin APIs take `X-Admin-Id`.
+- **[A]** Learning-scale load target: ~1–5k votes/s on a single machine; single region.
+- **[A]** Default campaign timezone for period-based quotas is `Asia/Ho_Chi_Minh`.
+
+## 2. Components and deployables
+
+| Deployable | Language | Responsibility |
+|---|---|---|
+| `vote-api` | Go | Public API (`:8080`): votes (free and paid), vote history, live/final ranking. Internal API (`127.0.0.1:8090`): attempt resolution, vote invalidation, `/metrics`, optional dev snapshot seeding |
+| `vote-worker` | Go | One subcommand per worker: `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `idempotency-cleanup`, plus operations commands (`kafka-topics`, `ranking-rebuild`, `ranking-reconcile`, `ranking-cache-warm`) |
+| `campaign-service` | Java / Spring Boot | Campaign lifecycle, candidates, versioned rule sets, scheduler, finalization orchestration |
+| `credit-service` | Java / Spring Boot | Credit accounts, reservations, credit ledger, capture/release, reservation expiry |
+| PostgreSQL | — | Source of truth (one instance, one schema per context) |
+| Kafka | — | Domain event distribution |
+| Redis | — | Live ranking cache and rate limiting |
+
+`vote-api` and `vote-worker` are built from one Go module (`services/vote-core`) with
+separate `cmd/` entry points so that workers can be scaled and restarted independently.
+The two Spring services share only infrastructure code (`platform-common`: outbox relay,
+event envelope), never domain code.
+
+## 3. Bounded contexts and ownership
+
+| Context | Owner | Owns | Schema |
+|---|---|---|---|
+| Voting | Go | `vote`, `vote_attempt`, `vote_ledger_entry`, `vote_quota_usage`, `idempotency_record`, `campaign_snapshot` (read model), `final_tally`, `outbox_event` | `voting` |
+| Ranking projection | Go worker | `candidate_tally`, `applied_ledger_entry`, Redis sorted sets | `ranking` |
+| Campaign & Rules | campaign-service | `campaign` (with embedded current rules), `candidate`, `rule_set_history`, `campaign_transition`, `outbox_event` | `campaign` |
+| Credit | credit-service | `credit_account`, `credit_reservation`, `credit_ledger_entry` (append-only, unique per operation) | `credit` |
+
+Rules:
+
+- **[D]** A service writes only to its own schema. Cross-context communication is through
+  HTTP APIs or Kafka events. Separate schemas on one instance keep local development simple;
+  splitting into separate databases later requires no code change.
+- **[D]** Voting Core is the sole authority for vote validity. Kafka and Redis are never
+  consulted to decide whether a vote is accepted.
+
+## 4. Consistency and transaction boundaries
+
+### Strongly consistent (single PostgreSQL transaction)
+
+| Context | Transaction contents |
+|---|---|
+| Voting (free vote) | idempotency record + vote + vote ledger entry + quota counters + outbox event |
+| Voting (paid vote, step B) | vote attempt transition + vote + ledger entry + quota counters + idempotency record + outbox event |
+| Credit | account balances + reservation + credit ledger entry |
+| Campaign | campaign state + transition audit row + outbox event |
+
+### Eventually consistent
+
+| Data | Source | Lag impact |
+|---|---|---|
+| `campaign_snapshot` in Voting | campaign-service events | Only manual PAUSE / early END; time windows are exact (see §5.4) |
+| Live ranking (PostgreSQL projection, Redis) | vote events | Seconds; never affects acceptance |
+| Credit capture | `VoteAccepted` event | Reserved credit is guaranteed to be captured or released after the outcome is known |
+| Campaign `FINALIZED` | `FinalTallyComputed` event | Final ranking is visible once computed |
+
+There are **no distributed transactions**. Cross-context workflows use sagas built on the
+transactional outbox, idempotent consumers, and reconciliation.
+
+## 5. Core designs
+
+### 5.1 Vote acceptance — [ADR-0002](adr/0002-single-transaction-vote-acceptance.md)
+
+- One PostgreSQL transaction at `READ COMMITTED`; correctness comes from atomic conditional
+  statements and unique constraints, not from isolation level.
+- No network call to Kafka, Redis, or other services inside the transaction.
+- A success response (`201`) is returned only after `COMMIT` succeeds.
+- `transaction_timeout = 5s` is set on every vote-api connection (closing barrier, §5.4);
+  requires PostgreSQL 17+. Workers that hold locks across network calls (outbox relay) use
+  their own pool with a longer timeout.
+
+### 5.2 Idempotency — [ADR-0003](adr/0003-idempotency.md)
+
+- `idempotency_record` primary key: `(actor_id, campaign_id, operation, idempotency_key)`.
+- `request_fingerprint` = SHA-256 of the canonical request payload.
+- Flow inside the vote transaction: the record is inserted first as `IN_PROGRESS`
+  (`INSERT ... ON CONFLICT DO NOTHING`) and updated to `COMPLETED` before commit, so
+  `IN_PROGRESS` is never visible to other transactions. A concurrent request with the same key
+  blocks on the unique index until the first transaction commits or aborts. If the insert does
+  not happen, the stored record is read: different fingerprint → `422`; otherwise the original
+  outcome is replayed with header `Idempotent-Replayed: true`.
+- The record stores the **outcome** (`ACCEPTED` + `vote_id`, or `REJECTED` + `rejection_code`),
+  not a serialized HTTP response. Replays rebuild the response from the immutable vote row,
+  keeping HTTP concerns out of the database.
+- **A key identifies one attempt, and every business rejection is final for that key** —
+  including time-dependent ones such as `QUOTA_EXCEEDED` or a paused campaign. Retrying later
+  requires a new key. Not stored (so the same key may be retried): validation errors (`400`),
+  unknown campaign/candidate (`404`, the snapshot may not have arrived yet), and
+  infrastructure errors (`503`).
+- Business rejections roll back partial quota claims with a `SAVEPOINT` while keeping the
+  idempotency record in the same transaction.
+- Records expire after 7 days and are deleted in small batches by
+  `vote-worker idempotency-cleanup`; after deletion the key is a fresh attempt again.
+  `vote.idempotency_key` keeps the audit trail.
+
+### 5.3 Quota — [ADR-0004](adr/0004-quota-counters.md)
+
+- Never `SELECT COUNT(*)` followed by `INSERT`.
+- Counter rows in `vote_quota_usage`, keyed by scope. Free and paid votes use **separate**
+  budgets so buying votes never consumes the free allowance:
+
+  | Scope | Applies to | Purpose |
+  |---|---|---|
+  | `FREE_ACTOR_CAMPAIGN_PERIOD` | free votes (mandatory) | e.g. 10 free votes per actor per day |
+  | `FREE_ACTOR_CANDIDATE_PERIOD` | free votes (optional) | limit concentration on one candidate |
+  | `PAID_ACTOR_CAMPAIGN_PERIOD` | paid votes (optional) | anti-whale cap on purchased votes |
+- Atomic conditional upsert:
+
+  ```sql
+  INSERT INTO voting.vote_quota_usage (scope_key, period_start, used)
+  VALUES ($1, $2, $3)
+  ON CONFLICT (scope_key, period_start) DO UPDATE
+     SET used = vote_quota_usage.used + EXCLUDED.used
+   WHERE vote_quota_usage.used + EXCLUDED.used <= $4
+  RETURNING used;
+  ```
+
+  No row returned → quota exceeded → transaction outcome is a stored rejection.
+- Multiple scopes are updated in a fixed order to avoid deadlocks.
+- Periods are computed from the PostgreSQL clock in the campaign timezone.
+- Contention: counter rows are hot only per actor. Per-candidate totals and campaign-wide
+  totals are **not** maintained synchronously; they are projections.
+
+### 5.4 Campaign lifecycle and time semantics — [ADR-0005](adr/0005-campaign-snapshot-and-time-semantics.md)
+
+```
+DRAFT → SCHEDULED → ACTIVE ⇄ PAUSED → ENDED → FINALIZING → FINALIZED
+DRAFT | SCHEDULED → CANCELLED
+```
+
+- A vote is accepted iff the snapshot status is `SCHEDULED` or `ACTIVE` **and**
+  `starts_at <= now() < ends_at`, where `now()` is the PostgreSQL transaction timestamp.
+  `accepted_at = now()` is persisted on the vote.
+- `SCHEDULED` is accepted so a delayed scheduler transition never blocks a valid vote.
+  `PAUSED`, `ENDED`, `CANCELLED`, and later states always reject.
+- Campaign and candidate snapshots are read in **one** statement: under `READ COMMITTED` each
+  statement has its own snapshot, so two reads could mix versions if a snapshot update commits
+  in between.
+- Time windows are deterministic, so replication lag does not affect them. Manual PAUSE
+  and early END are eventually consistent (seconds) and documented as such. Every vote
+  records `campaign_snapshot_version` and `rule_set_version`.
+- While ACTIVE, `ends_at` may only be extended; shortening is an explicit, audited END command.
+- **Closing barrier:** finalization starts only after `ends_at + grace`, with
+  `grace > transaction_timeout`, guaranteeing that no vote transaction can still commit.
+- `ENDED` (no more votes) is distinct from `FINALIZED` (final tally computed and published).
+- **campaign-service** implements the state machine in the `Campaign` aggregate (plain methods
+  taking the database clock, unit-tested without Spring). Admin commands use JPA optimistic
+  locking (`@Version`); the scheduler (`@Scheduled`, every second) locks due campaigns with
+  `FOR UPDATE SKIP LOCKED`, so several instances can run it. Every committed change appends a
+  full `campaign.CampaignSnapshotPublished` event (event-carried state transfer) to the outbox;
+  `vote-worker campaign-sync` applies only newer `snapshot_version`s. Transitions are audited
+  in `campaign_transition`, rule set versions in `rule_set_history`.
+
+#### Finalization
+
+1. campaign-service moves ENDED → FINALIZING once `now ≥ ends_at + grace` (grace 10 s >
+   5 s transaction timeout) and publishes `campaign.FinalizationRequested{snapshot_version}`.
+2. `vote-worker finalizer` computes the tally only if Voting Core's **own** snapshot is at least
+   that version and closed. Otherwise it retries: a manual END reaches Voting Core through
+   campaign-sync, and until it does Voting Core may still accept votes, so finalizing earlier
+   could miss them. The smoke test hits this race in practice (one retry, ~100 ms).
+3. The tally is computed from the ledger in one statement into `final_tally_run` +
+   `final_tally` (append-only), with a ledger watermark and an MD5 checksum, and published as
+   `voting.FinalTallyComputed`. Duplicate requests return the existing version.
+4. campaign-service consumes it: FINALIZING → FINALIZED; a newer version on a FINALIZED campaign
+   is recorded as a correction.
+
+### 5.5 Voting rules
+
+- Rule sets are versioned data attached to a campaign: free quota per period, optional
+  per-candidate limit, max votes per request, free vote points, paid vote price and points,
+  optional paid cap per period. campaign-service validates them with the same rules as
+  Voting Core, so no snapshot is ever rejected downstream.
+- Evaluation in Go is split into stateless rules (pure functions) and quota rules (mapped to
+  counter scopes). A rule engine/DSL is deliberately not used yet.
+
+### 5.6 Paid vote: credit reservation saga — [ADR-0006](adr/0006-paid-vote-reservation-saga.md)
+
+Voting Core orchestrates; credit-service owns balances.
+
+1. **Txn A (voting):** claim the idempotency key, evaluate the rules (a request that would be
+   rejected fails fast without touching credit), create `vote_attempt(PENDING_RESERVATION)` and
+   mark the idempotency record `PENDING`. `reservation_key = attempt_id`. The price is fixed
+   here (`price × votes`, stored on the attempt); credit-service never needs campaign rules.
+2. **Sync HTTP, outside any transaction:** `POST /internal/v1/reservations` on credit-service
+   (2 tries × 3 s), idempotent by `reservation_key`. credit-service inserts the reservation row
+   first (concurrent requests with the same key serialize on its unique index), then debits
+   with `UPDATE … SET available = available - :amt, reserved = reserved + :amt WHERE … AND
+   available >= :amt`; insufficient credit rolls back the whole transaction.
+3. **Txn B (voting):** lock the attempt row (`FOR UPDATE` serializes concurrent resumes, the
+   sweeper and the resolution endpoint); if still pending, re-evaluate rules and quota with the
+   current clock, then either accept (vote + ledger + quota + outbox `VoteAccepted{reservation_id}`)
+   or reject (outbox `CreditReleaseRequested`).
+4. Respond after Txn B commits. credit-service consumes `VoteAccepted` and captures
+   idempotently (`UPDATE ... WHERE state = 'RESERVED'`).
+
+| Failure | Handling |
+|---|---|
+| Insufficient credit | Attempt `REJECTED`; rejection stored for idempotent replay |
+| Reserve timeout / unknown result | Retry with the same `reservation_key`; if still unknown return `503` (retryable); a client retry with the same idempotency key resumes the attempt |
+| Vote rejected after reservation | `CreditReleaseRequested` written in the same transaction |
+| Voting Core crashes between steps 2 and 3 | Sweeper moves stale attempts to `ABANDONED` (conditional update) and emits release |
+| Reservation TTL (10 min) expires | credit-service **never auto-releases**; it calls `GET /internal/v1/vote-attempts/{key}/resolution`. Voting Core answers `CAPTURE` or `RELEASE`, or `PENDING` for an attempt younger than 2 min; an older pending attempt is atomically `ABANDONED` before answering `RELEASE`. PENDING, errors or an unreachable Voting Core keep the credit reserved and are asked again 30 s later |
+| Duplicate capture / consumer failure | At-least-once delivery + idempotent capture; capture on a `RELEASED` reservation raises an alert |
+| Client retries after `ABANDONED` | The stored outcome is replayed (`409 ATTEMPT_ABANDONED`); the client must use a new idempotency key. An abandoned attempt is never revived, so a release can never race with a late acceptance |
+| Release requested before the reservation exists | No-op; the late reservation expires and is resolved as `RELEASE` |
+
+Credit ledger: every balance change appends `credit_ledger_entry(entry_type, reference)` with a
+unique `(entry_type, reference)` — one GRANT per payment reference, one RESERVE/CAPTURE/RELEASE
+per reservation — so retries and duplicate events can never apply twice. Invariants, checked
+by the tests: `available = Σ available_delta`, `reserved = Σ reserved_delta = Σ open
+reservations`. Capture of a released reservation (or the reverse) is refused and logged.
+
+### 5.7 Ranking — [ADR-0008](adr/0008-ranking-projection.md)
+
+- **Live ranking (Phase 2, PostgreSQL):** `vote-worker ranking-projector` consumes vote events
+  and, in one transaction, inserts `ranking.applied_ledger_entry` rows and updates
+  `ranking.candidate_tally`.
+  - **Deduplication is keyed on `ledger_entry_id`** (the identity of the fact), not on the
+    message `event_id`. A re-published, replayed, or re-generated event for an already
+    counted entry is ignored, and a rebuild can mark exactly the entries it counted.
+  - Deltas are aggregated per candidate per batch, so a tally row is updated at most once per
+    batch. Vote events are partitioned by `candidate_id`, so in steady state only one consumer
+    writes a given tally row.
+  - Entry ids are inserted in ascending order and tally rows are updated in sorted order. The
+    concurrency test found a real deadlock when two projectors (as during a rebalance)
+    inserted overlapping entries in map order.
+  - `GET /v1/campaigns/{id}/ranking` serves `kind: LIVE` (ties share a rank) and reports its
+    `source`.
+- **Redis cache:** after each commit the projector writes the candidates' **absolute** scores to a
+  sorted set plus a hash holding the version (`entries_applied`, which only grows). A Lua script
+  writes a member only if its version is ≥ the cached one, so concurrent projectors, replays and
+  rebuilds can write in any order without moving the cache backwards. Reads use Redis and fall
+  back to PostgreSQL (re-warming the cache) when the key is missing or Redis is down; cache
+  write failures never fail an apply.
+- **Final ranking:** computed directly from `voting.vote_ledger_entry`, never from the
+  projection (see Finalization in §5.4); `?kind=final` serves the latest version.
+- **Corrections:** votes are never updated or deleted (enforced by `BEFORE UPDATE/DELETE/TRUNCATE`
+  triggers on `voting.vote` and `voting.vote_ledger_entry`). An invalidation appends a negative
+  ledger entry (`POST /internal/v1/votes/{id}/invalidate`, idempotent per vote) and emits
+  `voting.VoteInvalidated`; if the campaign is already finalized, a new tally version with the
+  reason is computed in the same transaction. Quota is not refunded and paid credit is not
+  returned: refunds are a separate business process.
+- **Recovery:** `vote-worker ranking-rebuild -campaign ID|-all` recomputes a campaign from the
+  ledger. Projectors take a **shared** advisory lock per campaign (they never block each
+  other); a rebuild takes it **exclusively**. Marking entries applied and computing tallies
+  happen in one statement (writable CTEs), i.e. from one snapshot, so no entry can be counted
+  without being marked or vice versa. Replaying Kafka after a rebuild changes nothing.
+- **Reconciliation:** `vote-worker ranking-reconcile` reports *lag* (ledger entries not yet
+  applied) separately from *drift* (tally ≠ sum of the entries it claims to have applied);
+  only drift is an error, fixed by a rebuild.
+
+### 5.8 Events and reliability — [ADR-0007](adr/0007-transactional-outbox.md)
+
+- Transactional outbox per service. `vote-worker outbox-relay` locks a batch with
+  `FOR UPDATE SKIP LOCKED` (several relays may run), produces with the idempotent producer and
+  `acks=all`, waits for every acknowledgement, then marks the rows published in the same
+  transaction. A crash after the acknowledgement re-publishes the batch, so consumers must be
+  idempotent. The relay pool uses `transaction_timeout = 30s` because it holds row locks while
+  producing; vote transactions keep 5 s.
+- Ordering: rows are published in id order, but ids are assigned before commit, and several
+  relays may interleave batches. Consumers must not rely on cross-batch order. The tally is
+  commutative, so it does not.
+- Consumers commit offsets only after their side effects commit, with rebalances blocked during
+  a polled batch.
+  - **Poison** records (malformed, unsupported schema version) go to `<topic>.dlq` with error
+    and origin headers, and the partition moves on.
+  - **Transient** failures (database or DLQ unavailable) are retried with backoff and never
+    skipped: the partition lags until the dependency recovers. Skipping would lose data.
+- Topics are created explicitly (`vote-worker kafka-topics`); broker auto-creation is off.
+  Vote events: `votee.voting.vote-events.v1` (6 partitions) and its `.dlq`.
+- Not implemented: retention jobs deleting published outbox rows and old
+  `applied_ledger_entry` rows.
+- Topics: `votee.voting.vote-events.v1` (VoteAccepted, VoteInvalidated, CreditReleaseRequested;
+  key `candidate_id`, or `attempt_id` for releases), `votee.campaign.campaign-events.v1`
+  (snapshots, finalization requests; key `campaign_id`), `votee.voting.tally-events.v1`
+  (FinalTallyComputed; key `campaign_id`). Go and Java use the same murmur2 key partitioner.
+- Consumer groups: `votee-ranking-projector`, `votee-voting-campaign-sync`,
+  `votee-voting-finalizer`, `votee-credit-service`, `votee-campaign-service`. The Java services
+  use Spring Kafka's `DefaultErrorHandler` with the same policy: poison → DLQ immediately,
+  anything else retried with unbounded exponential backoff.
+- Consumer session timeout is 15 s: the chaos drill showed that a `kill -9`'d member holds its
+  partitions until its session expires (45 s by default); a graceful stop leaves at once.
+- Envelope: `event_id` (UUIDv7), `event_type`, `schema_version`, `aggregate_id`,
+  `occurred_at`, `trace_id`, `payload`. JSON validated by JSON Schema in `contracts/`.
+
+## 6. Technology justification
+
+| Technology | Usage | Why |
+|---|---|---|
+| Go | Voting Core API and workers | Hot path with high concurrency; explicit transaction control with `pgx`; goroutine-based workers |
+| Spring Boot | campaign-service, credit-service | Lifecycle state machine, scheduling, admin workflows, ledger/reservation logic with declarative transactions |
+| Kafka | Event distribution, replay | Partition ordering, consumer groups, replay for projection rebuilds |
+| PostgreSQL | Source of truth | ACID, conditional upserts, unique constraints, `SKIP LOCKED`, `transaction_timeout` |
+| Redis | Live ranking, rate limiting | Sorted sets for top-N and rank queries; atomic Lua scripts; rate limiting fails open because correctness lives in PostgreSQL |
+| React | Optional demo (Phase 5) | Only if it provides real demonstration value |
+
+Libraries: Go — `pgx/v5` with hand-written SQL, `goose` (embedded migrations), `google/uuid`
+(UUIDv7), `franz-go` (Kafka), `go-redis/v9`, `prometheus/client_golang`. Java — Java 25, Spring
+Boot 4.2 (Jackson 3), Spring Data JPA (campaign aggregate, optimistic locking), `JdbcClient`
+(credit conditional updates, outbox, scheduler queries), Flyway, Spring Kafka, Micrometer
+Prometheus, Maven multi-module with wrapper.
+
+Deviations from the initial plan:
+
+- **No `sqlc`.** The vote transaction is a handful of carefully ordered statements; keeping them
+  as explicit SQL in `pgstore` makes locking and ordering easy to read and review. Revisit if
+  query count grows.
+- **No `testcontainers-go`.** Integration tests create a throwaway, migrated database per test
+  package on the PostgreSQL from `deploy/docker-compose.yml` (`internal/platform/testdb`).
+  This is faster and has fewer dependencies; CI uses service containers. The Java tests use
+  the same approach (`TestDatabase`, unique Kafka topics) instead of Testcontainers.
+- **credit-service has no outbox.** It publishes no events yet; the shared relay is disabled.
+- **Java internal endpoints share the public port.** `/internal/**` on credit-service must be
+  restricted at the network level; vote-api uses a separate loopback listener instead.
+- **No Toxiproxy.** Credit-service failures are injected in Go tests with an in-process fake
+  (timeouts, insufficient credit, state changes mid-reservation) and an HTTP test server.
+- **No OpenTelemetry tracing.** Metrics and structured logs only; tracing is the next step.
+- **No React demo.** The cross-service smoke test and the load generator cover what a demo
+  would show.
+
+## 7. Reconciliation jobs
+
+| Job | Detects |
+|---|---|
+| Idempotency cleanup | Expired idempotency records (implemented: `vote-worker idempotency-cleanup`) |
+| Outbox lag | Oldest unpublished event age (`votee_outbox_lag_seconds`) |
+| Attempt sweeper | Pending paid attempts older than 2 min → ABANDONED + release (`vote-worker attempt-sweeper`) |
+| Reservation expiry | Reservations past TTL, resolved via Voting Core (credit-service job, every 5 s) |
+| Tally reconciler | Lag and drift between `candidate_tally` and the ledger (implemented: `vote-worker ranking-reconcile`) |
+| Credit invariants | Account balances = credit ledger sums (asserted in tests; no scheduled job yet) |
+
+Each job is idempotent and runnable manually from the CLI.
+
+## 8. Observability
+
+- Prometheus metrics: vote-api on the internal listener (`/metrics`), workers on
+  `VOTEE_METRICS_ADDR`, Spring services on `/actuator/prometheus`. Metric list and alerts in
+  [`operations.md`](operations.md).
+- Structured JSON logs (Go `slog`, Spring Boot defaults).
+- Load generator `cmd/vote-load`, cross-service smoke test `internal/smoke` (build tag `smoke`).
+
+## 9. Roadmap
+
+| Phase | Status | Scope | Exit criteria |
+|---|---|---|---|
+| 0 | Done | Repository, docs, ADRs, local infrastructure, Go skeleton, CI workflow | `make infra-up` healthy, `make test` passes |
+| 1 | Done | Voting Core free votes: schema, vote API, idempotency (+ cleanup), quota, append-only ledger, outbox writes, vote history | Same key ×100 → 1 vote; 5 actors × 40 parallel with quota 10 → 10 each; ledger/quota/outbox invariants; HTTP end-to-end test |
+| 2 | Done | Outbox relay, Kafka, idempotent ranking projector, rebuild/reconcile, DLQ | Duplicates, relay crash after produce, concurrent relays/projectors, rebuild during applies, replay |
+| 3 | Done | campaign-service, credit-service, campaign-sync, paid vote saga, resolution, sweeper | State machine and scheduler tests; 50 concurrent reservations never overdraw; saga failure cases; expiry never releases without a definitive answer |
+| 4 | Done | Redis live ranking, rate limiting, finalization, corrections with tally versions | Cache never moves backwards; Redis loss/outage falls back to PostgreSQL; finalization waits for snapshot catch-up and barrier; correction → tally v2 |
+| 5 | Done | Metrics, load generator, load and chaos runs, operations runbook, cross-service smoke test | [`performance.md`](performance.md): measured throughput/latency, contention, recovery |

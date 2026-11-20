@@ -1,0 +1,31 @@
+# ADR-0006: Paid votes via credit reservation saga
+
+- Status: Accepted
+- Date: 2026-11-20
+
+## Context
+Credit lives in credit-service. A paid vote must not consume credit unless accepted, and
+reserved credit must never be released while the vote outcome is unknown.
+
+## Decision
+Voting Core orchestrates RESERVE (sync HTTP) → COMMIT VOTE (local transaction) → CAPTURE (async
+event) → COMPLETED. `vote_attempt` states: `PENDING_RESERVATION`, `RESERVED`, `ACCEPTED`,
+`REJECTED`, `ABANDONED`. `reservation_key = attempt_id`. credit-service never auto-releases on TTL;
+it asks Voting Core's resolution endpoint, which returns a definitive outcome (fixing
+`ABANDONED` atomically when needed). `ABANDONED` is terminal: a client retry replays it and
+must use a new idempotency key. A non-authoritative pre-check runs before RESERVE to avoid
+reserve/release churn for requests that would obviously be rejected. See architecture §5.6 for the failure table.
+
+Implementation notes: reservation TTL 10 min; attempts are abandoned after 2 min (well above
+the 2 × 3 s reservation call); credit-service rechecks pending reservations every 30 s; the
+price is fixed when the attempt is created.
+
+## Alternatives considered
+- Atomic debit inside the vote transaction: simplest and strictly consistent; rejected to keep
+  the cross-service workflow learning objective.
+- credit-service as orchestrator: it would need vote rules and quota knowledge it does not own.
+- Async reserve via Kafka request/reply: worse client latency and more states for a user-facing call.
+
+## Consequences
+- Extra states, a sweeper, a resolution endpoint, and reconciliation jobs.
+- Accepted paid votes are captured eventually, not synchronously.

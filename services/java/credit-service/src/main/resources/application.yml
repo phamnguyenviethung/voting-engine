@@ -1,0 +1,41 @@
+server:
+  port: 8082
+
+spring:
+  application:
+    name: credit-service
+  datasource:
+    url: jdbc:postgresql://localhost:15432/votee?currentSchema=credit
+    username: credit_service
+    password: credit_service
+  flyway:
+    schemas: credit
+    default-schema: credit
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+  kafka:
+    bootstrap-servers: localhost:19092
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+votee:
+  credit:
+    vote-events-topic: votee.voting.vote-events.v1
+    voting-internal-url: http://127.0.0.1:8090
+    recheck-delay: 30s
+  outbox:
+    relay-enabled: false   # credit-service publishes no events yet
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus

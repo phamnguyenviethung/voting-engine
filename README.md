@@ -1,0 +1,53 @@
+# Votee
+
+Votee is a learning-oriented voting engine focused on correctness: vote acceptance under
+concurrency, idempotency, quota enforcement, paid voting with a credit reservation saga,
+recoverable live rankings and auditable final rankings.
+
+| Service | Stack | Responsibility |
+|---|---|---|
+| `services/vote-core` | Go | Voting Core: vote API, idempotency, quota, ledger, paid vote saga, outbox relay, ranking projector, finalizer, campaign sync |
+| `services/java/campaign-service` | Spring Boot | Campaigns, candidates, rules, lifecycle scheduler |
+| `services/java/credit-service` | Spring Boot | Credit accounts, reservations, credit ledger |
+| PostgreSQL · Kafka · Redis | Docker Compose | source of truth · events · live ranking cache and rate limiting |
+
+Documentation:
+
+- [Architecture](docs/architecture.md) and [decisions (ADRs)](docs/adr/)
+- [HTTP APIs](docs/api.md) and [event contracts](contracts/events/)
+- [Operations runbook](docs/operations.md)
+- [Measured performance and recovery](docs/performance.md)
+- [Original project brief](VOTE_ENGINE_BRIEF.md)
+
+## Requirements
+
+Docker, Go 1.27+, Java 25 (`JAVA_HOME` must point to a JDK 25; the Maven wrapper downloads Maven).
+
+## Run locally
+
+```bash
+make infra-up       # PostgreSQL 17, Kafka, Redis
+make migrate        # Voting Core schema
+make kafka-topics   # topics and dead-letter topics
+make run-campaign   # campaign-service on :8081 (separate terminal)
+make run-credit     # credit-service on :8082 (separate terminal)
+make run-api        # vote-api on :8080, internal API on 127.0.0.1:8090
+make run-relay      # outbox → Kafka
+make run-projector  # live ranking
+make run-sync       # campaign snapshots → Voting Core
+make run-finalizer  # final tallies
+make run-sweeper    # abandoned paid vote attempts
+```
+
+Host ports avoid clashing with other local services: PostgreSQL `15432` (`VOTEE_PG_PORT`),
+Kafka `19092`, Redis `16379` (`VOTEE_REDIS_PORT`).
+
+## Test
+
+```bash
+make test        # Go unit + PostgreSQL/Kafka/Redis integration tests
+make java-test   # Spring services unit + integration tests
+cd services/vote-core && go test -tags smoke -count=1 ./internal/smoke   # full flow against running services
+```
+
+Load test: see [performance.md](docs/performance.md).

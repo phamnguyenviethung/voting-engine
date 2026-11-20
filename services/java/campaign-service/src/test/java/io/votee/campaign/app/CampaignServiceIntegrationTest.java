@@ -1,0 +1,224 @@
+package io.votee.campaign.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Properties;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
+
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+import io.votee.platform.outbox.OutboxRelay;
+import io.votee.platform.testing.DatabaseFixture;
+import io.votee.platform.testing.KafkaFixture;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class CampaignServiceIntegrationTest {
+    static final String CAMPAIGN_TOPIC = KafkaFixture.topic("campaign-events");
+    static final String TALLY_TOPIC = KafkaFixture.topic("tally-events");
+
+    @DynamicPropertySource
+    static void props(DynamicPropertyRegistry r) {
+        r.add("spring.datasource.url", () -> DatabaseFixture.create("campaign_test") + "?currentSchema=campaign");
+        r.add("spring.datasource.username", DatabaseFixture::user);
+        r.add("spring.datasource.password", DatabaseFixture::password);
+        r.add("spring.kafka.bootstrap-servers", KafkaFixture::brokers);
+        r.add("votee.campaign.campaign-events-topic", () -> CAMPAIGN_TOPIC);
+        r.add("votee.campaign.tally-events-topic", () -> TALLY_TOPIC);
+        r.add("votee.campaign.finalization-grace", () -> "6s");
+        r.add("votee.campaign.scheduler-enabled", () -> "false");
+        r.add("votee.outbox.relay-enabled", () -> "false");
+    }
+
+    @LocalServerPort int port;
+    @Autowired ObjectMapper mapper;
+    @Autowired CampaignService service;
+    @Autowired OutboxRelay relay;
+    @Autowired JdbcClient jdbc;
+    @Autowired KafkaTemplate<String, String> kafka;
+
+    final HttpClient http = HttpClient.newHttpClient();
+
+    record Response(int status, JsonNode body) {}
+
+    Response call(String method, String path, Object body) throws Exception {
+        var builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
+                .header("Content-Type", "application/json")
+                .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)));
+        HttpResponse<String> res = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
+        return new Response(res.statusCode(), res.body().isEmpty() ? null : mapper.readTree(res.body()));
+    }
+
+    Object createRequest(Instant startsAt, Instant endsAt) {
+        return mapper.readTree("""
+                {"name":"Song of the year %s","starts_at":"%s","ends_at":"%s","timezone":"Asia/Ho_Chi_Minh",
+                 "rules":{"free_votes_per_period":10,"quota_period":"DAY","max_votes_per_request":5,"free_vote_points":1,
+                          "paid_vote_price":100,"paid_vote_points":10,"paid_votes_per_period":50},
+                 "candidates":["Alpha","Beta"]}
+                """.formatted(UUID.randomUUID(), startsAt, endsAt));
+    }
+
+    UUID createScheduled(Instant startsAt, Instant endsAt) throws Exception {
+        Response created = call("POST", "/v1/campaigns", createRequest(startsAt, endsAt));
+        assertThat(created.status()).isEqualTo(201);
+        UUID id = UUID.fromString(created.body().get("campaign_id").asString());
+        assertThat(call("POST", "/v1/campaigns/" + id + "/schedule", null).status()).isEqualTo(200);
+        return id;
+    }
+
+    @Test
+    void lifecycleOverHttpWithAuditAndOutbox() throws Exception {
+        Instant now = Instant.now();
+        UUID id = createScheduled(now.minusSeconds(1), now.plusSeconds(3600));
+
+        service.advanceDueCampaigns();
+        assertThat(call("GET", "/v1/campaigns/" + id, null).body().get("status").asString()).isEqualTo("ACTIVE");
+        assertThat(call("POST", "/v1/campaigns/" + id + "/pause", null).status()).isEqualTo(200);
+
+        Response invalid = call("POST", "/v1/campaigns/" + id + "/pause", null);
+        assertThat(invalid.status()).isEqualTo(409);
+        assertThat(invalid.body().at("/error/code").asString()).isEqualTo("INVALID_STATE");
+
+        Response bad = call("PUT", "/v1/campaigns/" + id + "/window",
+                mapper.readTree("{\"starts_at\":\"%s\",\"ends_at\":\"%s\"}".formatted(now.minusSeconds(1), now.plusSeconds(10))));
+        assertThat(bad.status()).isEqualTo(409); // shortening is not allowed once started
+
+        List<String> statuses = call("GET", "/v1/campaigns/" + id + "/transitions", null).body().valueStream()
+                .map(t -> t.get("to_status").asString()).toList();
+        assertThat(statuses).containsExactly("DRAFT", "SCHEDULED", "ACTIVE", "PAUSED");
+
+        List<Long> versions = jdbc.sql("""
+                SELECT (payload->>'snapshot_version')::bigint FROM outbox_event
+                 WHERE aggregate_id = :id AND event_type = 'campaign.CampaignSnapshotPublished' ORDER BY id
+                """).param("id", id.toString()).query(Long.class).list();
+        assertThat(versions).hasSize(4).isSorted().doesNotHaveDuplicates();
+    }
+
+    @Test
+    void validationErrorsUseTheSharedFormat() throws Exception {
+        Instant now = Instant.now();
+        Response r = call("POST", "/v1/campaigns", createRequest(now.plusSeconds(10), now.plusSeconds(5)));
+        assertThat(r.status()).isEqualTo(400);
+        assertThat(r.body().at("/error/code").asString()).isEqualTo("INVALID_REQUEST");
+        assertThat(call("GET", "/v1/campaigns/" + UUID.randomUUID(), null).status()).isEqualTo(404);
+    }
+
+    @Test
+    void relayPublishesSnapshotsMatchingTheVotingCoreContract() throws Exception {
+        Instant now = Instant.now();
+        UUID id = createScheduled(now.plusSeconds(60), now.plusSeconds(3600));
+        while (relay.publishBatch() > 0) {
+            // drain
+        }
+
+        List<JsonNode> events = new ArrayList<>();
+        Properties p = new Properties();
+        p.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, KafkaFixture.brokers());
+        p.put(ConsumerConfig.GROUP_ID_CONFIG, "it-" + UUID.randomUUID());
+        p.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        try (var consumer = new KafkaConsumer<>(p, new StringDeserializer(), new StringDeserializer())) {
+            consumer.subscribe(List.of(CAMPAIGN_TOPIC));
+            long deadline = System.currentTimeMillis() + 20_000;
+            while (events.size() < 2 && System.currentTimeMillis() < deadline) {
+                for (var rec : consumer.poll(Duration.ofMillis(500))) {
+                    JsonNode env = mapper.readTree(rec.value());
+                    if (env.at("/payload/campaign_id").asString().equals(id.toString())) {
+                        assertThat(rec.key()).isEqualTo(id.toString());
+                        events.add(env);
+                    }
+                }
+            }
+        }
+        assertThat(events).hasSize(2);
+        JsonNode last = events.get(1);
+        assertThat(last.get("event_type").asString()).isEqualTo("campaign.CampaignSnapshotPublished");
+        assertThat(last.get("schema_version").asInt()).isEqualTo(1);
+        JsonNode payload = last.get("payload");
+        assertThat(payload.get("status").asString()).isEqualTo("SCHEDULED");
+        assertThat(payload.get("snapshot_version").asLong()).isEqualTo(2);
+        assertThat(payload.at("/rules/free_votes_per_period").asInt()).isEqualTo(10);
+        assertThat(payload.at("/rules/paid_vote_price").asInt()).isEqualTo(100);
+        assertThat(payload.at("/candidates/0/status").asString()).isEqualTo("ACTIVE");
+        assertThat(Instant.parse(payload.get("ends_at").asString())).isNotNull();
+    }
+
+    @Test
+    void finalizationWaitsForTheClosingBarrierThenRecordsTheTally() throws Exception {
+        Instant now = Instant.now();
+        UUID id = createScheduled(now.minusSeconds(1), now.plusSeconds(3600));
+        service.advanceDueCampaigns();
+        assertThat(call("POST", "/v1/campaigns/" + id + "/end", mapper.readTree("{\"reason\":\"test\"}")).status()).isEqualTo(200);
+
+        service.advanceDueCampaigns();
+        assertThat(status(id)).isEqualTo("ENDED"); // grace not yet passed
+        Thread.sleep(6_500);
+        service.advanceDueCampaigns();
+        assertThat(status(id)).isEqualTo("FINALIZING");
+        assertThat(jdbc.sql("SELECT count(*) FROM outbox_event WHERE aggregate_id = :id AND event_type = 'campaign.FinalizationRequested'")
+                .param("id", id.toString()).query(Long.class).single()).isEqualTo(1);
+
+        String tally = """
+                {"event_id":"%s","event_type":"voting.FinalTallyComputed","schema_version":1,"aggregate_id":"%s",
+                 "occurred_at":"%s","payload":{"campaign_id":"%s","tally_version":1,"checksum":"abc123"}}
+                """.formatted(UUID.randomUUID(), id, Instant.now(), id);
+        kafka.send(new ProducerRecord<>(TALLY_TOPIC, id.toString(), tally)).get();
+        kafka.send(new ProducerRecord<>(TALLY_TOPIC, id.toString(), tally)).get(); // duplicate delivery
+        kafka.send(new ProducerRecord<>(TALLY_TOPIC, id.toString(), "not json")).get(); // poison
+
+        long deadline = System.currentTimeMillis() + 30_000;
+        while (!status(id).equals("FINALIZED") && System.currentTimeMillis() < deadline) {
+            Thread.sleep(200);
+        }
+        JsonNode c = call("GET", "/v1/campaigns/" + id, null).body();
+        assertThat(c.get("status").asString()).isEqualTo("FINALIZED");
+        assertThat(c.get("final_tally_checksum").asString()).isEqualTo("abc123");
+    }
+
+    @Test
+    void concurrentCommandsChangeStateOnce() throws Exception {
+        Instant now = Instant.now();
+        UUID id = createScheduled(now.minusSeconds(1), now.plusSeconds(3600));
+        service.advanceDueCampaigns();
+
+        try (var pool = Executors.newFixedThreadPool(8)) {
+            List<Callable<Integer>> calls = new ArrayList<>();
+            for (int i = 0; i < 8; i++) {
+                calls.add(() -> call("POST", "/v1/campaigns/" + id + "/pause", null).status());
+            }
+            List<Integer> codes = new ArrayList<>();
+            for (var f : pool.invokeAll(calls)) codes.add(f.get());
+            assertThat(codes).filteredOn(c -> c == 200).hasSize(1);
+            assertThat(codes).filteredOn(c -> c == 409).hasSize(7);
+        }
+        long pauses = jdbc.sql("SELECT count(*) FROM campaign_transition WHERE campaign_id = :id AND to_status = 'PAUSED'")
+                .param("id", id).query(Long.class).single();
+        assertThat(pauses).isEqualTo(1);
+    }
+
+    String status(UUID id) throws Exception {
+        return call("GET", "/v1/campaigns/" + id, null).body().get("status").asString();
+    }
+}

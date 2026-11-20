@@ -1,0 +1,168 @@
+package voting
+
+import (
+	"errors"
+	"fmt"
+	"time"
+	_ "time/tzdata" // campaign timezones must resolve regardless of the host's tz database
+
+	"github.com/google/uuid"
+)
+
+// CampaignStatus mirrors the lifecycle owned by campaign-service (ADR-0005).
+type CampaignStatus string
+
+const (
+	CampaignDraft      CampaignStatus = "DRAFT"
+	CampaignScheduled  CampaignStatus = "SCHEDULED"
+	CampaignActive     CampaignStatus = "ACTIVE"
+	CampaignPaused     CampaignStatus = "PAUSED"
+	CampaignEnded      CampaignStatus = "ENDED"
+	CampaignFinalizing CampaignStatus = "FINALIZING"
+	CampaignFinalized  CampaignStatus = "FINALIZED"
+	CampaignCancelled  CampaignStatus = "CANCELLED"
+)
+
+func (s CampaignStatus) valid() bool {
+	switch s {
+	case CampaignDraft, CampaignScheduled, CampaignActive, CampaignPaused, CampaignEnded,
+		CampaignFinalizing, CampaignFinalized, CampaignCancelled:
+		return true
+	}
+	return false
+}
+
+// CandidateStatus is the eligibility of a candidate within a campaign.
+type CandidateStatus string
+
+const (
+	CandidateActive    CandidateStatus = "ACTIVE"
+	CandidateWithdrawn CandidateStatus = "WITHDRAWN"
+)
+
+// QuotaPeriod defines how free vote quotas reset.
+type QuotaPeriod string
+
+const (
+	// QuotaPeriodDay resets at midnight in the campaign timezone.
+	QuotaPeriodDay QuotaPeriod = "DAY"
+	// QuotaPeriodCampaign never resets during the campaign.
+	QuotaPeriodCampaign QuotaPeriod = "CAMPAIGN"
+)
+
+// Rules is the versioned rule set attached to a campaign.
+type Rules struct {
+	FreeVotesPerPeriod             int         `json:"free_votes_per_period"`
+	FreeVotesPerCandidatePerPeriod *int        `json:"free_votes_per_candidate_per_period,omitempty"`
+	QuotaPeriod                    QuotaPeriod `json:"quota_period"`
+	MaxVotesPerRequest             int         `json:"max_votes_per_request"`
+	FreeVotePoints                 int         `json:"free_vote_points"`
+	// PaidVotePrice is the credit cost of one paid vote; 0 disables paid voting.
+	PaidVotePrice int `json:"paid_vote_price,omitempty"`
+	// PaidVotePoints is the weight of one paid vote.
+	PaidVotePoints int `json:"paid_vote_points,omitempty"`
+	// PaidVotesPerPeriod caps purchased votes per actor (anti-whale); nil means no cap.
+	PaidVotesPerPeriod *int `json:"paid_votes_per_period,omitempty"`
+}
+
+// PaidVotingEnabled reports whether the rule set allows paid votes.
+func (r Rules) PaidVotingEnabled() bool { return r.PaidVotePrice > 0 }
+
+// Validate checks rule set consistency.
+func (r Rules) Validate() error {
+	var errs []error
+	if r.FreeVotesPerPeriod < 0 {
+		errs = append(errs, errors.New("free_votes_per_period must be >= 0"))
+	}
+	if r.FreeVotesPerCandidatePerPeriod != nil && *r.FreeVotesPerCandidatePerPeriod < 0 {
+		errs = append(errs, errors.New("free_votes_per_candidate_per_period must be >= 0"))
+	}
+	if r.QuotaPeriod != QuotaPeriodDay && r.QuotaPeriod != QuotaPeriodCampaign {
+		errs = append(errs, fmt.Errorf("quota_period must be %q or %q", QuotaPeriodDay, QuotaPeriodCampaign))
+	}
+	if r.MaxVotesPerRequest < 1 || r.MaxVotesPerRequest > MaxVoteCount {
+		errs = append(errs, fmt.Errorf("max_votes_per_request must be between 1 and %d", MaxVoteCount))
+	}
+	if r.FreeVotePoints < 1 || r.FreeVotePoints > 1000 {
+		errs = append(errs, errors.New("free_vote_points must be between 1 and 1000"))
+	}
+	if r.PaidVotePrice < 0 || r.PaidVotePrice > 1_000_000 {
+		errs = append(errs, errors.New("paid_vote_price must be between 0 and 1000000"))
+	}
+	if r.PaidVotingEnabled() && (r.PaidVotePoints < 1 || r.PaidVotePoints > 1000) {
+		errs = append(errs, errors.New("paid_vote_points must be between 1 and 1000 when paid voting is enabled"))
+	}
+	if r.PaidVotesPerPeriod != nil && *r.PaidVotesPerPeriod < 0 {
+		errs = append(errs, errors.New("paid_votes_per_period must be >= 0"))
+	}
+	return errors.Join(errs...)
+}
+
+// CandidateSnapshot is a candidate as replicated from campaign-service.
+type CandidateSnapshot struct {
+	CandidateID uuid.UUID       `json:"candidate_id"`
+	Status      CandidateStatus `json:"status"`
+}
+
+// CampaignSnapshot is Voting Core's read model of a campaign.
+type CampaignSnapshot struct {
+	CampaignID      uuid.UUID           `json:"campaign_id"`
+	Status          CampaignStatus      `json:"status"`
+	StartsAt        time.Time           `json:"starts_at"`
+	EndsAt          time.Time           `json:"ends_at"`
+	Timezone        string              `json:"timezone"`
+	SnapshotVersion int64               `json:"snapshot_version"`
+	RuleSetVersion  int                 `json:"rule_set_version"`
+	Rules           Rules               `json:"rules"`
+	Candidates      []CandidateSnapshot `json:"candidates"`
+}
+
+// Validate checks snapshot consistency before it is applied.
+func (c CampaignSnapshot) Validate() error {
+	var errs []error
+	if c.CampaignID == uuid.Nil {
+		errs = append(errs, errors.New("campaign_id is required"))
+	}
+	if !c.Status.valid() {
+		errs = append(errs, fmt.Errorf("unknown status %q", c.Status))
+	}
+	if !c.EndsAt.After(c.StartsAt) {
+		errs = append(errs, errors.New("ends_at must be after starts_at"))
+	}
+	if _, err := time.LoadLocation(c.Timezone); err != nil || c.Timezone == "" {
+		errs = append(errs, fmt.Errorf("invalid timezone %q", c.Timezone))
+	}
+	if c.SnapshotVersion < 1 {
+		errs = append(errs, errors.New("snapshot_version must be >= 1"))
+	}
+	if c.RuleSetVersion < 1 {
+		errs = append(errs, errors.New("rule_set_version must be >= 1"))
+	}
+	if err := c.Rules.Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("rules: %w", err))
+	}
+	seen := make(map[uuid.UUID]bool, len(c.Candidates))
+	for _, cand := range c.Candidates {
+		if cand.CandidateID == uuid.Nil {
+			errs = append(errs, errors.New("candidate_id is required"))
+		}
+		if seen[cand.CandidateID] {
+			errs = append(errs, fmt.Errorf("duplicate candidate %s", cand.CandidateID))
+		}
+		seen[cand.CandidateID] = true
+		if cand.Status != CandidateActive && cand.Status != CandidateWithdrawn {
+			errs = append(errs, fmt.Errorf("candidate %s: unknown status %q", cand.CandidateID, cand.Status))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// AcceptsVotesAt reports whether the campaign accepts votes at instant now.
+// The window is [StartsAt, EndsAt). SCHEDULED is accepted so that a delayed lifecycle
+// transition never blocks a vote inside the window (ADR-0005).
+func (c CampaignSnapshot) AcceptsVotesAt(now time.Time) bool {
+	if c.Status != CampaignScheduled && c.Status != CampaignActive {
+		return false
+	}
+	return !now.Before(c.StartsAt) && now.Before(c.EndsAt)
+}

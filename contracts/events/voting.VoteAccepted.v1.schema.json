@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://votee.local/contracts/events/voting.VoteAccepted.v1.schema.json",
+  "title": "voting.VoteAccepted v1 payload",
+  "description": "Published once per accepted vote. Partition key: candidate_id. Consumers deduplicate on ledger_entry_id. Paid votes carry attempt_id, reservation_id and credit_amount (credit-service captures on this event).",
+  "type": "object",
+  "required": [
+    "vote_id",
+    "campaign_id",
+    "candidate_id",
+    "actor_id",
+    "vote_type",
+    "vote_count",
+    "points",
+    "accepted_at",
+    "ledger_entry_id",
+    "campaign_snapshot_version",
+    "rule_set_version"
+  ],
+  "properties": {
+    "vote_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "campaign_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "candidate_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "actor_id": {
+      "type": "string"
+    },
+    "vote_type": {
+      "enum": [
+        "FREE",
+        "PAID"
+      ]
+    },
+    "vote_count": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "points": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "accepted_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "ledger_entry_id": {
+      "type": "integer"
+    },
+    "campaign_snapshot_version": {
+      "type": "integer"
+    },
+    "rule_set_version": {
+      "type": "integer"
+    },
+    "attempt_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "reservation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "credit_amount": {
+      "type": "integer",
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false
+}

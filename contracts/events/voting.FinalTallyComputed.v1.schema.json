@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://votee.local/contracts/events/voting.FinalTallyComputed.v1.schema.json",
+  "title": "voting.FinalTallyComputed v1 payload",
+  "description": "A new immutable final tally version. Topic votee.voting.tally-events.v1, partition key: campaign_id.",
+  "type": "object",
+  "required": [
+    "campaign_id",
+    "tally_version",
+    "checksum",
+    "ledger_watermark",
+    "entry_count",
+    "reason",
+    "computed_at",
+    "standings"
+  ],
+  "properties": {
+    "campaign_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "tally_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "checksum": {
+      "type": "string"
+    },
+    "ledger_watermark": {
+      "type": "integer"
+    },
+    "entry_count": {
+      "type": "integer"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "computed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "standings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "rank",
+          "candidate_id",
+          "points",
+          "vote_count"
+        ],
+        "properties": {
+          "rank": {
+            "type": "integer"
+          },
+          "candidate_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "points": {
+            "type": "integer"
+          },
+          "vote_count": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}
