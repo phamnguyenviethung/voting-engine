@@ -77,6 +77,10 @@ flowchart LR
 
 ## Deployables
 
+![Topology môi trường local: các process Go và Spring Boot chạy trên host qua make run-*, còn PostgreSQL, Kafka và Redis chạy trong Docker Compose và được truy cập qua các cổng host đã publish.](/img/diagrams/local-topology.svg)
+
+*Hình 1. Topology môi trường phát triển local. Nguồn: `website/diagrams/local-topology.drawio`.*
+
 | Deployable | Entry point | Scale | Ghi chú |
 |---|---|---|---|
 | `voting-api` | `voting-service/cmd/voting-api/main.go` | horizontal | Hai listener: public và internal (loopback) |

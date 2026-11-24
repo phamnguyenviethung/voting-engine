@@ -11,7 +11,7 @@ description: Final tally tính từ ledger sau closing barrier, version append-o
 - **Code:** `voting-service/internal/voting/pgstore/final.go`, `voting-service/internal/finalizer/finalizer.go`.
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
 - Không được finalize khi còn vote transaction có thể commit (bắt đầu trước `ends_at`, commit sau).
 - END thủ công là eventual: campaign-service đã `ENDED` nhưng Voting Core có thể vẫn đang nhận vote vì snapshot chưa tới.
@@ -129,7 +129,7 @@ out, created, err = computeTallyVersion(ctx, tx, req.CampaignID, "finalization")
 - Log `final tally` với `version`, `created`, `checksum`.
 - Consumer lag của `votee-voting-finalizer`; campaign kẹt `FINALIZING` ⇒ xem [Runbook](../operations/runbook).
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Vì sao finalizer không tin luôn <code>FinalizationRequested</code> và tính ngay?</summary>

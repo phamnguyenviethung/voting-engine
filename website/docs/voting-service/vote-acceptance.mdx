@@ -11,7 +11,7 @@ description: Một free vote được nhận trong đúng một PostgreSQL trans
 - **Code:** `voting-service/internal/voting/app/service.go` (`CastVote`, `castFreeVote`: use case), `voting-service/internal/voting/pgstore/tx.go` (SQL adapter), `voting-service/internal/voting/decision.go` (`Decide`).
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
 - Vote phải **durable và auditable**; client chỉ được biết "thành công" khi dữ liệu đã commit.
 - Hàng nghìn request/giây, nhiều request của cùng actor chạy song song.
@@ -19,6 +19,10 @@ description: Một free vote được nhận trong đúng một PostgreSQL trans
 - Event cho downstream (ranking, credit) phải được phát **khi và chỉ khi** vote commit.
 
 ## 2. Thiết kế
+
+![Đường ghi vote: voting-api kiểm tra rate limit bằng Redis rồi thực hiện một transaction PostgreSQL gồm claim idempotency key, quota upsert có điều kiện, ghi vote và ledger entry, ghi outbox event, rồi COMMIT; phản hồi 201 chỉ được trả sau COMMIT.](/img/diagrams/vote-write-path.svg)
+
+*Hình 1. Đường ghi vote trong một transaction. Nguồn: `website/diagrams/vote-write-path.drawio`.*
 
 ```mermaid
 flowchart TD
@@ -179,7 +183,7 @@ cd voting-service && go test -race -count=1 ./internal/voting/...
 - `votee_http_request_duration_seconds{route="POST /v1/campaigns/{campaignID}/votes"}`: p99.
 - `pg_stat_statements`: thời gian từng statement trong vote txn (xem [Performance](../operations/performance)).
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Vì sao không publish Kafka ngay sau <code>COMMIT</code> thay vì dùng outbox?</summary>

@@ -6,7 +6,7 @@ description: Votee là gì, giải quyết bài toán nào, gồm những thành
 
 :::tip[TL;DR]
 - **Votee** là voting engine kiểu award show: mỗi actor có free vote quota theo kỳ và có thể mua thêm paid vote bằng credit.
-- **Mục tiêu học:** correctness dưới concurrency, idempotency, quota, saga xuyên service, transactional outbox, projection có thể rebuild, final ranking có audit.
+- **Trọng tâm kỹ thuật:** correctness dưới concurrency, idempotency, quota, saga xuyên service, transactional outbox, projection có thể rebuild, final ranking có audit.
 - **Nguyên tắc số 1:** PostgreSQL là source of truth. Kafka và Redis không bao giờ quyết định một vote có hợp lệ hay không.
 :::
 
@@ -41,54 +41,22 @@ Ngoài phạm vi: tiền thật với payment provider (hiện có provider gi�
 | Kafka (KRaft) | — | Phân phối domain event, replay | [Event catalog](../architecture/event-catalog) |
 | Redis 7 | — | Cache live ranking, rate limiting | [Ranking](../voting-service/ranking) |
 
-```mermaid
-flowchart TB
-  subgraph Go["voting-service (Go)"]
-    api[voting-api]
-    workers[voting-worker<br/>relay · projector · sync · finalizer · sweeper · cleanup]
-  end
-  subgraph Java[". (Maven multi-module)"]
-    idsvc[identity-service]
-    camp[campaign-service]
-    pay[payment-service]
-    cred[credit-service]
-    common[platform-common]
-  end
-  pg[(PostgreSQL<br/>voting · ranking · campaign · credit · identity · payment)]
-  kafka{{Kafka}}
-  redis[(Redis)]
-  api --> pg
-  workers --> pg
-  workers <--> kafka
-  api --> redis
-  workers --> redis
-  camp --> pg
-  cred --> pg
-  idsvc --> pg
-  pay --> pg
-  camp <--> kafka
-  cred <--> kafka
-  pay --> kafka
-  api -. JWKS .-> idsvc
-  api -- "reserve (HTTP)" --> cred
-  cred -- "resolution (HTTP)" --> api
-  common -.-> camp
-  common -.-> cred
-  common -.-> idsvc
-  common -.-> pay
-```
+![Tổng quan hệ thống Votee: voter và admin gọi Voting Core (Go) và các Spring Boot service; hai bên trao đổi domain event qua Kafka; mọi service ghi vào PostgreSQL, mỗi service một schema; Voting Core dùng Redis cho cache ranking.](/img/diagrams/system-overview.svg)
 
-## Quyết định sản phẩm đã chốt
+*Hình 1. Tổng quan hệ thống. Nguồn: `website/diagrams/system-overview.drawio`.*
+
+## Quyết định thiết kế chính
 
 - **Multi-vote:** free quota theo kỳ (ngày theo timezone của campaign, hoặc cả campaign) + paid vote. Single-choice chỉ là trường hợp `quota = 1`.
 - **Credit** ở Spring Boot, khoá theo **(account, campaign)**, dùng **reservation saga** do Voting Core điều phối; credit chỉ sinh ra từ thanh toán đã xác nhận.
 - **Danh tính:** token ngắn hạn verify cục bộ; campaign có **access policy** `min_identity`, campaign có paid vote không cho guest.
 - **Chargeback** là nợ của (account, campaign) chặn mua tiếp, không bao giờ là số dư âm.
 - **Campaign & Rules** ở Spring Boot, replicate sang Go bằng **snapshot qua Kafka**.
-- **Bốn Spring service riêng** (identity, campaign, payment, credit) để luyện ownership độc lập; chỉ chia sẻ code hạ tầng (`platform-common`), không chia sẻ domain code.
+- **Bốn Spring service riêng** (identity, campaign, payment, credit) để mỗi service sở hữu dữ liệu và deploy độc lập; chỉ chia sẻ code hạ tầng (`platform-common`), không chia sẻ domain code.
 
 ## Đọc tiếp
 
-1. [Cách đọc tài liệu & lộ trình học](./how-to-read): template trang và thứ tự đọc.
+1. [Hướng dẫn đọc tài liệu](./how-to-read): cấu trúc mục lục, bố cục trang và thứ tự đọc.
+2. [Phạm vi & các bên liên quan](../business/scope-and-actors) và [Quy tắc nghiệp vụ](../business/rules).
 2. [Quickstart](./quickstart): chạy toàn bộ hệ thống trên máy.
 3. [Kiến trúc: system context](../architecture/system-context).

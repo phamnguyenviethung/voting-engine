@@ -11,7 +11,7 @@ description: OutboxWriter bắt buộc chạy trong transaction có sẵn; Outbo
 - **Code:** `platform-common/src/main/java/io/votee/platform/outbox/`.
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
 Giống [Outbox Go](../voting-service/outbox): dual-write DB + Kafka. Thêm một rủi ro riêng của Spring: gọi `append` ngoài `@Transactional` sẽ tự commit ngay ⇒ event có thể tồn tại khi thay đổi nghiệp vụ rollback.
 
@@ -89,7 +89,7 @@ jdbc.sql("UPDATE outbox_event SET published_at = now() WHERE id = ANY(:ids)")
 
 Log `outbox relay pass failed; rows stay unpublished and are retried`. Lag = tuổi row cũ nhất `WHERE published_at IS NULL`.
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary><code>Propagation.MANDATORY</code> khác <code>REQUIRED</code> thế nào và vì sao chọn nó ở đây?</summary>

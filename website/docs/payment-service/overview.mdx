@@ -1,6 +1,6 @@
 ---
 title: "Payment Service: overview"
-sidebar_label: Overview
+sidebar_label: Payment
 sidebar_position: 0
 description: Đơn hàng với giá snapshot, webhook idempotent và chịu out-of-order, nợ chargeback, reconciliation và sự kiện PaymentConfirmed của payment-service.
 ---
@@ -12,7 +12,7 @@ description: Đơn hàng với giá snapshot, webhook idempotent và chịu out-
 - **Code:** `payment-service/src/main/java/io/votee/payment/`.
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
 - Provider gửi webhook **at-least-once và không đảm bảo thứ tự**: success đến hai lần, failure đến sau success, dispute đến **trước** success.
 - Giá gói có thể đổi sau khi buyer đã tạo order; số tiền thu và số credit cấp phải là của lúc tạo order.
@@ -20,6 +20,10 @@ description: Đơn hàng với giá snapshot, webhook idempotent và chịu out-
 - Webhook có thể không bao giờ đến: cần reconciliation.
 
 ## 2. Thiết kế
+
+![Luồng từ thanh toán đến credit: payment provider gửi webhook đến payment-service, voter tạo order với giá lấy từ vote package của campaign-service, payment-service phát PaymentConfirmed qua Kafka, credit-service thực hiện GRANT vào schema credit.](/img/diagrams/payment-to-credit.svg)
+
+*Hình 1. Từ webhook thanh toán đến cấp credit. Nguồn: `website/diagrams/payment-to-credit.drawio`.*
 
 ```mermaid
 stateDiagram-v2
@@ -128,7 +132,7 @@ public static Optional<OrderPlan> of(OrderState current, ProviderEventType event
 
 `/actuator/prometheus`; log `reconciled orders: Report[…]` khi reconciliation có việc. Kiểm tra tay: `payment.webhook_event` (event đã nhận), `payment.payment_debt` (nợ mở), `payment.outbox_event` (event chưa publish).
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Vì sao dispute đến trước success vẫn phải phát <code>PaymentConfirmed</code>?</summary>
@@ -144,15 +148,21 @@ Số dư âm phá invariant `available ≥ 0` mà đường reserve dựa vào, 
 
 </details>
 
-## Chính sách & quyết định đã chốt
+## Chính sách thiết kế
 
-| Chủ đề | Quyết định |
+| Chủ đề | Chính sách |
 |---|---|
-| Provider | Chỉ có provider giả (webhook ký HMAC-SHA256). Provider sandbox là adapter mới sau port `PaymentProvider`, không đổi domain; chưa chọn provider |
-| Cổng pháp lý | Paid vote ở campaign **có giải thưởng** phải tắt cho tới khi có review pháp lý; chưa chọn jurisdiction và chưa kiểm quy định Việt Nam. **Đây là chính sách vận hành, hệ thống KHÔNG enforce**: campaign-service không có khái niệm campaign có giải và nhận `paid_vote_price > 0` ở mọi campaign. Nếu cần enforce, đặt trong validate rule set của campaign-service (chưa làm) |
+| Provider | Hiện chỉ có provider giả (webhook ký HMAC-SHA256). Provider sandbox được tích hợp như một adapter mới sau port `PaymentProvider`, không đổi domain |
 | Trả nợ chargeback | Bằng settlement order đúng số tiền nợ, không cấp credit |
 | Credit đã cấp khi chargeback | Không thu hồi; operator có thể refund phần chưa dùng |
 | Cổng | `:8084` |
+
+## Giả định và hạng mục chưa thực hiện
+
+| Chủ đề | Trạng thái |
+|---|---|
+| Lựa chọn provider | Chưa chọn provider thật |
+| Cổng pháp lý | Vote trả phí ở campaign **có giải thưởng** phải tắt cho tới khi có review pháp lý; jurisdiction chưa được xác định và quy định tại Việt Nam chưa được kiểm tra. **Đây là chính sách vận hành, hệ thống không enforce**: campaign-service không có khái niệm campaign có giải và nhận `paid_vote_price > 0` ở mọi campaign. Nếu cần enforce, quy tắc thuộc phần validate rule set của campaign-service (chưa thực hiện) |
 
 ## 10. Tham chiếu
 

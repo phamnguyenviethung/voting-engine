@@ -11,7 +11,7 @@ description: Router public/internal, mapping lỗi domain ra HTTP, header idempo
 - **Code:** `voting-service/internal/httpapi/` (`router.go`, `votes.go`, `ranking.go`), `voting-service/internal/ratelimit/ratelimit.go`.
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
 - Client cần biết **retry hay không**: lỗi tạm thời, lỗi nghiệp vụ cuối cùng và lỗi request sai phải phân biệt rõ.
 - Endpoint nội bộ (resolution, invalidate, metrics, seed snapshot) không được lộ ra public.
@@ -126,7 +126,7 @@ Vote history dùng **keyset pagination** `(accepted_at, vote_id) < cursor`, kh�
 - `votee_rate_limited_total`, `votee_rate_limiter_errors_total`.
 - Log JSON (`slog`) mỗi request ở mức debug; lỗi `cast vote failed` ở mức error.
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Vì sao rate limiter fail open mà không fail closed?</summary>

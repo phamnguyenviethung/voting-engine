@@ -11,7 +11,7 @@ description: Read model campaign trong Voting Core, áp dụng snapshot theo ver
 - **Code:** `voting-service/internal/campaignsync/campaignsync.go`, `voting-service/internal/voting/pgstore/snapshot.go`, `AcceptsVotesAt` trong `voting-service/internal/voting/campaign.go`.
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
 - campaign-service sở hữu campaign, nhưng vote hot path không được gọi HTTP sang đó (latency, coupling, availability).
 - Event có thể đến **trùng** hoặc **sai thứ tự** (at-least-once, nhiều relay).
@@ -109,7 +109,7 @@ func (c CampaignSnapshot) AcceptsVotesAt(now time.Time) bool {
 - Log `campaign snapshot` với `version`, `status`, `applied`.
 - `votee_consumer_records_total{consumer="campaign-sync"}` và consumer lag của group `votee-voting-campaign-sync`.
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Vì sao lag replication không làm vote lọt ngoài window?</summary>

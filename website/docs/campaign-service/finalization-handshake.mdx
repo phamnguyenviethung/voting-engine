@@ -10,12 +10,16 @@ description: campaign-service yêu cầu finalize sau closing barrier và ghi nh
 - **Code:** `campaign-service/src/main/java/io/votee/campaign/infrastructure/messaging/TallyListener.java`, `Campaign.recordFinalTally`, `CampaignCommandService.recordFinalTally`.
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
 - campaign-service không tự tính tally (dữ liệu vote nằm ở Voting Core), nhưng cần biết khi nào campaign "xong" và giữ checksum để đối chiếu.
 - Event có thể trùng; correction có thể đến sau khi đã `FINALIZED`.
 
 ## 2. Thiết kế
+
+![Finalization handshake: campaign-service chuyển ENDED sang FINALIZING và gửi FinalizationRequested qua Kafka; finalizer của Voting Core chờ snapshot của chính nó bắt kịp, tính tally từ ledger, rồi gửi FinalTallyComputed; campaign-service chuyển FINALIZING sang FINALIZED.](/img/diagrams/finalization-handshake.svg)
+
+*Hình 1. Trao đổi giữa campaign-service và Voting Core khi chốt kết quả. Nguồn: `website/diagrams/finalization-handshake.drawio`.*
 
 ```mermaid
 sequenceDiagram
@@ -99,7 +103,7 @@ public void recordFinalTally(int tallyVersion, String checksum, Instant now) {
 
 Log `final tally recorded campaign=… version=… checksum=…`; DLQ `votee.voting.tally-events.v1.dlq`.
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Vì sao event tally cho campaign sai trạng thái là poison chứ không retry?</summary>

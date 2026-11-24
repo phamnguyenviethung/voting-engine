@@ -11,7 +11,7 @@ description: Điều phối reservation saga giữa Voting Core và credit-servi
 - **Code:** `voting-service/internal/voting/app/paid.go` (điều phối saga), `voting-service/internal/voting/attempt.go` (entity `Attempt`, `Resolve`), `voting-service/internal/voting/pgstore/paid.go` (SQL của `vote_attempt`), `voting-service/internal/creditclient/client.go`, `voting-service/internal/voting/credit.go`.
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
 - Số dư credit nằm ở **credit-service** (schema khác, process khác); vote nằm ở Voting Core. Không có distributed transaction.
 - Không được giữ DB lock qua network call.
@@ -19,6 +19,10 @@ description: Điều phối reservation saga giữa Voting Core và credit-servi
 - Không được: trừ credit mà không có vote; có vote mà không trừ credit; release rồi lại capture.
 
 ## 2. Thiết kế
+
+![Paid vote saga: Txn A tạo attempt ở Voting Core, voting-api gọi reserve credit qua HTTP, Txn B ghi vote và outbox, event VoteAccepted hoặc CreditReleaseRequested qua Kafka khiến credit-service capture hoặc release; khi reservation hết TTL, credit-service hỏi Voting Core kết cục qua resolution endpoint.](/img/diagrams/paid-vote-saga.svg)
+
+*Hình 1. Các bước của paid vote saga giữa Voting Core và credit-service. Nguồn: `website/diagrams/paid-vote-saga.drawio`.*
 
 ```mermaid
 stateDiagram-v2
@@ -51,7 +55,7 @@ stateDiagram-v2
 | Release request ghi qua **outbox** trong cùng txn với reject | Không bao giờ mất yêu cầu release |
 | credit-service **không tự release** khi hết TTL | Chỉ Voting Core biết vote đã accept hay chưa (xem [Saga participant](../credit-service/saga-participant)) |
 
-Alternative chính: đặt credit trong cùng DB/transaction với vote ⇒ atomic, không cần saga. Đúng và đơn giản hơn nhiều, nhưng mất mục tiêu học cross-service workflow (quyết định của dự án). Xem [ADR-0006](/reference/adr/0006-paid-vote-reservation-saga).
+Alternative chính: đặt credit trong cùng DB/transaction với vote ⇒ atomic, không cần saga. Phương án này đúng và đơn giản hơn, nhưng không phù hợp với yêu cầu credit do một service riêng sở hữu và vận hành qua reservation workflow. Xem [ADR-0006](/reference/adr/0006-paid-vote-reservation-saga).
 
 ## 3. Invariants
 
@@ -174,7 +178,7 @@ Hai tầng test:
 - `votee_votes_total{vote_type="PAID",outcome="ERROR"}` ⇒ reserve timeout.
 - Phía credit: số reservation `RESERVED` cũ (xem [Saga participant](../credit-service/saga-participant)).
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Vì sao phải commit attempt (Txn A) trước khi gọi reserve?</summary>

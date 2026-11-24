@@ -11,7 +11,7 @@ description: Capture/release theo vote events và reservation expiry chỉ settl
 - **Code:** `credit-service/src/main/java/io/votee/credit/infrastructure/messaging/VoteEventsListener.java`, `application/ReservationExpiryService.java`, `infrastructure/scheduling/ReservationExpiryJob.java`, `infrastructure/client/VotingResolutionClient.java` (port `AttemptResolutionPort`).
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
 - Event đến at-least-once; capture/release phải idempotent.
 - Release có thể đến **trước** khi reservation được ghi (attempt bị abandon trong lúc reserve đang bay).
@@ -113,7 +113,7 @@ Phía Go: `TestResolveAttempt`, `TestSweeperAbandonsStuckAttemptsForever` (xem [
 - Số reservation `RESERVED` có `expires_at` đã qua: tăng dần ⇒ credit-service không gọi được voting-api internal (`votee.credit.voting-internal-url`).
 - Log `could not resolve reservation`.
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Nếu credit-service tự release khi hết TTL thì kịch bản nào gây sai?</summary>

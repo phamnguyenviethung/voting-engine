@@ -16,9 +16,9 @@ File này bị loại khỏi build (tên bắt đầu bằng "_").
 - **Code:** `<đường dẫn package/file chính>`
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
-Requirement (từ brief/ADR) và vì sao khó: concurrency, failure, thời gian.
+Yêu cầu (từ ADR hoặc tài liệu kiến trúc) và lý do bài toán khó: concurrency, failure, thời gian.
 
 ## 2. Thiết kế
 
@@ -58,12 +58,12 @@ Lệnh chạy.
 
 Metric / log liên quan.
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Câu hỏi?</summary>
 
-Trả lời.
+Giải đáp.
 
 </details>
 

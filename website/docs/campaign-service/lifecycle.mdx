@@ -11,7 +11,7 @@ description: Campaign aggregate, state machine, các lệnh admin, rule set có 
 - **Code:** `campaign-service/src/main/java/io/votee/campaign/domain/model/Campaign.java`, `Rules.java`; use case trong `campaign-service/src/main/java/io/votee/campaign/application/CampaignCommandService.java`.
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
 - Nhiều admin (hoặc admin + scheduler) có thể sửa cùng campaign đồng thời.
 - Sửa window hay candidate **sau khi đã có vote** có thể làm vote đã accept trở thành "sai".
@@ -178,7 +178,7 @@ public void reschedule(Instant newStartsAt, Instant newEndsAt, Instant now) {
 - `GET /v1/campaigns/{id}/transitions`: audit trail.
 - `/actuator/prometheus`: metric HTTP mặc định của Spring.
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Vì sao <code>SCHEDULED</code> cũng có thể chuyển thẳng sang <code>ENDED</code>?</summary>

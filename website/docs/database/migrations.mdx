@@ -38,7 +38,7 @@ ALTER TABLE voting.idempotency_record ADD CONSTRAINT idempotency_record_complete
     CHECK (status <> 'COMPLETED' OR outcome IS NOT NULL);
 ```
 
-:::info[Bài học từ lỗi thật]
+:::info[Lưu ý từ lỗi đã gặp]
 Constraint gốc `CHECK (status = 'IN_PROGRESS' OR outcome IS NOT NULL)` (tên tự sinh `idempotency_record_check`) làm mọi record `PENDING` vi phạm vì chưa có outcome. Integration test bắt được ngay; migration thay bằng constraint có tên rõ nghĩa `completed_has_outcome`. Đặt tên constraint tường minh giúp migration sau dễ đọc và dễ drop.
 :::
 

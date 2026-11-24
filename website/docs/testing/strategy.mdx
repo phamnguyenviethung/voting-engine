@@ -12,15 +12,9 @@ description: Các tầng test của Votee, chúng chứng minh điều gì và v
 
 ## Kim tự tháp
 
-```mermaid
-flowchart BT
-  U["Unit (domain thuần)<br/>decision_test.go · CampaignTest<br/>nhanh, không I/O"]
-  I["Integration (Postgres/Kafka/Redis thật)<br/>pgstore · ranking · outbox · Spring *IntegrationTest"]
-  E["E2E<br/>e2e/api_test.go · e2e/pipeline_test.go"]
-  S["Smoke<br/>internal/smoke (build tag smoke)"]
-  L["Load & chaos<br/>cmd/voting-load + kill -9 / docker stop"]
-  U --> I --> E --> S --> L
-```
+![Kim tự tháp kiểm thử từ dưới lên: unit, integration, e2e, smoke, load và chaos; càng lên cao càng chậm, càng ít và càng gần môi trường production.](/img/diagrams/testing-pyramid.svg)
+
+*Hình 1. Các tầng kiểm thử. Nguồn: `website/diagrams/testing-pyramid.drawio`.*
 
 | Tầng | Ví dụ | Chứng minh | Chạy |
 |---|---|---|---|

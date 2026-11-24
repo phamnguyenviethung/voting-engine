@@ -10,7 +10,7 @@ description: Scheduler chuyển trạng thái theo DB clock với SKIP LOCKED, v
 - **Code:** `advanceDueCampaigns`, `dispatch` trong `campaign-service/src/main/java/io/votee/campaign/application/CampaignCommandService.java`; query khoá trong `infrastructure/persistence/JpaCampaignRepository.java`; `CampaignScheduler.java`, `DbClock.java`, `OutboxCampaignEventPublisher.java`, `SnapshotPayloads.java`.
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
 - Chuyển `SCHEDULED → ACTIVE → ENDED → FINALIZING` đúng giờ, kể cả khi chạy nhiều instance.
 - Clock của các instance có thể lệch nhau và lệch Voting Core.
@@ -109,7 +109,7 @@ public int advanceDueCampaigns() {
 - Log `scheduler pass failed` (error).
 - Lag outbox: đếm `campaign.outbox_event WHERE published_at IS NULL`.
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Vì sao scheduler đọc <code>now()</code> từ DB thay vì <code>Instant.now()</code>?</summary>

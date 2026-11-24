@@ -1,0 +1,102 @@
+---
+title: Quy tắc nghiệp vụ
+sidebar_position: 2
+description: Danh mục quy tắc nghiệp vụ của Votee về vote, quota, vòng đời campaign, truy cập, credit, xếp hạng và hiệu chỉnh.
+---
+
+:::tip[TL;DR]
+- Vote có hai loại, **miễn phí** (theo quota mỗi kỳ) và **trả phí** (bằng credit của từng campaign). Hai loại dùng hạn mức tách biệt.
+- Voting Core là nơi duy nhất quyết định một vote có hợp lệ hay không.
+- Vote là dữ liệu append-only; mọi hiệu chỉnh được ghi thành bút toán mới.
+:::
+
+Trang này liệt kê quy tắc theo góc nhìn nghiệp vụ. Cơ chế kỹ thuật bảo đảm từng quy tắc nằm ở trang được liên kết.
+
+## 1. Vote và điểm
+
+| Quy tắc | Mô tả | Chi tiết |
+|---|---|---|
+| Hai loại vote | Vote miễn phí dùng quota theo kỳ; vote trả phí dùng credit đã mua | [Vote acceptance](../voting-service/vote-acceptance) |
+| Single-choice là trường hợp riêng | Bình chọn một lựa chọn tương ứng `quota = 1` | [Quota](../voting-service/quota) |
+| Rule set có version | Quota theo kỳ, giới hạn theo candidate, số vote tối đa mỗi request, điểm của vote miễn phí và trả phí, giá vote trả phí, giới hạn vote trả phí theo kỳ | [Lifecycle & Rules](../campaign-service/lifecycle) |
+| Mỗi vote ghi version | Vote lưu `campaign_snapshot_version` và `rule_set_version` đã áp dụng | [Campaign snapshot](../voting-service/campaign-snapshot) |
+
+## 2. Quota
+
+| Quy tắc | Mô tả |
+|---|---|
+| Hạn mức vote miễn phí theo kỳ | Mỗi actor có số vote miễn phí tối đa theo ngày (tính theo timezone của campaign) hoặc theo toàn campaign |
+| Giới hạn theo candidate | Tuỳ chọn, hạn chế việc dồn vote vào một candidate |
+| Giới hạn vote trả phí | Tuỳ chọn, chặn mua vote quá mức theo kỳ |
+| Hạn mức tách biệt | Mua vote không làm giảm hạn mức vote miễn phí |
+| Quota không được hoàn | Khi vote bị vô hiệu hoá, quota đã dùng không được hoàn lại |
+
+Chi tiết kỹ thuật: [Quota](../voting-service/quota), [ADR-0004](/reference/adr/0004-quota-counters).
+
+## 3. Một lần thử vote (idempotency)
+
+- Mỗi lần thử vote mang một idempotency key. Gửi lại cùng key không tạo vote mới và trả lại kết quả ban đầu.
+- Mọi từ chối nghiệp vụ là kết quả cuối cùng của key đó, kể cả từ chối phụ thuộc thời gian như vượt quota hoặc campaign đang tạm dừng. Thử lại sau đó cần key mới.
+- Cùng key nhưng nội dung request khác nhau bị từ chối.
+
+Chi tiết kỹ thuật: [Idempotency](../voting-service/idempotency), [ADR-0003](/reference/adr/0003-idempotency).
+
+## 4. Vòng đời campaign và thời gian
+
+```text
+DRAFT → SCHEDULED → ACTIVE ⇄ PAUSED → ENDED → FINALIZING → FINALIZED
+DRAFT | SCHEDULED → CANCELLED
+```
+
+| Quy tắc | Mô tả |
+|---|---|
+| Điều kiện nhận vote | Trạng thái `SCHEDULED` hoặc `ACTIVE`, và `starts_at <= now() < ends_at` theo đồng hồ của PostgreSQL |
+| `PAUSED`, `ENDED`, `CANCELLED` và các trạng thái sau | Luôn từ chối vote |
+| Gia hạn | Khi `ACTIVE`, `ends_at` chỉ được kéo dài; rút ngắn phải thực hiện bằng lệnh kết thúc có audit |
+| Kết thúc và chốt kết quả | `ENDED` nghĩa là ngừng nhận vote; `FINALIZED` nghĩa là kết quả cuối cùng đã được tính và công bố |
+| Độ trễ khi tạm dừng | Biên thời gian là chính xác; tạm dừng hoặc kết thúc sớm bằng tay có độ trễ vài giây |
+
+Chi tiết kỹ thuật: [Lifecycle & Rules](../campaign-service/lifecycle), [Campaign snapshot](../voting-service/campaign-snapshot), [ADR-0005](/reference/adr/0005-campaign-snapshot-and-time-semantics).
+
+## 5. Danh tính và truy cập
+
+| Quy tắc | Mô tả |
+|---|---|
+| Access policy | Mỗi rule set có `min_identity` với ba mức `GUEST`, `ACCOUNT`, `VERIFIED_ACCOUNT` |
+| Campaign có vote trả phí | Chặn guest; vote trả phí luôn gắn với account |
+| Thứ tự kiểm tra | Access policy được kiểm tra trước quota và credit |
+| Guest và account | Vote và quota của guest không được chuyển vào account khi đăng nhập |
+
+Chi tiết kỹ thuật: [Identity Service](../identity-service/overview), [ADR-0010](/reference/adr/0010-identity-access-and-guests).
+
+## 6. Credit và mua vote
+
+| Quy tắc | Mô tả |
+|---|---|
+| Credit theo campaign | Số dư khoá theo `(account, campaign)`; không có ví dùng chung giữa các campaign |
+| Nguồn credit | Credit chỉ được cấp từ thanh toán đã xác nhận (`PaymentConfirmed`) |
+| Vote package | Là cấu hình của campaign; payment-service lưu snapshot giá tại thời điểm tạo order |
+| Số dư không âm | Mọi thao tác trừ credit là điều kiện nguyên tử; không có số dư âm |
+| Vote trả phí | Credit được giữ chỗ (reservation) trước, sau đó được trừ khi vote được chấp nhận hoặc được hoàn khi vote bị từ chối |
+| Hoàn tiền | Chỉ hoàn phần credit chưa dùng: `min(credit của order, số dư khả dụng)` |
+| Chargeback | Ghi thành khoản nợ của `(account, campaign)` và chặn mua tiếp; không bao giờ là số dư âm. Vote đã được chấp nhận giữ nguyên |
+
+Chi tiết kỹ thuật: [Payment Service](../payment-service/overview), [Credit Service](../credit-service/overview), [Paid vote saga](../voting-service/paid-vote-saga), [ADR-0006](/reference/adr/0006-paid-vote-reservation-saga), [ADR-0011](/reference/adr/0011-payment-and-package-purchase), [ADR-0012](/reference/adr/0012-credit-per-campaign-and-refunds).
+
+## 7. Xếp hạng, chốt kết quả và hiệu chỉnh
+
+| Quy tắc | Mô tả |
+|---|---|
+| Xếp hạng trực tiếp | Được tính từ projection, có độ trễ vài giây, không ảnh hưởng việc chấp nhận vote |
+| Kết quả cuối cùng | Được tính trực tiếp từ ledger sau thời điểm kết thúc cộng thời gian chờ an toàn, kèm checksum và watermark |
+| Vote bất biến | Vote và ledger entry không bao giờ bị sửa hoặc xoá |
+| Vô hiệu hoá vote | Ghi một bút toán âm, idempotent theo từng vote; nếu campaign đã `FINALIZED`, một version kết quả mới kèm lý do được tính |
+| Đồng hạng | Các candidate cùng điểm chia sẻ cùng thứ hạng |
+
+Chi tiết kỹ thuật: [Ranking](../voting-service/ranking), [Finalization & corrections](../voting-service/finalization), [ADR-0008](/reference/adr/0008-ranking-projection), [ADR-0009](/reference/adr/0009-finalization-and-corrections).
+
+## 8. Tham chiếu
+
+- [Phạm vi & các bên liên quan](./scope-and-actors)
+- [Architecture (EN)](/reference/architecture)
+- [Glossary](../review/glossary)

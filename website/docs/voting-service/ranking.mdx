@@ -11,7 +11,7 @@ description: Live ranking là projection idempotent, rebuild được, cache Red
 - **Code:** `voting-service/internal/ranking/` (`projector.go`, `maintenance.go`, `cache.go`, `query.go`, `consumer.go`).
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
 - Live ranking được đọc rất nhiều, nhưng tính `SUM` trên ledger mỗi lần đọc thì đắt.
 - Event đến **trùng** (relay publish lại, Kafka redeliver) và **sai thứ tự**.
@@ -153,7 +153,7 @@ Chaos drill: `kill -9` projector và relay, dừng Redis giữa load ⇒ project
 - `votee_consumer_records_total{consumer="ranking-projector",result}`, `votee_consumer_retries_total`.
 - Response `GET /ranking` có `source: redis|postgres`.
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Vì sao dedup theo <code>ledger_entry_id</code> mà không theo <code>event_id</code>?</summary>

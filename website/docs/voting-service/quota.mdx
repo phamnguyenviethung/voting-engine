@@ -11,9 +11,9 @@ description: Enforce quota bằng conditional upsert trên counter row, không S
 - **Code:** `ClaimQuotas` trong `voting-service/internal/voting/pgstore/tx.go` (adapter, gọi từ use case `voting-service/internal/voting/app/service.go`); claims sinh ra bởi `Decide` trong `voting-service/internal/voting/decision.go`.
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
-- Brief cấm `SELECT COUNT(*)` rồi `INSERT`: giữa hai statement, request khác có thể chen vào ⇒ vượt quota (race kinh điển check-then-act).
+- Thiết kế không dùng `SELECT COUNT(*)` rồi `INSERT`: giữa hai statement, request khác có thể chen vào ⇒ vượt quota (race kinh điển check-then-act).
 - Một vote có thể chạm **nhiều** quota (campaign-wide và per-candidate); nếu scope thứ hai fail thì scope thứ nhất phải được hoàn.
 - Free và paid có **ngân sách riêng**: mua vote không được ăn vào free allowance.
 - Kỳ quota "ngày" tính theo **timezone của campaign**, không theo UTC hay giờ máy chủ.
@@ -145,7 +145,7 @@ Load test kịch bản 2: 200 actor × quota 20, 64 client, 90 % vote dồn vào
 - `votee_votes_total{outcome="REJECTED",code="QUOTA_EXCEEDED"}`.
 - `pg_stat_statements`: upsert quota ~0.14 ms/call trong load test.
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Vì sao <code>WHERE used + n &lt;= limit</code> không đủ, cần thêm pre-check?</summary>

@@ -11,7 +11,7 @@ description: Ghi event cùng transaction nghiệp vụ, relay publish lên Kafka
 - **Code:** `voting-service/internal/outbox/relay.go`, `insertOutbox` trong `voting-service/internal/voting/pgstore/store.go` (sự kiện do use case trong `voting-service/internal/voting/app` dựng, ghi qua port `Tx.AppendOutbox`).
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
 **Dual-write problem:** ghi DB và publish Kafka là hai hệ thống. Mọi thứ tự đều có cửa sổ lỗi:
 
@@ -21,6 +21,10 @@ description: Ghi event cùng transaction nghiệp vụ, relay publish lên Kafka
 | Produce rồi commit DB | Event có, vote không (rollback) ⇒ ranking đếm vote ma |
 
 ## 2. Thiết kế
+
+![Pipeline event: outbox-relay đọc outbox trong PostgreSQL và publish lên Kafka; ranking-projector tiêu thụ vote event để cập nhật bảng ranking và Redis; campaign-service publish snapshot qua Kafka và campaign-sync áp dụng snapshot mới hơn vào PostgreSQL của Voting Core.](/img/diagrams/event-pipeline.svg)
+
+*Hình 1. Hai pipeline event chính: vote đến live ranking, campaign đến snapshot. Nguồn: `website/diagrams/event-pipeline.drawio`.*
 
 ```mermaid
 sequenceDiagram
@@ -39,7 +43,7 @@ sequenceDiagram
 
 | Quyết định | Vì sao |
 |---|---|
-| Polling relay | Đơn giản, chỉ cần Postgres; Debezium/CDC thêm Kafka Connect (nặng cho dự án học) |
+| Polling relay | Đơn giản, chỉ cần Postgres; Debezium/CDC thêm Kafka Connect (nặng so với quy mô hệ thống hiện tại) |
 | `FOR UPDATE SKIP LOCKED` | Nhiều relay chạy song song không publish cùng row cùng lúc, không chờ nhau |
 | Giữ lock trong lúc produce | Row chỉ được mark sau khi Kafka ack; relay khác không lấy được row đang bay |
 | Pool riêng `transaction_timeout = 30s` | Relay giữ lock qua network; vote txn vẫn giữ 5 s |
@@ -135,7 +139,7 @@ if err := tx.Commit(ctx); err != nil {
 - `votee_outbox_lag_seconds`: tuổi event cũ nhất chưa publish (alert > 30 s).
 - `votee_outbox_published_total`.
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Relay chết sau khi Kafka ack nhưng trước khi <code>COMMIT</code>. Điều gì xảy ra?</summary>

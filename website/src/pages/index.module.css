@@ -1,27 +1,28 @@
 .hero {
-  padding: 5rem 0 4rem;
-  background: radial-gradient(1200px 400px at 10% -10%, color-mix(in srgb, var(--ifm-color-primary) 22%, transparent), transparent),
-    linear-gradient(135deg, var(--votee-hero-from), var(--votee-hero-to));
+  padding: 4.5rem 0 3.5rem;
+  background: radial-gradient(900px 320px at 8% -10%, color-mix(in srgb, var(--votee-accent) 20%, transparent), transparent),
+    linear-gradient(180deg, var(--votee-hero-from), var(--votee-hero-to));
   border-bottom: 1px solid var(--votee-card-border);
 }
 
 .eyebrow {
   display: inline-block;
   font-size: 0.78rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
+  font-weight: 650;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--ifm-color-primary);
-  background: color-mix(in srgb, var(--ifm-color-primary) 12%, transparent);
+  background: color-mix(in srgb, var(--votee-accent) 14%, transparent);
   padding: 0.25rem 0.7rem;
   border-radius: 999px;
   margin-bottom: 1rem;
 }
 
 .title {
-  font-size: clamp(2.2rem, 5vw, 3.6rem);
-  line-height: 1.08;
-  letter-spacing: -0.03em;
+  font-size: clamp(2rem, 5vw, 3.4rem);
+  font-weight: var(--votee-h1-weight);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
   margin-bottom: 1rem;
 }
 
@@ -57,8 +58,9 @@
 }
 
 .statValue {
+  font-family: var(--ifm-heading-font-family);
   font-size: 1.6rem;
-  font-weight: 800;
+  font-weight: 500;
   letter-spacing: -0.02em;
 }
 
@@ -72,8 +74,9 @@
 }
 
 .sectionTitle {
-  font-size: 1.7rem;
-  letter-spacing: -0.02em;
+  font-size: clamp(1.4rem, 3.4vw, 1.8rem);
+  font-weight: var(--votee-h2-weight);
+  letter-spacing: -0.015em;
   margin-bottom: 0.4rem;
 }
 
@@ -104,7 +107,7 @@
   color: inherit;
   transform: translateY(-2px);
   border-color: color-mix(in srgb, var(--ifm-color-primary) 55%, transparent);
-  box-shadow: 0 8px 24px rgba(79, 70, 229, 0.12);
+  box-shadow: 0 8px 24px rgba(79, 70, 229, 0.14);
 }
 
 .cardTag {
@@ -116,8 +119,9 @@
 }
 
 .cardTitle {
-  font-size: 1.08rem;
-  font-weight: 700;
+  font-family: var(--ifm-heading-font-family);
+  font-size: 1.12rem;
+  font-weight: var(--votee-h3-weight);
   margin: 0.25rem 0 0.35rem;
 }
 
@@ -160,10 +164,10 @@
   border-radius: 999px;
   display: grid;
   place-items: center;
-  font-weight: 800;
+  font-weight: 700;
   font-size: 0.85rem;
   color: #fff;
-  background: var(--ifm-color-primary);
+  background: var(--votee-accent);
 }
 
 .diagram {
@@ -172,4 +176,54 @@
   border-radius: 16px;
   padding: 1rem;
   overflow-x: auto;
+}
+
+@media (min-width: 601px) and (max-width: 996px) {
+  .stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 996px) {
+  .hero {
+    padding: 3rem 0 2.5rem;
+  }
+  .section {
+    padding-top: 2.5rem;
+  }
+  .stats {
+    margin-top: 2rem;
+  }
+}
+
+@media (max-width: 600px) {
+  .hero {
+    padding: 2rem 0 1.75rem;
+  }
+  .subtitle {
+    font-size: 1rem;
+    margin-bottom: 1.4rem;
+  }
+  .actions > a {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+  .stats {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.7rem;
+  }
+  .stat {
+    padding: 0.8rem 0.85rem;
+  }
+  .statValue {
+    font-size: 1.15rem;
+    overflow-wrap: anywhere;
+  }
+  .grid,
+  .path {
+    grid-template-columns: 1fr;
+  }
+  .diagram {
+    padding: 0.6rem;
+  }
 }

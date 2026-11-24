@@ -27,7 +27,7 @@ Votee chạy ở **READ COMMITTED** và giữ correctness bằng 9 pattern dư�
 
 ```sql
 INSERT INTO voting.idempotency_record (...) VALUES (...) ON CONFLICT DO NOTHING;
--- RowsAffected = 1 ⇒ mình là người đầu tiên; 0 ⇒ đã có, đọc lại
+-- RowsAffected = 1 ⇒ request hiện tại là request đầu tiên; 0 ⇒ đã có, đọc lại
 ```
 
 Nếu transaction khác đang giữ cùng key (chưa commit), INSERT **chờ** tới khi nó commit (⇒ conflict) hoặc abort (⇒ insert thành công). Đây là cơ chế xếp hàng tự nhiên, không cần lock riêng.
@@ -125,7 +125,7 @@ CREATE TRIGGER vote_no_truncate BEFORE TRUNCATE ON voting.vote
     FOR EACH STATEMENT EXECUTE FUNCTION voting.forbid_mutation();
 ```
 
-## Câu hỏi ôn tập
+## Câu hỏi thường gặp
 
 <details>
 <summary>READ COMMITTED + conditional upsert có bị lost update không?</summary>

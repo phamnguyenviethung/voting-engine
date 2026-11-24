@@ -120,4 +120,5 @@ jobs:
           cache-dependency-path: website/package-lock.json
       - run: npm ci
       - run: npm run check-paths
+      - run: npm run check-tone
       - run: npm run build

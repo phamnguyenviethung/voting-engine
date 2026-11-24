@@ -11,7 +11,7 @@ description: "Hạ tầng dùng chung của voting-service: BatchConsumer at-lea
 - **Code:** `voting-service/internal/platform/` (`config`, `postgres`, `kafka`, `metrics`, `testdb`, `testkafka`, `testredis`, `testfixture`).
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
 - Ba consumer (projector, campaign-sync, finalizer) cần cùng chính sách at-least-once; viết lặp ba lần là ba chỗ có thể sai.
 - Rebalance giữa batch có thể khiến commit offset cho partition đã chuyển sang member khác.
@@ -118,7 +118,7 @@ Helper test là nền của mọi integration test Go. Chạy cần `make infra-
 | `votee_consumer_retries_total{consumer}` | Lỗi transient |
 | Worker expose `/metrics` trên `VOTEE_METRICS_ADDR` | voting-api expose trên internal listener |
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Vì sao lỗi handler được retry vô hạn thay vì đưa vào DLQ sau N lần?</summary>

@@ -71,7 +71,7 @@ Một instance cho đơn giản khi phát triển local; tách thành nhiều da
 
 ## Vì sao không chia sẻ domain code giữa các Spring service?
 
-`platform-common` chỉ chứa hạ tầng (outbox, envelope, error handling). Nếu chia sẻ entity hoặc rule, các service sẽ phải deploy cùng nhau mỗi khi model đổi: mất lợi ích của ownership độc lập, vốn là mục tiêu học của việc tách service. Phần dùng chung duy nhất có logic là xác thực token (package `auth` của `platform-common`), vẫn là hạ tầng: nó chỉ biết chữ ký và claim, không biết account hay campaign.
+`platform-common` chỉ chứa hạ tầng (outbox, envelope, error handling). Nếu chia sẻ entity hoặc rule, các service sẽ phải deploy cùng nhau mỗi khi model đổi: mất lợi ích của ownership độc lập, vốn là lợi ích chính của việc tách service. Phần dùng chung duy nhất có logic là xác thực token (package `auth` của `platform-common`), vẫn là hạ tầng: nó chỉ biết chữ ký và claim, không biết account hay campaign.
 
 ## Tham chiếu
 

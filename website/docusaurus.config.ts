@@ -1,10 +1,11 @@
 import {themes as prismThemes} from 'prism-react-renderer';
 import type {Config} from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
+import {FONT_OPTIONS, FONT_STORAGE_KEY} from './src/fonts';
 
 const config: Config = {
   title: 'Votee',
-  tagline: 'Study guide cho một voting engine: correctness dưới concurrency, saga, outbox, projection',
+  tagline: 'Tài liệu kỹ thuật của hệ thống bình chọn Votee: nghiệp vụ, kiến trúc, thiết kế service, dữ liệu và kiểm thử',
   favicon: 'img/favicon.svg',
 
   future: {
@@ -31,6 +32,17 @@ const config: Config = {
       onBrokenMarkdownLinks: 'throw',
     },
   },
+
+  // Applies the saved reading font before first paint to avoid a flash of the default font.
+  headTags: [
+    {
+      tagName: 'script',
+      attributes: {},
+      innerHTML: `(function(){try{var f=localStorage.getItem(${JSON.stringify(FONT_STORAGE_KEY)});if(f&&${JSON.stringify(
+        FONT_OPTIONS.map((font) => font.id),
+      )}.indexOf(f)>-1){document.documentElement.setAttribute('data-font',f);}}catch(e){}})();`,
+    },
+  ],
 
   themes: [
     '@docusaurus/theme-mermaid',
@@ -103,20 +115,24 @@ const config: Config = {
       },
       hideOnScroll: false,
       items: [
-        {type: 'docSidebar', sidebarId: 'study', position: 'left', label: 'Study guide'},
+        {type: 'docSidebar', sidebarId: 'study', position: 'left', label: 'Tài liệu'},
+        {to: '/docs/business/scope-and-actors', label: 'Nghiệp vụ', position: 'left'},
+        {to: '/docs/architecture/system-context', label: 'Kiến trúc', position: 'left'},
         {
           type: 'dropdown',
           label: 'Services',
           position: 'left',
           items: [
-            {to: '/docs/voting-service/overview', label: 'Voting Service (Go)'},
-            {to: '/docs/campaign-service/overview', label: 'Campaign Service'},
-            {to: '/docs/credit-service/overview', label: 'Credit Service'},
+            {to: '/docs/identity-service/overview', label: 'Identity'},
+            {to: '/docs/campaign-service/overview', label: 'Campaign'},
+            {to: '/docs/voting-service/overview', label: 'Voting'},
+            {to: '/docs/payment-service/overview', label: 'Payment'},
+            {to: '/docs/credit-service/overview', label: 'Credit'},
             {to: '/docs/platform-common/overview', label: 'Platform Common'},
           ],
         },
         {to: '/docs/database/schemas', label: 'Database', position: 'left'},
-        {to: '/docs/testing/strategy', label: 'Testing', position: 'left'},
+        {to: '/docs/testing/strategy', label: 'Kiểm thử', position: 'left'},
         {
           type: 'docSidebar',
           sidebarId: 'reference',
@@ -124,43 +140,44 @@ const config: Config = {
           position: 'right',
           label: 'Reference (EN)',
         },
+        {type: 'custom-fontPicker', position: 'right'},
       ],
     },
     footer: {
-      style: 'dark',
+      style: 'light',
       links: [
         {
-          title: 'Bắt đầu',
+          title: 'Giới thiệu',
           items: [
             {label: 'Tổng quan', to: '/docs/getting-started/overview'},
-            {label: 'Cách đọc & lộ trình học', to: '/docs/getting-started/how-to-read'},
+            {label: 'Hướng dẫn đọc tài liệu', to: '/docs/getting-started/how-to-read'},
             {label: 'Quickstart', to: '/docs/getting-started/quickstart'},
           ],
         },
         {
-          title: 'Services',
+          title: 'Nghiệp vụ & kiến trúc',
           items: [
-            {label: 'Voting Service (Go)', to: '/docs/voting-service/overview'},
-            {label: 'Campaign Service', to: '/docs/campaign-service/overview'},
-            {label: 'Credit Service', to: '/docs/credit-service/overview'},
-            {label: 'Platform Common', to: '/docs/platform-common/overview'},
+            {label: 'Phạm vi & các bên liên quan', to: '/docs/business/scope-and-actors'},
+            {label: 'Quy tắc nghiệp vụ', to: '/docs/business/rules'},
+            {label: 'System context', to: '/docs/architecture/system-context'},
+            {label: 'End-to-end flows', to: '/docs/architecture/flows'},
           ],
         },
         {
-          title: 'Ôn tập',
+          title: 'Tham chiếu',
           items: [
             {label: 'Glossary', to: '/docs/review/glossary'},
-            {label: 'Câu hỏi ôn tập', to: '/docs/review/questions'},
+            {label: 'Câu hỏi thường gặp', to: '/docs/review/faq'},
             {label: 'Code review checklist', to: '/docs/review/code-review-checklist'},
             {label: 'ADRs (EN)', to: '/reference/adr/'},
           ],
         },
       ],
-      copyright: `Votee study docs · built with Docusaurus`,
+      copyright: `Votee technical documentation · built with Docusaurus`,
     },
     prism: {
       theme: prismThemes.github,
-      darkTheme: prismThemes.dracula,
+      darkTheme: prismThemes.vsDark,
       additionalLanguages: ['java', 'sql', 'bash', 'json', 'yaml', 'lua', 'go', 'makefile'],
     },
     mermaid: {

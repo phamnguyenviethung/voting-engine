@@ -10,7 +10,7 @@ description: Chính sách lỗi consumer chung giữa Go và Java. Poison đi DL
 - **Code:** `platform-common/src/main/java/io/votee/platform/kafka/KafkaErrorHandling.java`; bản Go: `voting-service/internal/platform/kafka/consumer.go`.
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
 Mặc định của Spring Kafka retry vài lần rồi log và bỏ qua (mất dữ liệu), còn mặc định "retry mãi" thì một message hỏng sẽ chặn partition mãi. Cần phân loại.
 
@@ -70,7 +70,7 @@ Service đăng ký bean `DefaultErrorHandler` trong `messaging/KafkaConfig.java`
 
 DLQ có record ⇒ điều tra ngay ([Runbook](../operations/runbook)). Consumer lag theo group bằng `kafka-consumer-groups.sh --describe --group <g>`.
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Vì sao <code>maxElapsedTime</code> là vô hạn? Không sợ kẹt partition à?</summary>

@@ -10,7 +10,7 @@ description: Idempotency record commit cùng vote, fingerprint, replay theo outc
 - **Code:** `claimKey`, `replay` trong `voting-service/internal/voting/app/service.go` (quyết định); `ClaimIdempotencyKey`, `ReadIdempotency` trong `voting-service/internal/voting/pgstore/tx.go` (SQL); `Fingerprint`, `IdempotencyScope` trong `voting-service/internal/voting/vote.go`.
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
 - Client retry khi timeout; gateway có thể gửi trùng; người dùng bấm hai lần.
 - Hai request cùng key có thể **chạy song song**: request thứ hai đến khi request đầu chưa commit.
@@ -150,7 +150,7 @@ Rejection vẫn được lưu dù quota claim đã chạy một phần: quota n�
 - `votee_votes_total{replayed="true"}`: tỉ lệ retry. Load test: 6,147 replay đúng bằng số request gửi lại.
 - Kích thước `voting.idempotency_record` và thời gian chạy `idempotency-cleanup`.
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Vì sao không cần trạng thái <code>IN_PROGRESS</code> nhìn thấy được cho free vote?</summary>

@@ -1,2 +1,0 @@
-{ "label": "Kiến trúc", "position": 2, "collapsed": false,
-  "link": { "type": "generated-index", "slug": "/architecture", "description": "Bức tranh tổng thể: context, ownership, consistency, event và các luồng end-to-end." } }

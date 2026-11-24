@@ -1,0 +1,76 @@
+---
+title: Phạm vi & các bên liên quan
+sidebar_position: 1
+description: Bài toán nghiệp vụ của Votee, các actor, use case chính và ranh giới phạm vi.
+---
+
+:::tip[TL;DR]
+- **Votee** là hệ thống bình chọn theo mô hình multi-vote: mỗi người dùng có hạn mức vote miễn phí theo kỳ và có thể mua thêm vote bằng credit.
+- **Actor:** voter (account hoặc guest), campaign admin, operator, payment provider.
+- **Ngoài phạm vi:** CMS, admin UI, eKYC, thanh toán thật với payment provider.
+:::
+
+## 1. Bối cảnh & yêu cầu
+
+Một chương trình bình chọn có hàng nghìn request mỗi giây dồn vào một số ít candidate. Client có thể gửi lại request khi mạng không ổn định, và người dùng có thể trả tiền để vote thêm. Hệ thống phải đảm bảo kết quả bình chọn đúng và kiểm toán được trong các điều kiện đó.
+
+| Yêu cầu nghiệp vụ | Hệ quả nếu không đáp ứng |
+|---|---|
+| Một lần thử vote chỉ được tính một lần dù client gửi lại | Vote bị đếm nhiều lần khi client timeout rồi retry |
+| Không vượt hạn mức vote | Nhiều request song song của cùng một người vượt quota |
+| Chỉ xác nhận thành công sau khi vote đã được lưu bền vững | Người dùng nhận phản hồi thành công nhưng vote không tồn tại |
+| Biên thời gian của campaign chính xác | Vote sau thời điểm kết thúc vẫn được tính |
+| Vote trả phí không làm mất hoặc trừ tiền hai lần | Credit bị trừ nhưng vote bị từ chối mà không hoàn lại |
+| Bảng xếp hạng phục hồi được | Mất cache làm bảng xếp hạng sai vĩnh viễn |
+| Kết quả cuối cùng kiểm toán được | Không giải thích được vì sao kết quả thay đổi sau khi huỷ vote gian lận |
+
+## 2. Các bên liên quan
+
+| Actor | Vai trò | Tương tác chính |
+|---|---|---|
+| **Voter có account** | Người dùng đã đăng ký | Vote miễn phí, mua gói vote, vote trả phí, xem lịch sử vote và bảng xếp hạng |
+| **Guest** | Người dùng ẩn danh với định danh tạm | Vote miễn phí ở campaign cho phép guest; không được vote trả phí |
+| **Campaign admin** | Quản trị nội dung bình chọn | Tạo và vận hành campaign, candidate, rule set, vote package |
+| **Operator** | Vận hành hệ thống | Huỷ vote gian lận, hoàn credit chưa dùng, đặt mức xác minh của account, chạy các job vận hành |
+| **Payment provider** | Hệ thống bên ngoài | Gửi webhook xác nhận thanh toán, hoàn tiền, chargeback |
+
+## 3. Use case chính
+
+| Nhóm | Use case | Trang chi tiết |
+|---|---|---|
+| Định danh | Đăng ký, đăng nhập, nhận định danh guest, làm mới token | [Identity Service](../identity-service/overview) |
+| Campaign | Tạo campaign, thêm candidate, đặt rule set, chuyển trạng thái, kết thúc và chốt kết quả | [Campaign Service](../campaign-service/overview) |
+| Vote miễn phí | Gửi vote trong hạn mức theo kỳ | [Vote acceptance](../voting-service/vote-acceptance) |
+| Mua vote | Chọn gói vote, tạo order, thanh toán, nhận credit | [Payment Service](../payment-service/overview) |
+| Vote trả phí | Dùng credit của campaign để vote vượt hạn mức miễn phí | [Paid vote saga](../voting-service/paid-vote-saga) |
+| Xếp hạng | Xem bảng xếp hạng trực tiếp và kết quả cuối cùng | [Ranking](../voting-service/ranking), [Finalization](../voting-service/finalization) |
+| Hiệu chỉnh | Vô hiệu hoá vote gian lận, ghi nhận hiệu chỉnh sau khi chốt kết quả | [Finalization & corrections](../voting-service/finalization) |
+| Hoàn tiền | Hoàn credit chưa dùng, ghi nhận nợ chargeback | [Credit Service](../credit-service/overview), [Payment Service](../payment-service/overview) |
+
+## 4. Phạm vi
+
+### Trong phạm vi
+
+- Domain bình chọn: campaign, candidate, rule set, access policy, vote, quota, idempotency.
+- Danh tính và truy cập: account, guest, xác thực bằng token, mức xác minh.
+- Mua gói vote và credit theo từng campaign, kèm hoàn tiền và chargeback.
+- Bảng xếp hạng trực tiếp, kết quả cuối cùng, hiệu chỉnh, audit.
+- Domain event và tích hợp giữa các service.
+
+### Ngoài phạm vi
+
+- CMS và admin UI.
+- eKYC.
+- Thanh toán thật với payment provider. Hệ thống hiện dùng provider giả; provider sandbox được tích hợp qua adapter riêng, không thay đổi domain.
+
+### Giả định
+
+- Quy mô tải mục tiêu: khoảng 1 đến 5 nghìn vote mỗi giây trên một máy, một region.
+- Timezone mặc định của campaign cho quota theo kỳ là `Asia/Ho_Chi_Minh`.
+- Vote trả phí ở campaign có giải thưởng chỉ được bật sau khi có review pháp lý. Đây là chính sách vận hành, hệ thống không enforce (xem [Payment Service](../payment-service/overview)).
+
+## 5. Tham chiếu
+
+- [Quy tắc nghiệp vụ](./rules)
+- [Tổng quan Votee](../getting-started/overview)
+- [Architecture (EN)](/reference/architecture)

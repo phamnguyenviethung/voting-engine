@@ -1,64 +1,76 @@
 ---
-title: Cách đọc tài liệu & lộ trình học
+title: Hướng dẫn đọc tài liệu
 sidebar_position: 2
-description: Bố cục chuẩn của mỗi trang module và lộ trình học đề xuất.
+description: Cấu trúc mục lục, bố cục chuẩn của trang module và lộ trình đọc đề xuất.
 ---
 
 :::tip[TL;DR]
-- Mọi trang **module** dùng **cùng 10 section** theo cùng thứ tự: biết section số mấy là biết tìm gì.
-- Đọc theo lộ trình 6 chặng bên dưới; mỗi chặng có mục tiêu và câu hỏi tự kiểm tra.
-- Thuật ngữ giữ tiếng Anh (transaction, idempotency, outbox…); tra nghĩa ở [Glossary](../review/glossary).
+- Mục lục đi từ tổng quan đến chi tiết: **Giới thiệu → Nghiệp vụ → Kiến trúc giải pháp → Services → Cơ sở dữ liệu → Kiểm thử → Vận hành → Tham chiếu**.
+- Mọi trang **module** dùng **cùng 10 section** theo cùng thứ tự.
+- Thuật ngữ kỹ thuật giữ tiếng Anh (transaction, idempotency, outbox…); định nghĩa ở [Glossary](../review/glossary).
 :::
+
+## Cấu trúc mục lục
+
+| Nhóm | Nội dung | Đọc khi cần |
+|---|---|---|
+| **Giới thiệu** | Tổng quan, hướng dẫn đọc, quickstart | Làm quen với hệ thống và chạy thử |
+| **Nghiệp vụ** | [Phạm vi & các bên liên quan](../business/scope-and-actors), [Quy tắc nghiệp vụ](../business/rules) | Hiểu hệ thống làm gì và theo quy tắc nào |
+| **Kiến trúc giải pháp** | [System context](../architecture/system-context), bounded context, consistency, event, flow end-to-end | Hiểu các thành phần và cách chúng phối hợp |
+| **Services** | Identity, Campaign, Voting, Payment, Credit, Platform Common | Đi sâu vào thiết kế và code của từng service |
+| **Cơ sở dữ liệu** | Schema, migration, concurrency pattern | Tra cứu mô hình dữ liệu và kỹ thuật xử lý đồng thời |
+| **Kiểm thử** | Chiến lược, fixture, danh mục suite | Biết test nào chứng minh invariant nào |
+| **Vận hành** | Runbook, observability, kết quả hiệu năng | Vận hành và xử lý sự cố |
+| **Tham chiếu** | Glossary, câu hỏi thường gặp, checklist review | Tra cứu nhanh |
 
 ## Bố cục chuẩn của trang module
 
-| # | Section | Bạn tìm thấy gì |
+| # | Section | Nội dung |
 |---|---|---|
-| — | **TL;DR** | 3 dòng: module làm gì, invariant chính, code nằm đâu |
-| 1 | **Bài toán** | Requirement và vì sao khó (concurrency, failure, thời gian) |
-| 2 | **Thiết kế** | Diagram, quyết định chính, alternatives bị loại → ADR |
-| 3 | **Invariants** | Điều luôn đúng + cơ chế đảm bảo (constraint, transaction, code) |
+| — | **TL;DR** | Module làm gì, invariant chính, code nằm ở đâu |
+| 1 | **Bối cảnh & yêu cầu** | Yêu cầu và lý do bài toán khó (concurrency, failure, thời gian) |
+| 2 | **Thiết kế** | Diagram, các quyết định chính, phương án thay thế và liên kết ADR |
+| 3 | **Invariants** | Điều luôn đúng và cơ chế bảo đảm (constraint, transaction, code) |
 | 4 | **Data model / DB** | Bảng, key, constraint, index, migration |
-| 5 | **Code walkthrough** | Bản đồ file + trích đoạn critical path |
-| 6 | **Failure modes** | Tình huống lỗi → hệ thống làm gì → phục hồi ra sao |
+| 5 | **Code walkthrough** | Bản đồ file và trích đoạn critical path |
+| 6 | **Failure modes** | Tình huống lỗi, hành vi của hệ thống, cách phục hồi |
 | 7 | **Testing** | Test nào chứng minh điều gì, lệnh chạy |
 | 8 | **Observability** | Metric và log liên quan |
-| 9 | **Câu hỏi ôn tập** | Câu hỏi có đáp án gập lại (bấm để mở) |
+| 9 | **Câu hỏi thường gặp** | Các câu hỏi về thiết kế kèm giải đáp (bấm để mở) |
 | 10 | **Tham chiếu** | ADR, file, trang liên quan |
 
-Trang **overview của service** dùng bố cục ngắn hơn: trách nhiệm & ranh giới → cấu trúc package → process & port → config → dependencies → danh sách module.
+Trang **overview của service** dùng bố cục ngắn hơn: trách nhiệm và ranh giới, cấu trúc package, process và port, cấu hình, dependency, danh sách module.
 
 :::note[Quy ước]
-- Đường dẫn file luôn tính từ gốc repo, ví dụ `voting-service/internal/voting/pgstore/store.go`.
-- Trích đoạn code được copy nguyên văn từ code hiện tại; có thể lược bớt dòng không liên quan, đánh dấu bằng `// ...`.
-- **[Reference (EN)](/reference/architecture)** là tài liệu gốc tiếng Anh (architecture, API, operations, ADR). Trang study guide giải thích lại và đi sâu vào code; khi hai nơi khác nhau, code là chuẩn.
+- Đường dẫn file tính từ gốc repo, ví dụ `voting-service/internal/voting/pgstore/store.go`.
+- Trích đoạn code được lấy nguyên văn từ code hiện tại; phần lược bớt được đánh dấu bằng `// ...`.
+- **[Reference (EN)](/reference/architecture)** là tài liệu gốc bằng tiếng Anh (architecture, API, operations, ADR). Tài liệu tiếng Việt giải thích lại và đi sâu vào code; khi hai nơi khác nhau, code là chuẩn.
 :::
 
-## Lộ trình học đề xuất
+## Lộ trình đọc đề xuất
 
 ```mermaid
 flowchart LR
-  A[1. Tổng quan<br/>& kiến trúc] --> B[2. Vote acceptance<br/>idempotency · quota]
+  A[1. Tổng quan<br/>và nghiệp vụ] --> B[2. Vote acceptance<br/>idempotency · quota]
   B --> C[3. Outbox → Kafka<br/>→ projection]
-  C --> D[4. Campaign lifecycle<br/>& snapshot]
-  D --> E[5. Paid vote saga<br/>Go + Credit]
-  E --> F[6. Finalization<br/>& corrections]
+  C --> D[4. Campaign lifecycle<br/>và snapshot]
+  D --> E[5. Paid vote saga<br/>Voting + Credit]
+  E --> F[6. Finalization<br/>và corrections]
 ```
 
-| Chặng | Đọc | Mục tiêu | Tự kiểm tra |
-|---|---|---|---|
-| 1 | [Overview](./overview), [System context](../architecture/system-context), [Consistency](../architecture/consistency) | Biết ai sở hữu dữ liệu nào, cái gì strong, cái gì eventual | Vì sao Redis không được dùng để kiểm tra quota? |
-| 2 | [Vote acceptance](../voting-service/vote-acceptance), [Idempotency](../voting-service/idempotency), [Quota](../voting-service/quota), [Concurrency patterns](../database/concurrency-patterns) | Hiểu một vote được accept trong một transaction thế nào | 100 request cùng key song song → bao nhiêu vote? Vì sao? |
-| 3 | [Outbox](../voting-service/outbox), [Ranking](../voting-service/ranking), [Kafka error handling](../platform-common/kafka-errors) | Hiểu at-least-once end-to-end và dedup | Relay chết sau khi Kafka ack nhưng trước khi mark published thì sao? |
-| 4 | [Lifecycle](../campaign-service/lifecycle), [Scheduler & snapshot](../campaign-service/scheduler-snapshot), [Campaign snapshot](../voting-service/campaign-snapshot) | Hiểu event-carried state transfer và time semantics | Vì sao `SCHEDULED` vẫn được nhận vote? |
-| 5 | [Paid vote saga](../voting-service/paid-vote-saga), [Reservations](../credit-service/accounts-ledger-reservations), [Saga participant](../credit-service/saga-participant) | Hiểu saga không có distributed transaction | Vì sao credit-service không tự release khi reservation hết hạn? |
-| 6 | [Finalization](../voting-service/finalization), [Finalization handshake](../campaign-service/finalization-handshake) | Hiểu closing barrier, tally version và correction | Vì sao finalizer phải chờ snapshot của chính Voting Core? |
+| Chặng | Nội dung | Nắm được |
+|---|---|---|
+| 1 | [Tổng quan](./overview), [Phạm vi & các bên liên quan](../business/scope-and-actors), [Quy tắc nghiệp vụ](../business/rules), [System context](../architecture/system-context), [Consistency](../architecture/consistency) | Ai sở hữu dữ liệu nào; phần nào strongly consistent, phần nào eventually consistent |
+| 2 | [Vote acceptance](../voting-service/vote-acceptance), [Idempotency](../voting-service/idempotency), [Quota](../voting-service/quota), [Concurrency patterns](../database/concurrency-patterns) | Cách một vote được chấp nhận trong một transaction |
+| 3 | [Outbox](../voting-service/outbox), [Ranking](../voting-service/ranking), [Kafka error handling](../platform-common/kafka-errors) | Giao event at-least-once end-to-end và khử trùng |
+| 4 | [Lifecycle](../campaign-service/lifecycle), [Scheduler & snapshot](../campaign-service/scheduler-snapshot), [Campaign snapshot](../voting-service/campaign-snapshot) | Event-carried state transfer và ngữ nghĩa thời gian |
+| 5 | [Paid vote saga](../voting-service/paid-vote-saga), [Reservations](../credit-service/accounts-ledger-reservations), [Saga participant](../credit-service/saga-participant) | Saga xuyên service khi không có distributed transaction |
+| 6 | [Finalization](../voting-service/finalization), [Finalization handshake](../campaign-service/finalization-handshake) | Closing barrier, tally version và correction |
 
-Sau đó: [Testing strategy](../testing/strategy) → [Runbook](../operations/runbook) → [Câu hỏi ôn tập tổng hợp](../review/questions).
+Sau đó: [Testing strategy](../testing/strategy), [Runbook](../operations/runbook) và [Câu hỏi thường gặp](../review/faq).
 
-## Cách học hiệu quả với repo này
+## Đối chiếu với code
 
-1. **Đọc trang → mở file code tương ứng** trong section 5, đọc nguyên hàm.
-2. **Chạy test của module** trong section 7 (cần `make infra-up`), đọc assertion để thấy invariant được kiểm chứng ra sao.
-3. **Phá thử**: bỏ một dòng quan trọng (ví dụ `ORDER BY` trong projector, hoặc pre-check `Amount > Limit` trong quota) rồi chạy lại test, xem test nào fail.
-4. **Trả lời câu hỏi ôn tập** trước khi mở đáp án.
+1. Mở file code tương ứng ở section 5 của trang để xem nguyên hàm.
+2. Chạy test của module ở section 7 (cần `make infra-up`); assertion cho thấy cách từng invariant được kiểm chứng.
+3. Khi nghi ngờ nội dung tài liệu, đối chiếu với code và ADR; code là nguồn chuẩn.

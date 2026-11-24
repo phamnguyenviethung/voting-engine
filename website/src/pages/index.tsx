@@ -10,10 +10,10 @@ type Card = {tag: string; title: string; body: string; to: string};
 
 const services: Card[] = [
   {
-    tag: 'Go · Voting Core',
-    title: 'Voting Service',
-    body: 'Nhận vote trong một transaction: idempotency, quota, ledger, outbox. Điều phối paid vote saga, projection và finalization.',
-    to: '/docs/voting-service/overview',
+    tag: 'Spring Boot',
+    title: 'Identity Service',
+    body: 'Account, guest, access token RS256, JWKS và xoay khoá. Các service khác xác thực token cục bộ.',
+    to: '/docs/identity-service/overview',
   },
   {
     tag: 'Spring Boot',
@@ -22,9 +22,21 @@ const services: Card[] = [
     to: '/docs/campaign-service/overview',
   },
   {
+    tag: 'Go · Voting Core',
+    title: 'Voting Service',
+    body: 'Nhận vote trong một transaction: idempotency, quota, ledger, outbox. Điều phối paid vote saga, projection và finalization.',
+    to: '/docs/voting-service/overview',
+  },
+  {
+    tag: 'Spring Boot',
+    title: 'Payment Service',
+    body: 'Order với snapshot giá, webhook, chargeback, reconciliation; phát sự kiện PaymentConfirmed.',
+    to: '/docs/payment-service/overview',
+  },
+  {
     tag: 'Spring Boot',
     title: 'Credit Service',
-    body: 'Account, ledger append-only, reservation idempotent; capture/release theo event, expiry hỏi lại Voting Core.',
+    body: 'Credit theo (account, campaign), ledger append-only, reservation idempotent, refund.',
     to: '/docs/credit-service/overview',
   },
   {
@@ -36,20 +48,22 @@ const services: Card[] = [
 ];
 
 const topics: Card[] = [
-  {tag: 'Database', title: 'Concurrency patterns', body: 'Conditional upsert, SAVEPOINT, SKIP LOCKED, advisory lock, transaction_timeout.', to: '/docs/database/concurrency-patterns'},
-  {tag: 'Database', title: 'Schemas & ownership', body: 'Mỗi bounded context một schema, ER diagram từng schema.', to: '/docs/database/schemas'},
-  {tag: 'Testing', title: 'Testing strategy', body: 'Unit → integration trên Postgres/Kafka/Redis thật → e2e → smoke → load → chaos.', to: '/docs/testing/strategy'},
+  {tag: 'Nghiệp vụ', title: 'Quy tắc nghiệp vụ', body: 'Vote, quota, vòng đời campaign, truy cập, credit, xếp hạng và hiệu chỉnh.', to: '/docs/business/rules'},
   {tag: 'Kiến trúc', title: 'End-to-end flows', body: 'Sequence diagram cho free vote, paid vote saga và finalization.', to: '/docs/architecture/flows'},
+  {tag: 'Database', title: 'Schemas & ownership', body: 'Mỗi bounded context một schema, ER diagram từng schema.', to: '/docs/database/schemas'},
+  {tag: 'Database', title: 'Concurrency patterns', body: 'Conditional upsert, SAVEPOINT, SKIP LOCKED, advisory lock, transaction_timeout.', to: '/docs/database/concurrency-patterns'},
+  {tag: 'Kiểm thử', title: 'Testing strategy', body: 'Unit, integration trên Postgres/Kafka/Redis thật, e2e, smoke, load, chaos.', to: '/docs/testing/strategy'},
   {tag: 'Vận hành', title: 'Runbook & metrics', body: 'Process, metric, alert và cách xử lý sự cố đã kiểm chứng.', to: '/docs/operations/runbook'},
-  {tag: 'Ôn tập', title: 'Câu hỏi & checklist', body: 'Câu hỏi ôn tập theo module và checklist khi review code.', to: '/docs/review/questions'},
 ];
 
 const path: {title: string; to: string}[] = [
-  {title: 'Tổng quan & kiến trúc', to: '/docs/getting-started/overview'},
-  {title: 'Vote acceptance + idempotency + quota', to: '/docs/voting-service/vote-acceptance'},
-  {title: 'Outbox → Kafka → projection', to: '/docs/voting-service/outbox'},
+  {title: 'Tổng quan Votee', to: '/docs/getting-started/overview'},
+  {title: 'Phạm vi & quy tắc nghiệp vụ', to: '/docs/business/scope-and-actors'},
+  {title: 'Kiến trúc: system context', to: '/docs/architecture/system-context'},
+  {title: 'Vote acceptance, idempotency, quota', to: '/docs/voting-service/vote-acceptance'},
+  {title: 'Outbox, Kafka, projection', to: '/docs/voting-service/outbox'},
   {title: 'Campaign lifecycle & snapshot', to: '/docs/campaign-service/lifecycle'},
-  {title: 'Paid vote saga (Go + Credit)', to: '/docs/voting-service/paid-vote-saga'},
+  {title: 'Paid vote saga', to: '/docs/voting-service/paid-vote-saga'},
   {title: 'Finalization & corrections', to: '/docs/voting-service/finalization'},
 ];
 
@@ -90,23 +104,23 @@ function CardGrid({items}: {items: Card[]}): ReactNode {
 
 export default function Home(): ReactNode {
   return (
-    <Layout title="Study guide" description="Votee: tài liệu học và review theo từng service, module">
+    <Layout title="Tài liệu kỹ thuật" description="Votee: tài liệu nghiệp vụ, kiến trúc và thiết kế chi tiết của hệ thống bình chọn">
       <header className={styles.hero}>
         <div className="container">
-          <span className={styles.eyebrow}>Votee study guide</span>
+          <span className={styles.eyebrow}>Tài liệu kỹ thuật Votee</span>
           <Heading as="h1" className={styles.title}>
             Voting engine đúng <span className={styles.titleAccent}>dưới concurrency</span>
           </Heading>
           <p className={styles.subtitle}>
-            Tài liệu học và review Votee theo từng service và module: design, code, database, testing.
-            Mọi trang module có cùng bố cục: bài toán → thiết kế → invariants → DB → code → failure modes → test → ôn tập.
+            Tài liệu nghiệp vụ, kiến trúc và thiết kế chi tiết của Votee, đi từ phạm vi và quy tắc nghiệp vụ
+            đến giải pháp kỹ thuật, code, cơ sở dữ liệu và kiểm thử.
           </p>
           <div className={styles.actions}>
             <Link className="button button--primary button--lg" to="/docs/getting-started/overview">
               Bắt đầu đọc
             </Link>
             <Link className="button button--secondary button--lg" to="/docs/getting-started/how-to-read">
-              Lộ trình học
+              Hướng dẫn đọc
             </Link>
             <Link className="button button--outline button--primary button--lg" to="/reference/architecture">
               Reference (EN)
@@ -139,15 +153,15 @@ export default function Home(): ReactNode {
         <section className={styles.section}>
           <div className="container">
             <Heading as="h2" className={styles.sectionTitle}>Services</Heading>
-            <p className={styles.sectionLead}>Mỗi service có trang overview và các trang module chi tiết.</p>
+            <p className={styles.sectionLead}>Mỗi service có trang overview và các trang chi tiết, sắp xếp theo luồng nghiệp vụ.</p>
             <CardGrid items={services} />
           </div>
         </section>
 
         <section className={styles.section}>
           <div className="container">
-            <Heading as="h2" className={styles.sectionTitle}>Lộ trình học đề xuất</Heading>
-            <p className={styles.sectionLead}>Đi theo thứ tự này: mỗi bước dựa trên khái niệm của bước trước.</p>
+            <Heading as="h2" className={styles.sectionTitle}>Lộ trình đọc đề xuất</Heading>
+            <p className={styles.sectionLead}>Thứ tự từ tổng quan đến chi tiết: mỗi bước dựa trên khái niệm của bước trước.</p>
             <div className={styles.path}>
               {path.map((p) => (
                 <Link key={p.title} className={styles.step} to={p.to}>
@@ -160,8 +174,8 @@ export default function Home(): ReactNode {
 
         <section className={styles.section} style={{paddingBottom: '4rem'}}>
           <div className="container">
-            <Heading as="h2" className={styles.sectionTitle}>Chủ đề xuyên suốt</Heading>
-            <p className={styles.sectionLead}>Database, testing, vận hành và ôn tập: đọc song song với các service.</p>
+            <Heading as="h2" className={styles.sectionTitle}>Nghiệp vụ, dữ liệu, kiểm thử và vận hành</Heading>
+            <p className={styles.sectionLead}>Các chủ đề xuyên suốt, đọc song song với trang của từng service.</p>
             <CardGrid items={topics} />
           </div>
         </section>

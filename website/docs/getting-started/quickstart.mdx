@@ -41,7 +41,7 @@ make run-sweeper    # abandon paid attempt bị kẹt
 Spring service target Java 25. Nếu `java` mặc định là bản khác, đặt `JAVA_HOME` tới JDK 25 trước khi chạy `make run-identity`, `make run-campaign`, `make run-payment`, `make run-credit`, `make java-test`.
 :::
 
-## 3. Thử một vòng
+## 3. Chạy thử một luồng
 
 ```bash
 # Đăng nhập admin (tạo bởi make run-identity) và một người mua
@@ -77,7 +77,7 @@ curl -s -X POST localhost:8084/internal/v1/fake-provider/orders/<order_id>/succe
 curl -s localhost:8082/v1/accounts/<account_id>/campaigns/<campaign_id>   # <account_id> = sub của token
 ```
 
-Điều chỉnh `starts_at`/`ends_at` theo thời điểm bạn chạy. Danh sách endpoint đầy đủ ở [HTTP APIs (EN)](/reference/api).
+Điều chỉnh `starts_at`/`ends_at` theo thời điểm chạy. Danh sách endpoint đầy đủ ở [HTTP APIs (EN)](/reference/api).
 
 ## 4. Test
 

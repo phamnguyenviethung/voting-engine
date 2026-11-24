@@ -51,7 +51,7 @@ Thứ tự khởi động: `make infra-up` → `make migrate` → `make kafka-to
 | **Paid vote trả 503** | credit-service không truy cập được | Attempt giữ pending; client retry cùng key sẽ resume. Sau 2 phút sweeper abandon + release |
 | **Reservation kẹt RESERVED** | credit-service không gọi được internal listener của voting-api | Kiểm tra `votee.credit.voting-internal-url`; job hỏi lại mỗi 30 s, không bao giờ tự release |
 | **Campaign kẹt FINALIZING** | Snapshot của Voting Core cũ hơn request, hoặc chưa qua barrier | Kiểm tra consumer lag của campaign-sync và log finalizer |
-| **Xoay khoá ký** | Định kỳ hoặc khi nghi lộ khoá | `POST :8083/internal/v1/keys/rotate`. Token cũ vẫn verify trong thời gian overlap; service khác tự học khoá mới khi gặp `kid` lạ. Không cần restart |
+| **Xoay khoá ký** | Định kỳ hoặc khi nghi lộ khoá | `POST :8083/internal/v1/keys/rotate`. Token cũ vẫn verify trong thời gian overlap; service khác tự nạp khoá mới khi gặp `kid` lạ. Không cần restart |
 | **401 `UNAUTHENTICATED` hàng loạt** | `GET :8083/.well-known/jwks.json` có khoá của `kid` trong token không? identity-service có chạy không? | Voting-api giữ khoá cache khi identity chết; chỉ token ký bằng khoá **mới** mới bị từ chối cho tới khi identity trả lại |
 | **Order `PAID` nhưng buyer chưa thấy credit** | `payment.outbox_event` chưa publish (relay), hoặc `…payment-events.v1.dlq` có event | Kiểm tra relay và consumer group `votee-credit-service-payments`; grant idempotent nên có thể re-publish |
 | **Buyer báo không mua được (`PURCHASE_BLOCKED`)** | `GET /v1/accounts/me/debts`: có nợ chargeback mở ở campaign đó | Buyer tạo settlement order (`POST /v1/debts/{id}/settlement`) và thanh toán |

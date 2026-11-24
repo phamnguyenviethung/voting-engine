@@ -10,7 +10,7 @@ description: EventEnvelope, EventReader và cách biến input hỏng thành Poi
 - **Code:** `platform-common/src/main/java/io/votee/platform/events/`.
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
 Consumer cần phân biệt chắc chắn "message hỏng" (retry vô ích) với "dependency lỗi" (phải retry). Nếu nhầm: retry message hỏng ⇒ partition kẹt mãi; DLQ lỗi DB ⇒ mất dữ liệu.
 
@@ -69,7 +69,7 @@ Dùng trong `TallyListener` (campaign-service) và `VoteEventsListener` (credit-
 
 DLQ record có header `kafka_dlt-exception-message`, `kafka_dlt-original-topic`, … do Spring `DeadLetterPublishingRecoverer` thêm.
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Vì sao payload record của consumer chỉ khai báo field cần dùng?</summary>

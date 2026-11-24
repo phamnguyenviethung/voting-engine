@@ -1,6 +1,6 @@
 ---
 title: "Identity Service: overview"
-sidebar_label: Overview
+sidebar_label: Identity
 sidebar_position: 0
 description: Tài khoản, guest, access token RS256, JWKS và xoay khoá của identity-service; các service khác verify token cục bộ.
 ---
@@ -12,13 +12,17 @@ description: Tài khoản, guest, access token RS256, JWKS và xoay khoá của 
 - **Code:** `identity-service/src/main/java/io/votee/identity/`; phía verify dùng chung: `platform-common/src/main/java/io/votee/platform/auth/`, Go: `voting-service/internal/auth/`.
 :::
 
-## 1. Bài toán
+## 1. Bối cảnh & yêu cầu
 
 - Paid vote cần một **chủ sở hữu bền vững** cho số dư, refund và chargeback. Email là định danh yếu (một người nhiều email); instrument thanh toán không phải danh tính (Eurovision 2026 giới hạn vote theo phương thức thanh toán nhưng vẫn bị lách).
 - Vote ẩn danh bị tấn công thật (poll Time 100 năm 2009 bị script vượt reCAPTCHA): quota của guest chỉ là **rate limit**, không phải quota có thẩm quyền.
 - Hot path của vote không được phụ thuộc identity: 2.500 req/s, p99 12 ms **đã gồm** verify token (xem [runbook](../operations/runbook)).
 
 ## 2. Thiết kế
+
+![Xác thực: voter đăng nhập vào identity-service để nhận access token; voting-api, campaign-service và payment-service xác thực token cục bộ bằng JWKS đã cache, không gọi identity-service cho mỗi request.](/img/diagrams/auth-jwks.svg)
+
+*Hình 1. Cấp token và xác thực cục bộ bằng JWKS. Nguồn: `website/diagrams/auth-jwks.drawio`.*
 
 ```mermaid
 sequenceDiagram
@@ -83,7 +87,7 @@ Access policy được kiểm trong `Decide` ⇒ lỗi `AccessDeniedError` làm 
 | Tình huống | Hệ thống làm gì | Phục hồi |
 |---|---|---|
 | identity-service chết | Token còn hạn vẫn verify bằng khoá đã cache; không đăng nhập/refresh được | Khởi động lại identity |
-| Xoay khoá | Token mới ký bằng khoá mới (trong ≤ 30 s ở instance khác); verifier tự học khoá mới khi gặp `kid` lạ; token cũ còn valid trong overlap | `POST /internal/v1/keys/rotate` |
+| Xoay khoá | Token mới ký bằng khoá mới (trong ≤ 30 s ở instance khác); verifier tự nạp khoá mới khi gặp `kid` lạ; token cũ còn valid trong overlap | `POST /internal/v1/keys/rotate` |
 | Token bị lộ refresh | Lần dùng lại thu hồi cả family | Người dùng đăng nhập lại |
 | Đổi level/role của account | Token đang chạy giữ claim cũ tới khi hết hạn/refresh | Chờ tối đa một TTL |
 | Guest xoá cookie | Thành guest mới; quota guest chỉ là rate limit | Chấp nhận (ADR-0010) |
@@ -110,7 +114,7 @@ cd voting-service && go test ./internal/auth/...
 
 Metric HTTP và Kafka qua `/actuator/prometheus`; voting-api đếm lỗi xác thực qua `votee_votes_total{outcome="ERROR"}` cùng access log. Khoá ký hiện hành: `GET /.well-known/jwks.json`.
 
-## 9. Câu hỏi ôn tập
+## 9. Câu hỏi thường gặp
 
 <details>
 <summary>Vì sao verify token cục bộ thay vì introspect?</summary>
@@ -126,15 +130,20 @@ Mọi claim (kể cả `alg` trong header) do client kiểm soát cho tới khi 
 
 </details>
 
-## Quyết định đã chốt
+## Chính sách thiết kế
 
-| Chủ đề | Quyết định |
+| Chủ đề | Chính sách |
 |---|---|
 | Guest → account | **Không gộp**: vote và quota của guest ở lại với guest id; đăng nhập bắt đầu từ quota của account. Gộp sẽ cho phép chuyển quota guest vào account |
 | Mức identity tối thiểu cho campaign trả tiền | `ACCOUNT` (mặc định); campaign có thể đòi `VERIFIED_ACCOUNT`, mức này hiện do operator đặt qua `PUT /internal/v1/accounts/{id}/access` |
 | TTL | Access token 15 phút, refresh token 30 ngày (cấu hình `votee.identity.*`); thu hồi trễ tối đa một TTL |
-| Decree 147/2024 | Chưa kiểm tra xem có áp dụng cho voting engine không; eKYC ngoài phạm vi và không có gì phụ thuộc vào câu trả lời |
 | Cổng | `:8083` |
+
+## Giả định và hạng mục chưa thực hiện
+
+| Chủ đề | Trạng thái |
+|---|---|
+| Decree 147/2024 | Chưa kiểm tra mức độ áp dụng đối với hệ thống bình chọn. eKYC nằm ngoài phạm vi và không có thành phần nào phụ thuộc vào kết luận này |
 
 ## 10. Tham chiếu
 

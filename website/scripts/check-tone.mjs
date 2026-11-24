@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+// Keeps the Vietnamese documentation formal and neutral. Fails when a page, the landing page or the
+// site configuration contains wording that addresses the reader directly, refers to the project
+// brief or to a learning exercise, or records decisions in conversational form.
+import {readFileSync, readdirSync, statSync} from 'node:fs';
+import {join, dirname, relative} from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const websiteDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+const banned = [
+  {re: /\bbạn\b/i, why: 'addresses the reader directly; use a neutral subject'},
+  {re: /study guide|study docs/i, why: 'the site is technical documentation, not a study guide'},
+  {re: /mục tiêu học|dự án học|luyện|bài học từ|tự học|học tập|lộ trình học|cách học/i, why: 'learning-oriented wording'},
+  {re: /ôn tập/i, why: 'use "câu hỏi thường gặp" / "tham chiếu"'},
+  {re: /đã chốt|đã quyết|quyết định của dự án/i, why: 'conversational record of a decision; use "chính sách thiết kế" or an ADR link'},
+  {re: /\bbrief\b/i, why: 'documentation must not refer to the original project brief'},
+  {re: /\b(nhé|nha|hãy)\b/i, why: 'conversational tone'},
+];
+
+function walk(dir) {
+  return readdirSync(dir).flatMap((name) => {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) return name === 'node_modules' || name === 'build' ? [] : walk(p);
+    return /\.(mdx?|tsx?)$/.test(p) ? [p] : [];
+  });
+}
+
+const files = [
+  ...walk(join(websiteDir, 'docs')),
+  ...walk(join(websiteDir, 'src')),
+  join(websiteDir, 'docusaurus.config.ts'),
+  join(websiteDir, 'sidebars.ts'),
+];
+
+const problems = [];
+for (const file of files) {
+  readFileSync(file, 'utf8')
+    .split('\n')
+    .forEach((line, i) => {
+      for (const {re, why} of banned) {
+        const m = line.match(re);
+        if (m) problems.push(`${relative(websiteDir, file)}:${i + 1}: "${m[0]}" (${why})`);
+      }
+    });
+}
+
+if (problems.length) {
+  console.error(problems.join('\n'));
+  console.error(`\ncheck-tone: ${problems.length} problem(s)`);
+  process.exit(1);
+}
+console.log(`check-tone: ${files.length} files OK`);
