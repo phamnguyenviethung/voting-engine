@@ -25,15 +25,18 @@ description: Router public/internal, mapping lỗi domain ra HTTP, header idempo
 | Hai listener, internal bind `127.0.0.1` | Endpoint nội bộ không thể truy cập từ ngoài kể cả khi cấu hình nhầm route |
 | Route theo Go 1.22+ `ServeMux` pattern (`POST /v1/campaigns/{campaignID}/votes`) | Không cần router lib; `r.Pattern` dùng làm label metric (cardinality có giới hạn) |
 | JSON body tối đa 4 KiB, `DisallowUnknownFields` | Fail sớm khi client gửi sai field |
-| Rate limit trước khi đọc body, **fail open** | Rate limit bảo vệ capacity; correctness nằm ở Postgres |
+| Rate limit (theo `sub`) trước khi đọc body, **fail open** | Rate limit bảo vệ capacity; correctness nằm ở Postgres |
 | Fixed window `INCR` + `PEXPIRE` trong Lua | Atomic: key không bao giờ bị kẹt không có TTL |
 | Middleware `withRecovery`, `withAccessLog` | Panic ⇒ `500` JSON; metric latency theo route |
+| Actor = `sub` của **access token đã verify** (`Authorization: Bearer`), không còn `X-Actor-Id` | Client không tự khai danh tính; verify cục bộ bằng JWKS nên không gọi identity mỗi vote (2.560 req/s, p99 12 ms đo live) |
+| Handler chỉ nhận `Authenticator` interface; không có verifier ⇒ mọi route cần auth trả `401` | Cấu hình thiếu thì từ chối, không mở |
 
 ### Mapping lỗi
 
 | Nguồn | HTTP | Code | Lưu cho key? |
 |---|---|---|---|
-| Thiếu `X-Actor-Id` | 401 | `UNAUTHENTICATED` | không |
+| Thiếu/sai/hết hạn token, chữ ký không đúng, `kid` lạ | 401 | `UNAUTHENTICATED` | không |
+| `AccessDeniedError`: identity thấp hơn `min_identity` của campaign (guest ở campaign trả tiền) | 403 | `ACCOUNT_REQUIRED` / `VERIFICATION_REQUIRED` | không (rollback, không có idempotency record) |
 | `ValidationError`, body sai, thiếu `Idempotency-Key` | 400 | `INVALID_REQUEST` | không |
 | `ErrPaidVotingUnavailable` | 400 | `PAID_VOTING_UNAVAILABLE` | không |
 | `ErrCampaignNotFound` / `ErrCandidateNotFound` | 404 | `CAMPAIGN_NOT_FOUND` / `CANDIDATE_NOT_FOUND` | không |
@@ -60,7 +63,8 @@ Không áp dụng: tầng HTTP không truy cập DB trực tiếp. Rate limiter 
 | File | Vai trò |
 |---|---|
 | `httpapi/router.go` | `NewRouter`, `NewInternalRouter`, interfaces, `writeError`, middleware |
-| `httpapi/votes.go` | `castVote`, `writeVoteError`, `listMyVotes` (cursor base64), `resolveAttempt`, `invalidateVote`, `putCampaignSnapshot` |
+| `httpapi/votes.go` | `principal` (verify Bearer), `castVote`, `writeVoteError`, `listMyVotes` (cursor base64), `resolveAttempt`, `invalidateVote`, `putCampaignSnapshot` |
+| `auth/verifier.go`, `auth/jwks.go` | Verify RS256, JWKS cache, refresh khi gặp `kid` lạ ([Identity Service](../identity-service/overview)) |
 | `httpapi/ranking.go` | `?kind=live` (mặc định) / `?kind=final`, `limit` 1..200 |
 | `ratelimit/ratelimit.go` | Fixed window trên Redis |
 | `cmd/voting-api/main.go` | Lắp ráp: pool, store, credit client, Redis, hai server, graceful shutdown |

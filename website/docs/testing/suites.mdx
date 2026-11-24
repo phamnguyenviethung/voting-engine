@@ -105,11 +105,33 @@ Bảng tra cứu: khi sửa một module, chạy các test trong nhóm tương �
 | `CampaignServiceIntegrationTest.finalizationWaitsForTheClosingBarrierThenRecordsTheTally` | Barrier + tally |
 | `CampaignServiceIntegrationTest.concurrentCommandsChangeStateOnce` | Optimistic lock |
 
+## Java: identity-service
+
+| Test | Chứng minh |
+|---|---|
+| `registeredAccountsLogInAndGetTokensOtherServicesCanVerify` | Token verify được qua JWKS thật |
+| `refreshTokensAreSingleUseAndReplayRevokesTheFamily` | Refresh một lần, dùng lại ⇒ thu hồi family |
+| `guestsGetAnHttpOnlyCookieAndKeepTheirIdentity` | Guest cookie |
+| `keyRotationKeepsOldTokensValidAndPublishesTheNewKey` | Xoay khoá |
+
+## Java: payment-service
+
+| Test | Chứng minh |
+|---|---|
+| `aDuplicateWebhookGrantsOnce` | Webhook trùng ⇒ một event |
+| `outOfOrderEventsConverge` | Sai thứ tự vẫn hội tụ |
+| `aChargebackBlocksPurchasesInThatCampaignUntilTheDebtIsSettled` | Nợ chặn mua đúng campaign |
+| `theOrderKeepsThePriceItWasCreatedAt` | Snapshot giá |
+
 ## Java: credit-service
 
 | Test | Chứng minh |
 |---|---|
 | `grantsAreIdempotentByPaymentReference` | Grant idempotent |
+| `balancesAreIsolatedPerCampaign` | Credit tách biệt theo campaign |
+| `refundNeverExceedsTheAvailableBalance` | Refund ≤ available, không đụng reserved |
+| `paymentConfirmedGrantsCreditOnceToTheOrdersCampaign` | `PaymentConfirmed` giao lại ⇒ một grant |
+| `anUnappliablePaymentEventGoesToTheDeadLetterTopic` | Event sai hợp đồng vào DLQ |
 | `concurrentReservationsNeverOverdraw` | Không âm số dư |
 | `reservationsAreIdempotentByKey` | Reserve idempotent |
 | `captureAndReleaseAreIdempotentAndExclusive` | Settle idempotent, loại trừ nhau |

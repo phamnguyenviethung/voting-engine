@@ -1,11 +1,11 @@
 ---
 title: End-to-end flows
 sidebar_position: 5
-description: Sequence diagram cho free vote, paid vote saga, campaign sync, finalization và correction.
+description: Sequence diagram cho free vote, paid vote saga, mua gói và cấp credit, campaign sync, finalization và correction.
 ---
 
 :::tip[TL;DR]
-Năm luồng nghiệp vụ chính, mỗi luồng một sequence diagram. Đọc trang này trước khi đi vào từng module để thấy module đó nằm ở đâu trong bức tranh.
+Sáu luồng nghiệp vụ chính, mỗi luồng một sequence diagram. Đọc trang này trước khi đi vào từng module để thấy module đó nằm ở đâu trong bức tranh.
 :::
 
 ## 1. Free vote
@@ -19,7 +19,7 @@ sequenceDiagram
   participant R as outbox-relay
   participant K as Kafka
   participant P as ranking-projector
-  C->>API: POST /v1/campaigns/{id}/votes<br/>X-Actor-Id, Idempotency-Key
+  C->>API: POST /v1/campaigns/{id}/votes<br/>Authorization: Bearer, Idempotency-Key
   API->>API: rate limit (Redis, fail open)
   API->>PG: BEGIN (READ COMMITTED)
   API->>PG: SELECT now()
@@ -28,7 +28,7 @@ sequenceDiagram
     PG-->>API: 0 row → đọc record → replay (Idempotent-Replayed: true)
   else key mới
     API->>PG: campaign + candidate snapshot (1 statement)
-    API->>API: Decide(): window, candidate, rules → claims
+    API->>API: Decide(): access policy (403 nếu identity thấp), window, candidate, rules → claims
     API->>PG: SAVEPOINT + quota conditional upsert
     API->>PG: INSERT vote, ledger entry, outbox VoteAccepted
     API->>PG: UPDATE idempotency_record COMPLETED/ACCEPTED
@@ -141,4 +141,29 @@ sequenceDiagram
   K-->>K: projector trừ điểm, campaign-service ghi correction
 ```
 
-Vote row không bao giờ bị sửa/xoá (trigger append-only). Quota không được hoàn, credit không được trả: refund là quy trình nghiệp vụ khác.
+Vote row không bao giờ bị sửa/xoá (trigger append-only). Quota không được hoàn, credit không được trả: refund là quy trình nghiệp vụ khác (xem [mua gói và cấp credit](#6-mua-gói-và-cấp-credit)).
+
+## 6. Mua gói và cấp credit
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Buyer
+  participant PAY as payment-service
+  participant CS as campaign-service
+  participant PRV as Provider
+  participant K as Kafka
+  participant CR as credit-service
+  B->>PAY: POST /v1/orders {campaign_id, package_id}
+  PAY->>CS: GET /internal/v1/campaigns/{c}/packages/{p}
+  PAY->>PAY: snapshot giá vào order PENDING (chặn nếu có nợ chargeback)
+  PAY-->>B: 201 + checkout_url
+  PRV->>PAY: webhook ký HMAC (succeeded)
+  PAY->>PAY: ghi (provider, event_id) + khoá order + OrderPlan
+  PAY->>PAY: order PAID + outbox PaymentConfirmed (cùng txn)
+  PAY->>K: outbox relay
+  K->>CR: PaymentConfirmed
+  CR->>CR: GRANT (account, campaign), reference payment:order_id
+```
+
+Webhook giao lại, giao đồng thời hay sai thứ tự đều hội tụ cùng một trạng thái; chargeback mở **nợ** chặn mua tiếp ở campaign đó. Chi tiết: [Payment Service](../payment-service/overview).

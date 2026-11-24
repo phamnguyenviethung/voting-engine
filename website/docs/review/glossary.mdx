@@ -12,7 +12,14 @@ Thuật ngữ được giữ nguyên tiếng Anh trong toàn bộ tài liệu. B
 
 | Thuật ngữ | Nghĩa trong Votee | Xem |
 |---|---|---|
-| **Actor** | Người vote, định danh bằng `X-Actor-Id`; cũng là `account_id` ở credit | [Overview](../getting-started/overview) |
+| **Actor** | Người vote, định danh bằng `sub` của access token đã verify; với account cũng là `account_id` ở credit | [Identity Service](../identity-service/overview) |
+| **Guest** | Actor ẩn danh do identity cấp (`g_…`, cookie httpOnly); chỉ vote miễn phí ở campaign cho phép, không bao giờ ở campaign có paid vote | [Identity Service](../identity-service/overview) |
+| **Access policy (`min_identity`)** | Mức danh tính tối thiểu để vote: `GUEST`, `ACCOUNT`, `VERIFIED_ACCOUNT`; kiểm trước quota và credit, thiếu thì `403` | [Identity Service](../identity-service/overview) |
+| **JWKS** | Tập khoá công khai identity publish để mọi service verify token cục bộ | [Identity Service](../identity-service/overview) |
+| **Gói vote (package)** | Bó credit bán cho một campaign (giá, tiền tệ, số credit), cấu hình ở campaign-service | [Payment Service](../payment-service/overview) |
+| **Order (snapshot giá)** | Lần mua của một account; giá và credit chụp lúc tạo, không đổi khi gói đổi giá | [Payment Service](../payment-service/overview) |
+| **Chargeback debt** | Nợ của (account, campaign) sau dispute; chặn mua tiếp ở campaign đó, không bao giờ là số dư âm | [Payment Service](../payment-service/overview) |
+| **Settlement order** | Order trả nợ chargeback: đúng số tiền nợ, không cấp credit | [Payment Service](../payment-service/overview) |
 | **Campaign** | Một cuộc bình chọn có window, rules, candidates | [Lifecycle](../campaign-service/lifecycle) |
 | **Candidate** | Đối tượng được vote; có thể `WITHDRAWN` | |
 | **Free vote / Paid vote** | Vote dùng quota miễn phí / vote mua bằng credit | [Quota](../voting-service/quota), [Paid vote saga](../voting-service/paid-vote-saga) |

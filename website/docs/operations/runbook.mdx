@@ -23,6 +23,8 @@ description: Process, thứ tự khởi động, job định kỳ và cách xử
 | idempotency-cleanup | `voting-worker idempotency-cleanup` | một là đủ |
 | campaign-service | `java -jar campaign-service.jar` | nhiều (scheduler SKIP LOCKED) |
 | credit-service | `java -jar credit-service.jar` | nhiều |
+| identity-service | `java -jar identity-service.jar` | nhiều (khoá ký trong DB) |
+| payment-service | `java -jar payment-service.jar` | nhiều (webhook dedupe bằng primary key) |
 
 Thứ tự khởi động: `make infra-up` → `make migrate` → `make kafka-topics` → Spring services (Flyway) → voting-api + workers.
 
@@ -35,7 +37,8 @@ Thứ tự khởi động: `make infra-up` → `make migrate` → `make kafka-to
 | Reservation expiry (credit) | 5 s, batch 50 | Hỏi resolution cho reservation quá TTL |
 | `ranking-reconcile -campaign ID \| -all` | tay / cron | Lag vs drift; exit 1 khi drift |
 | Outbox lag | liên tục | `votee_outbox_lag_seconds` |
-| Credit invariants | trong test | Số dư = Σ ledger (chưa có job định kỳ) |
+| Credit invariants | trong test | Số dư = Σ ledger theo (account, campaign) (chưa có job định kỳ) |
+| Payment reconciliation | 1 phút | Order `PENDING` quá 15 phút so với provider; provider không biết sau 24 giờ ⇒ `FAILED` |
 
 ## Sự cố thường gặp
 
@@ -48,6 +51,11 @@ Thứ tự khởi động: `make infra-up` → `make migrate` → `make kafka-to
 | **Paid vote trả 503** | credit-service không truy cập được | Attempt giữ pending; client retry cùng key sẽ resume. Sau 2 phút sweeper abandon + release |
 | **Reservation kẹt RESERVED** | credit-service không gọi được internal listener của voting-api | Kiểm tra `votee.credit.voting-internal-url`; job hỏi lại mỗi 30 s, không bao giờ tự release |
 | **Campaign kẹt FINALIZING** | Snapshot của Voting Core cũ hơn request, hoặc chưa qua barrier | Kiểm tra consumer lag của campaign-sync và log finalizer |
+| **Xoay khoá ký** | Định kỳ hoặc khi nghi lộ khoá | `POST :8083/internal/v1/keys/rotate`. Token cũ vẫn verify trong thời gian overlap; service khác tự học khoá mới khi gặp `kid` lạ. Không cần restart |
+| **401 `UNAUTHENTICATED` hàng loạt** | `GET :8083/.well-known/jwks.json` có khoá của `kid` trong token không? identity-service có chạy không? | Voting-api giữ khoá cache khi identity chết; chỉ token ký bằng khoá **mới** mới bị từ chối cho tới khi identity trả lại |
+| **Order `PAID` nhưng buyer chưa thấy credit** | `payment.outbox_event` chưa publish (relay), hoặc `…payment-events.v1.dlq` có event | Kiểm tra relay và consumer group `votee-credit-service-payments`; grant idempotent nên có thể re-publish |
+| **Buyer báo không mua được (`PURCHASE_BLOCKED`)** | `GET /v1/accounts/me/debts`: có nợ chargeback mở ở campaign đó | Buyer tạo settlement order (`POST /v1/debts/{id}/settlement`) và thanh toán |
+| **Refund trả `GRANT_PENDING`** | credit-service chưa áp grant của order | Chờ consumer bắt kịp rồi gọi lại (idempotent) |
 | **Cần huỷ vote gian lận** | — | `POST 127.0.0.1:8090/internal/v1/votes/{vote_id}/invalidate {"reason": "..."}`. Idempotent; campaign đã finalize tự có tally version mới |
 
 ```bash

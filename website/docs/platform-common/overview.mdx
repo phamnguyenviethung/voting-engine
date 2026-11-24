@@ -20,7 +20,8 @@ description: Thư viện hạ tầng dùng chung của hai Spring service. Khôn
 | `KafkaErrorHandling.deadLetterOnPoison` | Topic cụ thể |
 | `ApiException`, `ApiExceptionHandler` | Mapping lỗi domain (mỗi service có advice riêng, ví dụ `DomainErrorAdvice` trong `infrastructure/web`) |
 | `Uuid7` | |
-| Test-jar: `DatabaseFixture`, `KafkaFixture` | |
+| Package `auth`: `JwtVerifier`, `RemoteJwkSetSource`, `BearerAuthFilter`, `Caller` (verify access token cục bộ bằng JWKS, kiểm role/mức identity) | Cấp token, tài khoản (identity-service) |
+| Test-jar: `DatabaseFixture`, `KafkaFixture`, helper mint token ký bằng khoá tạm cho test | |
 
 ## 2. Cấu trúc package
 

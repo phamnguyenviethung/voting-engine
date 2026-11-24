@@ -5,8 +5,8 @@ description: Các deployable, giao tiếp giữa chúng và vai trò của từn
 ---
 
 :::tip[TL;DR]
-- 2 deployable Go (`voting-api`, `voting-worker`) + 2 Spring Boot (`campaign-service`, `credit-service`) + PostgreSQL, Kafka, Redis.
-- Giao tiếp **sync** chỉ ở 2 chỗ: Voting Core → credit-service (reserve) và credit-service → Voting Core (resolution). Còn lại đều qua **Kafka event**.
+- 2 deployable Go (`voting-api`, `voting-worker`) + 4 Spring Boot (`identity-service`, `campaign-service`, `payment-service`, `credit-service`) + PostgreSQL, Kafka, Redis.
+- Giao tiếp **sync trên đường vote** chỉ ở 2 chỗ: Voting Core → credit-service (reserve) và credit-service → Voting Core (resolution). Token được verify **cục bộ** bằng JWKS, không gọi identity mỗi vote. Credit đến từ **Kafka event** `PaymentConfirmed`.
 - Mỗi service chỉ ghi vào **schema của mình**.
 :::
 
@@ -32,13 +32,22 @@ flowchart LR
 
   camp["campaign-service :8081"]
   cred["credit-service :8082"]
+  idsvc["identity-service :8083"]
+  pay["payment-service :8084"]
   pg[(PostgreSQL)]
   kafka{{Kafka}}
   redis[(Redis)]
 
   voter -->|vote, history, ranking| api
   admin -->|campaign commands| camp
-  admin -->|grant credit| cred
+  voter -->|register login guest| idsvc
+  voter -->|orders| pay
+  admin -->|packages| camp
+  api -.->|JWKS cache| idsvc
+  camp -.->|JWKS| idsvc
+  pay -->|package, refund| camp
+  pay -->|POST /internal/v1/refunds| cred
+  provider([Payment provider]) -->|webhook| pay
   ops -->|invalidate vote| api
 
   api -->|vote txn| pg
@@ -55,11 +64,15 @@ flowchart LR
   kafka -->|snapshots| sync --> pg
   kafka -->|FinalizationRequested| fin --> pg
   kafka -->|VoteAccepted / CreditReleaseRequested| cred
+  pay -->|PaymentConfirmed outbox| kafka
+  kafka -->|PaymentConfirmed grant| cred
   kafka -->|FinalTallyComputed| camp
   sweep --> pg
   clean --> pg
   camp --> pg
   cred --> pg
+  idsvc --> pg
+  pay --> pg
 ```
 
 ## Deployables
@@ -72,6 +85,8 @@ flowchart LR
 | `voting-load` | `voting-service/cmd/voting-load/main.go` | — | Load generator cho [performance](../operations/performance) |
 | `campaign-service` | `campaign-service` | nhiều instance | Scheduler dùng `SKIP LOCKED` |
 | `credit-service` | `credit-service` | nhiều instance | Expiry job dùng `SKIP LOCKED` |
+| `identity-service` | `identity-service` | nhiều instance | Khoá ký trong DB, đúng một khoá `ACTIVE` |
+| `payment-service` | `payment-service` | nhiều instance | Webhook dedupe bằng primary key; reconciliation idempotent |
 
 ## Vai trò công nghệ
 
@@ -83,7 +98,7 @@ flowchart LR
 | **Go** | Hot path + workers | — | Concurrency, kiểm soát transaction tường minh với `pgx` |
 | **Spring Boot** | Lifecycle, scheduler, ledger | Hot path vote | `@Transactional`, JPA optimistic lock, `@Scheduled` |
 
-## Hai đường gọi sync duy nhất
+## Hai đường gọi sync trên đường vote
 
 | Gọi | Khi nào | Timeout / retry | Nếu lỗi |
 |---|---|---|---|
@@ -91,6 +106,8 @@ flowchart LR
 | credit-service → `GET /internal/v1/vote-attempts/{id}/resolution` | Reservation quá TTL | connect 2 s, read 3 s | Giữ nguyên reserved, hỏi lại sau 30 s |
 
 Chi tiết: [Paid vote saga](../voting-service/paid-vote-saga) và [Saga participant](../credit-service/saga-participant).
+
+Ngoài đường vote còn các lời gọi sync ít nóng hơn: payment-service → campaign-service (đọc gói, trạng thái campaign), payment-service → credit-service (refund, idempotent theo order id), và các service lấy JWKS từ identity-service (cache, chỉ khi gặp `kid` lạ). Xem [Identity Service](../identity-service/overview) và [Payment Service](../payment-service/overview).
 
 ## Tham chiếu
 

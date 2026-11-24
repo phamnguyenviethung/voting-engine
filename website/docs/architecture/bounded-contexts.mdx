@@ -5,7 +5,7 @@ description: Mỗi context sở hữu dữ liệu nào, schema nào và giao ti�
 ---
 
 :::tip[TL;DR]
-- 4 context: **Voting**, **Ranking projection**, **Campaign & Rules**, **Credit**. Mỗi context một schema trên cùng một PostgreSQL instance.
+- 6 context: **Voting**, **Ranking projection**, **Campaign & Rules**, **Credit**, **Identity**, **Payment**. Mỗi context một schema trên cùng một PostgreSQL instance.
 - Không service nào ghi vào schema của service khác. Ranh giới được DB enforce: mỗi service có role riêng, chỉ sở hữu schema của mình.
 - Voting Core là **authority duy nhất** cho tính hợp lệ của vote; nó giữ bản sao campaign (read model) để không phải gọi campaign-service trên hot path.
 :::
@@ -17,8 +17,10 @@ description: Mỗi context sở hữu dữ liệu nào, schema nào và giao ti�
 | Voting | Go | `vote`, `vote_ledger_entry`, `vote_quota_usage`, `idempotency_record`, `vote_attempt`, `final_tally_run`, `final_tally`, `outbox_event` | `voting` | <span className="badge-strong">authoritative</span> |
 | Voting (read model) | Go | `campaign_snapshot`, `candidate_snapshot` | `voting` | <span className="badge-eventual">replica</span> |
 | Ranking projection | Go worker | `candidate_tally`, `applied_ledger_entry` + Redis sorted set | `ranking` | <span className="badge-derived">derived</span> |
-| Campaign & Rules | campaign-service | `campaign`, `candidate`, `campaign_transition`, `rule_set_history`, `outbox_event` | `campaign` | <span className="badge-strong">authoritative</span> |
-| Credit | credit-service | `credit_account`, `credit_reservation`, `credit_ledger_entry` | `credit` | <span className="badge-strong">authoritative</span> |
+| Campaign & Rules | campaign-service | `campaign` (kèm rules và access policy), `candidate`, `campaign_transition`, `rule_set_history`, `vote_package`, `outbox_event` | `campaign` | <span className="badge-strong">authoritative</span> |
+| Credit | credit-service | `credit_account`, `credit_reservation`, `credit_ledger_entry`: khoá theo `(account_id, campaign_id)` | `credit` | <span className="badge-strong">authoritative</span> |
+| Identity | identity-service | `account` (PII), `guest`, `refresh_token`, `signing_key` | `identity` | <span className="badge-strong">authoritative</span> |
+| Payment | payment-service | `payment_order`, `payment_debt`, `webhook_event`, `outbox_event` | `payment` | <span className="badge-strong">authoritative</span> |
 
 ## Context map
 
@@ -30,6 +32,12 @@ flowchart LR
   voting -- "VoteAccepted → capture<br/>CreditReleaseRequested → release" --> credit
   credit -- "resolution? (sync)" --> voting
   voting -- "VoteAccepted / VoteInvalidated" --> ranking["Ranking projection<br/>(downstream, derived)"]
+  identity["Identity<br/>(upstream)"] -. "JWKS: token verify cục bộ" .-> voting
+  identity -. "JWKS" .-> campaign
+  identity -. "JWKS" .-> payment
+  campaign -- "gói vote (sync, đọc)" --> payment["Payment"]
+  payment -- "PaymentConfirmed → GRANT" --> credit
+  payment -- "refund (sync, idempotent)" --> credit
 ```
 
 | Quan hệ | Kiểu | Ghi chú |
@@ -38,6 +46,9 @@ flowchart LR
 | Voting → Credit | Customer/supplier, saga | Voting điều phối; Credit không cần biết rules (giá đã cố định trên attempt) |
 | Voting → Ranking | Projection | Ranking có thể xoá và rebuild từ ledger bất cứ lúc nào |
 | Voting → Campaign | Event | Campaign chuyển `FINALIZING → FINALIZED` khi nhận tally |
+| Identity → mọi service | Published language (JWT + JWKS) | Verify cục bộ; PII (email) chỉ ở `identity`, các context khác chỉ thấy `sub` |
+| Campaign → Payment | Customer/supplier (HTTP đọc) | Gói vote là cấu hình của campaign; payment chụp giá vào order |
+| Payment → Credit | Event + HTTP refund | `PaymentConfirmed` là nguồn credit duy nhất; refund idempotent theo order id |
 
 ## Ranh giới được enforce ở DB
 
@@ -45,20 +56,24 @@ flowchart LR
 CREATE ROLE voting_service        LOGIN PASSWORD 'voting_service';
 CREATE ROLE campaign_service LOGIN PASSWORD 'campaign_service';
 CREATE ROLE credit_service   LOGIN PASSWORD 'credit_service';
+CREATE ROLE identity_service LOGIN PASSWORD 'identity_service';
+CREATE ROLE payment_service  LOGIN PASSWORD 'payment_service';
 
 CREATE SCHEMA voting   AUTHORIZATION voting_service;
 CREATE SCHEMA ranking  AUTHORIZATION voting_service;
 CREATE SCHEMA campaign AUTHORIZATION campaign_service;
 CREATE SCHEMA credit   AUTHORIZATION credit_service;
+CREATE SCHEMA identity AUTHORIZATION identity_service;
+CREATE SCHEMA payment  AUTHORIZATION payment_service;
 ```
 
 Một instance cho đơn giản khi phát triển local; tách thành nhiều database sau này không cần đổi code vì không có query cross-schema.
 
-## Vì sao không chia sẻ domain code giữa hai Spring service?
+## Vì sao không chia sẻ domain code giữa các Spring service?
 
-`platform-common` chỉ chứa hạ tầng (outbox, envelope, error handling). Nếu chia sẻ entity hoặc rule, hai service sẽ phải deploy cùng nhau mỗi khi model đổi: mất lợi ích của ownership độc lập, vốn là mục tiêu học của việc tách hai service.
+`platform-common` chỉ chứa hạ tầng (outbox, envelope, error handling). Nếu chia sẻ entity hoặc rule, các service sẽ phải deploy cùng nhau mỗi khi model đổi: mất lợi ích của ownership độc lập, vốn là mục tiêu học của việc tách service. Phần dùng chung duy nhất có logic là xác thực token (package `auth` của `platform-common`), vẫn là hạ tầng: nó chỉ biết chữ ký và claim, không biết account hay campaign.
 
 ## Tham chiếu
 
-- [ADR-0001: System decomposition](/reference/adr/0001-system-decomposition)
+- [ADR-0001: System decomposition](/reference/adr/0001-system-decomposition) · [ADR-0010](/reference/adr/0010-identity-access-and-guests) · [ADR-0011](/reference/adr/0011-payment-and-package-purchase)
 - [Database: schemas & ownership](../database/schemas)

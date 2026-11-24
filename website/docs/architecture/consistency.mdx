@@ -19,7 +19,10 @@ description: Cái gì strong consistent trong một transaction, cái gì eventu
 | Voting: paid vote, Txn B | lock attempt + quota + vote + ledger + idempotency + outbox (`VoteAccepted` hoặc `CreditReleaseRequested`) | READ COMMITTED |
 | Voting: finalization | advisory lock + tally run + tally rows + outbox `FinalTallyComputed` | READ COMMITTED |
 | Campaign: command | campaign row (`@Version`) + `campaign_transition` + `rule_set_history` + outbox snapshot | READ COMMITTED |
-| Credit: reserve | reservation row + account conditional update + ledger entry | READ COMMITTED |
+| Credit: reserve | reservation row + account `(account, campaign)` conditional update + ledger entry | READ COMMITTED |
+| Credit: refund | khoá dòng balance + conditional debit `LEAST(granted, available)` + ledger `REFUND` | READ COMMITTED |
+| Payment: webhook | `webhook_event (provider, event_id)` + khoá order + chuyển trạng thái + nợ chargeback + outbox `PaymentConfirmed` | READ COMMITTED |
+| Identity: refresh | `UPDATE refresh_token … WHERE used_at IS NULL … RETURNING` (một statement) + token mới | READ COMMITTED |
 
 :::info[Vì sao READ COMMITTED đủ?]
 Correctness đến từ **atomic conditional statement** và **unique constraint**, không đến từ isolation level. Ví dụ quota dùng `INSERT … ON CONFLICT DO UPDATE … WHERE used + n <= limit`: Postgres khoá row và đánh giá lại điều kiện trên phiên bản mới nhất. SERIALIZABLE cũng đúng nhưng sinh lỗi `40001` cần retry khi tải cao. Xem [Concurrency patterns](../database/concurrency-patterns).
@@ -32,6 +35,8 @@ Correctness đến từ **atomic conditional statement** và **unique constraint
 | `campaign_snapshot` | `CampaignSnapshotPublished` | Lệnh PAUSE/END thủ công có hiệu lực trễ vài trăm ms | Biên `starts_at`/`ends_at` (deterministic, tính bằng DB clock) |
 | Live ranking (PG + Redis) | `VoteAccepted`, `VoteInvalidated` | Bảng xếp hạng chậm vài trăm ms | Việc nhận vote |
 | Capture credit | `VoteAccepted` (paid) | Credit ở trạng thái reserved lâu hơn | Số dư khả dụng (đã trừ lúc reserve) |
+| Grant credit | `payment.PaymentConfirmed` | Order đã `PAID` nhưng credit cộng sau vài trăm ms; refund trả `GRANT_PENDING` trong lúc chờ | Việc ghi nhận thanh toán |
+| Claim của token (level, role) | identity-service | Đổi level/role có hiệu lực khi token được refresh, tối đa một TTL (15 phút) | Chữ ký và hạn của token (verify cục bộ) |
 | Campaign `FINALIZED` | `FinalTallyComputed` | Trạng thái campaign cập nhật trễ | Final ranking (đọc trực tiếp từ Voting Core) |
 
 ## Một clock duy nhất: `now()` của PostgreSQL

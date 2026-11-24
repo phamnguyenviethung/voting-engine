@@ -5,7 +5,7 @@ description: Mọi domain event, topic, partition key, producer, consumer và kh
 ---
 
 :::tip[TL;DR]
-- 6 event type trên 3 topic (mỗi topic có `.dlq`). Contract là JSON Schema trong `contracts/events/`.
+- 7 event type trên 4 topic (mỗi topic có `.dlq`). Contract là JSON Schema trong `contracts/events/`.
 - Mọi event đi qua **envelope** chung: `event_id` (UUIDv7), `event_type`, `schema_version`, `aggregate_id`, `occurred_at`, `trace_id`, `payload`.
 - Delivery là **at-least-once** ⇒ mọi consumer **idempotent**, dedup theo **identity của fact** (ledger entry, snapshot version, reservation state), không theo message.
 :::
@@ -18,6 +18,7 @@ description: Mọi domain event, topic, partition key, producer, consumer và kh
 | | | `voting.CreditReleaseRequested` | `attempt_id` (= `reservation_key`) |
 | `votee.campaign.campaign-events.v1` | 6 | `campaign.CampaignSnapshotPublished`, `campaign.FinalizationRequested` | `campaign_id` |
 | `votee.voting.tally-events.v1` | 6 | `voting.FinalTallyComputed` | `campaign_id` |
+| `votee.payment.payment-events.v1` | 6 | `payment.PaymentConfirmed` | `campaign_id` |
 
 Mỗi topic có `<topic>.dlq` cho poison record. Topic được tạo tường minh bằng `voting-worker kafka-topics` (auto-create của broker tắt). Go và Java dùng cùng **murmur2 key partitioner**, nên một key luôn rơi vào cùng partition dù producer là ngôn ngữ nào.
 
@@ -31,6 +32,7 @@ Mỗi topic có `<topic>.dlq` cho poison record. Topic được tạo tường m
 | `voting.FinalTallyComputed` | Voting Core (finalizer, correction) | campaign-service | Bỏ qua `tally_version` ≤ version đã ghi |
 | `campaign.CampaignSnapshotPublished` | campaign-service (mỗi thay đổi) | campaign-sync | Chỉ apply nếu `snapshot_version` lớn hơn |
 | `campaign.FinalizationRequested` | campaign-service (`ENDED → FINALIZING`) | finalizer | Tally mới chỉ khi ledger watermark đổi |
+| `payment.PaymentConfirmed` | payment-service (outbox, cùng txn với order `PAID`) | credit-service (group `votee-credit-service-payments`) | `UNIQUE (entry_type, reference)` với reference `payment:<order_id>`; event không áp dụng được vào DLQ |
 
 ## Envelope
 
@@ -97,6 +99,13 @@ Toàn bộ state của campaign (event-carried state transfer): `campaign_id`, `
 <summary><code>campaign.FinalizationRequested</code> v1</summary>
 
 `campaign_id`, `ends_at`, `snapshot_version`: finalizer chỉ chạy khi snapshot của chính Voting Core ≥ version này.
+
+</details>
+
+<details>
+<summary><code>payment.PaymentConfirmed</code> v1</summary>
+
+`order_id`, `account_id` (subject của token), `campaign_id`, `credits`, `amount`, `currency`: giá và số credit là **snapshot lúc tạo order**. Contract: `contracts/events/payment.PaymentConfirmed.v1.schema.json`.
 
 </details>
 

@@ -24,7 +24,7 @@ Một chương trình bình chọn lớn có hàng nghìn request/giây dồn v�
 | Ranking phục hồi được | Redis mất dữ liệu → bảng xếp hạng sai vĩnh viễn |
 | Final ranking audit được | Không giải thích được vì sao kết quả thay đổi sau khi huỷ vote gian lận |
 
-Ngoài phạm vi: payment thật, CMS, user management, authN (actor lấy từ header `X-Actor-Id`).
+Ngoài phạm vi: tiền thật với payment provider (hiện có provider giả), CMS, admin UI, eKYC. Danh tính, thanh toán và credit theo campaign **đã nằm trong phạm vi**: xem [Identity Service](../identity-service/overview) và [Payment Service](../payment-service/overview).
 
 ## Thành phần
 
@@ -33,7 +33,9 @@ Ngoài phạm vi: payment thật, CMS, user management, authN (actor lấy từ 
 | `voting-api` | Go | Public API `:8080` (vote, history, ranking); internal API `127.0.0.1:8090` (resolution, invalidate, metrics) | [Voting Service](../voting-service/overview) |
 | `voting-worker` | Go | outbox-relay, ranking-projector, campaign-sync, finalizer, attempt-sweeper, idempotency-cleanup + lệnh vận hành | [Voting Service](../voting-service/overview) |
 | `campaign-service` | Spring Boot | Campaign, candidate, rule set, lifecycle, scheduler | [Campaign Service](../campaign-service/overview) |
-| `credit-service` | Spring Boot | Credit account, reservation, ledger, capture/release | [Credit Service](../credit-service/overview) |
+| `identity-service` | Spring Boot | Tài khoản, guest, access token RS256, JWKS, xoay khoá | [Identity Service](../identity-service/overview) |
+| `payment-service` | Spring Boot | Order (snapshot giá), webhook, chargeback, reconciliation, `PaymentConfirmed` | [Payment Service](../payment-service/overview) |
+| `credit-service` | Spring Boot | Credit theo (account, campaign), reservation, ledger, refund; credit chỉ đến từ `PaymentConfirmed` | [Credit Service](../credit-service/overview) |
 | `platform-common` | Java | Outbox, event envelope, Kafka error policy, error format | [Platform Common](../platform-common/overview) |
 | PostgreSQL 17 | — | Source of truth, mỗi context một schema | [Database](../database/schemas) |
 | Kafka (KRaft) | — | Phân phối domain event, replay | [Event catalog](../architecture/event-catalog) |
@@ -46,11 +48,13 @@ flowchart TB
     workers[voting-worker<br/>relay · projector · sync · finalizer · sweeper · cleanup]
   end
   subgraph Java[". (Maven multi-module)"]
+    idsvc[identity-service]
     camp[campaign-service]
+    pay[payment-service]
     cred[credit-service]
     common[platform-common]
   end
-  pg[(PostgreSQL<br/>voting · ranking · campaign · credit)]
+  pg[(PostgreSQL<br/>voting · ranking · campaign · credit · identity · payment)]
   kafka{{Kafka}}
   redis[(Redis)]
   api --> pg
@@ -60,20 +64,28 @@ flowchart TB
   workers --> redis
   camp --> pg
   cred --> pg
+  idsvc --> pg
+  pay --> pg
   camp <--> kafka
   cred <--> kafka
+  pay --> kafka
+  api -. JWKS .-> idsvc
   api -- "reserve (HTTP)" --> cred
   cred -- "resolution (HTTP)" --> api
   common -.-> camp
   common -.-> cred
+  common -.-> idsvc
+  common -.-> pay
 ```
 
 ## Quyết định sản phẩm đã chốt
 
 - **Multi-vote:** free quota theo kỳ (ngày theo timezone của campaign, hoặc cả campaign) + paid vote. Single-choice chỉ là trường hợp `quota = 1`.
-- **Credit** ở Spring Boot, dùng **reservation saga** do Voting Core điều phối.
+- **Credit** ở Spring Boot, khoá theo **(account, campaign)**, dùng **reservation saga** do Voting Core điều phối; credit chỉ sinh ra từ thanh toán đã xác nhận.
+- **Danh tính:** token ngắn hạn verify cục bộ; campaign có **access policy** `min_identity`, campaign có paid vote không cho guest.
+- **Chargeback** là nợ của (account, campaign) chặn mua tiếp, không bao giờ là số dư âm.
 - **Campaign & Rules** ở Spring Boot, replicate sang Go bằng **snapshot qua Kafka**.
-- **Hai Spring service riêng** để luyện ownership độc lập; chỉ chia sẻ code hạ tầng (`platform-common`), không chia sẻ domain code.
+- **Bốn Spring service riêng** (identity, campaign, payment, credit) để luyện ownership độc lập; chỉ chia sẻ code hạ tầng (`platform-common`), không chia sẻ domain code.
 
 ## Đọc tiếp
 

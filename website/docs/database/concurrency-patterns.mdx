@@ -48,7 +48,7 @@ Postgres khoá row xung đột và đánh giá lại `WHERE` trên phiên bản 
 
 ```sql
 UPDATE credit_account SET available = available - :amount, reserved = reserved + :amount
- WHERE account_id = :a AND available >= :amount;      -- 0 row ⇒ không đủ
+ WHERE account_id = :a AND campaign_id = :c AND available >= :amount;      -- 0 row ⇒ không đủ
 
 UPDATE credit_reservation SET state = 'CAPTURED' WHERE reservation_id = :id AND state = 'RESERVED';
 ```

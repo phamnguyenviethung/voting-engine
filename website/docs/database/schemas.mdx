@@ -1,11 +1,11 @@
 ---
 title: Schemas & ownership
 sidebar_position: 1
-description: Bốn schema trên một PostgreSQL instance, ER diagram và vai trò của từng bảng.
+description: Sáu schema trên một PostgreSQL instance, ER diagram và vai trò của từng bảng.
 ---
 
 :::tip[TL;DR]
-- Một PostgreSQL 17 instance, **bốn schema**: `voting`, `ranking` (Go), `campaign` (campaign-service), `credit` (credit-service). Mỗi schema thuộc một role riêng.
+- Một PostgreSQL 17 instance, **sáu schema**: `voting`, `ranking` (Go), `campaign`, `credit`, `identity`, `payment` (mỗi Spring service một schema). Mỗi schema thuộc một role riêng.
 - Ba loại bảng: **authoritative** (vote, ledger, credit, campaign), **replica/read model** (`campaign_snapshot`), **derived** (`ranking.*`, rebuild được).
 - Bảng lịch sử (`vote`, `vote_ledger_entry`, `final_tally*`, `credit_ledger_entry`) là **append-only**, được DB enforce bằng trigger.
 :::
@@ -16,8 +16,10 @@ description: Bốn schema trên một PostgreSQL instance, ER diagram và vai tr
 |---|---|---|---|
 | `voting` | `voting_service` | goose (`voting-service/migrations`) | 10 bảng + `goose_db_version` |
 | `ranking` | `voting_service` | goose | `candidate_tally`, `applied_ledger_entry` |
-| `campaign` | `campaign_service` | Flyway (`V1__campaign.sql`) | `campaign`, `candidate`, `campaign_transition`, `rule_set_history`, `outbox_event` |
-| `credit` | `credit_service` | Flyway (`V1__credit.sql`) | `credit_account`, `credit_reservation`, `credit_ledger_entry` |
+| `campaign` | `campaign_service` | Flyway (`V1__campaign.sql`, `V2__campaign_access_policy.sql`, `V3__vote_package.sql`) | `campaign` (kèm `min_identity`), `candidate`, `campaign_transition`, `rule_set_history`, `vote_package`, `outbox_event` |
+| `credit` | `credit_service` | Flyway (`V1__credit.sql`, `V2__credit_per_campaign.sql`) | `credit_account`, `credit_reservation`, `credit_ledger_entry` (khoá `(account_id, campaign_id)`) |
+| `identity` | `identity_service` | Flyway (`V1__identity.sql`) | `account`, `guest`, `refresh_token`, `signing_key` |
+| `payment` | `payment_service` | Flyway (`V1__payment.sql`) | `payment_order`, `payment_debt`, `webhook_event`, `outbox_event` |
 
 ## Schema `voting`
 
@@ -191,10 +193,11 @@ Cộng thêm `outbox_event` cùng cấu trúc với Voting Core. Xem [Lifecycle]
 
 ```mermaid
 erDiagram
-  credit_account ||--o{ credit_reservation : "account_id (không FK)"
-  credit_account ||--o{ credit_ledger_entry : "account_id"
+  credit_account ||--o{ credit_reservation : "(account_id, campaign_id) không FK"
+  credit_account ||--o{ credit_ledger_entry : "(account_id, campaign_id)"
   credit_account {
     text account_id PK
+    uuid campaign_id PK
     bigint available "CHECK >= 0"
     bigint reserved "CHECK >= 0"
   }
@@ -202,6 +205,7 @@ erDiagram
     uuid reservation_id PK
     uuid reservation_key UK "= attempt_id"
     text account_id
+    uuid campaign_id
     bigint amount
     text state "RESERVED|CAPTURED|RELEASED"
     timestamptz expires_at
@@ -210,7 +214,8 @@ erDiagram
   credit_ledger_entry {
     bigint entry_id PK
     text account_id
-    text entry_type "UNIQUE(entry_type, reference)"
+    uuid campaign_id
+    text entry_type "GRANT|RESERVE|CAPTURE|RELEASE|REFUND, UNIQUE(entry_type, reference)"
     bigint available_delta
     bigint reserved_delta
     text reference
@@ -218,6 +223,64 @@ erDiagram
 ```
 
 Xem [Accounts, ledger & reservations](../credit-service/accounts-ledger-reservations).
+
+## Schema `identity`
+
+```mermaid
+erDiagram
+  account ||--o{ refresh_token : "account_id"
+  account {
+    uuid id PK
+    text email UK "lower-case, PII"
+    text password_hash "bcrypt"
+    text identity_level "ACCOUNT|VERIFIED_ACCOUNT"
+    text roles "ADMIN"
+  }
+  guest {
+    text id PK "g_ + 128 bit"
+  }
+  refresh_token {
+    text token_hash PK "SHA-256"
+    uuid family_id
+    timestamptz used_at
+    timestamptz revoked_at
+  }
+  signing_key {
+    text kid PK
+    text status "ACTIVE|RETIRED, đúng một ACTIVE"
+    timestamptz valid_until "hết overlap thì rời JWKS"
+  }
+```
+
+Xem [Identity Service](../identity-service/overview).
+
+## Schema `payment`
+
+```mermaid
+erDiagram
+  payment_order ||--o| payment_debt : "order_id UNIQUE"
+  payment_order {
+    uuid order_id PK
+    text account_id
+    uuid campaign_id
+    text kind "PURCHASE|DEBT_SETTLEMENT"
+    bigint amount "snapshot giá"
+    bigint credits "snapshot"
+    text state "PENDING|PAID|FAILED|REFUNDED|DISPUTED"
+  }
+  payment_debt {
+    uuid debt_id PK
+    uuid order_id UK
+    text state "OPEN|SETTLED"
+  }
+  webhook_event {
+    text provider PK
+    text event_id PK
+    uuid order_id
+  }
+```
+
+Cộng thêm `outbox_event`. `campaign` có thêm `vote_package` và cột `min_identity`. Xem [Payment Service](../payment-service/overview).
 
 ## Ghi chú thiết kế chung
 
