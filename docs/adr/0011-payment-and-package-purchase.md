@@ -1,10 +1,10 @@
 # ADR-0011: Payment and vote package purchase
 
-- Status: Accepted (decided, not implemented); open questions below are not decided
+- Status: Accepted. Implemented in payment-service, campaign-service (packages) and credit-service (consumer) on 2026-11-24. Open questions below are not decided
 - Date: 2026-11-24
 
 ## Context
-Credit is currently granted through a public `POST /v1/accounts/{id}/grants` call that records a payment
+Credit used to be granted through a public `POST /v1/accounts/{id}/grants` call that recorded a payment
 made elsewhere. The product now sells vote packages per event, so the system must take orders, receive
 provider webhooks, and survive duplicated or out-of-order events. Chargebacks are imposed by card
 networks: the merchant cannot refuse them, so a loss can occur even though the internal credit balance
@@ -31,6 +31,24 @@ must never go negative.
   negative credit balance. Votes already accepted stand.
 - The first provider is a fake adapter; a sandbox may follow. Real settlement is not in scope.
 - payment-service follows [ADR-0013](0013-layered-code-structure.md), including an `ArchitectureTest`.
+
+## Implementation notes
+- A webhook is recorded by `(provider, event_id)` before anything else, in the same transaction that locks the order
+  and applies the transition, so a duplicate (also a concurrent one) is a no-op and an event for an unknown order
+  rolls back without keeping its id. Transitions come from one pure function (`OrderPlan`): any arrival order of
+  success, failure and dispute, with duplicates, ends in the same state with one confirmation and at most one debt.
+- A dispute opens a debt equal to the order amount. The credit the order granted is not clawed back: votes already
+  accepted stand, and an operator can refund the unspent part (`POST /internal/v1/orders/{id}/refund`).
+- "Settled by a new order" is implemented as a **settlement order** for the debt amount: it grants no credit, and
+  when it is paid the debt is settled and purchases are possible again. This is an interpretation, not a quote of
+  the product decision; the alternative (any new purchase settles the debt) would let a chargeback be paid back
+  with credit the buyer then keeps.
+- The fake provider signs webhooks with HMAC-SHA256 over the raw body. Reconciliation compares `PENDING` orders with
+  the provider and goes through the webhook path with a synthetic event id.
+- The provider call that creates the checkout URL happens inside the order transaction. That is acceptable for a
+  provider that only builds a URL; a real adapter that calls out should create the order first and the charge after.
+- Prices are minor currency units; `payment.PaymentConfirmed` is keyed by campaign and routed to
+  `votee.payment.payment-events.v1`.
 
 ## Alternatives considered
 - Payment keeps its own price catalogue: duplicates campaign configuration and lets prices drift.

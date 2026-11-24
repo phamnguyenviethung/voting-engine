@@ -1,0 +1,72 @@
+package io.votee.payment.application;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import io.votee.payment.application.port.Clock;
+import io.votee.payment.application.port.PaymentProvider;
+import io.votee.payment.domain.model.Order;
+import io.votee.payment.domain.model.ProviderEvent;
+import io.votee.payment.domain.model.ProviderEventType;
+import io.votee.payment.domain.repository.OrderRepository;
+
+/**
+ * Catches up on orders whose webhook never arrived: PENDING orders older than {@code pendingAfter} are
+ * compared with what the provider reports. The answer goes through the same path as a webhook, with a
+ * synthetic event id, so it is idempotent and cannot disagree with a webhook that arrives later. An
+ * order the provider knows nothing about for {@code abandonAfter} is marked FAILED (checkout abandoned).
+ */
+public class ReconcileOrdersService {
+    private static final Logger log = LoggerFactory.getLogger(ReconcileOrdersService.class);
+    static final int BATCH = 100;
+
+    public record Report(int checked, int applied, int abandoned) {}
+
+    private final OrderRepository orders;
+    private final PaymentProvider provider;
+    private final ProviderEventService events;
+    private final Clock clock;
+    private final Duration pendingAfter;
+    private final Duration abandonAfter;
+
+    public ReconcileOrdersService(OrderRepository orders, PaymentProvider provider, ProviderEventService events, Clock clock,
+                                  Duration pendingAfter, Duration abandonAfter) {
+        this.orders = orders;
+        this.provider = provider;
+        this.events = events;
+        this.clock = clock;
+        this.pendingAfter = pendingAfter;
+        this.abandonAfter = abandonAfter;
+    }
+
+    /**
+     * One pass. Deliberately not transactional: each order is settled in its own transaction by
+     * {@link ProviderEventService}, which is idempotent, so several instances may reconcile at once.
+     */
+    public Report run() {
+        Instant now = clock.now();
+        List<Order> due = orders.findPendingOlderThan(now.minus(pendingAfter), BATCH);
+        int applied = 0;
+        int abandoned = 0;
+        for (Order order : due) {
+            try {
+                var status = provider.status(order.id());
+                if (status.isPresent()) {
+                    var outcome = events.handle(provider.name(), new ProviderEvent("reconcile:" + order.id() + ":" + status.get(), status.get(), order.id(), now));
+                    if (outcome == ProviderEventService.Outcome.APPLIED) applied++;
+                } else if (order.createdAt().isBefore(now.minus(abandonAfter))) {
+                    var outcome = events.handle(provider.name(), new ProviderEvent("reconcile:" + order.id() + ":" + ProviderEventType.FAILED,
+                            ProviderEventType.FAILED, order.id(), now));
+                    if (outcome == ProviderEventService.Outcome.APPLIED) abandoned++;
+                }
+            } catch (RuntimeException e) {
+                log.warn("could not reconcile order {}; it stays pending", order.id(), e);
+            }
+        }
+        return new Report(due.size(), applied, abandoned);
+    }
+}

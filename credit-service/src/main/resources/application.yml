@@ -29,10 +29,11 @@ spring:
 votee:
   credit:
     vote-events-topic: votee.voting.vote-events.v1
+    payment-events-topic: votee.payment.payment-events.v1
     voting-internal-url: http://127.0.0.1:8090
     recheck-delay: 30s
   outbox:
-    relay-enabled: false   # credit-service publishes no events yet
+    relay-enabled: false   # credit-service consumes payment and vote events and publishes none
 
 management:
   endpoints:

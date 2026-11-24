@@ -49,6 +49,7 @@ import tools.jackson.databind.ObjectMapper;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CreditServiceIntegrationTest {
     static final String VOTE_TOPIC = KafkaFixture.topic("vote-events");
+    static final String PAYMENT_TOPIC = KafkaFixture.topic("payment-events");
     /** reservation_key → outcome answered by the fake Voting Core resolution endpoint. */
     static final Map<UUID, String> RESOLUTIONS = new ConcurrentHashMap<>();
     static final HttpServer VOTING = startFakeVotingCore();
@@ -91,6 +92,7 @@ class CreditServiceIntegrationTest {
         r.add("spring.datasource.password", DatabaseFixture::password);
         r.add("spring.kafka.bootstrap-servers", KafkaFixture::brokers);
         r.add("votee.credit.vote-events-topic", () -> VOTE_TOPIC);
+        r.add("votee.credit.payment-events-topic", () -> PAYMENT_TOPIC);
         r.add("votee.credit.voting-internal-url", () -> "http://127.0.0.1:" + VOTING.getAddress().getPort());
         r.add("votee.credit.expiry-enabled", () -> "false");
         r.add("votee.credit.recheck-delay", () -> "0s");
@@ -475,20 +477,94 @@ class CreditServiceIntegrationTest {
                 .param("a", account).query(Long.class).single();
     }
 
+    String paymentConfirmed(String order, String account, UUID campaign, long credits) {
+        return """
+                {"event_id":"%s","event_type":"payment.PaymentConfirmed","schema_version":1,"aggregate_id":"%s",
+                 "occurred_at":"%s","payload":{"order_id":"%s","account_id":"%s","campaign_id":"%s","credits":%d,
+                 "amount":99000,"currency":"VND"}}
+                """.formatted(UUID.randomUUID(), order, Instant.now(), order, account, campaign, credits);
+    }
+
+    void awaitBalance(String account, UUID campaign, long available) throws Exception {
+        long deadline = System.currentTimeMillis() + 30_000;
+        while (System.currentTimeMillis() < deadline
+                && queries.account(account, campaign.toString()).map(x -> x.available() != available).orElse(true)) {
+            Thread.sleep(200);
+        }
+        assertThat(queries.account(account, campaign.toString()).orElseThrow().available()).isEqualTo(available);
+    }
+
+    /** PaymentConfirmed is the only source of credit: delivery is at least once, so a redelivery must not grant twice. */
+    @Test
+    void paymentConfirmedGrantsCreditOnceToTheOrdersCampaign() throws Exception {
+        String account = "acct-" + UUID.randomUUID();
+        UUID other = otherCampaign();
+        String order = UUID.randomUUID().toString();
+        String event = paymentConfirmed(order, account, CAMPAIGN, 1000);
+
+        // delivered three times, plus a second order for another campaign as a marker that the first is done
+        String marker = UUID.randomUUID().toString();
+        for (String v : List.of(event, event, paymentConfirmed(order, account, CAMPAIGN, 1000), paymentConfirmed(marker, account, other, 70))) {
+            kafka.send(new ProducerRecord<>(PAYMENT_TOPIC, CAMPAIGN.toString(), v)).get();
+        }
+        awaitBalance(account, other, 70);
+        assertThat(queries.account(account, C).orElseThrow().available()).isEqualTo(1000);
+        assertThat(queries.ledger(account, C)).extracting(e -> e.type().name() + ":" + e.reference()).containsExactly("GRANT:payment:" + order);
+        assertLedgerConsistent(account, CAMPAIGN);
+        assertLedgerConsistent(account, other);
+
+        // the credit can be refunded again through the order id (ADR-0012)
+        assertThat(refunds.refund(order).refunded()).isEqualTo(1000);
+    }
+
+    @Test
+    void anUnappliablePaymentEventGoesToTheDeadLetterTopic() throws Exception {
+        String account = "acct-" + UUID.randomUUID();
+        String order = UUID.randomUUID().toString();
+        grants.grant(account, CAMPAIGN, 500, order); // the order id is already used for 500 credits...
+        String conflicting = paymentConfirmed(order, account, CAMPAIGN, 999); // ...so a different amount is a contract violation
+        String zero = paymentConfirmed(UUID.randomUUID().toString(), account, CAMPAIGN, 0);
+        String marker = UUID.randomUUID().toString();
+        for (String v : List.of(conflicting, zero, paymentConfirmed(marker, account, otherCampaign(), 5))) {
+            kafka.send(new ProducerRecord<>(PAYMENT_TOPIC, CAMPAIGN.toString(), v)).get();
+        }
+        long deadline = System.currentTimeMillis() + 30_000;
+        while (System.currentTimeMillis() < deadline && jdbc.sql("SELECT count(*) FROM credit_ledger_entry WHERE reference = :r")
+                .param("r", "payment:" + marker).query(Integer.class).single() == 0) {
+            Thread.sleep(200);
+        }
+        assertThat(queries.account(account, C).orElseThrow().available()).isEqualTo(500); // nothing was applied
+
+        Properties p = new Properties();
+        p.put(ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, KafkaFixture.brokers());
+        p.put(ConsumerConfig.GROUP_ID_CONFIG, "dlq-" + UUID.randomUUID());
+        p.put(ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest");
+        try (var consumer = new KafkaConsumer<>(p, new StringDeserializer(), new StringDeserializer())) {
+            consumer.subscribe(List.of(PAYMENT_TOPIC + ".dlq"));
+            List<String> dead = new ArrayList<>();
+            long until = System.currentTimeMillis() + 20_000;
+            while (dead.size() < 2 && System.currentTimeMillis() < until) {
+                consumer.poll(Duration.ofMillis(500)).forEach(rec -> dead.add(rec.value()));
+            }
+            assertThat(dead).containsExactlyInAnyOrder(conflicting, zero);
+        }
+    }
+
     /** The HTTP contract (fields, status codes, error codes) Voting Core and clients rely on. */
     @Test
     void httpContractIsStable() throws Exception {
         String a = "acct-" + UUID.randomUUID();
-        Response granted = call("POST", "/v1/accounts/" + a + "/campaigns/" + C + "/grants", "{\"amount\":250,\"payment_reference\":\"p-" + a + "\"}");
+        // credit is only created by payment events; there is no public grant endpoint any more
+        assertThat(call("POST", "/v1/accounts/" + a + "/campaigns/" + C + "/grants", "{\"amount\":250,\"payment_reference\":\"p-" + a + "\"}").status())
+                .isGreaterThanOrEqualTo(400);
+        assertThat(call("GET", "/v1/accounts/" + a + "/campaigns/" + C, null).status()).isEqualTo(404);
+        grants.grant(a, CAMPAIGN, 250, "p-" + a);
+        Response granted = call("GET", "/v1/accounts/" + a + "/campaigns/" + C, null);
         assertThat(granted.status()).isEqualTo(200);
         assertThat(granted.body().get("account_id").asString()).isEqualTo(a);
         assertThat(granted.body().get("campaign_id").asString()).isEqualTo(C);
         assertThat(granted.body().get("available").asLong()).isEqualTo(250);
         assertThat(granted.body().get("reserved").asLong()).isZero();
-
-        Response reused = call("POST", "/v1/accounts/" + a + "/campaigns/" + C + "/grants", "{\"amount\":999,\"payment_reference\":\"p-" + a + "\"}");
-        assertThat(reused.status()).isEqualTo(422);
-        assertThat(reused.body().at("/error/code").asString()).isEqualTo("PAYMENT_REFERENCE_REUSED");
 
         UUID key = UUID.randomUUID();
         String body = "{\"reservation_key\":\"" + key + "\",\"account_id\":\"" + a + "\",\"campaign_id\":\"" + C + "\",\"amount\":200,\"ttl_seconds\":0}";

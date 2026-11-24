@@ -1,12 +1,12 @@
 # ADR-0012: Credit per campaign, non-negative balance and refunds
 
-- Status: Accepted. Implemented in credit-service and Voting Core's reservation call (2026-11-24, scope-change Phase B); grants by `PaymentConfirmed` are still planned. Open questions below are not decided
+- Status: Accepted. Implemented in credit-service and Voting Core's reservation call; grants come only from `PaymentConfirmed` (2026-11-24). Open questions below are not decided
 - Date: 2026-11-24
 
 ## Context
 A platform that sells vote packages per event does not give users a shared wallet across events:
-purchased votes belong to one campaign. credit-service today keys balances by `account_id` only, and a
-public grants endpoint lets any caller add credit. Refunds of unused packages must not let a user keep
+purchased votes belong to one campaign. credit-service used to key balances by `account_id` only, and a
+public grants endpoint let any caller add credit. Refunds of unused packages must not let a user keep
 the votes already spent.
 
 ## Decision
@@ -19,10 +19,8 @@ the votes already spent.
   changes.
 - Grants are created only by consuming `payment.PaymentConfirmed.v1`
   ([ADR-0011](0011-payment-and-package-purchase.md)). The public grants endpoint is removed; the existing
-  idempotency by payment reference stays, with reference `payment:<order_id>`. Until payment-service
-  exists, the endpoint stays as an interim, now campaign-scoped
-  (`POST /v1/accounts/{id}/campaigns/{campaign_id}/grants`) so the saga, the smoke test and the load
-  generator can still obtain credit; it is deleted together with the consumer's introduction.
+  idempotency by payment reference stays, with reference `payment:<order_id>`. An event that cannot be
+  applied (zero credits, an order id already granted with other credit) goes to the dead-letter topic.
 - **Refunds:** only unspent credit is refundable. Refund amount = min(credits granted by that order,
   current available balance for the account and campaign). Spent credit is non-refundable. A new
   `REFUND` ledger entry type is idempotent by order id through the existing unique

@@ -1,0 +1,44 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: payment-service
+  datasource:
+    url: jdbc:postgresql://localhost:15432/votee?currentSchema=payment
+    username: payment_service
+    password: payment_service
+  flyway:
+    schemas: payment
+    default-schema: payment
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+  kafka:
+    bootstrap-servers: localhost:19092
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+
+votee:
+  auth:
+    jwks-url: http://localhost:8083/.well-known/jwks.json
+    min-identity: ACCOUNT          # paying needs an account; guests get 403 ACCOUNT_REQUIRED
+    # the provider calls the webhook without a token; its signature is the credential
+    public-paths: "/actuator/**,/internal/**,/v1/webhooks/**"
+  payment:
+    campaign-url: http://localhost:8081
+    credit-url: http://localhost:8082
+    fake-provider-enabled: true    # development: /internal/v1/fake-provider/** plays the provider
+    payment-events-topic: votee.payment.payment-events.v1
+  outbox:
+    routes:
+      "[payment.PaymentConfirmed]": ${votee.payment.payment-events-topic}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus

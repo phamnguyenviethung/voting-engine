@@ -11,12 +11,14 @@ import io.votee.platform.kafka.KafkaErrorHandling;
 
 @Configuration(proxyBeanMethods = false)
 class KafkaConfig {
-    /** The consumed topic is owned by Voting Core; creating it here is idempotent and eases local runs. */
+    /** The consumed topics are owned by Voting Core and payment-service; creating them here is idempotent and eases local runs. */
     @Bean
     KafkaAdmin.NewTopics creditTopics(CreditProperties props) {
         return new KafkaAdmin.NewTopics(
                 TopicBuilder.name(props.voteEventsTopic()).partitions(6).replicas(1).build(),
-                TopicBuilder.name(props.voteEventsTopic() + KafkaErrorHandling.DLQ_SUFFIX).partitions(6).replicas(1).build());
+                TopicBuilder.name(props.voteEventsTopic() + KafkaErrorHandling.DLQ_SUFFIX).partitions(6).replicas(1).build(),
+                TopicBuilder.name(props.paymentEventsTopic()).partitions(6).replicas(1).build(),
+                TopicBuilder.name(props.paymentEventsTopic() + KafkaErrorHandling.DLQ_SUFFIX).partitions(6).replicas(1).build());
     }
 
     @Bean

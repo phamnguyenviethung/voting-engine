@@ -34,6 +34,7 @@ make kafka-topics   # topics and dead-letter topics
 make run-identity   # identity-service on :8083 (separate terminal); admin@votee.local for development
 make run-campaign   # campaign-service on :8081 (separate terminal)
 make run-credit     # credit-service on :8082 (separate terminal)
+make run-payment    # payment-service on :8084, fake payment provider (separate terminal)
 make run-api        # voting-api on :8080, internal API on 127.0.0.1:8090
 make run-relay      # outbox → Kafka
 make run-projector  # live ranking
@@ -42,7 +43,7 @@ make run-finalizer  # final tallies
 make run-sweeper    # abandoned paid vote attempts
 ```
 
-`make run-identity` needs the `identity` schema and role from `deploy/postgres/init/01-schemas.sql`. On a
+`make run-identity` and `make run-payment` need the `identity` and `payment` schemas and roles from `deploy/postgres/init/01-schemas.sql`. On a
 database volume created before that file had them, run `make infra-reset` (it destroys local data) or
 create them by hand. Flyway migration V2 of credit-service also refuses to run while the credit tables
 hold rows (see ADR-0012).

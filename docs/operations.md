@@ -14,6 +14,7 @@
 | campaign-service | `java -jar campaign-service.jar` | `:8081` (`/actuator/prometheus`) | several (scheduler uses SKIP LOCKED) |
 | credit-service | `java -jar credit-service.jar` | `:8082` | several |
 | identity-service | `java -jar identity-service.jar` | `:8083` | several (signing keys live in the database) |
+| payment-service | `java -jar payment-service.jar` | `:8084` | several (webhooks dedupe in the database; reconciliation is idempotent) |
 
 Start order: `make infra-up`, `make migrate`, `make kafka-topics`, the Spring services (Flyway
 migrates their schemas), then voting-api and workers. Every process tolerates its dependencies

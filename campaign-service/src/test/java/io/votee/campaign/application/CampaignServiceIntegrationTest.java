@@ -191,6 +191,48 @@ class CampaignServiceIntegrationTest {
     }
 
     @Test
+    void votePackagesAreCampaignConfigurationReadByPayment() throws Exception {
+        Instant now = Instant.now();
+        UUID id = UUID.fromString(call("POST", "/v1/campaigns", createRequest(now.plusSeconds(60), now.plusSeconds(3600)))
+                .body().get("campaign_id").asString());
+        String base = "/v1/campaigns/" + id + "/packages";
+
+        Response created = call("POST", base, mapper.readTree("{\"name\":\"Starter\",\"price\":99000,\"currency\":\"VND\",\"credits\":1000}"));
+        assertThat(created.status()).isEqualTo(201);
+        assertThat(created.body().get("active").asBoolean()).isTrue();
+        String packageId = created.body().get("package_id").asString();
+
+        // payment-service reads the package, with the campaign status, over the internal API
+        Response entry = call("GET", "/internal/v1/campaigns/" + id + "/packages/" + packageId, null, null);
+        assertThat(entry.status()).isEqualTo(200);
+        assertThat(entry.body().get("price").asLong()).isEqualTo(99000);
+        assertThat(entry.body().get("credits").asLong()).isEqualTo(1000);
+        assertThat(entry.body().get("campaign_status").asString()).isEqualTo("DRAFT");
+
+        Response updated = call("PUT", base + "/" + packageId, mapper.readTree("{\"name\":\"Starter\",\"price\":149000,\"currency\":\"VND\",\"credits\":1000,\"active\":false}"));
+        assertThat(updated.status()).isEqualTo(200);
+        assertThat(call("GET", "/internal/v1/campaigns/" + id + "/packages/" + packageId, null, null).body().get("price").asLong()).isEqualTo(149000);
+        assertThat(call("GET", base, null).body()).hasSize(1);
+
+        assertThat(call("POST", base, mapper.readTree("{\"name\":\"Bad\",\"price\":0,\"currency\":\"VND\",\"credits\":10}")).status()).isEqualTo(400);
+        assertThat(call("POST", base, mapper.readTree("{\"name\":\"Bad\",\"price\":10,\"currency\":\"vnd\",\"credits\":10}")).status()).isEqualTo(400);
+        assertThat(call("GET", "/internal/v1/campaigns/" + id + "/packages/" + UUID.randomUUID(), null, null).status()).isEqualTo(404);
+        assertThat(call("GET", "/internal/v1/campaigns/" + UUID.randomUUID() + "/packages", null, null).status()).isEqualTo(404);
+
+        // the admin endpoints need the ADMIN role; a campaign without paid votes sells nothing
+        assertThat(call("POST", base, mapper.readTree("{\"name\":\"X\",\"price\":1,\"currency\":\"VND\",\"credits\":1}"), TOKENS.account("u")).status()).isEqualTo(403);
+        Object free = mapper.readTree("""
+                {"name":"Free %s","starts_at":"%s","ends_at":"%s","timezone":"UTC",
+                 "rules":{"free_votes_per_period":3,"quota_period":"DAY","max_votes_per_request":1,"free_vote_points":1,
+                          "paid_vote_price":0,"paid_vote_points":0},"candidates":["A"]}
+                """.formatted(UUID.randomUUID(), now.plusSeconds(60), now.plusSeconds(3600)));
+        String freeId = call("POST", "/v1/campaigns", free).body().get("campaign_id").asString();
+        Response notPaid = call("POST", "/v1/campaigns/" + freeId + "/packages", mapper.readTree("{\"name\":\"X\",\"price\":1,\"currency\":\"VND\",\"credits\":1}"));
+        assertThat(notPaid.status()).isEqualTo(400);
+        assertThat(notPaid.body().at("/error/message").asString()).contains("paid voting is not enabled");
+    }
+
+    @Test
     void validationErrorsUseTheSharedFormat() throws Exception {
         Instant now = Instant.now();
         Response r = call("POST", "/v1/campaigns", createRequest(now.plusSeconds(10), now.plusSeconds(5)));

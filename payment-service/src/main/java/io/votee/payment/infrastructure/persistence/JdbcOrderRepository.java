@@ -1,0 +1,90 @@
+package io.votee.payment.infrastructure.persistence;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+import io.votee.payment.domain.model.Order;
+import io.votee.payment.domain.model.OrderKind;
+import io.votee.payment.domain.model.OrderState;
+import io.votee.payment.domain.repository.OrderRepository;
+
+/** {@code payment_order}. */
+@Repository
+class JdbcOrderRepository implements OrderRepository {
+    private static final String COLUMNS = "order_id, account_id, campaign_id, package_id, kind, amount, currency, credits, "
+            + "state, debt_id, checkout_url, refunded_credits, created_at";
+
+    private final JdbcClient jdbc;
+
+    JdbcOrderRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Override
+    public void insert(Order o, Instant now) {
+        jdbc.sql("""
+                INSERT INTO payment_order (order_id, account_id, campaign_id, package_id, kind, amount, currency, credits,
+                                           state, debt_id, created_at, updated_at)
+                VALUES (:id, :account, :campaign, :package, :kind, :amount, :currency, :credits, :state, :debt, :created, :now)
+                """).param("id", o.id()).param("account", o.accountId()).param("campaign", o.campaignId())
+                .param("package", o.packageId()).param("kind", o.kind().name()).param("amount", o.amount())
+                .param("currency", o.currency()).param("credits", o.credits()).param("state", o.state().name())
+                .param("debt", o.debtId()).param("created", Timestamp.from(o.createdAt())).param("now", Timestamp.from(now)).update();
+    }
+
+    @Override
+    public Optional<Order> find(UUID id) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM payment_order WHERE order_id = :id").param("id", id)
+                .query((rs, i) -> map(rs)).optional();
+    }
+
+    @Override
+    public Optional<Order> findForUpdate(UUID id) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM payment_order WHERE order_id = :id FOR UPDATE").param("id", id)
+                .query((rs, i) -> map(rs)).optional();
+    }
+
+    @Override
+    public Optional<Order> findPendingSettlement(UUID debtId) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM payment_order WHERE debt_id = :d AND state = 'PENDING' ORDER BY created_at LIMIT 1")
+                .param("d", debtId).query((rs, i) -> map(rs)).optional();
+    }
+
+    @Override
+    public void setCheckoutUrl(UUID id, String url, Instant now) {
+        jdbc.sql("UPDATE payment_order SET checkout_url = :url, updated_at = :now WHERE order_id = :id")
+                .param("url", url).param("now", Timestamp.from(now)).param("id", id).update();
+    }
+
+    @Override
+    public void updateState(UUID id, OrderState state, Instant now) {
+        jdbc.sql("UPDATE payment_order SET state = :state, updated_at = :now WHERE order_id = :id")
+                .param("state", state.name()).param("now", Timestamp.from(now)).param("id", id).update();
+    }
+
+    @Override
+    public void markRefunded(UUID id, long refundedCredits, Instant now) {
+        jdbc.sql("UPDATE payment_order SET state = 'REFUNDED', refunded_credits = :r, updated_at = :now WHERE order_id = :id AND state = 'PAID'")
+                .param("r", refundedCredits).param("now", Timestamp.from(now)).param("id", id).update();
+    }
+
+    @Override
+    public List<Order> findPendingOlderThan(Instant olderThan, int limit) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM payment_order WHERE state = 'PENDING' AND created_at < :t ORDER BY created_at LIMIT :n")
+                .param("t", Timestamp.from(olderThan)).param("n", limit).query((rs, i) -> map(rs)).list();
+    }
+
+    private static Order map(ResultSet rs) throws SQLException {
+        return new Order(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class), rs.getObject(4, UUID.class),
+                OrderKind.valueOf(rs.getString(5)), rs.getLong(6), rs.getString(7), rs.getLong(8), OrderState.valueOf(rs.getString(9)),
+                rs.getObject(10, UUID.class), rs.getString(11), rs.getLong(12), rs.getTimestamp(13).toInstant());
+    }
+}

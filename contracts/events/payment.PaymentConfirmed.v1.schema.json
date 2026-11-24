@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://votee.local/contracts/events/payment.PaymentConfirmed.v1.schema.json",
+  "title": "payment.PaymentConfirmed v1 payload",
+  "description": "A purchase order became paid. credit-service grants `credits` to (account_id, campaign_id) with ledger reference `payment:<order_id>`; the grant is idempotent by order_id, so redelivery is safe. Written to payment-service's outbox in the transaction that marks the order PAID. Topic votee.payment.payment-events.v1, partition key: campaign_id.",
+  "type": "object",
+  "required": ["order_id", "account_id", "campaign_id", "credits", "amount", "currency"],
+  "properties": {
+    "order_id": { "type": "string", "format": "uuid" },
+    "account_id": { "type": "string", "description": "The identity-service account id (token subject)." },
+    "campaign_id": { "type": "string", "format": "uuid" },
+    "credits": { "type": "integer", "minimum": 1, "description": "Credits to grant: the package's credits as snapshotted in the order." },
+    "amount": { "type": "integer", "minimum": 1, "description": "Price paid in minor currency units, as snapshotted in the order." },
+    "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }
+  }
+}

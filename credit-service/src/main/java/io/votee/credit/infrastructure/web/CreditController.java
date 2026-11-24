@@ -17,7 +17,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 import io.votee.credit.application.CreditQueryService;
-import io.votee.credit.application.GrantCreditService;
 import io.votee.credit.application.RefundCreditService;
 import io.votee.credit.application.ReserveCreditService;
 import io.votee.credit.infrastructure.web.CreditResponses.AccountResponse;
@@ -32,31 +31,21 @@ import io.votee.platform.web.ApiException;
  */
 @RestController
 class CreditController {
-    private final GrantCreditService grants;
     private final RefundCreditService refunds;
     private final ReserveCreditService reservations;
     private final CreditQueryService queries;
 
-    CreditController(GrantCreditService grants, RefundCreditService refunds, ReserveCreditService reservations,
+    CreditController(RefundCreditService refunds, ReserveCreditService reservations,
                      CreditQueryService queries) {
-        this.grants = grants;
         this.refunds = refunds;
         this.reservations = reservations;
         this.queries = queries;
     }
 
-    record GrantRequest(@Positive long amount, @NotBlank String paymentReference) {}
-
     record ReserveRequest(@NotNull UUID reservationKey, @NotBlank String accountId, @NotNull UUID campaignId, @Positive long amount,
                           long ttlSeconds) {}
 
     record RefundRequest(@NotBlank String orderId) {}
-
-    /** Interim: removed when payment-service delivers grants through PaymentConfirmed (ADR-0011, ADR-0012). */
-    @PostMapping("/v1/accounts/{accountId}/campaigns/{campaignId}/grants")
-    AccountResponse grant(@PathVariable String accountId, @PathVariable UUID campaignId, @Valid @RequestBody GrantRequest req) {
-        return AccountResponse.of(grants.grant(accountId, campaignId, req.amount(), req.paymentReference()));
-    }
 
     @GetMapping("/v1/accounts/{accountId}/campaigns/{campaignId}")
     AccountResponse account(@PathVariable String accountId, @PathVariable String campaignId) {

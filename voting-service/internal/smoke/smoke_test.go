@@ -1,7 +1,7 @@
 //go:build smoke
 
 // Package smoke runs the full Votee flow against running services:
-// identity-service, campaign-service, credit-service, voting-api and the voting-worker processes
+// identity-service, campaign-service, payment-service, credit-service, voting-api and the voting-worker processes
 // (outbox-relay, ranking-projector, campaign-sync, finalizer, attempt-sweeper).
 //
 //	go test -tags smoke -count=1 -v ./internal/smoke
@@ -31,6 +31,7 @@ var (
 	identityURL = env("SMOKE_IDENTITY_URL", "http://localhost:8083")
 	campaignURL = env("SMOKE_CAMPAIGN_URL", "http://localhost:8081")
 	creditURL   = env("SMOKE_CREDIT_URL", "http://localhost:8082")
+	paymentURL  = env("SMOKE_PAYMENT_URL", "http://localhost:8084")
 	voteURL     = env("SMOKE_VOTE_URL", "http://127.0.0.1:8080")
 	internalURL = env("SMOKE_VOTE_INTERNAL_URL", "http://127.0.0.1:8090")
 )
@@ -93,6 +94,31 @@ func adminHeaders(t *testing.T) map[string]string {
 		t.Fatalf("admin login: %d %s (is identity-service running via `make run-identity`?)", r.status, r.raw)
 	}
 	return map[string]string{"Authorization": "Bearer " + str(r.body, "access_token")}
+}
+
+// buyCredit plays a purchase: the admin sells a package, the account orders it, the (fake) provider
+// confirms payment, and PaymentConfirmed reaches credit-service through Kafka. It returns once credit
+// shows up. There is no other way to get credit.
+func buyCredit(t *testing.T, admin map[string]string, campaignID string, buyer account, credits int) {
+	t.Helper()
+	pkg := call(t, "POST", campaignURL+"/v1/campaigns/"+campaignID+"/packages",
+		map[string]any{"name": fmt.Sprintf("%d credits", credits), "price": credits * 100, "currency": "VND", "credits": credits}, admin)
+	if pkg.status != 201 {
+		t.Fatalf("create package: %d %s", pkg.status, pkg.raw)
+	}
+	auth := map[string]string{"Authorization": "Bearer " + buyer.token}
+	order := call(t, "POST", paymentURL+"/v1/orders", map[string]any{"campaign_id": campaignID, "package_id": str(pkg.body, "package_id")}, auth)
+	if order.status != 201 || str(order.body, "state") != "PENDING" {
+		t.Fatalf("create order: %d %s", order.status, order.raw)
+	}
+	orderID := str(order.body, "order_id")
+	if r := call(t, "POST", paymentURL+"/internal/v1/fake-provider/orders/"+orderID+"/succeed", nil, nil); r.status != 200 {
+		t.Fatalf("provider confirms payment: %d %s", r.status, r.raw)
+	}
+	eventually(t, "credit granted from PaymentConfirmed", 30*time.Second, func() bool {
+		a := call(t, "GET", creditURL+"/v1/accounts/"+buyer.id+"/campaigns/"+campaignID, nil, nil)
+		return a.status == 200 && num(a.body, "available") == float64(credits)
+	})
 }
 
 func guestToken(t *testing.T) string {
@@ -176,10 +202,8 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("guest in a paid campaign: %d %s", r.status, r.raw)
 	}
 
-	// 3. credit-service: grant (simulated payment), then a paid vote through the saga.
-	if r := call(t, "POST", creditURL+"/v1/accounts/"+payer.id+"/campaigns/"+campaignID+"/grants", map[string]any{"amount": 1000, "payment_reference": "pay-" + payer.id}, nil); r.status != 200 {
-		t.Fatalf("grant: %d %s", r.status, r.raw)
-	}
+	// 3. payment-service → credit-service: buy credit (the only way to get it), then a paid vote through the saga.
+	buyCredit(t, admin, campaignID, payer, 1000)
 	paid := vote(payer.token, "paid-1", beta, "PAID", 3)
 	if paid.status != 201 || num(paid.body, "points") != 30 {
 		t.Fatalf("paid vote: %d %s", paid.status, paid.raw)
@@ -188,7 +212,7 @@ func TestFullFlow(t *testing.T) {
 		a := call(t, "GET", creditURL+"/v1/accounts/"+payer.id+"/campaigns/"+campaignID, nil, nil).body
 		return num(a, "available") == 700 && num(a, "reserved") == 0
 	})
-	call(t, "POST", creditURL+"/v1/accounts/"+poor.id+"/campaigns/"+campaignID+"/grants", map[string]any{"amount": 150, "payment_reference": "pay-" + poor.id}, nil)
+	buyCredit(t, admin, campaignID, poor, 150)
 	if r := vote(poor.token, "paid-x", alpha, "PAID", 2); str(r.body, "error", "code") != "INSUFFICIENT_CREDIT" {
 		t.Fatalf("insufficient: %d %s", r.status, r.raw)
 	}

@@ -1,0 +1,66 @@
+package io.votee.payment.infrastructure.web;
+
+import java.util.List;
+import java.util.UUID;
+
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import io.votee.payment.application.CreateOrderService;
+import io.votee.payment.application.OrderQueryService;
+import io.votee.payment.application.port.PackageCatalog;
+import io.votee.platform.auth.Caller;
+
+/**
+ * The buyer's API. The shared auth filter requires an account-level token (guests get 403
+ * ACCOUNT_REQUIRED); the token subject is the account id, so a buyer only ever sees their own orders.
+ */
+@RestController
+class OrderController {
+    private final CreateOrderService creation;
+    private final OrderQueryService queries;
+    private final PackageCatalog catalog;
+
+    OrderController(CreateOrderService creation, OrderQueryService queries, PackageCatalog catalog) {
+        this.creation = creation;
+        this.queries = queries;
+        this.catalog = catalog;
+    }
+
+    record CreateOrderRequest(@NotNull UUID campaignId, @NotNull UUID packageId) {}
+
+    @PostMapping("/v1/orders")
+    @ResponseStatus(HttpStatus.CREATED)
+    PaymentResponses.OrderResponse create(Caller caller, @Valid @RequestBody CreateOrderRequest req) {
+        return PaymentResponses.OrderResponse.of(creation.purchase(caller.subject(), req.campaignId(), req.packageId()));
+    }
+
+    @GetMapping("/v1/orders/{orderId}")
+    PaymentResponses.OrderResponse get(Caller caller, @PathVariable UUID orderId) {
+        return PaymentResponses.OrderResponse.of(queries.get(caller.subject(), orderId));
+    }
+
+    @GetMapping("/v1/campaigns/{campaignId}/packages")
+    List<PaymentResponses.PackageResponse> packages(@PathVariable UUID campaignId) {
+        return catalog.listActive(campaignId).stream().map(PaymentResponses.PackageResponse::of).toList();
+    }
+
+    @GetMapping("/v1/accounts/me/debts")
+    List<PaymentResponses.DebtResponse> debts(Caller caller) {
+        return creation.debts(caller.subject()).stream().map(PaymentResponses.DebtResponse::of).toList();
+    }
+
+    @PostMapping("/v1/debts/{debtId}/settlement")
+    @ResponseStatus(HttpStatus.CREATED)
+    PaymentResponses.OrderResponse settle(Caller caller, @PathVariable UUID debtId) {
+        return PaymentResponses.OrderResponse.of(creation.settleDebt(caller.subject(), debtId));
+    }
+}

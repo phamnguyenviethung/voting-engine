@@ -136,15 +136,17 @@ Errors: `400 INVALID_REQUEST`, `409 INVALID_STATE`, `409 CONCURRENT_MODIFICATION
 `min_identity` is `GUEST | ACCOUNT | VERIFIED_ACCOUNT`. A rule set with `paid_vote_price > 0` and
 `min_identity = GUEST` is rejected with `400 INVALID_REQUEST`; the default for paid campaigns is `ACCOUNT`.
 
-### Vote packages *(planned)*
+### Vote packages
 
-Packages are campaign configuration; payment keeps no second price catalogue. Paths and fields are proposals.
+Packages are campaign configuration; payment keeps no price catalogue of its own. Prices are minor currency units.
+Only a campaign with `paid_vote_price > 0` sells packages. The admin endpoints need the `ADMIN` role.
 
 | Endpoint | Effect |
 |---|---|
-| `POST /v1/campaigns/{id}/packages` `{ "name", "price", "currency", "credits" }` | define a package (`package_id` returned) |
-| `GET /v1/campaigns/{id}/packages` | list packages (read by clients and by payment-service when creating an order) |
-| `PUT /v1/campaigns/{id}/packages/{package_id}` | change a package; existing orders keep their price snapshot |
+| `POST /v1/campaigns/{id}/packages` `{ "name", "price", "currency", "credits" }` | define a package; `201 { "package_id", "campaign_id", "name", "price", "currency", "credits", "active" }`. `price` and `credits` are positive, `currency` is a 3-letter upper-case code, `400 INVALID_REQUEST` otherwise |
+| `PUT /v1/campaigns/{id}/packages/{package_id}` `{ "name", "price", "currency", "credits", "active" }` | change a package (`active: false` takes it off sale); orders already created keep the price they were created at |
+| `GET /v1/campaigns/{id}/packages` | all packages of the campaign |
+| `GET /internal/v1/campaigns/{id}/packages[/{package_id}]` | payment-service only: the package(s), with `campaign_status` for one package; network-restricted |
 
 ## credit-service (`:8082`)
 
@@ -153,7 +155,6 @@ for one campaign can never be spent in another. `available >= 0` and `reserved >
 
 | Endpoint | Effect |
 |---|---|
-| `POST /v1/accounts/{account_id}/campaigns/{campaign_id}/grants` `{ "amount", "payment_reference" }` | **Interim, public.** Records a confirmed payment; idempotent by `payment_reference` (`422 PAYMENT_REFERENCE_REUSED` if reused for another account, campaign or amount). Removed when payment-service delivers grants (see below) |
 | `GET /v1/accounts/{account_id}/campaigns/{campaign_id}` | `{ "account_id", "campaign_id", "available", "reserved" }`; `404` if the account has no balance in that campaign |
 | `GET /v1/accounts/{account_id}/campaigns/{campaign_id}/ledger` | every balance change of that balance |
 | `POST /internal/v1/reservations` `{ "reservation_key", "account_id", "campaign_id", "amount", "ttl_seconds" }` | Voting Core only; `201` new, `200` existing, `409 INSUFFICIENT_CREDIT`, `422 RESERVATION_KEY_REUSED` (same key, other account, campaign or amount), `400` without `campaign_id` |
@@ -172,12 +173,13 @@ call (or a concurrent call) returns the same amount with `created: false`, and c
 refunded retroactively. `refunded` may be `0` when everything was spent. Which grant a spend is attributed to
 (FIFO per account and campaign) is still an open question; the formula above does not depend on it.
 
-### Grants *(planned)*
+### Grants
 
-Once payment-service exists there is **no public grant endpoint**: credit-service consumes
-`payment.PaymentConfirmed.v1 {order_id, account_id, campaign_id, credits, amount, currency}` and performs a
-`GRANT` with reference `payment:<order_id>`. The ledger's unique `(entry_type, reference)` makes redelivery a
-no-op.
+There is **no public grant endpoint**. credit-service consumes `payment.PaymentConfirmed.v1
+{order_id, account_id, campaign_id, credits, amount, currency}` from `votee.payment.payment-events.v1` and performs
+a `GRANT` with reference `payment:<order_id>`. The ledger's unique `(entry_type, reference)` makes redelivery a
+no-op. An event that cannot be applied (zero credits, or an order id already granted with different credit) goes to
+the dead-letter topic `votee.payment.payment-events.v1.dlq`.
 
 ## identity-service (`:8083`) — [ADR-0010](adr/0010-identity-access-and-guests.md)
 
@@ -197,14 +199,28 @@ no-op.
 hashed with bcrypt, refresh tokens are stored only as SHA-256 hashes. `make run-identity` creates the
 development administrator `admin@votee.local`.
 
-## payment-service (*planned*, proposed `:8084`) — [ADR-0011](adr/0011-payment-and-package-purchase.md)
+## payment-service (`:8084`) — [ADR-0011](adr/0011-payment-and-package-purchase.md)
+
+Buyer endpoints need an account-level token (`401 UNAUTHENTICATED`, guests get `403 ACCOUNT_REQUIRED`); the token
+subject is the account, and an order is visible only to its owner (`404 ORDER_NOT_FOUND` otherwise).
 
 | Endpoint | Effect |
 |---|---|
-| `POST /v1/orders` `{ "campaign_id", "package_id" }` | create an order for the authenticated account; snapshots the package price. `409 PURCHASE_BLOCKED` while a chargeback debt is open for `(account, campaign)` |
-| `GET /v1/orders/{order_id}` | order state: `PENDING`, `PAID`, `FAILED`, `REFUNDED`, `DISPUTED` |
-| `POST /v1/webhooks/{provider}` | provider callback: signature verified, deduplicated by provider event id, out-of-order tolerant, idempotent per `order_id`. A fake provider comes first |
-| `GET /v1/accounts/me/debts` | open chargeback debts per campaign |
+| `GET /v1/campaigns/{campaign_id}/packages` | packages on sale: `{ "package_id", "name", "price", "currency", "credits" }` |
+| `POST /v1/orders` `{ "campaign_id", "package_id" }` | creates a `PENDING` order that snapshots the package price, currency and credits; `201 { "order_id", "campaign_id", "package_id", "kind": "PURCHASE", "state", "amount", "currency", "credits", "refunded_credits", "checkout_url", "created_at" }`. `404 PACKAGE_NOT_FOUND`, `409 PACKAGE_UNAVAILABLE` (not on sale), `409 CAMPAIGN_CLOSED` (ended, finalizing, finalized or cancelled), `409 PURCHASE_BLOCKED` while a chargeback debt is open for the account and campaign (the error carries `debt_id`, `amount`, `currency`) |
+| `GET /v1/orders/{order_id}` | the order |
+| `GET /v1/accounts/me/debts` | the account's chargeback debts: `{ "debt_id", "campaign_id", "order_id", "amount", "currency", "state": "OPEN" \| "SETTLED" }` |
+| `POST /v1/debts/{debt_id}/settlement` | creates (or returns the pending) `DEBT_SETTLEMENT` order for the debt amount; it grants no credit, and when it is paid the debt is `SETTLED` and purchases are possible again. `404 DEBT_NOT_FOUND`, `400` if already settled |
+| `POST /v1/webhooks/{provider}` | provider callback, authenticated by its signature (fake provider: header `X-Fake-Signature: sha256=<hmac of the raw body>`). Body `{ "event_id", "type": "payment.succeeded" \| "payment.failed" \| "payment.disputed", "order_id", "occurred_at" }`. `200 { "status": "applied" \| "duplicate" \| "ignored" }`; `401 INVALID_SIGNATURE`, `400` for a malformed body, `404 UNKNOWN_PROVIDER` or `ORDER_NOT_FOUND` (the event id is not kept, so the provider's retry can succeed) |
+| `POST /internal/v1/orders/{order_id}/refund` | operators: refunds the unspent credit of a `PAID` purchase through credit-service (`min(granted, available)`, idempotent) and marks the order `REFUNDED` with `refunded_credits`. `409 INVALID_STATE`, `409 GRANT_PENDING` while credit-service has not applied the grant |
+| `POST /internal/v1/fake-provider/orders/{order_id}/{succeed\|fail\|dispute}[?eventId=…]` | development only (`votee.payment.fake-provider-enabled`): plays the provider and delivers a signed webhook through the real intake |
 
-On `PAID` the service writes `payment.PaymentConfirmed.v1` to its outbox. Real settlement with a provider
-is not in scope.
+Order states: `PENDING → PAID | FAILED`, `PAID → REFUNDED | DISPUTED`. Provider events are delivered at least once
+and in any order; the order ends in the same state whatever the arrival order: a success after a failure repairs
+it, a failure after a success is ignored, and a dispute that arrives before the success first confirms the payment,
+then opens the debt. Every delivery is recorded by `(provider, event_id)`, so a duplicate is a no-op, and
+`payment.PaymentConfirmed` is written to the outbox in the same transaction that marks the order paid. The debt of
+a chargeback equals the order amount; the credit that order granted stays, and votes already accepted stand.
+Reconciliation (every minute) compares `PENDING` orders older than 15 minutes with what the provider reports and
+applies the answer through the same path; an order the provider never heard of for 24 hours becomes `FAILED`.
+Real settlement with a provider is not in scope.
