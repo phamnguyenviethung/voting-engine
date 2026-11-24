@@ -43,6 +43,9 @@ votee:
       "[campaign.CampaignSnapshotPublished]": ${votee.campaign.campaign-events-topic}
       "[campaign.FinalizationRequested]": ${votee.campaign.campaign-events-topic}
 
+springdoc:
+  paths-to-exclude: /internal/**   # catalog endpoints for payment-service, not part of the public API
+
 management:
   endpoints:
     web:

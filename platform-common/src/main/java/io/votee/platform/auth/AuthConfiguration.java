@@ -1,13 +1,18 @@
 package io.votee.platform.auth;
 
 import java.time.Clock;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
+import org.springdoc.core.customizers.OperationCustomizer;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.MethodParameter;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -45,6 +50,26 @@ public class AuthConfiguration {
         var reg = new FilterRegistrationBean<>(new BearerAuthFilter(verifier, props, mapper));
         reg.setOrder(10);
         return reg;
+    }
+
+    @Bean
+    BearerAuthOpenApiCustomizer bearerAuthOpenApiCustomizer(AuthProperties props) {
+        return new BearerAuthOpenApiCustomizer(props);
+    }
+
+    /** A {@link Caller} parameter is resolved from the token, not sent by the client: drop it from the documented parameters. */
+    @Bean
+    OperationCustomizer hideCallerParameter() {
+        return (operation, handlerMethod) -> {
+            Set<String> callerParams = Arrays.stream(handlerMethod.getMethodParameters())
+                    .filter(p -> Caller.class.equals(p.getParameterType()))
+                    .map(MethodParameter::getParameterName)
+                    .collect(Collectors.toSet());
+            if (operation.getParameters() != null) {
+                operation.getParameters().removeIf(p -> callerParams.contains(p.getName()));
+            }
+            return operation;
+        };
     }
 
     @Bean

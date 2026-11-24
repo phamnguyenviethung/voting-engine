@@ -114,6 +114,16 @@ class CreditServiceIntegrationTest {
 
     final HttpClient http = HttpClient.newHttpClient();
 
+    @Test
+    void apiDocsListPublicOperationsAndOmitInternalOnes() throws Exception {
+        var res = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/v3/api-docs")).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(res.statusCode()).isEqualTo(200);
+        JsonNode paths = new ObjectMapper().readTree(res.body()).path("paths");
+        assertThat(paths.propertyNames()).noneMatch(p -> p.startsWith("/internal/"));
+        assertThat(paths.has("/v1/accounts/{accountId}/campaigns/{campaignId}")).isTrue();
+    }
+
     record Response(int status, JsonNode body) {}
 
     Response call(String method, String path, String json) throws Exception {

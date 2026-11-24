@@ -1,0 +1,326 @@
+# OpenAPI description of the public voting-api (port 8080). Hand-maintained: when a route in router.go
+# or votes.go changes, change this file in the same commit. TestEveryDocumentedOperationIsRouted fails
+# when an operation documented here is not routed. The internal API (127.0.0.1:8090) is not documented.
+# OpenAPI 3.0.3: the Swagger UI bundled in internal/httpapi (swaggo/files) does not render 3.1.
+openapi: 3.0.3
+info:
+  title: Votee voting-api
+  version: 0.1.0-SNAPSHOT
+  description: |
+    Vote casting, personal vote history and rankings of a campaign. All JSON is snake_case and errors
+    use one shape: `{ "error": { "code": "...", "message": "..." } }`. Authentication is described in
+    docs/api.md; tokens are issued by identity-service and verified locally.
+servers:
+  - url: http://localhost:8080
+    description: Local development
+tags:
+  - name: Operations
+  - name: Votes
+  - name: Rankings
+paths:
+  /healthz:
+    get:
+      tags: [Operations]
+      operationId: getHealth
+      summary: Liveness
+      responses:
+        "200":
+          description: The process is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [ok] }
+  /readyz:
+    get:
+      tags: [Operations]
+      operationId: getReady
+      summary: Readiness
+      description: Reports whether PostgreSQL answers within two seconds.
+      responses:
+        "200":
+          description: Ready to serve.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [ready] }
+        "503":
+          description: The database is unavailable.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/campaigns/{campaign_id}/votes:
+    post:
+      tags: [Votes]
+      operationId: castVote
+      summary: Cast votes for a candidate
+      description: |
+        The actor is the token subject. The outcome is decided once per `Idempotency-Key`: a retry with the
+        same key returns the same outcome with `Idempotent-Replayed: true`. A `PAID` vote reserves
+        `paid_vote_price × vote_count` credits from the actor's balance in this campaign; the access policy
+        is checked before quota and credit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CampaignId"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 1–128 printable ASCII characters, unique per intended vote.
+          schema: { type: string, minLength: 1, maxLength: 128 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CastVoteRequest" }
+      responses:
+        "201":
+          description: The vote is committed.
+          headers:
+            Idempotent-Replayed:
+              description: Present with value `true` when this response replays an earlier outcome.
+              schema: { type: string, enum: ["true"] }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Vote" }
+        "400":
+          description: Malformed request, or paid voting is not available for this campaign.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401":
+          description: No valid access token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403":
+          description: The campaign requires an account (`ACCOUNT_REQUIRED`) or a verified account (`VERIFICATION_REQUIRED`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: The campaign or the candidate does not exist (`CAMPAIGN_NOT_FOUND`, `CANDIDATE_NOT_FOUND`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: |
+            The vote is rejected. The code says why: `CAMPAIGN_NOT_ACCEPTING_VOTES`, `CANDIDATE_NOT_ELIGIBLE`,
+            `VOTE_COUNT_EXCEEDS_LIMIT`, `QUOTA_EXCEEDED`, `PAID_VOTING_DISABLED`, `INSUFFICIENT_CREDIT` or
+            `ATTEMPT_ABANDONED`. A rejection is final for its `Idempotency-Key`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "422":
+          description: The `Idempotency-Key` was already used for a different request (`IDEMPOTENCY_KEY_REUSED`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: Too many vote requests from this actor (`RATE_LIMITED`).
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema: { type: integer, minimum: 1 }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: |
+            The outcome is unknown (`TEMPORARILY_UNAVAILABLE`). Retrying with the same `Idempotency-Key` is safe
+            and yields exactly one outcome.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/me/votes:
+    get:
+      tags: [Votes]
+      operationId: listMyVotes
+      summary: The caller's accepted votes, newest first
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: campaign_id
+          in: query
+          required: false
+          description: Only votes in this campaign.
+          schema: { type: string, format: uuid }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: cursor
+          in: query
+          required: false
+          description: The `next_cursor` of the previous page.
+          schema: { type: string }
+      responses:
+        "200":
+          description: One page of votes.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/VoteHistory" }
+        "400":
+          description: Invalid `campaign_id`, `limit` or `cursor`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401":
+          description: No valid access token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: The history is temporarily unavailable.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/campaigns/{campaign_id}/ranking:
+    get:
+      tags: [Rankings]
+      operationId: getRanking
+      summary: Live or final ranking of a campaign
+      description: |
+        `kind=live` (default) is eventually consistent and served from Redis when available. `kind=final` is the
+        latest immutable final tally and exists only after the campaign is finalized.
+      parameters:
+        - $ref: "#/components/parameters/CampaignId"
+        - name: kind
+          in: query
+          required: false
+          schema: { type: string, enum: [live, final], default: live }
+        - name: limit
+          in: query
+          required: false
+          description: Number of candidates for `kind=live`.
+          schema: { type: integer, minimum: 1, maximum: 200, default: 20 }
+      responses:
+        "200":
+          description: The ranking.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/LiveRanking"
+                  - $ref: "#/components/schemas/FinalRanking"
+                discriminator:
+                  propertyName: kind
+                  mapping:
+                    LIVE: "#/components/schemas/LiveRanking"
+                    FINAL: "#/components/schemas/FinalRanking"
+        "400":
+          description: Invalid `campaign_id`, `kind` or `limit`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: The campaign has no final tally yet (`NOT_FINALIZED`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: The ranking is temporarily unavailable.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    CampaignId:
+      name: campaign_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: QUOTA_EXCEEDED }
+            message: { type: string }
+    CastVoteRequest:
+      type: object
+      required: [candidate_id]
+      additionalProperties: false
+      properties:
+        candidate_id: { type: string, format: uuid }
+        vote_count:
+          type: integer
+          minimum: 1
+          default: 1
+          description: Votes cast in this request; the campaign limit per request applies.
+        vote_type: { type: string, enum: [FREE, PAID], default: FREE }
+    Vote:
+      type: object
+      required: [status, vote_id, campaign_id, candidate_id, vote_type, vote_count, points, accepted_at, campaign_snapshot_version, rule_set_version]
+      properties:
+        status: { type: string, enum: [ACCEPTED] }
+        vote_id: { type: string, format: uuid }
+        campaign_id: { type: string, format: uuid }
+        candidate_id: { type: string, format: uuid }
+        vote_type: { type: string, enum: [FREE, PAID] }
+        vote_count: { type: integer }
+        points: { type: integer }
+        accepted_at: { type: string, format: date-time }
+        campaign_snapshot_version: { type: integer, format: int64 }
+        rule_set_version: { type: integer }
+    VoteHistory:
+      type: object
+      required: [votes, next_cursor]
+      properties:
+        votes:
+          type: array
+          items: { $ref: "#/components/schemas/Vote" }
+        next_cursor:
+          type: string
+          nullable: true
+          description: Pass as `cursor` to fetch the next page; null on the last page.
+    Standing:
+      type: object
+      required: [rank, candidate_id, points, vote_count]
+      properties:
+        rank: { type: integer, format: int64, description: Candidates with equal points share a rank. }
+        candidate_id: { type: string, format: uuid }
+        points: { type: integer, format: int64 }
+        vote_count: { type: integer, format: int64 }
+    LiveRanking:
+      type: object
+      required: [kind, campaign_id, source, standings]
+      properties:
+        kind: { type: string, enum: [LIVE] }
+        campaign_id: { type: string, format: uuid }
+        source:
+          type: string
+          enum: [redis, postgres]
+          description: Where the ranking was read from.
+        standings:
+          type: array
+          items: { $ref: "#/components/schemas/Standing" }
+    FinalRanking:
+      type: object
+      required: [kind, campaign_id, tally_version, ledger_watermark, entry_count, checksum, reason, computed_at, standings]
+      properties:
+        kind: { type: string, enum: [FINAL] }
+        campaign_id: { type: string, format: uuid }
+        tally_version: { type: integer }
+        ledger_watermark: { type: integer, format: int64 }
+        entry_count: { type: integer, format: int64 }
+        checksum: { type: string }
+        reason: { type: string }
+        computed_at: { type: string, format: date-time }
+        standings:
+          type: array
+          items: { $ref: "#/components/schemas/Standing" }

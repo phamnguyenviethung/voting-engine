@@ -93,6 +93,17 @@ class PaymentServiceIntegrationTest {
 
     final HttpClient http = HttpClient.newHttpClient();
 
+    @Test
+    void apiDocsDocumentBuyerOperationsAndOmitInternalOnes() throws Exception {
+        var res = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/v3/api-docs")).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(res.statusCode()).isEqualTo(200);
+        JsonNode paths = new ObjectMapper().readTree(res.body()).path("paths");
+        assertThat(paths.propertyNames()).noneMatch(p -> p.startsWith("/internal/"));
+        assertThat(paths.path("/v1/webhooks/{provider}").path("post").has("security")).isFalse();
+        assertThat(paths.path("/v1/orders").path("post").path("security").get(0).has("bearerAuth")).isTrue();
+    }
+
     record Response(int status, JsonNode body) {
         String code() {
             return body.at("/error/code").asString();

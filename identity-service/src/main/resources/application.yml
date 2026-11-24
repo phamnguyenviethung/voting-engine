@@ -19,11 +19,14 @@ votee:
     issuer: votee-identity
     audience: votee
     # identity-service verifies its own tokens against its own keys; /internal/** is network-restricted.
-    public-paths: "/actuator/**,/internal/**,/v1/auth/**,/.well-known/**,/v1/accounts"
+    public-paths: "/actuator/**,/internal/**,/v1/auth/**,/.well-known/**,/v1/accounts,/v3/api-docs*,/v3/api-docs/**,/swagger-ui/**,/swagger-ui.html"
   identity:
     access-token-ttl: 15m
     refresh-token-ttl: 30d
     cookie-secure: false      # set true behind TLS
+
+springdoc:
+  paths-to-exclude: /internal/**   # network-restricted, not part of the public API
 
 management:
   endpoints:

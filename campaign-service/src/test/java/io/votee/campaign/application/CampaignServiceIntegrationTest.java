@@ -63,6 +63,18 @@ class CampaignServiceIntegrationTest {
 
     final HttpClient http = HttpClient.newHttpClient();
 
+    @Test
+    void apiDocsDocumentAdminOperationsAndOmitInternalOnes() throws Exception {
+        var res = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/v3/api-docs")).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(res.statusCode()).isEqualTo(200);
+        JsonNode paths = new ObjectMapper().readTree(res.body()).path("paths");
+        assertThat(paths.propertyNames()).noneMatch(p -> p.startsWith("/internal/"));
+        assertThat(paths.path("/v1/campaigns").path("post").path("security").get(0).has("bearerAuth")).isTrue();
+        assertThat(paths.path("/v1/campaigns").path("post").path("parameters").findValuesAsString("name"))
+                .as("the verified Caller is not a request parameter").doesNotContain("caller");
+    }
+
     record Response(int status, JsonNode body) {}
 
     Response call(String method, String path, Object body) throws Exception {

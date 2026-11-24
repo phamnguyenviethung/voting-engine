@@ -35,6 +35,9 @@ votee:
   outbox:
     relay-enabled: false   # credit-service consumes payment and vote events and publishes none
 
+springdoc:
+  paths-to-exclude: /internal/**   # reservation and refund endpoints for other services, not part of the public API
+
 management:
   endpoints:
     web:

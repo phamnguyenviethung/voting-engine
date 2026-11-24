@@ -102,6 +102,7 @@ func NewRouter(d Deps) http.Handler {
 	if d.Ranking != nil || d.Final != nil {
 		mux.HandleFunc("GET /v1/campaigns/{campaignID}/ranking", h.ranking)
 	}
+	registerAPIDocs(mux)
 	return withRecovery(d.Logger, withAccessLog(d.Logger, mux))
 }
 

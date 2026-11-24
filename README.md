@@ -16,7 +16,7 @@ Documentation:
 - **Study guide** (Vietnamese, Docusaurus): per-service and per-module walkthroughs of design,
   code, database and tests in [`website/`](website/), run with `make docs-install docs-dev`
 - [Architecture](docs/architecture.md) and [decisions (ADRs)](docs/adr/)
-- [HTTP APIs](docs/api.md) and [event contracts](contracts/events/)
+- [HTTP APIs](docs/api.md) (Swagger UI of each service on its port, `/swagger-ui/index.html`) and [event contracts](contracts/events/)
 - [Operations runbook](docs/operations.md)
 - [Measured performance and recovery](docs/performance.md)
 - [Original project brief](VOTE_ENGINE_BRIEF.md)

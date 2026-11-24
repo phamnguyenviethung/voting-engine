@@ -21,12 +21,16 @@ public record AuthProperties(
         String requiredRole,
         IdentityLevel minIdentity) {
 
+    /** API documentation (springdoc) is public: the spec and Swagger UI never need a token. */
+    static final List<String> DEFAULT_PUBLIC_PATHS = List.of(
+            "/actuator/**", "/internal/**", "/v3/api-docs*", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html");
+
     public AuthProperties {
         issuer = issuer == null || issuer.isBlank() ? "votee-identity" : issuer;
         audience = audience == null || audience.isBlank() ? "votee" : audience;
         jwksTtl = jwksTtl == null ? Duration.ofMinutes(5) : jwksTtl;
         skew = skew == null ? Duration.ofSeconds(5) : skew;
-        publicPaths = publicPaths == null ? List.of("/actuator/**", "/internal/**") : List.copyOf(publicPaths);
+        publicPaths = publicPaths == null ? DEFAULT_PUBLIC_PATHS : List.copyOf(publicPaths);
         requiredRole = requiredRole == null || requiredRole.isBlank() ? null : requiredRole;
     }
 }

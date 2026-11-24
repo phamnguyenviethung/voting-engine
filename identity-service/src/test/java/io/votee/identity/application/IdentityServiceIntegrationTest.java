@@ -50,6 +50,20 @@ class IdentityServiceIntegrationTest {
 
     final HttpClient http = HttpClient.newHttpClient();
 
+    @Test
+    void apiDocsListPublicOperationsWithoutATokenAndOmitInternalOnes() throws Exception {
+        var res = http.send(HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/v3/api-docs")).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(res.statusCode()).isEqualTo(200);
+        JsonNode paths = new ObjectMapper().readTree(res.body()).path("paths");
+        assertThat(paths.propertyNames()).noneMatch(p -> p.startsWith("/internal/"));
+        assertThat(paths.path("/v1/auth/login").path("post").has("security")).isFalse();
+        JsonNode me = paths.path("/v1/accounts/me").path("get");
+        assertThat(me.path("security").get(0).has("bearerAuth")).isTrue();
+        assertThat(me.path("parameters").findValuesAsString("name"))
+                .as("the verified Caller is not a request parameter").doesNotContain("caller");
+    }
+
     record Response(int status, JsonNode body, HttpResponse<String> raw) {
         String code() {
             return body.at("/error/code").asString();

@@ -27,7 +27,7 @@ votee:
     jwks-url: http://localhost:8083/.well-known/jwks.json
     min-identity: ACCOUNT          # paying needs an account; guests get 403 ACCOUNT_REQUIRED
     # the provider calls the webhook without a token; its signature is the credential
-    public-paths: "/actuator/**,/internal/**,/v1/webhooks/**"
+    public-paths: "/actuator/**,/internal/**,/v1/webhooks/**,/v3/api-docs*,/v3/api-docs/**,/swagger-ui/**,/swagger-ui.html"
   payment:
     campaign-url: http://localhost:8081
     credit-url: http://localhost:8082
@@ -36,6 +36,9 @@ votee:
   outbox:
     routes:
       "[payment.PaymentConfirmed]": ${votee.payment.payment-events-topic}
+
+springdoc:
+  paths-to-exclude: /internal/**   # operator and development endpoints, not part of the public API
 
 management:
   endpoints:

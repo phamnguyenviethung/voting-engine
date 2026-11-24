@@ -6,6 +6,22 @@ All services use snake_case JSON and the same error format:
 { "error": { "code": "QUOTA_EXCEEDED", "message": "the voting quota for this period is exhausted" } }
 ```
 
+## API documentation
+
+Every service serves its public API as OpenAPI with Swagger UI. Internal endpoints (`/internal/**`, or the
+internal listener of voting-api) are not documented.
+
+| Service | Base URL (local) | Swagger UI | OpenAPI description |
+|---|---|---|---|
+| voting-api | `http://localhost:8080` | `/swagger-ui/index.html` | `/v3/api-docs.yaml` (hand-maintained, OpenAPI 3.0.3) |
+| campaign-service | `http://localhost:8081` | `/swagger-ui/index.html` | `/v3/api-docs` (JSON) or `/v3/api-docs.yaml`, generated from the code (OpenAPI 3.1) |
+| credit-service | `http://localhost:8082` | `/swagger-ui/index.html` | as above |
+| identity-service | `http://localhost:8083` | `/swagger-ui/index.html` | as above |
+| payment-service | `http://localhost:8084` | `/swagger-ui/index.html` | as above |
+
+The documentation endpoints need no token. Operations that need one are marked with the bearer scheme in the
+UI; `Authorize` accepts an access token from identity-service.
+
 ## Authentication
 
 Callers send `Authorization: Bearer <access token>`, a short-lived RS256 JWT issued by identity-service
