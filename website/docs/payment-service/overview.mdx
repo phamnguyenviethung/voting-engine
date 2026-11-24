@@ -1,0 +1,150 @@
+---
+title: "Payment Service: overview"
+sidebar_label: Overview
+sidebar_position: 0
+description: Đơn hàng với giá snapshot, webhook idempotent và chịu out-of-order, nợ chargeback, reconciliation và sự kiện PaymentConfirmed của payment-service.
+---
+
+:::tip[TL;DR]
+- **payment-service** bán **gói vote** (cấu hình của campaign): tạo order **snapshot giá**, nhận webhook của provider, và khi order thành `PAID` ghi `payment.PaymentConfirmed` vào **outbox cùng transaction**. credit-service cộng credit từ event này, không có đường nào khác.
+- Webhook: kiểm chữ ký → ghi `(provider, event_id)` → khoá order → áp transition bằng **một hàm thuần** (`OrderPlan`). Giao lại, đồng thời hay sai thứ tự đều hội tụ về cùng một trạng thái.
+- **Chargeback** ⇒ **nợ** của (account, campaign) chặn mua tiếp ở campaign đó; không bao giờ là số dư âm; vote đã nhận vẫn giữ.
+- **Code:** `payment-service/src/main/java/io/votee/payment/`.
+:::
+
+## 1. Bài toán
+
+- Provider gửi webhook **at-least-once và không đảm bảo thứ tự**: success đến hai lần, failure đến sau success, dispute đến **trước** success.
+- Giá gói có thể đổi sau khi buyer đã tạo order; số tiền thu và số credit cấp phải là của lúc tạo order.
+- Chargeback do card network áp đặt: merchant không từ chối được. Số dư credit vẫn không được âm.
+- Webhook có thể không bao giờ đến: cần reconciliation.
+
+## 2. Thiết kế
+
+```mermaid
+stateDiagram-v2
+  [*] --> PENDING: POST /v1/orders (snapshot giá)
+  PENDING --> PAID: succeeded (+ PaymentConfirmed)
+  PENDING --> FAILED: failed
+  FAILED --> PAID: succeeded (sửa failure cũ)
+  PAID --> REFUNDED: operator refund phần credit chưa dùng
+  PAID --> DISPUTED: disputed (+ mở nợ)
+  PENDING --> DISPUTED: disputed đến trước succeeded (xác nhận rồi mở nợ)
+```
+
+| Quyết định | Vì sao |
+|---|---|
+| Package là cấu hình của campaign-service, payment không có bảng giá riêng | Một nguồn sự thật; order chụp giá nên đổi giá sau đó không ảnh hưởng order cũ |
+| Ghi `webhook_event (provider, event_id)` **trước**, trong cùng transaction với khoá order | Giao lại và giao đồng thời xếp hàng trên primary key; event cho order không tồn tại rollback nên provider retry được |
+| Transition là hàm thuần `OrderPlan.of(state, event)` | Hội tụ chứng minh được bằng test mọi hoán vị; không phụ thuộc thứ tự đến |
+| `PaymentConfirmed` qua **transactional outbox** | Event tồn tại khi và chỉ khi order thật sự `PAID` (ADR-0007) |
+| Chargeback ⇒ `payment_debt` (một nợ cho mỗi order bị dispute) | Nợ không làm số dư credit âm; chặn mua theo (account, campaign) |
+| Trả nợ bằng **settlement order** đúng số tiền nợ, không cấp credit | Trả bằng mua gói thường sẽ để buyer giữ credit mới mua mà chưa trả nợ |
+| Credit đã cấp **không bị thu hồi** khi chargeback | Vote đã nhận giữ nguyên; operator có thể refund phần chưa dùng |
+| Reconciliation đi qua **cùng đường** với webhook (event id tổng hợp) | Idempotent, không thể mâu thuẫn với webhook đến muộn |
+| Provider là port; hiện chỉ có `FakePaymentProvider` (HMAC-SHA256 trên raw body) | Chưa có tiền thật; adapter sandbox thêm sau không đổi domain |
+
+## 3. Invariants
+
+| Invariant | Ai đảm bảo |
+|---|---|
+| Một event của provider tác động tối đa một lần | `webhook_event` primary key `(provider, event_id)` |
+| Mỗi order chỉ phát **một** `PaymentConfirmed` | `OrderPlan` + khoá dòng order + transition có điều kiện |
+| Mọi thứ tự đến của success/failure/dispute (kể cả trùng) cho cùng kết quả | `OrderPlanTest.anyArrivalOrderConvergesToTheSameOutcome` |
+| Order giữ giá lúc tạo | Cột `amount`, `currency`, `credits` ghi lúc insert, không có UPDATE |
+| Có nợ mở ⇒ không tạo được order mua ở (account, campaign) đó | `CreateOrderService.purchase` kiểm `DebtRepository.findOpen` |
+| Một order bị dispute ⇒ tối đa một nợ | `payment_debt.order_id UNIQUE` |
+| Webhook không chữ ký đúng không có tác dụng | `FakePaymentProvider.parseWebhook` kiểm trước khi parse |
+
+## 4. Data model / DB
+
+Schema `payment`, role `payment_service`, Flyway `V1__payment.sql`: `payment_order` (state, kind `PURCHASE`/`DEBT_SETTLEMENT`, snapshot giá), `payment_debt`, `webhook_event`, `outbox_event`.
+
+## 5. Code walkthrough
+
+| File | Vai trò |
+|---|---|
+| `payment-service/src/main/java/io/votee/payment/domain/model/OrderPlan.java` | Hàm thuần: (state, event) ⇒ state mới, có xác nhận thanh toán không, có mở nợ không |
+| `payment-service/src/main/java/io/votee/payment/application/ProviderEventService.java` | dedupe, khoá order, áp `OrderPlan`, outbox, mở/đóng nợ |
+| `payment-service/src/main/java/io/votee/payment/application/CreateOrderService.java` | order mua (kiểm nợ, package, campaign còn bán) và settlement order |
+| `payment-service/src/main/java/io/votee/payment/application/ReconcileOrdersService.java` | so order `PENDING` với provider |
+| `payment-service/src/main/java/io/votee/payment/application/RefundOrderService.java` | refund phần credit chưa dùng qua credit-service |
+| `payment-service/src/main/java/io/votee/payment/infrastructure/provider/FakePaymentProvider.java` | provider giả: ký, parse, trạng thái giả lập |
+| `payment-service/src/main/java/io/votee/payment/infrastructure/messaging/OutboxPaymentEventPublisher.java` | ghi `PaymentConfirmed` vào outbox |
+| `payment-service/src/main/java/io/votee/payment/infrastructure/client/HttpPackageCatalog.java` | đọc package của campaign-service |
+| `credit-service/src/main/java/io/votee/credit/infrastructure/messaging/PaymentEventsListener.java` | phía credit: `PaymentConfirmed` ⇒ GRANT idempotent |
+
+```java title="payment-service/src/main/java/io/votee/payment/domain/model/OrderPlan.java"
+public static Optional<OrderPlan> of(OrderState current, ProviderEventType event) {
+    return Optional.ofNullable(switch (event) {
+        case SUCCEEDED -> switch (current) {
+            case PENDING, FAILED -> new OrderPlan(OrderState.PAID, true, false);   // success sửa failure cũ
+            default -> null;
+        };
+        case FAILED -> current == OrderState.PENDING ? new OrderPlan(OrderState.FAILED, false, false) : null;
+        case DISPUTED -> switch (current) {
+            case PENDING, FAILED -> new OrderPlan(OrderState.DISPUTED, true, true); // dispute đến trước: xác nhận rồi mở nợ
+            case PAID, REFUNDED -> new OrderPlan(OrderState.DISPUTED, false, true);
+            case DISPUTED -> null;
+        };
+    });
+}
+```
+
+## 6. Failure modes
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| Webhook giao lại / đồng thời | `duplicate`, không tác dụng | — |
+| Cùng success với event id mới | `ignored` | — |
+| Webhook sai chữ ký / body sai | `401 INVALID_SIGNATURE` / `400`, không ghi gì | Provider gửi lại đúng |
+| Webhook cho order chưa tồn tại | `404`, transaction rollback (event id không được giữ) | Provider retry |
+| Webhook không bao giờ đến | Reconciliation (mỗi phút) lấy trạng thái từ provider cho order `PENDING` quá 15 phút; provider không biết sau 24 giờ ⇒ `FAILED` | — |
+| `PaymentConfirmed` đến credit trễ | Order đã `PAID`, credit cộng sau; refund trả `409 GRANT_PENDING` tới khi grant tới | Gọi lại refund |
+| Chargeback | Nợ mở, mua tiếp bị `409 PURCHASE_BLOCKED` (kèm `debt_id`) ở campaign đó | Buyer tạo settlement order và trả |
+| Campaign đã `ENDED`/`CANCELLED` | `409 CAMPAIGN_CLOSED` | — |
+
+## 7. Testing
+
+| Test (`PaymentServiceIntegrationTest`) | Chứng minh |
+|---|---|
+| `aPaidOrderPublishesPaymentConfirmedWithTheSnapshot` | Order `PAID` ⇒ đúng một `PaymentConfirmed` với số liệu đã chụp |
+| `aDuplicateWebhookGrantsOnce` | Webhook trùng ⇒ một grant |
+| `concurrentDeliveriesOfOneEventGrantOnce` | 16 giao đồng thời cùng event: 1 `applied`, 15 `duplicate` |
+| `outOfOrderEventsConverge` | failed→succeeded, succeeded→failed, dispute→succeeded đều hội tụ |
+| `aChargebackBlocksPurchasesInThatCampaignUntilTheDebtIsSettled` | Chặn mua đúng campaign, không event đảo ngược, settlement order mở lại việc mua |
+| `theOrderKeepsThePriceItWasCreatedAt` | Giá đổi sau đó không đổi order cũ |
+| `webhooksNeedAValidSignature` | Chữ ký, body, provider, order không tồn tại |
+| `reconciliationCatchesUpWithAMissedWebhookAndIsIdempotent` | Bắt kịp webhook bị mất, chạy lại không phát event thứ hai |
+| `anOperatorCanRefundUnspentCreditOfAPaidPurchase` | Refund, `GRANT_PENDING`, lặp lại ⇒ 409 |
+| `OrderPlanTest` (`domain`) | Hội tụ với mọi hoán vị, trạng thái cuối không lùi |
+| `HttpClientsContractTest` | Hợp đồng HTTP với campaign-service/credit-service (snake_case, 404, trạng thái campaign) |
+
+```bash
+./mvnw -pl payment-service -am test
+```
+
+## 8. Observability
+
+`/actuator/prometheus`; log `reconciled orders: Report[…]` khi reconciliation có việc. Kiểm tra tay: `payment.webhook_event` (event đã nhận), `payment.payment_debt` (nợ mở), `payment.outbox_event` (event chưa publish).
+
+## 9. Câu hỏi ôn tập
+
+<details>
+<summary>Vì sao dispute đến trước success vẫn phải phát <code>PaymentConfirmed</code>?</summary>
+
+Tiền đã được thu, và credit phải khớp với những gì buyer đã trả; chargeback là chuyện của nợ, không phải của việc cấp credit. Để trạng thái cuối không phụ thuộc thứ tự đến, `OrderPlan` xác nhận thanh toán rồi mới mở nợ, và success đến muộn là no-op.
+
+</details>
+
+<details>
+<summary>Vì sao nợ không biểu diễn bằng số dư credit âm?</summary>
+
+Số dư âm phá invariant `available ≥ 0` mà đường reserve dựa vào, và buộc ledger phải ghi thao tác "vay". Nợ là chuyện tiền, nằm ở payment-service; credit-service không cần biết.
+
+</details>
+
+## 10. Tham chiếu
+
+- [ADR-0011](/reference/adr/0011-payment-and-package-purchase) · [ADR-0012](/reference/adr/0012-credit-per-campaign-and-refunds)
+- [Credit Service](../credit-service/overview) · [Identity Service](../identity-service/overview)

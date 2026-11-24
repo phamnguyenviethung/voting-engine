@@ -13,7 +13,7 @@ import {fileURLToPath} from 'node:url';
 const websiteDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = join(websiteDir, '..');
 const docsDir = join(websiteDir, 'docs');
-const javaModules = ['campaign-service', 'credit-service', 'platform-common'];
+const javaModules = ['campaign-service', 'credit-service', 'identity-service', 'payment-service', 'platform-common'];
 
 function walk(dir, filter) {
   return readdirSync(dir).flatMap((name) => {
@@ -34,7 +34,7 @@ const javaSources = javaModules
   .map((p) => readFileSync(p, 'utf8'))
   .join('\n');
 
-const pathRe = /(?:voting-service|campaign-service|credit-service|platform-common|contracts|deploy|docs|\.github)\/[A-Za-z0-9_.\-/]+/g;
+const pathRe = /(?:voting-service|campaign-service|credit-service|identity-service|payment-service|platform-common|contracts|deploy|docs|\.github)\/[A-Za-z0-9_.\-/]+/g;
 const codeSpanRe = /`([^`\n]+)`/g;
 const titleRe = /```\w+\s+title="([^"]+)"/g;
 const goTestRe = /^Test[A-Z][A-Za-z0-9_]*$/;

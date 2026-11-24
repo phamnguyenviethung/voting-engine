@@ -19,6 +19,8 @@ description: Trách nhiệm, cấu trúc package, process, config và danh sách
 | State machine `DRAFT → … → FINALIZED` | Tính tally (Voting Core làm) |
 | Scheduler chuyển trạng thái theo thời gian (DB clock) | Gọi HTTP sang Voting Core |
 | Audit transition, lịch sử rule set | |
+| **Access policy** `min_identity` trong rule set (campaign có paid vote không cho guest) | Xác thực token (filter dùng chung của `platform-common`, yêu cầu role `ADMIN`) |
+| **Gói vote** (`vote_package`: giá, tiền tệ, số credit) và endpoint nội bộ cho payment-service | Bán gói, giữ đơn hàng (payment-service) |
 | Publish `CampaignSnapshotPublished`, `FinalizationRequested` | |
 | Ghi nhận `FinalTallyComputed` (FINALIZED, correction) | |
 
@@ -28,11 +30,11 @@ description: Trách nhiệm, cấu trúc package, process, config và danh sách
 campaign-service/src/main/java/io/votee/campaign/
 ├── CampaignApplication.java     # @Import(PlatformConfiguration)
 ├── domain/                      # Java thuần, không phụ thuộc Spring/JPA
-│   ├── model/                   # Campaign (aggregate root), Candidate, Rules, CampaignStatus, QuotaPeriod
+│   ├── model/                   # Campaign (aggregate root), Candidate, Rules, MinIdentity, VotePackage, CampaignStatus, QuotaPeriod
 │   ├── event/                   # CampaignTransitioned, RuleSetReplaced, VotingWindowChanged, Candidate*
 │   ├── exception/               # LifecycleException, InvalidInputException, CampaignNotFoundException
 │   └── repository/              # CampaignRepository (port)
-├── application/                 # CampaignCommandService, CampaignQueryService
+├── application/                 # CampaignCommandService, CampaignQueryService, VotePackageService
 │   └── port/                    # Clock, TransitionLog, RuleSetHistory, CampaignEventPublisher
 └── infrastructure/
     ├── persistence/             # JPA entity + mapper, JpaCampaignRepository, Jdbc*, DbClock

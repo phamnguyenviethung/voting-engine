@@ -9,11 +9,13 @@ package smoke
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -99,7 +101,9 @@ func adminHeaders(t *testing.T) map[string]string {
 // buyCredit plays a purchase: the admin sells a package, the account orders it, the (fake) provider
 // confirms payment, and PaymentConfirmed reaches credit-service through Kafka. It returns once credit
 // shows up. There is no other way to get credit.
-func buyCredit(t *testing.T, admin map[string]string, campaignID string, buyer account, credits int) {
+type purchase struct{ orderID, packageID string }
+
+func buyCredit(t *testing.T, admin map[string]string, campaignID string, buyer account, credits int) (p purchase) {
 	t.Helper()
 	pkg := call(t, "POST", campaignURL+"/v1/campaigns/"+campaignID+"/packages",
 		map[string]any{"name": fmt.Sprintf("%d credits", credits), "price": credits * 100, "currency": "VND", "credits": credits}, admin)
@@ -119,6 +123,22 @@ func buyCredit(t *testing.T, admin map[string]string, campaignID string, buyer a
 		a := call(t, "GET", creditURL+"/v1/accounts/"+buyer.id+"/campaigns/"+campaignID, nil, nil)
 		return a.status == 200 && num(a.body, "available") == float64(credits)
 	})
+	return purchase{orderID: orderID, packageID: str(pkg.body, "package_id")}
+}
+
+// kidOf reads the key id from a JWT header (no verification: this is only to see which key signed it).
+func kidOf(t *testing.T, token string) string {
+	t.Helper()
+	parts := strings.Split(token, ".")
+	raw, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		t.Fatalf("token header: %v", err)
+	}
+	var h struct{ Kid string }
+	if err := json.Unmarshal(raw, &h); err != nil || h.Kid == "" {
+		t.Fatalf("token header %s: %v", raw, err)
+	}
+	return h.Kid
 }
 
 func guestToken(t *testing.T) string {
@@ -165,7 +185,7 @@ func TestFullFlow(t *testing.T) {
 		"rules": map[string]any{"free_votes_per_period": 5, "quota_period": "DAY", "max_votes_per_request": 5,
 			"free_vote_points": 1, "paid_vote_price": 100, "paid_vote_points": 10, "paid_votes_per_period": 10},
 		"candidates": []string{"Alpha", "Beta"},
-	}, nil)
+	}, admin)
 	if created.status != 201 {
 		t.Fatalf("create campaign: %d %s", created.status, created.raw)
 	}
@@ -215,6 +235,49 @@ func TestFullFlow(t *testing.T) {
 	buyCredit(t, admin, campaignID, poor, 150)
 	if r := vote(poor.token, "paid-x", alpha, "PAID", 2); str(r.body, "error", "code") != "INSUFFICIENT_CREDIT" {
 		t.Fatalf("insufficient: %d %s", r.status, r.raw)
+	}
+
+	// A chargeback blocks further purchases in this campaign only; the credit it paid for stays.
+	chargeback := newAccount(t)
+	disputed := buyCredit(t, admin, campaignID, chargeback, 300)
+	if r := call(t, "POST", paymentURL+"/internal/v1/fake-provider/orders/"+disputed.orderID+"/dispute", nil, nil); r.status != 200 {
+		t.Fatalf("dispute: %d %s", r.status, r.raw)
+	}
+	auth := map[string]string{"Authorization": "Bearer " + chargeback.token}
+	again := call(t, "POST", paymentURL+"/v1/orders", map[string]any{"campaign_id": campaignID, "package_id": disputed.packageID}, auth)
+	if again.status != 409 || str(again.body, "error", "code") != "PURCHASE_BLOCKED" {
+		t.Fatalf("purchase with an open debt: %d %s", again.status, again.raw)
+	}
+	if a := call(t, "GET", creditURL+"/v1/accounts/"+chargeback.id+"/campaigns/"+campaignID, nil, nil); num(a.body, "available") != 300 {
+		t.Fatalf("credit already granted must stay after a chargeback: %s", a.raw)
+	}
+
+	// An operator refunds the unspent credit of a paid purchase; credit-service decides the amount.
+	refundee := newAccount(t)
+	refunded := buyCredit(t, admin, campaignID, refundee, 200)
+	if r := call(t, "POST", paymentURL+"/internal/v1/orders/"+refunded.orderID+"/refund", nil, nil); r.status != 200 || num(r.body, "refunded_credits") != 200 || str(r.body, "state") != "REFUNDED" {
+		t.Fatalf("refund: %d %s", r.status, r.raw)
+	}
+	if a := call(t, "GET", creditURL+"/v1/accounts/"+refundee.id+"/campaigns/"+campaignID, nil, nil); num(a.body, "available") != 0 {
+		t.Fatalf("refunded credit must leave the balance: %s", a.raw)
+	}
+
+	// Signing keys rotate without a restart: voting-api learns the new key from the JWKS the first time it
+	// sees its key id. (identity-service signs with the old key for up to 30 s after a rotation.)
+	oldKid := kidOf(t, guestToken(t))
+	if r := call(t, "POST", identityURL+"/internal/v1/keys/rotate", nil, nil); r.status != 200 {
+		t.Fatalf("rotate: %d %s", r.status, r.raw)
+	}
+	var rotated string
+	eventually(t, "identity-service signing with the rotated key", 60*time.Second, func() bool {
+		rotated = guestToken(t)
+		return kidOf(t, rotated) != oldKid
+	})
+	if r := call(t, "GET", voteURL+"/v1/me/votes", nil, map[string]string{"Authorization": "Bearer " + rotated}); r.status != 200 {
+		t.Fatalf("history with a token signed by the rotated key: %d %s", r.status, r.raw)
+	}
+	if r := call(t, "GET", voteURL+"/v1/me/votes", nil, map[string]string{"Authorization": "Bearer " + payer.token}); r.status != 200 {
+		t.Fatalf("a token signed by the retired key stays valid during the overlap: %d %s", r.status, r.raw)
 	}
 
 	// 4. Live ranking: Beta 3 + 30 = 33, Alpha 2.

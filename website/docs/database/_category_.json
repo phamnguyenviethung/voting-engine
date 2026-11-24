@@ -1,2 +1,2 @@
-{ "label": "Database", "position": 7,
+{ "label": "Database", "position": 9,
   "link": { "type": "generated-index", "slug": "/database", "description": "Schema, migration và các pattern concurrency của PostgreSQL dùng trong Votee." } }

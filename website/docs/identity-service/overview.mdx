@@ -1,0 +1,132 @@
+---
+title: "Identity Service: overview"
+sidebar_label: Overview
+sidebar_position: 0
+description: Tài khoản, guest, access token RS256, JWKS và xoay khoá của identity-service; các service khác verify token cục bộ.
+---
+
+:::tip[TL;DR]
+- **identity-service** sở hữu tài khoản, mật khẩu, guest và **chữ ký token**. Mọi PII (email) chỉ nằm ở đây.
+- Cấp **access token RS256 sống ngắn** (mặc định 15 phút) và refresh token dùng một lần. Voting Core, campaign-service và payment-service **verify cục bộ bằng JWKS**: không gọi identity cho mỗi request, không gọi identity cho mỗi vote.
+- Campaign có **access policy** `min_identity` (`GUEST | ACCOUNT | VERIFIED_ACCOUNT`); campaign có paid vote **không bao giờ** cho guest.
+- **Code:** `identity-service/src/main/java/io/votee/identity/`; phía verify dùng chung: `platform-common/src/main/java/io/votee/platform/auth/`, Go: `voting-service/internal/auth/`.
+:::
+
+## 1. Bài toán
+
+- Paid vote cần một **chủ sở hữu bền vững** cho số dư, refund và chargeback. Email là định danh yếu (một người nhiều email); instrument thanh toán không phải danh tính (Eurovision 2026 giới hạn vote theo phương thức thanh toán nhưng vẫn bị lách).
+- Vote ẩn danh bị tấn công thật (poll Time 100 năm 2009 bị script vượt reCAPTCHA): quota của guest chỉ là **rate limit**, không phải quota có thẩm quyền.
+- Hot path của vote không được phụ thuộc identity: 2.500 req/s, p99 12 ms **đã gồm** verify token (xem [runbook](../operations/runbook)).
+
+## 2. Thiết kế
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant I as identity-service
+  participant V as voting-api
+  C->>I: POST /v1/auth/login
+  I-->>C: access token (RS256, kid) + refresh token
+  C->>V: POST /votes  Authorization: Bearer …
+  V->>V: verify chữ ký bằng JWKS đã cache
+  Note over V,I: Chỉ khi gặp kid lạ: GET /.well-known/jwks.json (tối đa 10 s/lần)
+  V-->>C: 201 / 403 ACCOUNT_REQUIRED / 401
+```
+
+| Quyết định | Vì sao |
+|---|---|
+| Verify **cục bộ** bằng JWKS, cache 5 phút, refresh khi gặp `kid` lạ | Identity không nằm trên hot path; xoay khoá được nhận ra mà không restart |
+| Refresh JWKS thất bại ⇒ **giữ khoá cũ** | Identity chết không làm voting chết (đã kiểm chứng live) |
+| Refresh token dùng một lần, lưu **SHA-256**; dùng lại token đã dùng ⇒ thu hồi cả family | Chỉ token bị lộ mới bị trình hai lần |
+| Thu hồi = TTL ngắn + refresh token (không introspect) | Không thêm lời gọi mỗi request; trễ tối đa một TTL |
+| Guest = id ngẫu nhiên 128 bit trong cookie `httpOnly`; id chưa từng cấp bị bỏ qua | Không thể "chọn" subject của người khác |
+| Khoá ký lưu DB (dev), đúng một khoá `ACTIVE` (partial unique index) | Nhiều instance cùng khởi động: một bên thắng. Production dùng KMS/HSM |
+| Admin = account có role `ADMIN` trong claim `roles` | campaign-service chỉ cần verify token, không có `X-Admin-Id` tự khai |
+| bcrypt cost 12; so sánh với hash "mồi" khi email không tồn tại | Email lạ và mật khẩu sai không phân biệt được (cả thời gian) |
+
+Claim của token: `iss` `votee-identity`, `aud` `votee`, `sub`, `exp`, `iat`, `jti`, `actor_type` (`ACCOUNT`/`GUEST`), `identity_level`, `roles`.
+
+## 3. Invariants
+
+| Invariant | Ai đảm bảo |
+|---|---|
+| Token không hợp lệ (hết hạn, bị sửa, ký bởi khoá lạ, alg `none`/khác RS256, sai issuer/audience) không bao giờ được tin | `JwtVerifier` (Java), `auth.Verifier` (Go): kiểm chữ ký **trước** mọi thứ |
+| Một email ⇒ một account (không phân biệt hoa thường) | `account.email UNIQUE` + `ON CONFLICT DO NOTHING` |
+| Refresh token chỉ dùng được một lần, kể cả đồng thời | `UPDATE … WHERE used_at IS NULL … RETURNING` một statement |
+| Luôn có đúng một khoá ký `ACTIVE` | `signing_key_one_active` (partial unique index) |
+| Khoá cũ vẫn verify được trong thời gian overlap, rồi biến mất khỏi JWKS | `valid_until` của khoá `RETIRED` |
+| Guest không bao giờ vote trong campaign có paid vote | `Rules.Validate` (Go và Java) + `Decide` kiểm access policy **trước** quota/credit |
+
+## 4. Data model / DB
+
+Schema `identity`, role `identity_service`, Flyway `V1__identity.sql`: `account` (email, `password_hash`, `identity_level`, `roles`), `guest`, `refresh_token` (chỉ hash), `signing_key`.
+
+## 5. Code walkthrough
+
+| File | Vai trò |
+|---|---|
+| `identity-service/src/main/java/io/votee/identity/application/AuthenticationService.java` | login, refresh xoay vòng, logout, thu hồi family khi token bị dùng lại |
+| `identity-service/src/main/java/io/votee/identity/application/GuestService.java` | cấp/dùng lại guest theo cookie |
+| `identity-service/src/main/java/io/votee/identity/application/SigningKeyService.java` | đảm bảo có khoá, xoay khoá, danh sách khoá phải publish |
+| `identity-service/src/main/java/io/votee/identity/infrastructure/security/NimbusTokenSigner.java` | ký RS256 bằng khoá active (cache ngắn) |
+| `identity-service/src/main/java/io/votee/identity/infrastructure/web/IdentityController.java` | API public + `/.well-known/jwks.json` |
+| `platform-common/src/main/java/io/votee/platform/auth/JwtVerifier.java` | verify cho các service Java |
+| `platform-common/src/main/java/io/votee/platform/auth/BearerAuthFilter.java` | filter: token, role, mức identity tối thiểu |
+| `voting-service/internal/auth/verifier.go` | verify cho voting-api |
+| `voting-service/internal/auth/jwks.go` | JWKS client: cache, refresh khi `kid` lạ, giữ khoá khi identity chết |
+| `voting-service/internal/voting/decision.go` | `Decide` kiểm access policy trước mọi thứ khác |
+
+Access policy được kiểm trong `Decide` ⇒ lỗi `AccessDeniedError` làm transaction **rollback** nên không có idempotency record: `403` không bị lưu theo key (đăng nhập xong là actor khác, token khác).
+
+## 6. Failure modes
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| identity-service chết | Token còn hạn vẫn verify bằng khoá đã cache; không đăng nhập/refresh được | Khởi động lại identity |
+| Xoay khoá | Token mới ký bằng khoá mới (trong ≤ 30 s ở instance khác); verifier tự học khoá mới khi gặp `kid` lạ; token cũ còn valid trong overlap | `POST /internal/v1/keys/rotate` |
+| Token bị lộ refresh | Lần dùng lại thu hồi cả family | Người dùng đăng nhập lại |
+| Đổi level/role của account | Token đang chạy giữ claim cũ tới khi hết hạn/refresh | Chờ tối đa một TTL |
+| Guest xoá cookie | Thành guest mới; quota guest chỉ là rate limit | Chấp nhận (ADR-0010) |
+
+## 7. Testing
+
+| Test | Chứng minh |
+|---|---|
+| `IdentityServiceIntegrationTest.registeredAccountsLogInAndGetTokensOtherServicesCanVerify` | Token do identity ký verify được qua JWKS thật bằng verifier của service khác |
+| `refreshTokensAreSingleUseAndReplayRevokesTheFamily` | Refresh một lần; dùng lại ⇒ cả family chết |
+| `guestsGetAnHttpOnlyCookieAndKeepTheirIdentity` | Cookie httpOnly, cùng guest, id giả bị bỏ qua |
+| `keyRotationKeepsOldTokensValidAndPublishesTheNewKey` | Xoay khoá không làm token cũ lỗi; hết overlap thì khoá cũ rời JWKS |
+| `thereIsExactlyOneActiveSigningKey` | Partial unique index |
+| `JwtVerifierTest` (`platform-common`) | Hết hạn, sửa payload, khoá giả cùng `kid`, alg `none`, sai issuer/audience, xoay khoá |
+| `TestVerifyRejectsUntrustedTokens` (`voting-service/internal/auth/verifier_test.go`) | Cùng bộ kiểm tra cho phía Go |
+| `TestAccessPolicyOverHTTP` (`voting-service/internal/e2e/api_test.go`) | Guest bị chặn ở campaign trả tiền, `403` không lưu idempotency |
+
+```bash
+./mvnw -pl identity-service -am test
+cd voting-service && go test ./internal/auth/...
+```
+
+## 8. Observability
+
+Metric HTTP và Kafka qua `/actuator/prometheus`; voting-api đếm lỗi xác thực qua `votee_votes_total{outcome="ERROR"}` cùng access log. Khoá ký hiện hành: `GET /.well-known/jwks.json`.
+
+## 9. Câu hỏi ôn tập
+
+<details>
+<summary>Vì sao verify token cục bộ thay vì introspect?</summary>
+
+Introspect đặt identity vào đường đi của mọi vote: thêm một round trip, và identity chết ⇒ voting chết. Verify cục bộ chỉ cần khoá công khai; đổi lại, thu hồi bị trễ tối đa một TTL (ADR-0010).
+
+</details>
+
+<details>
+<summary>Vì sao chữ ký phải được kiểm trước mọi claim?</summary>
+
+Mọi claim (kể cả `alg` trong header) do client kiểm soát cho tới khi chữ ký hợp lệ. Verifier chỉ chấp nhận RS256 và `kid` có trong JWKS nên không thể bị dụ dùng `none` hay khoá do kẻ tấn công cung cấp.
+
+</details>
+
+## 10. Tham chiếu
+
+- [ADR-0010](/reference/adr/0010-identity-access-and-guests)
+- [Payment Service](../payment-service/overview) · [Voting Service: HTTP API](../voting-service/http-api)
