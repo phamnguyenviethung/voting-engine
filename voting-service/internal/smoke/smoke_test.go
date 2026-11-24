@@ -130,7 +130,7 @@ func TestFullFlow(t *testing.T) {
 
 	// 3. credit-service: grant (simulated payment), then a paid vote through the saga.
 	payer := "payer-" + uuid.NewString()[:8]
-	if r := call(t, "POST", creditURL+"/v1/accounts/"+payer+"/grants", map[string]any{"amount": 1000, "payment_reference": "pay-" + payer}, nil); r.status != 200 {
+	if r := call(t, "POST", creditURL+"/v1/accounts/"+payer+"/campaigns/"+campaignID+"/grants", map[string]any{"amount": 1000, "payment_reference": "pay-" + payer}, nil); r.status != 200 {
 		t.Fatalf("grant: %d %s", r.status, r.raw)
 	}
 	paid := vote(payer, "paid-1", beta, "PAID", 3)
@@ -138,11 +138,11 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("paid vote: %d %s", paid.status, paid.raw)
 	}
 	eventually(t, "credit capture", 30*time.Second, func() bool {
-		a := call(t, "GET", creditURL+"/v1/accounts/"+payer, nil, nil).body
+		a := call(t, "GET", creditURL+"/v1/accounts/"+payer+"/campaigns/"+campaignID, nil, nil).body
 		return num(a, "available") == 700 && num(a, "reserved") == 0
 	})
 	poor := "poor-" + uuid.NewString()[:8]
-	call(t, "POST", creditURL+"/v1/accounts/"+poor+"/grants", map[string]any{"amount": 150, "payment_reference": "pay-" + poor}, nil)
+	call(t, "POST", creditURL+"/v1/accounts/"+poor+"/campaigns/"+campaignID+"/grants", map[string]any{"amount": 150, "payment_reference": "pay-" + poor}, nil)
 	if r := vote(poor, "paid-x", alpha, "PAID", 2); str(r.body, "error", "code") != "INSUFFICIENT_CREDIT" {
 		t.Fatalf("insufficient: %d %s", r.status, r.raw)
 	}

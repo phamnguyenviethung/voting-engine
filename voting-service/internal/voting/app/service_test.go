@@ -112,6 +112,11 @@ func TestUnknownReservationOutcomeKeepsAttemptPendingAndRetryResumesIt(t *testin
 	if len(credit.keys) != 2 || credit.keys[0] != credit.keys[1] || credit.keys[0] != atts[0].ID {
 		t.Fatalf("retries must reuse the attempt id as reservation key: %v", credit.keys)
 	}
+	for _, c := range credit.campaigns {
+		if c != cmd.CampaignID {
+			t.Fatalf("credit must be reserved in the vote's campaign %s, got %v", cmd.CampaignID, credit.campaigns)
+		}
+	}
 	if got := store.eventTypes(); !slices.Equal(got, []string{events.TypeVoteAccepted}) {
 		t.Fatalf("outbox %v", got)
 	}

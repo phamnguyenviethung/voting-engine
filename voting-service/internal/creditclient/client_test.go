@@ -18,10 +18,15 @@ import (
 func TestReserve(t *testing.T) {
 	id := uuid.New()
 	var calls atomic.Int32
+	campaign := uuid.New()
+	var wrongCampaign atomic.Bool
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := calls.Add(1)
 		var req reserveRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
+		if req.CampaignID != campaign {
+			wrongCampaign.Store(true)
+		}
 		switch {
 		case req.Amount > 1000:
 			w.WriteHeader(http.StatusConflict)
@@ -39,17 +44,20 @@ func TestReserve(t *testing.T) {
 	c := New(srv.URL, 50*time.Millisecond, 3)
 	ctx := context.Background()
 
-	if r, err := c.Reserve(ctx, voting.ReservationRequest{ReservationKey: uuid.New(), AccountID: "a", Amount: 10}); err != nil || r.ReservationID != id {
+	if r, err := c.Reserve(ctx, voting.ReservationRequest{ReservationKey: uuid.New(), AccountID: "a", CampaignID: campaign, Amount: 10}); err != nil || r.ReservationID != id {
 		t.Fatalf("ok: %+v %v", r, err)
 	}
-	if _, err := c.Reserve(ctx, voting.ReservationRequest{ReservationKey: uuid.New(), AccountID: "a", Amount: 5000}); !errors.Is(err, voting.ErrInsufficientCredit) {
+	if _, err := c.Reserve(ctx, voting.ReservationRequest{ReservationKey: uuid.New(), AccountID: "a", CampaignID: campaign, Amount: 5000}); !errors.Is(err, voting.ErrInsufficientCredit) {
 		t.Fatalf("insufficient: %v", err)
 	}
 	calls.Store(0)
-	if _, err := c.Reserve(ctx, voting.ReservationRequest{ReservationKey: uuid.New(), AccountID: "flaky", Amount: 10}); err != nil || calls.Load() != 2 {
+	if _, err := c.Reserve(ctx, voting.ReservationRequest{ReservationKey: uuid.New(), AccountID: "flaky", CampaignID: campaign, Amount: 10}); err != nil || calls.Load() != 2 {
 		t.Fatalf("retry on 503: err=%v calls=%d", err, calls.Load())
 	}
-	if _, err := c.Reserve(ctx, voting.ReservationRequest{ReservationKey: uuid.New(), AccountID: "slow", Amount: 10}); err == nil || errors.Is(err, voting.ErrInsufficientCredit) {
+	if _, err := c.Reserve(ctx, voting.ReservationRequest{ReservationKey: uuid.New(), AccountID: "slow", CampaignID: campaign, Amount: 10}); err == nil || errors.Is(err, voting.ErrInsufficientCredit) {
 		t.Fatalf("timeout must be an unknown-outcome error, got %v", err)
+	}
+	if wrongCampaign.Load() {
+		t.Fatal("every reservation request must carry the vote's campaign_id")
 	}
 }

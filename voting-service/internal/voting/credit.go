@@ -18,10 +18,12 @@ var ErrAttemptNotFound = errors.New("vote attempt not found")
 var ErrPaidVotingUnavailable = errors.New("paid voting is not available")
 
 // ReservationRequest asks the credit service to hold credit for a paid vote attempt.
-// ReservationKey makes the call idempotent: retries return the same reservation.
+// ReservationKey makes the call idempotent: retries return the same reservation. Credit is
+// scoped per campaign (ADR-0012), so the balance is the one of (AccountID, CampaignID).
 type ReservationRequest struct {
 	ReservationKey uuid.UUID
 	AccountID      string
+	CampaignID     uuid.UUID
 	Amount         int64
 	TTL            time.Duration
 }

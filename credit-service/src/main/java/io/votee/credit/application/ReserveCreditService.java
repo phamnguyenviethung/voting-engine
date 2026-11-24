@@ -10,6 +10,8 @@ import io.votee.credit.domain.exception.InsufficientCreditException;
 import io.votee.credit.domain.exception.InvalidInputException;
 import io.votee.credit.domain.exception.ReservationKeyReusedException;
 import io.votee.credit.domain.model.AccountId;
+import io.votee.credit.domain.model.BalanceKey;
+import io.votee.credit.domain.model.CampaignId;
 import io.votee.credit.domain.model.CreditAmount;
 import io.votee.credit.domain.model.Reservation;
 import io.votee.credit.domain.model.ReservationRef;
@@ -20,7 +22,7 @@ import io.votee.credit.domain.repository.ReservationRepository;
 import io.votee.platform.Uuid7;
 
 /**
- * Reserves credit for a paid vote attempt (ADR-0006). Idempotent by reservation key: a retry
+ * Reserves credit from one (account, campaign) balance for a paid vote attempt (ADR-0006). Idempotent by reservation key: a retry
  * returns the existing reservation. The reservation row is inserted first, so concurrent
  * requests with the same key serialize on its unique index; the balance then moves with a
  * conditional update that can never overdraw. Insufficient credit rolls back the whole
@@ -44,8 +46,8 @@ public class ReserveCreditService {
     public record Result(Reservation reservation, boolean created) {}
 
     @Transactional
-    public Result reserve(UUID key, String accountId, long amount, long ttlSeconds) {
-        var account = new AccountId(accountId);
+    public Result reserve(UUID key, String accountId, UUID campaignId, long amount, long ttlSeconds) {
+        var account = new BalanceKey(new AccountId(accountId), new CampaignId(campaignId));
         if (key == null) throw new InvalidInputException("reservation_key is required");
         var credits = new CreditAmount(amount);
         Instant now = clock.now();
@@ -54,7 +56,7 @@ public class ReserveCreditService {
         if (!reservations.insertIfAbsent(r, now)) {
             Reservation existing = reservations.find(new ReservationRef.ByKey(key)).orElseThrow();
             if (!existing.sameRequestAs(account, credits)) {
-                throw new ReservationKeyReusedException("reservation_key was already used with a different account or amount");
+                throw new ReservationKeyReusedException("reservation_key was already used with a different account, campaign or amount");
             }
             return new Result(existing, false);
         }

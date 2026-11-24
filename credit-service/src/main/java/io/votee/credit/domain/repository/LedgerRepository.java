@@ -4,8 +4,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
-import io.votee.credit.domain.model.AccountId;
+import io.votee.credit.domain.model.BalanceKey;
 import io.votee.credit.domain.model.LedgerEntry;
+import io.votee.credit.domain.model.LedgerEntryType;
 import io.votee.credit.domain.model.PostedLedgerEntry;
 
 /** Append-only ledger; (type, reference) is unique. */
@@ -16,7 +17,7 @@ public interface LedgerRepository {
 
     void append(LedgerEntry entry, Instant now);
 
-    Optional<LedgerEntry> findGrant(String reference);
+    Optional<LedgerEntry> find(LedgerEntryType type, String reference);
 
-    List<PostedLedgerEntry> listByAccount(AccountId accountId);
+    List<PostedLedgerEntry> listByBalance(BalanceKey key);
 }

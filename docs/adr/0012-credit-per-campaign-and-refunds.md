@@ -1,6 +1,6 @@
 # ADR-0012: Credit per campaign, non-negative balance and refunds
 
-- Status: Accepted (decided, not implemented); open questions below are not decided
+- Status: Accepted. Implemented in credit-service and Voting Core's reservation call (2026-11-24, scope-change Phase B); grants by `PaymentConfirmed` are still planned. Open questions below are not decided
 - Date: 2026-11-24
 
 ## Context
@@ -18,13 +18,18 @@ the votes already spent.
   vote-attempt time, capture on `VoteAccepted`, release on rejection or abandonment. Only the key scope
   changes.
 - Grants are created only by consuming `payment.PaymentConfirmed.v1`
-  ([ADR-0011](0011-payment-and-package-purchase.md)). The public
-  `POST /v1/accounts/{id}/grants` endpoint is removed; the existing idempotency by payment reference
-  stays, with reference `payment:<order_id>`.
+  ([ADR-0011](0011-payment-and-package-purchase.md)). The public grants endpoint is removed; the existing
+  idempotency by payment reference stays, with reference `payment:<order_id>`. Until payment-service
+  exists, the endpoint stays as an interim, now campaign-scoped
+  (`POST /v1/accounts/{id}/campaigns/{campaign_id}/grants`) so the saga, the smoke test and the load
+  generator can still obtain credit; it is deleted together with the consumer's introduction.
 - **Refunds:** only unspent credit is refundable. Refund amount = min(credits granted by that order,
   current available balance for the account and campaign). Spent credit is non-refundable. A new
-  ledger entry type for refunds is idempotent by order id through the existing unique
-  `(entry_type, reference)`.
+  `REFUND` ledger entry type is idempotent by order id through the existing unique
+  `(entry_type, reference)` (reference `refund:<order_id>`): an order has one refund decision, taken
+  under a row lock on the balance, so concurrent and repeated requests return the same amount. A refund
+  of `0` is recorded when everything was spent. The refund request carries only the order id; the grant
+  entry supplies account, campaign and credits.
 - Free-vote and paid-vote quota remain separate budgets ([ADR-0004](0004-quota-counters.md)).
 - Code touch points: balance key in the domain value objects (`AccountId`, `Reservation`,
   `LedgerEntry`), conditional SQL in `infrastructure/persistence/Jdbc*Repository`, and
@@ -47,4 +52,7 @@ the votes already spent.
 ## Open questions (not decided)
 1. Attribution of a spend to a grant: FIFO per `(account, campaign)` is the proposal and must be
    confirmed by the implementer.
-2. Backfill of existing single-key balances during the migration (they have no campaign). 
+2. Backfill of existing single-key balances during the migration (they have no campaign). The ledger is
+   append-only, so rows cannot be attributed afterwards. Implemented default: migration `V2` **refuses to
+   run** when any credit table has rows, and the schema must be cleared explicitly first. This is a
+   conservative placeholder, not a decision about production data.

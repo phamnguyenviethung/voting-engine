@@ -138,27 +138,36 @@ Packages are campaign configuration; payment keeps no second price catalogue. Pa
 
 ## credit-service (`:8082`)
 
+Balances are per **(account, campaign)** ([ADR-0012](adr/0012-credit-per-campaign-and-refunds.md)); credit bought
+for one campaign can never be spent in another. `available >= 0` and `reserved >= 0` always hold.
+
 | Endpoint | Effect |
 |---|---|
-| `POST /v1/accounts/{account_id}/grants` `{ "amount", "payment_reference" }` | **Today.** Records a confirmed payment; idempotent by `payment_reference` (`422 PAYMENT_REFERENCE_REUSED` if reused for another grant). *Planned: removed, see below* |
-| `GET /v1/accounts/{account_id}` | `{ "account_id", "available", "reserved" }` *(planned: per campaign, `GET /v1/accounts/{account_id}/campaigns/{campaign_id}`)* |
-| `GET /v1/accounts/{account_id}/ledger` | every balance change *(planned: filtered by `campaign_id`)* |
-| `POST /internal/v1/reservations` `{ "reservation_key", "account_id", "amount", "ttl_seconds" }` | Voting Core only; `201` new, `200` existing, `409 INSUFFICIENT_CREDIT`, `422 RESERVATION_KEY_REUSED` *(planned: body gains `campaign_id`)* |
+| `POST /v1/accounts/{account_id}/campaigns/{campaign_id}/grants` `{ "amount", "payment_reference" }` | **Interim, public.** Records a confirmed payment; idempotent by `payment_reference` (`422 PAYMENT_REFERENCE_REUSED` if reused for another account, campaign or amount). Removed when payment-service delivers grants (see below) |
+| `GET /v1/accounts/{account_id}/campaigns/{campaign_id}` | `{ "account_id", "campaign_id", "available", "reserved" }`; `404` if the account has no balance in that campaign |
+| `GET /v1/accounts/{account_id}/campaigns/{campaign_id}/ledger` | every balance change of that balance |
+| `POST /internal/v1/reservations` `{ "reservation_key", "account_id", "campaign_id", "amount", "ttl_seconds" }` | Voting Core only; `201` new, `200` existing, `409 INSUFFICIENT_CREDIT`, `422 RESERVATION_KEY_REUSED` (same key, other account, campaign or amount), `400` without `campaign_id` |
 | `GET /internal/v1/reservations/{id}` | reservation state |
+| `POST /internal/v1/refunds` `{ "order_id" }` | Refund of the unspent credit of a paid order (called by payment-service). `200` `{ "order_id", "account_id", "campaign_id", "granted", "refunded", "created" }`; `404 GRANT_NOT_FOUND` |
 
 The account id is the voter's actor id.
 
-### Grants and refunds *(planned)* — [ADR-0012](adr/0012-credit-per-campaign-and-refunds.md)
+### Refunds
 
-- There is **no public grant endpoint**. credit-service consumes `payment.PaymentConfirmed.v1
-  {order_id, account_id, campaign_id, credits, amount, currency}` and performs a `GRANT` with reference
-  `payment:<order_id>`. The ledger's unique `(entry_type, reference)` makes redelivery a no-op.
-- Balances, ledger rows and reservations are keyed by `(account_id, campaign_id)`; `available >= 0` and
-  `reserved >= 0` always hold.
-- Refund of unspent credit (internal, called by payment-service; shape proposed): `POST
-  /internal/v1/refunds` `{ "order_id", "account_id", "campaign_id", "credits" }`. The refunded amount is
-  min(credits granted by that order, current available balance); idempotent by `order_id`. Spent credit is
-  not refundable.
+The order id is the payment reference of the grant (`payment:<order_id>`). The refund is
+`min(credits granted by the order, current available balance)`: reserved and spent credit is not
+refundable, and the debit is one conditional statement, so the balance never goes negative. Each order has
+**one** refund decision, recorded as a `REFUND` ledger entry with reference `refund:<order_id>`: repeating the
+call (or a concurrent call) returns the same amount with `created: false`, and credit released later is not
+refunded retroactively. `refunded` may be `0` when everything was spent. Which grant a spend is attributed to
+(FIFO per account and campaign) is still an open question; the formula above does not depend on it.
+
+### Grants *(planned)*
+
+Once payment-service exists there is **no public grant endpoint**: credit-service consumes
+`payment.PaymentConfirmed.v1 {order_id, account_id, campaign_id, credits, amount, currency}` and performs a
+`GRANT` with reference `payment:<order_id>`. The ledger's unique `(entry_type, reference)` makes redelivery a
+no-op.
 
 ## identity-service (*planned*, proposed `:8083`) — [ADR-0010](adr/0010-identity-access-and-guests.md)
 

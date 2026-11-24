@@ -87,7 +87,8 @@ func (s *Service) castPaidVote(ctx context.Context, cmd voting.CastVoteCommand) 
 
 	// Reserve outside any transaction: no locks are held across the network call.
 	res, err := s.credit.Reserve(ctx, voting.ReservationRequest{
-		ReservationKey: att.ID, AccountID: cmd.ActorID, Amount: att.Amount, TTL: s.reservationTTL,
+		ReservationKey: att.ID, AccountID: cmd.ActorID, CampaignID: cmd.CampaignID, Amount: att.Amount,
+		TTL: s.reservationTTL,
 	})
 	if errors.Is(err, voting.ErrInsufficientCredit) {
 		return s.rejectWithoutReservation(ctx, att.ID)

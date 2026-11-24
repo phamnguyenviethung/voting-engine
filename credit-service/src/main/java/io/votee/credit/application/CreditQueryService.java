@@ -7,6 +7,8 @@ import java.util.UUID;
 import org.springframework.transaction.annotation.Transactional;
 
 import io.votee.credit.domain.model.AccountId;
+import io.votee.credit.domain.model.BalanceKey;
+import io.votee.credit.domain.model.CampaignId;
 import io.votee.credit.domain.model.CreditAccount;
 import io.votee.credit.domain.model.PostedLedgerEntry;
 import io.votee.credit.domain.model.Reservation;
@@ -28,17 +30,22 @@ public class CreditQueryService {
     }
 
     @Transactional(readOnly = true)
-    public Optional<CreditAccount> account(String accountId) {
-        return AccountId.tryParse(accountId).flatMap(accounts::find);
+    public Optional<CreditAccount> account(String accountId, String campaignId) {
+        return key(accountId, campaignId).flatMap(accounts::find);
     }
 
     @Transactional(readOnly = true)
-    public List<PostedLedgerEntry> ledger(String accountId) {
-        return AccountId.tryParse(accountId).map(ledger::listByAccount).orElse(List.of());
+    public List<PostedLedgerEntry> ledger(String accountId, String campaignId) {
+        return key(accountId, campaignId).map(ledger::listByBalance).orElse(List.of());
     }
 
     @Transactional(readOnly = true)
     public Optional<Reservation> reservation(UUID reservationId) {
         return reservations.find(new ReservationRef.ById(reservationId));
+    }
+
+    /** An invalid id can never own a balance, so it matches nothing. */
+    private static Optional<BalanceKey> key(String accountId, String campaignId) {
+        return AccountId.tryParse(accountId).flatMap(a -> CampaignId.tryParse(campaignId).map(c -> new BalanceKey(a, c)));
     }
 }

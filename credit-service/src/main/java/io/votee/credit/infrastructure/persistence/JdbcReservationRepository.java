@@ -12,6 +12,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import io.votee.credit.domain.model.AccountId;
+import io.votee.credit.domain.model.BalanceKey;
+import io.votee.credit.domain.model.CampaignId;
 import io.votee.credit.domain.model.CreditAmount;
 import io.votee.credit.domain.model.Reservation;
 import io.votee.credit.domain.model.ReservationRef;
@@ -21,7 +23,7 @@ import io.votee.credit.domain.repository.ReservationRepository;
 /** {@code credit_reservation}. */
 @Repository
 class JdbcReservationRepository implements ReservationRepository {
-    private static final String COLUMNS = "reservation_id, reservation_key, account_id, amount, state, expires_at";
+    private static final String COLUMNS = "reservation_id, reservation_key, account_id, campaign_id, amount, state, expires_at";
 
     private final JdbcClient jdbc;
 
@@ -33,10 +35,10 @@ class JdbcReservationRepository implements ReservationRepository {
     public boolean insertIfAbsent(Reservation r, Instant now) {
         return jdbc.sql("""
                 INSERT INTO credit_reservation
-                    (reservation_id, reservation_key, account_id, amount, state, expires_at, next_check_at, created_at, updated_at)
-                VALUES (:id, :key, :a, :amount, :state, :exp, :exp, :now, :now)
+                    (reservation_id, reservation_key, account_id, campaign_id, amount, state, expires_at, next_check_at, created_at, updated_at)
+                VALUES (:id, :key, :a, :c, :amount, :state, :exp, :exp, :now, :now)
                 ON CONFLICT (reservation_key) DO NOTHING
-                """).param("id", r.reservationId()).param("key", r.reservationKey()).param("a", r.accountId().value())
+                """).param("id", r.reservationId()).param("key", r.reservationKey()).param("a", r.accountId().value()).param("c", r.campaignId().value())
                 .param("amount", r.amount().value()).param("state", r.state().name())
                 .param("exp", Timestamp.from(r.expiresAt())).param("now", Timestamp.from(now))
                 .update() == 1;
@@ -83,7 +85,8 @@ class JdbcReservationRepository implements ReservationRepository {
     }
 
     private static Reservation map(ResultSet rs) throws SQLException {
-        return new Reservation(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), new AccountId(rs.getString(3)),
-                new CreditAmount(rs.getLong(4)), ReservationState.valueOf(rs.getString(5)), rs.getTimestamp(6).toInstant());
+        return new Reservation(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class),
+                new BalanceKey(new AccountId(rs.getString(3)), new CampaignId(rs.getObject(4, UUID.class))),
+                new CreditAmount(rs.getLong(5)), ReservationState.valueOf(rs.getString(6)), rs.getTimestamp(7).toInstant());
     }
 }

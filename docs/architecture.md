@@ -1,7 +1,7 @@
 # Votee — Architecture
 
-Status: **Implemented core** (campaign, voting, ranking, credit per account). Identity, payment and
-per-campaign credit are **decided, not implemented**; they are marked *(planned)* below and recorded in
+Status: **Implemented core** (campaign, voting, ranking, credit per `(account, campaign)` with refunds).
+Identity and payment are **decided, not implemented**; they are marked *(planned)* below and recorded in
 [ADR-0010](adr/0010-identity-access-and-guests.md), [ADR-0011](adr/0011-payment-and-package-purchase.md) and
 [ADR-0012](adr/0012-credit-per-campaign-and-refunds.md). Decisions are recorded as ADRs in
 [`docs/adr/`](adr/); operations in [`operations.md`](operations.md); measured performance in
@@ -27,7 +27,7 @@ provider are out of scope. *(Identity, payment and per-campaign credit are plann
 - **[R]** Campaign & Rules are owned by a Spring Boot service and replicated to Voting Core.
 - **[R]** Four Spring Boot services *(two implemented, two planned)*: `campaign-service`,
   `credit-service`, `identity-service`, `payment-service`.
-- **[D]** *(planned)* Credit is scoped per `(account, campaign)`; purchased votes are not a shared wallet
+- **[D]** Credit is scoped per `(account, campaign)`; purchased votes are not a shared wallet
   across campaigns.
 - **[D]** *(planned)* Paid votes are tied to an account. If `paid_vote_price > 0`, guests are blocked.
 - **[D]** *(planned)* Vote packages are campaign configuration; payment keeps no second price catalogue.
@@ -51,7 +51,7 @@ provider are out of scope. *(Identity, payment and per-campaign credit are plann
 | `voting-api` | Go | Public API (`:8080`): votes (free and paid), vote history, live/final ranking. Internal API (`127.0.0.1:8090`): attempt resolution, vote invalidation, `/metrics`, optional dev snapshot seeding |
 | `voting-worker` | Go | One subcommand per worker: `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `idempotency-cleanup`, plus operations commands (`kafka-topics`, `ranking-rebuild`, `ranking-reconcile`, `ranking-cache-warm`) |
 | `campaign-service` | Java / Spring Boot | Campaign lifecycle, candidates, versioned rule sets, scheduler, finalization orchestration. *(planned)* also vote packages and the access policy (`min_identity`) |
-| `credit-service` | Java / Spring Boot | Credit accounts, reservations, credit ledger, capture/release, reservation expiry. *(planned)* balances per `(account, campaign)`, grants only by consuming `PaymentConfirmed`, refunds of unspent credit |
+| `credit-service` | Java / Spring Boot | Credit accounts, reservations, credit ledger, capture/release, reservation expiry. balances per `(account, campaign)`, refunds of unspent credit; *(planned)* grants only by consuming `PaymentConfirmed` |
 | `identity-service` *(planned, proposed `:8083`)* | Java / Spring Boot | Accounts, credentials, PII, verification level, JWT and refresh tokens, JWKS, guest identities, admin identities |
 | `payment-service` *(planned, proposed `:8084`)* | Java / Spring Boot | Orders (price snapshot), provider integration, webhooks, reconciliation, chargeback debt; outbox for `PaymentConfirmed` |
 | PostgreSQL | — | Source of truth (one instance, one schema per context) |
@@ -72,7 +72,7 @@ Ports `:8083` and `:8084` are proposals and still to be confirmed against the lo
 | Voting | Go | `vote`, `vote_attempt`, `vote_ledger_entry`, `vote_quota_usage`, `idempotency_record`, `campaign_snapshot` (read model), `final_tally`, `outbox_event` | `voting` |
 | Ranking projection | Go worker | `candidate_tally`, `applied_ledger_entry`, Redis sorted sets | `ranking` |
 | Campaign & Rules | campaign-service | `campaign` (with embedded current rules), `candidate`, `rule_set_history`, `campaign_transition`, `outbox_event`; *(planned)* `vote_package`, access policy in the rule set | `campaign` |
-| Credit | credit-service | `credit_account`, `credit_reservation`, `credit_ledger_entry` (append-only, unique per operation); *(planned)* all keyed by `(account_id, campaign_id)` | `credit` |
+| Credit | credit-service | `credit_account`, `credit_reservation`, `credit_ledger_entry` (append-only, unique per operation); all keyed by `(account_id, campaign_id)` (migration V2) | `credit` |
 | Identity *(planned)* | identity-service | accounts, credentials, PII, verification level, refresh tokens, guest identities, admin identities, signing keys | `identity` |
 | Payment *(planned)* | payment-service | orders, webhook events (dedupe), chargeback debt, `outbox_event` | `payment` |
 
@@ -94,7 +94,7 @@ Rules:
 |---|---|
 | Voting (free vote) | idempotency record + vote + vote ledger entry + quota counters + outbox event |
 | Voting (paid vote, step B) | vote attempt transition + vote + ledger entry + quota counters + idempotency record + outbox event |
-| Credit | account balances + reservation + credit ledger entry (*planned:* per `(account, campaign)`) |
+| Credit | account balances + reservation + credit ledger entry (per `(account, campaign)`) |
 | Campaign | campaign state + transition audit row + outbox event |
 | Payment *(planned)* | order transition + webhook event record (dedupe by provider event id) + outbox event |
 | Identity *(planned)* | account / token / key change; no event is required for authentication |
@@ -271,24 +271,24 @@ per reservation — so retries and duplicate events can never apply twice. Invar
 by the tests: `available = Σ available_delta`, `reserved = Σ reserved_delta = Σ open
 reservations`. Capture of a released reservation (or the reverse) is refused and logged.
 
-#### Per-campaign credit, purchase and refunds *(planned)* — [ADR-0011](adr/0011-payment-and-package-purchase.md), [ADR-0012](adr/0012-credit-per-campaign-and-refunds.md)
+#### Per-campaign credit, purchase and refunds — [ADR-0011](adr/0011-payment-and-package-purchase.md), [ADR-0012](adr/0012-credit-per-campaign-and-refunds.md)
 
-- **Scope.** The balance key becomes `(account_id, campaign_id)`. Ledger rows and reservations carry
-  `campaign_id`. The saga above is unchanged: only the key scope changes, and voting looks up credit by
+- **Scope** *(implemented)*. The balance key is `(account_id, campaign_id)`. Ledger rows and reservations carry
+  `campaign_id`. The saga above is unchanged: only the key scope changed, and voting reserves credit by
   `(actor_id, campaign_id)`.
-- **Invariants.** `available >= 0` and `reserved >= 0`, enforced by conditional `UPDATE` as the reserve
+- **Invariants** *(implemented)*. `available >= 0` and `reserved >= 0`, enforced by conditional `UPDATE` as the reserve
   path already does, never by application code alone. Spends in one campaign never affect another.
-- **Purchase flow.** campaign-service defines the vote packages. payment-service creates an order that
+- **Purchase flow** *(planned)*. campaign-service defines the vote packages. payment-service creates an order that
   snapshots the package price. Order states: `PENDING → PAID | FAILED`; `PAID → REFUNDED (partial) |
   DISPUTED`. A webhook is verified by provider signature, deduplicated by provider event id, tolerates
   out-of-order delivery, and every transition is idempotent by `order_id`. On `PAID` it writes the outbox
   event `payment.PaymentConfirmed.v1 {order_id, account_id, campaign_id, credits, amount, currency}`.
   credit-service consumes it and performs a `GRANT` with reference `payment:<order_id>` (unique, idempotent).
   The public `POST /v1/accounts/{id}/grants` endpoint is removed.
-- **Refunds.** Only unspent credit is refundable: refund = min(credits granted by that order, current
+- **Refunds** *(implemented in credit-service)*. Only unspent credit is refundable: refund = min(credits granted by that order, current
   available balance for the account and campaign). Attribution of spends to grants is FIFO per
   `(account, campaign)`; this is still to be confirmed by the implementer (open question).
-- **Chargebacks.** The card network imposes them, so a loss can occur while the balance must never go
+- **Chargebacks** *(planned)*. The card network imposes them, so a loss can occur while the balance must never go
   negative. payment-service records a **debt** for `(account, campaign)` and blocks further purchases there
   until a new order settles it. The debt is never stored as a negative credit balance; votes already accepted
   stand.
@@ -437,7 +437,7 @@ Deviations from the initial plan:
 | Payment reconciliation *(planned)* | Orders stuck in `PENDING` versus the provider's state; missed or out-of-order webhooks |
 | Paid-order grant check *(planned)* | `PAID` orders with no matching `payment:<order_id>` GRANT in credit |
 | Chargeback debt *(planned)* | Open `(account, campaign)` debts that still block purchases |
-| Credit per campaign *(planned)* | `(account, campaign)` balances = ledger sums; no negative balance |
+| Credit per campaign | `(account, campaign)` balances = ledger sums; no negative balance (asserted in tests; no scheduled job yet) |
 
 Each job is idempotent and runnable manually from the CLI.
 
@@ -459,7 +459,7 @@ Each job is idempotent and runnable manually from the CLI.
 | 3 | Done | campaign-service, credit-service, campaign-sync, paid vote saga, resolution, sweeper | State machine and scheduler tests; 50 concurrent reservations never overdraw; saga failure cases; expiry never releases without a definitive answer |
 | 4 | Done | Redis live ranking, rate limiting, finalization, corrections with tally versions | Cache never moves backwards; Redis loss/outage falls back to PostgreSQL; finalization waits for snapshot catch-up and barrier; correction → tally v2 |
 | 5 | Done | Metrics, load generator, load and chaos runs, operations runbook, cross-service smoke test | [`performance.md`](performance.md): measured throughput/latency, contention, recovery |
-| 6 | Planned | Credit per campaign: `(account, campaign)` keys, non-negative conditional debit, refund entry type idempotent by order id | Concurrent reservations never overdraw a balance; a refund never exceeds the available balance; spends in campaign A never affect campaign B |
+| 6 | Done | Credit per campaign: `(account, campaign)` keys, non-negative conditional debit, refund entry type idempotent by order id | Concurrent reservations never overdraw a balance; a refund never exceeds the available balance; spends in campaign A never affect campaign B |
 | 7 | Planned | identity-service: accounts, verification levels, JWT and JWKS, guest tokens, admin claims; voting-api verifies locally and enforces `min_identity` | Expired and tampered tokens rejected; guest blocked in a paid campaign; signing-key rotation |
 | 8 | Planned | payment-service: orders, fake provider first, webhook endpoint, outbox for `PaymentConfirmed`, reconciliation, chargeback debt | Duplicate webhook grants once; out-of-order webhook converges; chargeback blocks purchase but keeps accepted votes; price snapshot survives a later price change |
 

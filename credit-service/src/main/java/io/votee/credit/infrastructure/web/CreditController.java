@@ -18,9 +18,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 import io.votee.credit.application.CreditQueryService;
 import io.votee.credit.application.GrantCreditService;
+import io.votee.credit.application.RefundCreditService;
 import io.votee.credit.application.ReserveCreditService;
 import io.votee.credit.infrastructure.web.CreditResponses.AccountResponse;
 import io.votee.credit.infrastructure.web.CreditResponses.LedgerEntryResponse;
+import io.votee.credit.infrastructure.web.CreditResponses.RefundResponse;
 import io.votee.credit.infrastructure.web.CreditResponses.ReservationResponse;
 import io.votee.platform.web.ApiException;
 
@@ -31,38 +33,50 @@ import io.votee.platform.web.ApiException;
 @RestController
 class CreditController {
     private final GrantCreditService grants;
+    private final RefundCreditService refunds;
     private final ReserveCreditService reservations;
     private final CreditQueryService queries;
 
-    CreditController(GrantCreditService grants, ReserveCreditService reservations, CreditQueryService queries) {
+    CreditController(GrantCreditService grants, RefundCreditService refunds, ReserveCreditService reservations,
+                     CreditQueryService queries) {
         this.grants = grants;
+        this.refunds = refunds;
         this.reservations = reservations;
         this.queries = queries;
     }
 
     record GrantRequest(@Positive long amount, @NotBlank String paymentReference) {}
 
-    record ReserveRequest(@NotNull UUID reservationKey, @NotBlank String accountId, @Positive long amount, long ttlSeconds) {}
+    record ReserveRequest(@NotNull UUID reservationKey, @NotBlank String accountId, @NotNull UUID campaignId, @Positive long amount,
+                          long ttlSeconds) {}
 
-    @PostMapping("/v1/accounts/{accountId}/grants")
-    AccountResponse grant(@PathVariable String accountId, @Valid @RequestBody GrantRequest req) {
-        return AccountResponse.of(grants.grant(accountId, req.amount(), req.paymentReference()));
+    record RefundRequest(@NotBlank String orderId) {}
+
+    /** Interim: removed when payment-service delivers grants through PaymentConfirmed (ADR-0011, ADR-0012). */
+    @PostMapping("/v1/accounts/{accountId}/campaigns/{campaignId}/grants")
+    AccountResponse grant(@PathVariable String accountId, @PathVariable UUID campaignId, @Valid @RequestBody GrantRequest req) {
+        return AccountResponse.of(grants.grant(accountId, campaignId, req.amount(), req.paymentReference()));
     }
 
-    @GetMapping("/v1/accounts/{accountId}")
-    AccountResponse account(@PathVariable String accountId) {
-        return queries.account(accountId).map(AccountResponse::of)
-                .orElseThrow(() -> ApiException.notFound("account " + accountId));
+    @GetMapping("/v1/accounts/{accountId}/campaigns/{campaignId}")
+    AccountResponse account(@PathVariable String accountId, @PathVariable String campaignId) {
+        return queries.account(accountId, campaignId).map(AccountResponse::of)
+                .orElseThrow(() -> ApiException.notFound("account " + accountId + " in campaign " + campaignId));
     }
 
-    @GetMapping("/v1/accounts/{accountId}/ledger")
-    List<LedgerEntryResponse> ledger(@PathVariable String accountId) {
-        return queries.ledger(accountId).stream().map(LedgerEntryResponse::of).toList();
+    @GetMapping("/v1/accounts/{accountId}/campaigns/{campaignId}/ledger")
+    List<LedgerEntryResponse> ledger(@PathVariable String accountId, @PathVariable String campaignId) {
+        return queries.ledger(accountId, campaignId).stream().map(LedgerEntryResponse::of).toList();
+    }
+
+    @PostMapping("/internal/v1/refunds")
+    RefundResponse refund(@Valid @RequestBody RefundRequest req) {
+        return RefundResponse.of(refunds.refund(req.orderId()));
     }
 
     @PostMapping("/internal/v1/reservations")
     ResponseEntity<ReservationResponse> reserve(@Valid @RequestBody ReserveRequest req) {
-        var result = reservations.reserve(req.reservationKey(), req.accountId(), req.amount(), req.ttlSeconds());
+        var result = reservations.reserve(req.reservationKey(), req.accountId(), req.campaignId(), req.amount(), req.ttlSeconds());
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
                 .body(ReservationResponse.of(result.reservation(), result.created()));
     }

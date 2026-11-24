@@ -107,7 +107,9 @@ func (t memTx) CompleteAccepted(_ context.Context, s voting.IdempotencyScope, vo
 
 func (t memTx) CompleteRejected(_ context.Context, s voting.IdempotencyScope, code voting.RejectionCode) error {
 	o := voting.OutcomeRejected
-	t.update(s, func(r *app.IdempotencyRecord) { r.Status, r.Outcome, r.RejectionCode = app.IdempotencyCompleted, &o, &code })
+	t.update(s, func(r *app.IdempotencyRecord) {
+		r.Status, r.Outcome, r.RejectionCode = app.IdempotencyCompleted, &o, &code
+	})
 	return nil
 }
 
@@ -211,16 +213,18 @@ func (t memTx) AppendOutbox(_ context.Context, e app.OutboxEvent) error {
 
 // scriptedCredit answers reservations with the next scripted error (nil = success).
 type scriptedCredit struct {
-	mu      sync.Mutex
-	errs    []error
-	keys    []uuid.UUID
-	granted map[uuid.UUID]voting.Reservation
+	mu        sync.Mutex
+	errs      []error
+	keys      []uuid.UUID
+	campaigns []uuid.UUID
+	granted   map[uuid.UUID]voting.Reservation
 }
 
 func (c *scriptedCredit) Reserve(_ context.Context, req voting.ReservationRequest) (voting.Reservation, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.keys = append(c.keys, req.ReservationKey)
+	c.campaigns = append(c.campaigns, req.CampaignID)
 	if len(c.errs) > 0 {
 		err := c.errs[0]
 		c.errs = c.errs[1:]

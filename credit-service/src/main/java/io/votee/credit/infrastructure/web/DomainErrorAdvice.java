@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import io.votee.credit.domain.exception.GrantNotFoundException;
 import io.votee.credit.domain.exception.InsufficientCreditException;
 import io.votee.credit.domain.exception.InvalidInputException;
 import io.votee.credit.domain.exception.PaymentReferenceReusedException;
@@ -37,5 +38,10 @@ class DomainErrorAdvice {
     @ExceptionHandler(PaymentReferenceReusedException.class)
     ResponseEntity<Map<String, Object>> paymentReused(PaymentReferenceReusedException e) {
         return ApiExceptionHandler.body(HttpStatus.UNPROCESSABLE_CONTENT, "PAYMENT_REFERENCE_REUSED", e.getMessage());
+    }
+
+    @ExceptionHandler(GrantNotFoundException.class)
+    ResponseEntity<Map<String, Object>> grantNotFound(GrantNotFoundException e) {
+        return ApiExceptionHandler.body(HttpStatus.NOT_FOUND, "GRANT_NOT_FOUND", e.getMessage());
     }
 }

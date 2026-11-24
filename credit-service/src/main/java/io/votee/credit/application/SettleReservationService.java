@@ -70,7 +70,7 @@ public class SettleReservationService {
         }
         Reservation r = changed.get();
         LedgerEntry entry = r.settlementEntry(target);
-        accounts.applyDeltas(r.accountId(), entry.availableDelta(), entry.reservedDelta(), now);
+        accounts.applyDeltas(r.key(), entry.availableDelta(), entry.reservedDelta(), now);
         ledger.append(entry, now);
         return SettlementOutcome.APPLIED;
     }

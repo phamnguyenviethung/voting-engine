@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Configuration;
 
 import io.votee.credit.application.CreditQueryService;
 import io.votee.credit.application.GrantCreditService;
+import io.votee.credit.application.RefundCreditService;
 import io.votee.credit.application.ReservationExpiryService;
 import io.votee.credit.application.ReserveCreditService;
 import io.votee.credit.application.SettleReservationService;
@@ -21,6 +22,11 @@ class ApplicationConfig {
     @Bean
     GrantCreditService grantCreditService(CreditAccountRepository accounts, LedgerRepository ledger, Clock clock) {
         return new GrantCreditService(accounts, ledger, clock);
+    }
+
+    @Bean
+    RefundCreditService refundCreditService(CreditAccountRepository accounts, LedgerRepository ledger, Clock clock) {
+        return new RefundCreditService(accounts, ledger, clock);
     }
 
     @Bean

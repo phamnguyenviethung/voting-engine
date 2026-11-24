@@ -32,6 +32,7 @@ func New(baseURL string, perTry time.Duration, attempts int) *Client {
 type reserveRequest struct {
 	ReservationKey uuid.UUID `json:"reservation_key"`
 	AccountID      string    `json:"account_id"`
+	CampaignID     uuid.UUID `json:"campaign_id"`
 	Amount         int64     `json:"amount"`
 	TTLSeconds     int64     `json:"ttl_seconds"`
 }
@@ -50,7 +51,7 @@ type errorResponse struct {
 // Reserve implements voting.CreditReserver.
 func (c *Client) Reserve(ctx context.Context, req voting.ReservationRequest) (voting.Reservation, error) {
 	body, _ := json.Marshal(reserveRequest{
-		ReservationKey: req.ReservationKey, AccountID: req.AccountID, Amount: req.Amount,
+		ReservationKey: req.ReservationKey, AccountID: req.AccountID, CampaignID: req.CampaignID, Amount: req.Amount,
 		TTLSeconds: int64(req.TTL / time.Second),
 	})
 	var lastErr error

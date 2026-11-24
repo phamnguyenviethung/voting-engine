@@ -36,6 +36,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 import com.sun.net.httpserver.HttpServer;
 
+import io.votee.credit.domain.exception.GrantNotFoundException;
 import io.votee.credit.domain.exception.InsufficientCreditException;
 import io.votee.credit.domain.exception.PaymentReferenceReusedException;
 import io.votee.credit.domain.exception.ReservationKeyReusedException;
@@ -95,7 +96,11 @@ class CreditServiceIntegrationTest {
         r.add("votee.credit.recheck-delay", () -> "0s");
     }
 
+    static final UUID CAMPAIGN = UUID.randomUUID();
+    static final String C = CAMPAIGN.toString();
+
     @Autowired GrantCreditService grants;
+    @Autowired RefundCreditService refunds;
     @Autowired ReserveCreditService reservations;
     @Autowired SettleReservationService settlements;
     @Autowired CreditQueryService queries;
@@ -119,12 +124,12 @@ class CreditServiceIntegrationTest {
 
     String newAccount(long balance) {
         String a = "acct-" + UUID.randomUUID();
-        grants.grant(a, balance, "pay-" + UUID.randomUUID());
+        grants.grant(a, CAMPAIGN, balance, "pay-" + UUID.randomUUID());
         return a;
     }
 
     ReserveCreditService.Result reserve(String account, long amount, long ttl) {
-        return reservations.reserve(UUID.randomUUID(), account, amount, ttl);
+        return reservations.reserve(UUID.randomUUID(), account, CAMPAIGN, amount, ttl);
     }
 
     String state(UUID reservationId) {
@@ -133,11 +138,15 @@ class CreditServiceIntegrationTest {
 
     /** available/reserved must equal the ledger sums, and reserved the sum of open reservations. */
     void assertLedgerConsistent(String account) {
-        var acc = queries.account(account).orElseThrow();
-        var sums = jdbc.sql("SELECT coalesce(sum(available_delta),0), coalesce(sum(reserved_delta),0) FROM credit_ledger_entry WHERE account_id = :a")
-                .param("a", account).query((rs, i) -> new long[]{rs.getLong(1), rs.getLong(2)}).single();
-        long open = jdbc.sql("SELECT coalesce(sum(amount),0) FROM credit_reservation WHERE account_id = :a AND state = 'RESERVED'")
-                .param("a", account).query(Long.class).single();
+        assertLedgerConsistent(account, CAMPAIGN);
+    }
+
+    void assertLedgerConsistent(String account, UUID campaign) {
+        var acc = queries.account(account, campaign.toString()).orElseThrow();
+        var sums = jdbc.sql("SELECT coalesce(sum(available_delta),0), coalesce(sum(reserved_delta),0) FROM credit_ledger_entry WHERE account_id = :a AND campaign_id = :c")
+                .param("a", account).param("c", campaign).query((rs, i) -> new long[]{rs.getLong(1), rs.getLong(2)}).single();
+        long open = jdbc.sql("SELECT coalesce(sum(amount),0) FROM credit_reservation WHERE account_id = :a AND campaign_id = :c AND state = 'RESERVED'")
+                .param("a", account).param("c", campaign).query(Long.class).single();
         assertThat(acc.available()).isEqualTo(sums[0]);
         assertThat(acc.reserved()).isEqualTo(sums[1]).isEqualTo(open);
     }
@@ -145,10 +154,10 @@ class CreditServiceIntegrationTest {
     @Test
     void grantsAreIdempotentByPaymentReference() {
         String a = "acct-" + UUID.randomUUID();
-        grants.grant(a, 500, "pay-1-" + a);
-        grants.grant(a, 500, "pay-1-" + a);
-        assertThat(queries.account(a).orElseThrow().available()).isEqualTo(500);
-        assertThatThrownBy(() -> grants.grant(a, 999, "pay-1-" + a)).isInstanceOf(PaymentReferenceReusedException.class)
+        grants.grant(a, CAMPAIGN, 500, "pay-1-" + a);
+        grants.grant(a, CAMPAIGN, 500, "pay-1-" + a);
+        assertThat(queries.account(a, C).orElseThrow().available()).isEqualTo(500);
+        assertThatThrownBy(() -> grants.grant(a, CAMPAIGN, 999, "pay-1-" + a)).isInstanceOf(PaymentReferenceReusedException.class)
                 .hasMessageContaining("different grant");
         assertLedgerConsistent(a);
     }
@@ -172,7 +181,7 @@ class CreditServiceIntegrationTest {
             for (var f : pool.invokeAll(tasks)) if (f.get()) ok++;
             assertThat(ok).isEqualTo(10);
         }
-        assertThat(queries.account(a).orElseThrow().available()).isZero();
+        assertThat(queries.account(a, C).orElseThrow().available()).isZero();
         assertLedgerConsistent(a);
     }
 
@@ -182,14 +191,14 @@ class CreditServiceIntegrationTest {
         UUID key = UUID.randomUUID();
         try (var pool = Executors.newFixedThreadPool(8)) {
             List<Callable<UUID>> tasks = new ArrayList<>();
-            for (int i = 0; i < 8; i++) tasks.add(() -> reservations.reserve(key, a, 300, 600).reservation().reservationId());
+            for (int i = 0; i < 8; i++) tasks.add(() -> reservations.reserve(key, a, CAMPAIGN, 300, 600).reservation().reservationId());
             List<UUID> ids = new ArrayList<>();
             for (var f : pool.invokeAll(tasks)) ids.add(f.get());
             assertThat(ids).containsOnly(ids.getFirst());
         }
-        assertThat(queries.account(a).orElseThrow().reserved()).isEqualTo(300);
-        assertThatThrownBy(() -> reservations.reserve(key, a, 301, 600)).isInstanceOf(ReservationKeyReusedException.class)
-                .hasMessageContaining("different account or amount");
+        assertThat(queries.account(a, C).orElseThrow().reserved()).isEqualTo(300);
+        assertThatThrownBy(() -> reservations.reserve(key, a, CAMPAIGN, 301, 600)).isInstanceOf(ReservationKeyReusedException.class)
+                .hasMessageContaining("different account, campaign or amount");
         assertLedgerConsistent(a);
     }
 
@@ -207,7 +216,7 @@ class CreditServiceIntegrationTest {
         assertThat(settlements.capture(r2.reservationId(), "t")).isEqualTo(SettlementOutcome.CONFLICT);
         assertThat(settlements.releaseByKey(UUID.randomUUID(), "t")).isEqualTo(SettlementOutcome.NOT_FOUND);
 
-        var acc = queries.account(a).orElseThrow();
+        var acc = queries.account(a, C).orElseThrow();
         assertThat(acc.available()).isEqualTo(900); // 1000 - 100 captured
         assertThat(acc.reserved()).isZero();
         assertLedgerConsistent(a);
@@ -243,7 +252,7 @@ class CreditServiceIntegrationTest {
         }
         assertThat(state(accepted.reservationId())).isEqualTo("CAPTURED");
         assertThat(state(rejected.reservationId())).isEqualTo("RELEASED");
-        assertThat(queries.account(a).orElseThrow().available()).isEqualTo(900);
+        assertThat(queries.account(a, C).orElseThrow().available()).isEqualTo(900);
         assertLedgerConsistent(a);
 
         Properties p = new Properties();
@@ -284,22 +293,205 @@ class CreditServiceIntegrationTest {
         assertLedgerConsistent(a);
     }
 
+    UUID otherCampaign() {
+        return UUID.randomUUID();
+    }
+
+    /** Spends in campaign A never affect campaign B, even for the same account. */
+    @Test
+    void balancesAreIsolatedPerCampaign() {
+        String a = "acct-" + UUID.randomUUID();
+        UUID b = otherCampaign();
+        grants.grant(a, CAMPAIGN, 500, "pay-A-" + a);
+        grants.grant(a, b, 300, "pay-B-" + a);
+
+        var held = reservations.reserve(UUID.randomUUID(), a, CAMPAIGN, 500, 600).reservation();
+        assertThatThrownBy(() -> reservations.reserve(UUID.randomUUID(), a, CAMPAIGN, 1, 600))
+                .isInstanceOf(InsufficientCreditException.class);
+        // campaign B's credit cannot pay for campaign A, and is untouched
+        assertThat(queries.account(a, b.toString()).orElseThrow().available()).isEqualTo(300);
+        assertThat(queries.account(a, b.toString()).orElseThrow().reserved()).isZero();
+
+        assertThat(settlements.capture(held.reservationId(), "t")).isEqualTo(SettlementOutcome.APPLIED);
+        assertThat(queries.account(a, C).orElseThrow().available()).isZero();
+        assertThat(queries.account(a, b.toString()).orElseThrow().available()).isEqualTo(300);
+
+        assertThatThrownBy(() -> reservations.reserve(UUID.randomUUID(), a, b, 301, 600))
+                .isInstanceOf(InsufficientCreditException.class);
+        reservations.reserve(UUID.randomUUID(), a, b, 300, 600);
+        assertThat(queries.account(a, C).orElseThrow().available()).isZero();
+        assertThat(queries.ledger(a, C)).hasSize(3); // GRANT, RESERVE, CAPTURE: nothing from B
+        assertThat(queries.ledger(a, b.toString())).hasSize(2); // GRANT, RESERVE
+        assertLedgerConsistent(a, CAMPAIGN);
+        assertLedgerConsistent(a, b);
+    }
+
+    @Test
+    void aPaymentReferenceCannotBeReusedInAnotherCampaign() {
+        String a = "acct-" + UUID.randomUUID();
+        grants.grant(a, CAMPAIGN, 100, "pay-" + a);
+        assertThatThrownBy(() -> grants.grant(a, otherCampaign(), 100, "pay-" + a))
+                .isInstanceOf(PaymentReferenceReusedException.class);
+        assertThat(queries.account(a, C).orElseThrow().available()).isEqualTo(100);
+    }
+
+    @Test
+    void concurrentReservationsNeverOverdrawEitherCampaign() throws Exception {
+        String a = "acct-" + UUID.randomUUID();
+        UUID b = otherCampaign();
+        grants.grant(a, CAMPAIGN, 1000, "pay-A-" + a);
+        grants.grant(a, b, 500, "pay-B-" + a);
+        try (var pool = Executors.newFixedThreadPool(16)) {
+            List<Callable<UUID>> tasks = new ArrayList<>();
+            for (int i = 0; i < 60; i++) {
+                UUID campaign = i % 2 == 0 ? CAMPAIGN : b;
+                tasks.add(() -> {
+                    try {
+                        reservations.reserve(UUID.randomUUID(), a, campaign, 100, 600);
+                        return campaign;
+                    } catch (InsufficientCreditException e) {
+                        return null;
+                    }
+                });
+            }
+            List<UUID> ok = new ArrayList<>();
+            for (var f : pool.invokeAll(tasks)) if (f.get() != null) ok.add(f.get());
+            assertThat(ok.stream().filter(CAMPAIGN::equals).count()).isEqualTo(10);
+            assertThat(ok.stream().filter(b::equals).count()).isEqualTo(5);
+        }
+        assertThat(queries.account(a, C).orElseThrow().available()).isZero();
+        assertThat(queries.account(a, b.toString()).orElseThrow().available()).isZero();
+        assertLedgerConsistent(a, CAMPAIGN);
+        assertLedgerConsistent(a, b);
+    }
+
+    /** A refund takes back at most the order's credits and only what is still available. */
+    @Test
+    void refundNeverExceedsTheAvailableBalance() {
+        String a = "acct-" + UUID.randomUUID();
+        grants.grant(a, CAMPAIGN, 500, "order-" + a);
+        var held = reservations.reserve(UUID.randomUUID(), a, CAMPAIGN, 300, 600).reservation();
+
+        var refund = refunds.refund("order-" + a);
+        assertThat(refund.granted()).isEqualTo(500);
+        assertThat(refund.refunded()).isEqualTo(200); // 500 granted, 300 reserved: only 200 is available
+        assertThat(refund.created()).isTrue();
+        var acc = queries.account(a, C).orElseThrow();
+        assertThat(acc.available()).isZero();
+        assertThat(acc.reserved()).isEqualTo(300); // reserved credit is not refundable
+        assertLedgerConsistent(a);
+
+        // the order has one refund decision: asking again, or after credit is released, changes nothing
+        settlements.release(held.reservationId(), "t");
+        var again = refunds.refund("order-" + a);
+        assertThat(again.created()).isFalse();
+        assertThat(again.refunded()).isEqualTo(200);
+        assertThat(queries.account(a, C).orElseThrow().available()).isEqualTo(300);
+        assertLedgerConsistent(a);
+    }
+
+    @Test
+    void refundOfFullySpentCreditIsZeroAndRecorded() {
+        String a = "acct-" + UUID.randomUUID();
+        grants.grant(a, CAMPAIGN, 100, "order-" + a);
+        var r = reservations.reserve(UUID.randomUUID(), a, CAMPAIGN, 100, 600).reservation();
+        settlements.capture(r.reservationId(), "t");
+
+        var refund = refunds.refund("order-" + a);
+        assertThat(refund.refunded()).isZero();
+        assertThat(refund.created()).isTrue();
+        assertThat(refunds.refund("order-" + a).created()).isFalse();
+        assertThat(queries.ledger(a, C)).extracting(e -> e.type().name()).containsExactly("GRANT", "RESERVE", "CAPTURE", "REFUND");
+        assertLedgerConsistent(a);
+    }
+
+    @Test
+    void refundIsLimitedToTheOrdersOwnCredits() {
+        String a = "acct-" + UUID.randomUUID();
+        grants.grant(a, CAMPAIGN, 300, "order-1-" + a);
+        grants.grant(a, CAMPAIGN, 200, "order-2-" + a);
+
+        assertThat(refunds.refund("order-1-" + a).refunded()).isEqualTo(300);
+        assertThat(queries.account(a, C).orElseThrow().available()).isEqualTo(200);
+        assertLedgerConsistent(a);
+    }
+
+    @Test
+    void concurrentRefundsOfOneOrderDebitOnce() throws Exception {
+        String a = "acct-" + UUID.randomUUID();
+        grants.grant(a, CAMPAIGN, 400, "order-" + a);
+        try (var pool = Executors.newFixedThreadPool(8)) {
+            List<Callable<RefundCreditService.Result>> tasks = new ArrayList<>();
+            for (int i = 0; i < 8; i++) tasks.add(() -> refunds.refund("order-" + a));
+            long created = 0;
+            for (var f : pool.invokeAll(tasks)) {
+                var result = f.get();
+                assertThat(result.refunded()).isEqualTo(400);
+                if (result.created()) created++;
+            }
+            assertThat(created).isEqualTo(1);
+        }
+        assertThat(queries.account(a, C).orElseThrow().available()).isZero();
+        assertLedgerConsistent(a);
+    }
+
+    @Test
+    void refundWithoutAGrantIsRejected() {
+        assertThatThrownBy(() -> refunds.refund("order-unknown-" + UUID.randomUUID()))
+                .isInstanceOf(GrantNotFoundException.class);
+    }
+
+    /** Concurrent refunds and reservations on one balance never drive it below zero. */
+    @Test
+    void refundsAndReservationsRaceWithoutOverdraw() throws Exception {
+        String a = "acct-" + UUID.randomUUID();
+        grants.grant(a, CAMPAIGN, 1000, "order-" + a);
+        try (var pool = Executors.newFixedThreadPool(16)) {
+            List<Callable<Boolean>> tasks = new ArrayList<>();
+            tasks.add(() -> {
+                refunds.refund("order-" + a);
+                return true;
+            });
+            for (int i = 0; i < 30; i++) {
+                tasks.add(() -> {
+                    try {
+                        reservations.reserve(UUID.randomUUID(), a, CAMPAIGN, 100, 600);
+                        return true;
+                    } catch (InsufficientCreditException e) {
+                        return false;
+                    }
+                });
+            }
+            for (var f : pool.invokeAll(tasks)) f.get();
+        }
+        var acc = queries.account(a, C).orElseThrow();
+        assertThat(acc.available()).isGreaterThanOrEqualTo(0);
+        assertThat(acc.available() + acc.reserved() + refundedOf(a)).isEqualTo(1000);
+        assertLedgerConsistent(a);
+    }
+
+    long refundedOf(String account) {
+        return jdbc.sql("SELECT coalesce(-sum(available_delta),0) FROM credit_ledger_entry WHERE account_id = :a AND entry_type = 'REFUND'")
+                .param("a", account).query(Long.class).single();
+    }
+
     /** The HTTP contract (fields, status codes, error codes) Voting Core and clients rely on. */
     @Test
     void httpContractIsStable() throws Exception {
         String a = "acct-" + UUID.randomUUID();
-        Response granted = call("POST", "/v1/accounts/" + a + "/grants", "{\"amount\":250,\"payment_reference\":\"p-" + a + "\"}");
+        Response granted = call("POST", "/v1/accounts/" + a + "/campaigns/" + C + "/grants", "{\"amount\":250,\"payment_reference\":\"p-" + a + "\"}");
         assertThat(granted.status()).isEqualTo(200);
         assertThat(granted.body().get("account_id").asString()).isEqualTo(a);
+        assertThat(granted.body().get("campaign_id").asString()).isEqualTo(C);
         assertThat(granted.body().get("available").asLong()).isEqualTo(250);
         assertThat(granted.body().get("reserved").asLong()).isZero();
 
-        Response reused = call("POST", "/v1/accounts/" + a + "/grants", "{\"amount\":999,\"payment_reference\":\"p-" + a + "\"}");
+        Response reused = call("POST", "/v1/accounts/" + a + "/campaigns/" + C + "/grants", "{\"amount\":999,\"payment_reference\":\"p-" + a + "\"}");
         assertThat(reused.status()).isEqualTo(422);
         assertThat(reused.body().at("/error/code").asString()).isEqualTo("PAYMENT_REFERENCE_REUSED");
 
         UUID key = UUID.randomUUID();
-        String body = "{\"reservation_key\":\"" + key + "\",\"account_id\":\"" + a + "\",\"amount\":200,\"ttl_seconds\":0}";
+        String body = "{\"reservation_key\":\"" + key + "\",\"account_id\":\"" + a + "\",\"campaign_id\":\"" + C + "\",\"amount\":200,\"ttl_seconds\":0}";
         Response created = call("POST", "/internal/v1/reservations", body);
         assertThat(created.status()).isEqualTo(201);
         assertThat(created.body().get("reservation_key").asString()).isEqualTo(key.toString());
@@ -315,22 +507,40 @@ class CreditServiceIntegrationTest {
         assertThat(keyReused.body().at("/error/code").asString()).isEqualTo("RESERVATION_KEY_REUSED");
 
         Response insufficient = call("POST", "/internal/v1/reservations",
-                "{\"reservation_key\":\"" + UUID.randomUUID() + "\",\"account_id\":\"" + a + "\",\"amount\":100,\"ttl_seconds\":0}");
+                "{\"reservation_key\":\"" + UUID.randomUUID() + "\",\"account_id\":\"" + a + "\",\"campaign_id\":\"" + C + "\",\"amount\":100,\"ttl_seconds\":0}");
         assertThat(insufficient.status()).isEqualTo(409);
         assertThat(insufficient.body().at("/error/code").asString()).isEqualTo("INSUFFICIENT_CREDIT");
 
         Response tooLong = call("POST", "/internal/v1/reservations",
-                "{\"reservation_key\":\"" + UUID.randomUUID() + "\",\"account_id\":\"" + "x".repeat(129) + "\",\"amount\":1,\"ttl_seconds\":0}");
+                "{\"reservation_key\":\"" + UUID.randomUUID() + "\",\"account_id\":\"" + "x".repeat(129) + "\",\"campaign_id\":\"" + C + "\",\"amount\":1,\"ttl_seconds\":0}");
         assertThat(tooLong.status()).isEqualTo(400);
         assertThat(tooLong.body().at("/error/code").asString()).isEqualTo("INVALID_REQUEST");
 
-        Response ledger = call("GET", "/v1/accounts/" + a + "/ledger", null);
+        Response ledger = call("GET", "/v1/accounts/" + a + "/campaigns/" + C + "/ledger", null);
         assertThat(ledger.body().valueStream().map(e -> e.get("entry_type").asString()).toList())
                 .containsExactly("GRANT", "RESERVE");
         assertThat(ledger.body().get(1).get("reference").asString()).isEqualTo(created.body().get("reservation_id").asString());
 
+        Response refund = call("POST", "/internal/v1/refunds", "{\"order_id\":\"p-" + a + "\"}");
+        assertThat(refund.status()).isEqualTo(200);
+        assertThat(refund.body().get("order_id").asString()).isEqualTo("p-" + a);
+        assertThat(refund.body().get("campaign_id").asString()).isEqualTo(C);
+        assertThat(refund.body().get("granted").asLong()).isEqualTo(250);
+        assertThat(refund.body().get("refunded").asLong()).isEqualTo(50); // 250 granted, 200 reserved
+        assertThat(refund.body().get("created").asBoolean()).isTrue();
+        assertThat(call("POST", "/internal/v1/refunds", "{\"order_id\":\"p-" + a + "\"}").body().get("created").asBoolean()).isFalse();
+        Response noGrant = call("POST", "/internal/v1/refunds", "{\"order_id\":\"missing-" + a + "\"}");
+        assertThat(noGrant.status()).isEqualTo(404);
+        assertThat(noGrant.body().at("/error/code").asString()).isEqualTo("GRANT_NOT_FOUND");
+
         assertThat(call("GET", "/internal/v1/reservations/" + UUID.randomUUID(), null).status()).isEqualTo(404);
-        assertThat(call("GET", "/v1/accounts/acct-missing-" + UUID.randomUUID(), null).status()).isEqualTo(404);
-        assertThat(call("GET", "/v1/accounts/" + "x".repeat(129), null).status()).isEqualTo(404);
+        assertThat(call("GET", "/v1/accounts/acct-missing-" + UUID.randomUUID() + "/campaigns/" + C, null).status()).isEqualTo(404);
+        assertThat(call("GET", "/v1/accounts/" + "x".repeat(129) + "/campaigns/" + C, null).status()).isEqualTo(404);
+        assertThat(call("GET", "/v1/accounts/" + a + "/campaigns/not-a-uuid", null).status()).isEqualTo(404);
+        // the same account has no balance in another campaign
+        assertThat(call("GET", "/v1/accounts/" + a + "/campaigns/" + UUID.randomUUID(), null).status()).isEqualTo(404);
+        Response noCampaign = call("POST", "/internal/v1/reservations",
+                "{\"reservation_key\":\"" + UUID.randomUUID() + "\",\"account_id\":\"" + a + "\",\"amount\":1,\"ttl_seconds\":0}");
+        assertThat(noCampaign.status()).isEqualTo(400);
     }
 }
