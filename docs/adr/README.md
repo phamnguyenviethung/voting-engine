@@ -5,7 +5,7 @@ New ADRs copy [`0000-template.md`](0000-template.md).
 
 | ADR | Decision |
 |-----|----------|
-| [0001](0001-system-decomposition.md) | System decomposition: Go voting core, two Spring services, Kafka, Postgres, Redis |
+| [0001](0001-system-decomposition.md) | System decomposition: Go voting core, four Spring services (two planned), Kafka, Postgres, Redis |
 | [0002](0002-single-transaction-vote-acceptance.md) | Single-transaction vote acceptance in PostgreSQL |
 | [0003](0003-idempotency.md) | Idempotency records committed with the vote |
 | [0004](0004-quota-counters.md) | Quota enforcement with conditional counter upserts |
@@ -14,4 +14,7 @@ New ADRs copy [`0000-template.md`](0000-template.md).
 | [0007](0007-transactional-outbox.md) | Transactional outbox with polling relay |
 | [0008](0008-ranking-projection.md) | Ranking as a recoverable projection |
 | [0009](0009-finalization-and-corrections.md) | Finalization protocol and corrections |
+| [0010](0010-identity-access-and-guests.md) | Identity, access policy and guests (decided, not implemented) |
+| [0011](0011-payment-and-package-purchase.md) | Payment and vote package purchase (decided, not implemented) |
+| [0012](0012-credit-per-campaign-and-refunds.md) | Credit per campaign, non-negative balance and refunds (decided, not implemented) |
 | [0013](0013-layered-code-structure.md) | Layered code structure: domain, application, infrastructure |

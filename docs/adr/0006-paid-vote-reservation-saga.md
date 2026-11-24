@@ -29,3 +29,9 @@ price is fixed when the attempt is created.
 ## Consequences
 - Extra states, a sweeper, a resolution endpoint, and reconciliation jobs.
 - Accepted paid votes are captured eventually, not synchronously.
+
+## Amendment 2026-11-24
+Credit scope becomes per campaign: the reservation, balance and ledger are keyed by
+`(account_id, campaign_id)`, and Voting Core passes `campaign_id` when it reserves. The saga itself
+(reserve, commit vote, capture, release, resolution endpoint) is kept unchanged. See
+[ADR-0012](0012-credit-per-campaign-and-refunds.md). Not yet implemented.
