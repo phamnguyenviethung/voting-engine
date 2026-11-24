@@ -12,9 +12,15 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/votee/voting-service/internal/auth/authtest"
 	"github.com/votee/voting-service/internal/ranking"
 	"github.com/votee/voting-service/internal/voting"
 )
+
+var testIssuer = authtest.NewIssuer("test-key")
+
+// bearer is the Authorization header value of an ACCOUNT-level token for subject.
+func bearer(subject string) string { return "Bearer " + testIssuer.Account(subject) }
 
 type fakeVotes struct {
 	gotCmd   voting.CastVoteCommand
@@ -66,11 +72,11 @@ func TestCastVoteMapsCommandAndAcceptedResponse(t *testing.T) {
 	vote := voting.Vote{VoteID: uuid.New(), CampaignID: campaignID, CandidateID: candidateID,
 		VoteType: voting.VoteFree, VoteCount: 3, Points: 3, AcceptedAt: time.Now()}
 	f := &fakeVotes{result: voting.CastResult{Outcome: voting.OutcomeAccepted, Vote: &vote, Replayed: true}}
-	h := NewRouter(Deps{Votes: f})
+	h := NewRouter(Deps{Auth: testIssuer.Verifier(), Votes: f})
 
 	rec := do(t, h, http.MethodPost, "/v1/campaigns/"+campaignID.String()+"/votes",
 		`{"candidate_id":"`+candidateID.String()+`","vote_count":3}`,
-		map[string]string{HeaderActorID: "actor-1", HeaderIdempotencyKey: "k1"})
+		map[string]string{"Authorization": bearer("actor-1"), HeaderIdempotencyKey: "k1"})
 
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want 201: %s", rec.Code, rec.Body)
@@ -78,7 +84,7 @@ func TestCastVoteMapsCommandAndAcceptedResponse(t *testing.T) {
 	if rec.Header().Get(HeaderReplayed) != "true" {
 		t.Fatal("replayed header missing")
 	}
-	want := voting.CastVoteCommand{ActorID: "actor-1", CampaignID: campaignID, CandidateID: candidateID,
+	want := voting.CastVoteCommand{ActorID: "actor-1", Identity: voting.IdentityAccount, CampaignID: campaignID, CandidateID: candidateID,
 		VoteType: voting.VoteFree, VoteCount: 3, IdempotencyKey: "k1"}
 	if f.gotCmd != want {
 		t.Fatalf("command = %+v, want %+v", f.gotCmd, want)
@@ -92,12 +98,105 @@ func TestCastVoteMapsCommandAndAcceptedResponse(t *testing.T) {
 	}
 }
 
+func TestCastVoteTakesTheActorFromTheVerifiedToken(t *testing.T) {
+	campaignID := uuid.New()
+	path := "/v1/campaigns/" + campaignID.String() + "/votes"
+	body := `{"candidate_id":"` + uuid.NewString() + `"}`
+	vote := voting.Vote{VoteID: uuid.New()}
+	accepted := voting.CastResult{Outcome: voting.OutcomeAccepted, Vote: &vote}
+	idem := map[string]string{HeaderIdempotencyKey: "k"}
+	with := func(token string) map[string]string {
+		return map[string]string{"Authorization": "Bearer " + token, HeaderIdempotencyKey: "k"}
+	}
+
+	tests := []struct {
+		name      string
+		token     string
+		wantActor string
+		wantLevel voting.IdentityLevel
+	}{
+		{"guest", testIssuer.Guest("g_abc"), "g_abc", voting.IdentityGuest},
+		{"account", testIssuer.Account("acc-1"), "acc-1", voting.IdentityAccount},
+		{"verified", testIssuer.Verified("acc-2"), "acc-2", voting.IdentityVerifiedAccount},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeVotes{result: accepted}
+			rec := do(t, NewRouter(Deps{Auth: testIssuer.Verifier(), Votes: f}), http.MethodPost, path, body, with(tt.token))
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+			}
+			if f.gotCmd.ActorID != tt.wantActor || f.gotCmd.Identity != tt.wantLevel {
+				t.Fatalf("actor %q level %q, want %q %q", f.gotCmd.ActorID, f.gotCmd.Identity, tt.wantActor, tt.wantLevel)
+			}
+		})
+	}
+
+	// X-Actor-Id is no longer an identity: it is ignored, and without a token the request is refused.
+	f := &fakeVotes{result: accepted}
+	rec := do(t, NewRouter(Deps{Auth: testIssuer.Verifier(), Votes: f}), http.MethodPost, path, body,
+		map[string]string{"X-Actor-Id": "someone", HeaderIdempotencyKey: "k"})
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("header identity accepted: %d", rec.Code)
+	}
+	_ = idem
+}
+
+func TestCastVoteRejectsBadTokens(t *testing.T) {
+	path := "/v1/campaigns/" + uuid.NewString() + "/votes"
+	body := `{"candidate_id":"` + uuid.NewString() + `"}`
+	other := authtest.NewIssuer("test-key") // same key id, different key: a forged signature
+	valid := testIssuer.Account("a")
+	parts := strings.Split(valid, ".")
+	tests := map[string]string{
+		"expired":       testIssuer.Mint("a", "ACCOUNT", "ACCOUNT", -time.Minute),
+		"wrong key":     other.Account("a"),
+		"tampered":      parts[0] + "." + parts[1] + "x." + parts[2],
+		"no signature":  parts[0] + "." + parts[1] + ".",
+		"unknown level": testIssuer.Mint("a", "ACCOUNT", "ROOT", 0),
+		"no key id":     strings.Replace(valid, parts[0], "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9", 1),
+	}
+	for name, token := range tests {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeVotes{}
+			rec := do(t, NewRouter(Deps{Auth: testIssuer.Verifier(), Votes: f}), http.MethodPost, path, body,
+				map[string]string{"Authorization": "Bearer " + token, HeaderIdempotencyKey: "k"})
+			if rec.Code != http.StatusUnauthorized || errorCode(t, rec) != "UNAUTHENTICATED" {
+				t.Fatalf("got %d %s", rec.Code, rec.Body)
+			}
+			if f.gotCmd.ActorID != "" {
+				t.Fatal("the vote service must not be called with an untrusted token")
+			}
+		})
+	}
+	// no verifier configured: everything is refused
+	rec := do(t, NewRouter(Deps{Votes: &fakeVotes{}}), http.MethodPost, path, body,
+		map[string]string{"Authorization": "Bearer " + valid, HeaderIdempotencyKey: "k"})
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("no verifier: %d", rec.Code)
+	}
+}
+
+func TestCastVoteAccessDeniedIs403(t *testing.T) {
+	path := "/v1/campaigns/" + uuid.NewString() + "/votes"
+	body := `{"candidate_id":"` + uuid.NewString() + `"}`
+	headers := map[string]string{"Authorization": "Bearer " + testIssuer.Guest("g_x"), HeaderIdempotencyKey: "k"}
+	for required, code := range map[voting.IdentityLevel]string{
+		voting.IdentityAccount: "ACCOUNT_REQUIRED", voting.IdentityVerifiedAccount: "VERIFICATION_REQUIRED"} {
+		f := &fakeVotes{err: &voting.AccessDeniedError{Required: required}}
+		rec := do(t, NewRouter(Deps{Auth: testIssuer.Verifier(), Votes: f}), http.MethodPost, path, body, headers)
+		if rec.Code != http.StatusForbidden || errorCode(t, rec) != code {
+			t.Fatalf("%s: got %d %s", required, rec.Code, rec.Body)
+		}
+	}
+}
+
 func TestCastVoteDefaultsToOneFreeVote(t *testing.T) {
 	vote := voting.Vote{VoteID: uuid.New()}
 	f := &fakeVotes{result: voting.CastResult{Outcome: voting.OutcomeAccepted, Vote: &vote}}
-	rec := do(t, NewRouter(Deps{Votes: f}), http.MethodPost, "/v1/campaigns/"+uuid.NewString()+"/votes",
+	rec := do(t, NewRouter(Deps{Auth: testIssuer.Verifier(), Votes: f}), http.MethodPost, "/v1/campaigns/"+uuid.NewString()+"/votes",
 		`{"candidate_id":"`+uuid.NewString()+`"}`,
-		map[string]string{HeaderActorID: "a", HeaderIdempotencyKey: "k"})
+		map[string]string{"Authorization": bearer("a"), HeaderIdempotencyKey: "k"})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d", rec.Code)
 	}
@@ -112,7 +211,7 @@ func TestCastVoteDefaultsToOneFreeVote(t *testing.T) {
 func TestCastVoteRequestErrors(t *testing.T) {
 	path := "/v1/campaigns/" + uuid.NewString() + "/votes"
 	body := `{"candidate_id":"` + uuid.NewString() + `"}`
-	full := map[string]string{HeaderActorID: "a", HeaderIdempotencyKey: "k"}
+	full := map[string]string{"Authorization": bearer("a"), HeaderIdempotencyKey: "k"}
 	tests := []struct {
 		name    string
 		path    string
@@ -121,15 +220,17 @@ func TestCastVoteRequestErrors(t *testing.T) {
 		status  int
 		code    string
 	}{
-		{"missing actor", path, body, map[string]string{HeaderIdempotencyKey: "k"}, 401, "UNAUTHENTICATED"},
-		{"missing idempotency key", path, body, map[string]string{HeaderActorID: "a"}, 400, "INVALID_REQUEST"},
+		{"missing token", path, body, map[string]string{HeaderIdempotencyKey: "k"}, 401, "UNAUTHENTICATED"},
+		{"not a bearer token", path, body, map[string]string{"Authorization": "Basic abc", HeaderIdempotencyKey: "k"}, 401, "UNAUTHENTICATED"},
+		{"garbage token", path, body, map[string]string{"Authorization": "Bearer garbage", HeaderIdempotencyKey: "k"}, 401, "UNAUTHENTICATED"},
+		{"missing idempotency key", path, body, map[string]string{"Authorization": bearer("a")}, 400, "INVALID_REQUEST"},
 		{"bad campaign id", "/v1/campaigns/nope/votes", body, full, 400, "INVALID_REQUEST"},
 		{"malformed json", path, `{`, full, 400, "INVALID_REQUEST"},
 		{"unknown field", path, `{"candidate_id":"` + uuid.NewString() + `","x":1}`, full, 400, "INVALID_REQUEST"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			rec := do(t, NewRouter(Deps{Votes: &fakeVotes{}}), http.MethodPost, tt.path, tt.body, tt.headers)
+			rec := do(t, NewRouter(Deps{Auth: testIssuer.Verifier(), Votes: &fakeVotes{}}), http.MethodPost, tt.path, tt.body, tt.headers)
 			if rec.Code != tt.status || errorCode(t, rec) != tt.code {
 				t.Fatalf("got %d %s, want %d %s", rec.Code, rec.Body, tt.status, tt.code)
 			}
@@ -155,8 +256,8 @@ func TestCastVoteOutcomeMapping(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			f := &fakeVotes{result: tt.result, err: tt.err}
-			rec := do(t, NewRouter(Deps{Votes: f}), http.MethodPost, "/v1/campaigns/"+uuid.NewString()+"/votes",
-				`{"candidate_id":"`+uuid.NewString()+`"}`, map[string]string{HeaderActorID: "a", HeaderIdempotencyKey: "k"})
+			rec := do(t, NewRouter(Deps{Auth: testIssuer.Verifier(), Votes: f}), http.MethodPost, "/v1/campaigns/"+uuid.NewString()+"/votes",
+				`{"candidate_id":"`+uuid.NewString()+`"}`, map[string]string{"Authorization": bearer("a"), HeaderIdempotencyKey: "k"})
 			if rec.Code != tt.status || errorCode(t, rec) != tt.code {
 				t.Fatalf("got %d %s, want %d %s", rec.Code, rec.Body, tt.status, tt.code)
 			}
@@ -167,9 +268,9 @@ func TestCastVoteOutcomeMapping(t *testing.T) {
 func TestListMyVotesCursorRoundTrip(t *testing.T) {
 	next := voting.HistoryCursor{AcceptedAt: time.Date(2026, 12, 1, 1, 2, 3, 456000, time.UTC), VoteID: uuid.New()}
 	f := &fakeVotes{page: voting.VotePage{Votes: []voting.Vote{{VoteID: uuid.New()}}, Next: &next}}
-	h := NewRouter(Deps{Votes: f})
+	h := NewRouter(Deps{Auth: testIssuer.Verifier(), Votes: f})
 
-	rec := do(t, h, http.MethodGet, "/v1/me/votes?limit=1", "", map[string]string{HeaderActorID: "a"})
+	rec := do(t, h, http.MethodGet, "/v1/me/votes?limit=1", "", map[string]string{"Authorization": bearer("a")})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
 	}
@@ -181,7 +282,7 @@ func TestListMyVotesCursorRoundTrip(t *testing.T) {
 		t.Fatalf("unexpected response %s", rec.Body)
 	}
 
-	rec = do(t, h, http.MethodGet, "/v1/me/votes?cursor="+*resp.NextCursor, "", map[string]string{HeaderActorID: "a"})
+	rec = do(t, h, http.MethodGet, "/v1/me/votes?cursor="+*resp.NextCursor, "", map[string]string{"Authorization": bearer("a")})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
@@ -194,9 +295,9 @@ func TestListMyVotesCursorRoundTrip(t *testing.T) {
 }
 
 func TestListMyVotesRejectsBadParams(t *testing.T) {
-	h := NewRouter(Deps{Votes: &fakeVotes{}})
+	h := NewRouter(Deps{Auth: testIssuer.Verifier(), Votes: &fakeVotes{}})
 	for _, q := range []string{"limit=0", "limit=201", "limit=x", "cursor=bm90LWpzb24", "cursor=***", "campaign_id=nope"} {
-		rec := do(t, h, http.MethodGet, "/v1/me/votes?"+q, "", map[string]string{HeaderActorID: "a"})
+		rec := do(t, h, http.MethodGet, "/v1/me/votes?"+q, "", map[string]string{"Authorization": bearer("a")})
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: status = %d, want 400", q, rec.Code)
 		}
@@ -206,7 +307,7 @@ func TestListMyVotesRejectsBadParams(t *testing.T) {
 func TestInternalRoutesAreNotOnThePublicListener(t *testing.T) {
 	for _, path := range []string{"/internal/v1/campaign-snapshots/" + uuid.NewString(),
 		"/internal/v1/vote-attempts/" + uuid.NewString() + "/resolution"} {
-		rec := do(t, NewRouter(Deps{Votes: &fakeVotes{}}), http.MethodGet, path, ``, nil)
+		rec := do(t, NewRouter(Deps{Auth: testIssuer.Verifier(), Votes: &fakeVotes{}}), http.MethodGet, path, ``, nil)
 		if rec.Code != http.StatusNotFound {
 			t.Fatalf("%s: status = %d, want 404 on public router", path, rec.Code)
 		}
@@ -286,16 +387,16 @@ func TestRankingKinds(t *testing.T) {
 func TestRateLimitedVotes(t *testing.T) {
 	path := "/v1/campaigns/" + uuid.NewString() + "/votes"
 	body := `{"candidate_id":"` + uuid.NewString() + `"}`
-	headers := map[string]string{HeaderActorID: "a", HeaderIdempotencyKey: "k"}
+	headers := map[string]string{"Authorization": bearer("a"), HeaderIdempotencyKey: "k"}
 	vote := voting.Vote{VoteID: uuid.New()}
 	accepted := voting.CastResult{Outcome: voting.OutcomeAccepted, Vote: &vote}
 
-	rec := do(t, NewRouter(Deps{Votes: &fakeVotes{result: accepted}, Limiter: fakeLimiter{allow: false}}), http.MethodPost, path, body, headers)
+	rec := do(t, NewRouter(Deps{Auth: testIssuer.Verifier(), Votes: &fakeVotes{result: accepted}, Limiter: fakeLimiter{allow: false}}), http.MethodPost, path, body, headers)
 	if rec.Code != 429 || rec.Header().Get("Retry-After") != "1" || errorCode(t, rec) != "RATE_LIMITED" {
 		t.Fatalf("limited: %d %v %s", rec.Code, rec.Header(), rec.Body)
 	}
 	// Redis down: fail open.
-	rec = do(t, NewRouter(Deps{Votes: &fakeVotes{result: accepted}, Limiter: fakeLimiter{err: errors.New("down")}}), http.MethodPost, path, body, headers)
+	rec = do(t, NewRouter(Deps{Auth: testIssuer.Verifier(), Votes: &fakeVotes{result: accepted}, Limiter: fakeLimiter{err: errors.New("down")}}), http.MethodPost, path, body, headers)
 	if rec.Code != 201 {
 		t.Fatalf("fail open: %d", rec.Code)
 	}

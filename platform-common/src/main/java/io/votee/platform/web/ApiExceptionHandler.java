@@ -12,6 +12,8 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import io.votee.platform.auth.AuthException;
+
 /** Error format shared with the Go API. */
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -20,6 +22,11 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ApiException.class)
     ResponseEntity<Map<String, Object>> api(ApiException e) {
         return body(e.status(), e.code(), e.getMessage());
+    }
+
+    @ExceptionHandler(AuthException.class)
+    ResponseEntity<Map<String, Object>> unauthenticated(AuthException e) {
+        return body(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", e.getMessage());
     }
 
     @ExceptionHandler(OptimisticLockingFailureException.class)

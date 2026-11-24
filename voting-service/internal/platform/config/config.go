@@ -22,6 +22,9 @@ type Config struct {
 	TopicTally         string
 	InternalHTTPAddr   string
 	CreditURL          string
+	AuthJWKSURL        string
+	AuthIssuer         string
+	AuthAudience       string
 	AbandonAfter       time.Duration
 	RedisAddr          string
 	RedisPrefix        string
@@ -43,6 +46,9 @@ func Load() (Config, error) {
 		TopicTally:         getenv("VOTEE_TOPIC_TALLY_EVENTS", "votee.voting.tally-events.v1"),
 		InternalHTTPAddr:   getenv("VOTEE_INTERNAL_HTTP_ADDR", "127.0.0.1:8090"),
 		CreditURL:          getenv("VOTEE_CREDIT_URL", "http://localhost:8082"),
+		AuthJWKSURL:        getenv("VOTEE_AUTH_JWKS_URL", "http://localhost:8083/.well-known/jwks.json"),
+		AuthIssuer:         getenv("VOTEE_AUTH_ISSUER", "votee-identity"),
+		AuthAudience:       getenv("VOTEE_AUTH_AUDIENCE", "votee"),
 		AbandonAfter:       2 * time.Minute,
 		RedisAddr:          getenv("VOTEE_REDIS_ADDR", "localhost:16379"),
 		RedisPrefix:        getenv("VOTEE_REDIS_PREFIX", "votee:"),

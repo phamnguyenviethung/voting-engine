@@ -97,6 +97,14 @@
             "integer",
             "null"
           ]
+        },
+        "min_identity": {
+          "description": "Access policy (ADR-0010): the weakest identity allowed to vote. Never GUEST when paid_vote_price > 0. Absent in snapshots published before the policy existed; consumers treat absence as ACCOUNT for paid campaigns and GUEST otherwise.",
+          "enum": [
+            "GUEST",
+            "ACCOUNT",
+            "VERIFIED_ACCOUNT"
+          ]
         }
       },
       "additionalProperties": false

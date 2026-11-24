@@ -36,6 +36,7 @@ import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CampaignServiceIntegrationTest {
+    static final io.votee.platform.testing.TestTokens TOKENS = new io.votee.platform.testing.TestTokens();
     static final String CAMPAIGN_TOPIC = KafkaFixture.topic("campaign-events");
     static final String TALLY_TOPIC = KafkaFixture.topic("tally-events");
 
@@ -50,6 +51,7 @@ class CampaignServiceIntegrationTest {
         r.add("votee.campaign.finalization-grace", () -> "6s");
         r.add("votee.campaign.scheduler-enabled", () -> "false");
         r.add("votee.outbox.relay-enabled", () -> "false");
+        r.add("votee.auth.jwks", TOKENS::jwks);
     }
 
     @LocalServerPort int port;
@@ -64,10 +66,15 @@ class CampaignServiceIntegrationTest {
     record Response(int status, JsonNode body) {}
 
     Response call(String method, String path, Object body) throws Exception {
+        return call(method, path, body, TOKENS.admin("admin-1"));
+    }
+
+    Response call(String method, String path, Object body, String token) throws Exception {
         var builder = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .header("Content-Type", "application/json")
                 .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
                         : HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)));
+        if (token != null) builder.header("Authorization", "Bearer " + token);
         HttpResponse<String> res = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
         return new Response(res.statusCode(), res.body().isEmpty() ? null : mapper.readTree(res.body()));
     }
@@ -115,6 +122,72 @@ class CampaignServiceIntegrationTest {
                  WHERE aggregate_id = :id AND event_type = 'campaign.CampaignSnapshotPublished' ORDER BY id
                 """).param("id", id.toString()).query(Long.class).list();
         assertThat(versions).hasSize(4).isSorted().doesNotHaveDuplicates();
+    }
+
+    @Test
+    void adminApiRequiresAnAdminToken() throws Exception {
+        Instant now = Instant.now();
+        Object body = createRequest(now.plusSeconds(60), now.plusSeconds(3600));
+        Response none = call("POST", "/v1/campaigns", body, null);
+        assertThat(none.status()).isEqualTo(401);
+        assertThat(none.body().at("/error/code").asString()).isEqualTo("UNAUTHENTICATED");
+        assertThat(call("POST", "/v1/campaigns", body, "garbage").status()).isEqualTo(401);
+        Response account = call("POST", "/v1/campaigns", body, TOKENS.account("user-1"));
+        assertThat(account.status()).isEqualTo(403);
+        assertThat(account.body().at("/error/code").asString()).isEqualTo("ADMIN_REQUIRED");
+        assertThat(call("POST", "/v1/campaigns", body, TOKENS.guest("g_x")).status()).isEqualTo(403);
+
+        // the audit trail records the verified subject, not a client-chosen header
+        Response created = call("POST", "/v1/campaigns", body, TOKENS.admin("admin-42"));
+        assertThat(created.status()).isEqualTo(201);
+        UUID id = UUID.fromString(created.body().get("campaign_id").asString());
+        assertThat(call("GET", "/v1/campaigns/" + id + "/transitions", null).body().get(0).get("actor").asString()).isEqualTo("admin-42");
+    }
+
+    @Test
+    void accessPolicyDefaultsAndBlocksGuestsInPaidCampaigns() throws Exception {
+        Instant now = Instant.now();
+        // paid rules without min_identity default to ACCOUNT
+        Response paid = call("POST", "/v1/campaigns", createRequest(now.plusSeconds(60), now.plusSeconds(3600)));
+        assertThat(paid.status()).isEqualTo(201);
+        assertThat(paid.body().at("/rules/min_identity").asString()).isEqualTo("ACCOUNT");
+        UUID id = UUID.fromString(paid.body().get("campaign_id").asString());
+
+        // free-only rules default to GUEST
+        Object free = mapper.readTree("""
+                {"name":"Free %s","starts_at":"%s","ends_at":"%s","timezone":"Asia/Ho_Chi_Minh",
+                 "rules":{"free_votes_per_period":3,"quota_period":"DAY","max_votes_per_request":1,"free_vote_points":1,
+                          "paid_vote_price":0,"paid_vote_points":0},
+                 "candidates":["A"]}
+                """.formatted(UUID.randomUUID(), now.plusSeconds(60), now.plusSeconds(3600)));
+        Response freeCreated = call("POST", "/v1/campaigns", free);
+        assertThat(freeCreated.status()).as(String.valueOf(freeCreated.body())).isEqualTo(201);
+        assertThat(freeCreated.body().at("/rules/min_identity").asString()).isEqualTo("GUEST");
+
+        // a paid campaign cannot admit guests, at creation or when its rules change
+        Object guestPaid = mapper.readTree("""
+                {"name":"Bad %s","starts_at":"%s","ends_at":"%s","timezone":"Asia/Ho_Chi_Minh",
+                 "rules":{"free_votes_per_period":3,"quota_period":"DAY","max_votes_per_request":1,"free_vote_points":1,
+                          "paid_vote_price":10,"paid_vote_points":2,"min_identity":"GUEST"},
+                 "candidates":["A"]}
+                """.formatted(UUID.randomUUID(), now.plusSeconds(60), now.plusSeconds(3600)));
+        Response rejected = call("POST", "/v1/campaigns", guestPaid);
+        assertThat(rejected.status()).isEqualTo(400);
+        assertThat(rejected.body().at("/error/message").asString()).contains("guests cannot vote in a paid campaign");
+        Response viaRules = call("PUT", "/v1/campaigns/" + id + "/rules", mapper.readTree("""
+                {"rules":{"free_votes_per_period":3,"quota_period":"DAY","max_votes_per_request":1,"free_vote_points":1,
+                          "paid_vote_price":10,"paid_vote_points":2,"min_identity":"GUEST"}}"""));
+        assertThat(viaRules.status()).isEqualTo(400);
+
+        Response verified = call("PUT", "/v1/campaigns/" + id + "/rules", mapper.readTree("""
+                {"rules":{"free_votes_per_period":3,"quota_period":"DAY","max_votes_per_request":1,"free_vote_points":1,
+                          "paid_vote_price":10,"paid_vote_points":2,"min_identity":"VERIFIED_ACCOUNT"}}"""));
+        assertThat(verified.status()).isEqualTo(200);
+        assertThat(verified.body().at("/rules/min_identity").asString()).isEqualTo("VERIFIED_ACCOUNT");
+        // the snapshot sent to Voting Core carries the policy
+        String published = jdbc.sql("SELECT payload->'rules'->>'min_identity' FROM outbox_event WHERE aggregate_id = :id ORDER BY id DESC LIMIT 1")
+                .param("id", id.toString()).query(String.class).single();
+        assertThat(published).isEqualTo("VERIFIED_ACCOUNT");
     }
 
     @Test

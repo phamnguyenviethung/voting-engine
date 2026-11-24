@@ -15,9 +15,22 @@ public record Rules(
         int freeVotePoints,
         int paidVotePrice,
         int paidVotePoints,
-        Integer paidVotesPerPeriod) {
+        Integer paidVotesPerPeriod,
+        MinIdentity minIdentity) {
 
     public static final int MAX_VOTES_PER_REQUEST = 1000;
+
+    /** An unset access policy defaults to ACCOUNT for a campaign with paid votes and GUEST otherwise. */
+    public Rules {
+        if (minIdentity == null) minIdentity = paidVotePrice > 0 ? MinIdentity.ACCOUNT : MinIdentity.GUEST;
+    }
+
+    public Rules(int freeVotesPerPeriod, Integer freeVotesPerCandidatePerPeriod, QuotaPeriod quotaPeriod,
+                 int maxVotesPerRequest, int freeVotePoints, int paidVotePrice, int paidVotePoints,
+                 Integer paidVotesPerPeriod) {
+        this(freeVotesPerPeriod, freeVotesPerCandidatePerPeriod, quotaPeriod, maxVotesPerRequest, freeVotePoints,
+                paidVotePrice, paidVotePoints, paidVotesPerPeriod, null);
+    }
 
     public List<String> violations() {
         var v = new ArrayList<String>();
@@ -32,6 +45,8 @@ public record Rules(
         if (paidVotePrice > 0 && (paidVotePoints < 1 || paidVotePoints > 1000))
             v.add("paid_vote_points must be between 1 and 1000 when paid voting is enabled");
         if (paidVotesPerPeriod != null && paidVotesPerPeriod < 0) v.add("paid_votes_per_period must be >= 0");
+        if (paidVotePrice > 0 && minIdentity == MinIdentity.GUEST)
+            v.add("min_identity must be ACCOUNT or VERIFIED_ACCOUNT when paid voting is enabled: guests cannot vote in a paid campaign");
         return v;
     }
 }

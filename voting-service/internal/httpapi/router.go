@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/votee/voting-service/internal/auth"
 	"github.com/votee/voting-service/internal/platform/metrics"
 	"github.com/votee/voting-service/internal/ranking"
 	"github.com/votee/voting-service/internal/voting"
@@ -57,8 +58,15 @@ type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
-// Deps are the collaborators of the public HTTP API. Nil services disable their routes.
+// Authenticator verifies access tokens locally (ADR-0010).
+type Authenticator interface {
+	Verify(ctx context.Context, token string) (auth.Principal, error)
+}
+
+// Deps are the collaborators of the public HTTP API. Nil services disable their routes. Without
+// Auth, every authenticated route answers 401.
 type Deps struct {
+	Auth    Authenticator
 	Votes   VoteService
 	Ranking RankingService
 	Final   FinalTallyService

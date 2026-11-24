@@ -1,6 +1,6 @@
 # ADR-0010: Identity, access policy and guests
 
-- Status: Accepted (decided, not implemented); open questions below are not decided
+- Status: Accepted. Implemented in identity-service, platform-common (token verification), voting-api and campaign-service (2026-11-24). Open questions below are not decided
 - Date: 2026-11-24
 
 ## Context
@@ -35,6 +35,21 @@ authoritative quota. Today `actor_id` comes from an unverified `X-Actor-Id` head
   `403` with a new code (`ACCOUNT_REQUIRED` or `VERIFICATION_REQUIRED`).
 - identity-service follows [ADR-0013](0013-layered-code-structure.md), including an `ArchitectureTest`.
 
+## Implementation notes
+- Tokens are RS256 JWTs (`iss` `votee-identity`, `aud` `votee`, `actor_type`, `identity_level`, `roles`). The
+  JWKS lists the active key and retired keys until their overlap window ends; verifiers cache it for 5 minutes
+  and re-read it, at most every 10 seconds, when a token names an unknown key id. A failed refresh keeps the old
+  keys, so an identity outage does not stop voting.
+- Access tokens last 15 minutes and refresh tokens 30 days (both configurable); refresh tokens are single-use,
+  stored as SHA-256 hashes, and a replayed token revokes its family. Logout revokes the family.
+- A guest cookie holds a 128-bit random id; an id identity never issued is ignored. Guests have no refresh token.
+- Administrators are accounts with the `ADMIN` role claim; campaign-service requires it on every endpoint and
+  records the verified subject in the audit trail. The development administrator comes from
+  `votee.identity.bootstrap-admin-*`.
+- Signing keys are kept in the identity database for development; a deployment would use a KMS or HSM.
+- The 403 for a too-weak identity is not stored under the idempotency key: it is raised before the vote
+  transaction commits anything.
+
 ## Alternatives considered
 - Keep the gateway-set `X-Actor-Id`: no work, but voting would trust any caller and paid votes would
   have no owner.
@@ -51,10 +66,12 @@ authoritative quota. Today `actor_id` comes from an unverified `X-Actor-Id` head
 - Rules and snapshot contracts gain `min_identity`; Go and Java validation change together.
 
 ## Open questions (not decided)
-1. Guest → account linking: keep or drop guest votes and quota on login? Recommendation: do not merge;
-   guest votes stay with the guest id.
-2. Minimum verification level for paid campaigns. Default assumed: `ACCOUNT`.
-3. Access-token TTL and revocation approach.
+1. Guest → account linking: keep or drop guest votes and quota on login? Implemented default, matching the
+   recommendation: no merge; guest votes stay with the guest id.
+2. Minimum verification level for paid campaigns. Implemented default: `ACCOUNT` (a campaign may require
+   `VERIFIED_ACCOUNT`; nothing yet sets that level automatically).
+3. Access-token TTL and revocation approach. Implemented: 15 minutes plus rotating refresh tokens; the value is
+   a configurable placeholder.
 4. Decree 147/2024 (phone or ID authentication) may not apply to a voting engine; check it before any
    eKYC. eKYC is out of scope.
-5. Port for identity-service (proposal `:8083`).
+5. Port for identity-service: `:8083` is used; confirm against your local setup.

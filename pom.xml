@@ -21,15 +21,22 @@
     <module>platform-common</module>
     <module>campaign-service</module>
     <module>credit-service</module>
+    <module>identity-service</module>
   </modules>
 
   <properties>
     <java.version>25</java.version>
     <archunit.version>1.4.1</archunit.version>
+    <nimbus-jose-jwt.version>10.5</nimbus-jose-jwt.version>
   </properties>
 
   <dependencyManagement>
     <dependencies>
+      <dependency>
+        <groupId>com.nimbusds</groupId>
+        <artifactId>nimbus-jose-jwt</artifactId>
+        <version>${nimbus-jose-jwt.version}</version>
+      </dependency>
       <dependency>
         <groupId>io.votee</groupId>
         <artifactId>platform-common</artifactId>

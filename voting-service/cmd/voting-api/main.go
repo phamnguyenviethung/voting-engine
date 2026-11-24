@@ -15,6 +15,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/votee/voting-service/internal/auth"
 	"github.com/votee/voting-service/internal/creditclient"
 	"github.com/votee/voting-service/internal/httpapi"
 	"github.com/votee/voting-service/internal/platform/config"
@@ -63,6 +64,8 @@ func run(logger *slog.Logger) error {
 	}
 	cache := ranking.NewRedisCache(rdb, cfg.RedisPrefix)
 	deps := httpapi.Deps{
+		// Tokens are verified locally against identity-service's JWKS; there is no call to identity per vote.
+		Auth:    auth.NewVerifier(auth.NewJWKSClient(cfg.AuthJWKSURL), cfg.AuthIssuer, cfg.AuthAudience),
 		Votes:   votes,
 		Ranking: ranking.NewReader(ranking.NewProjector(pool, ranking.WithCache(cache, logger)), cache),
 		Final:   store,

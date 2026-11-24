@@ -1,6 +1,7 @@
 // Command voting-load generates concurrent vote traffic against voting-api and reports throughput,
 // latency percentiles and outcomes. It seeds its own campaign through the development snapshot
-// endpoint (VOTEE_INTERNAL_API_ENABLED=true on voting-api).
+// endpoint (VOTEE_INTERNAL_API_ENABLED=true on voting-api). Each actor is a guest identity issued by
+// identity-service, so the run also needs identity-service up and the campaign must allow guests.
 //
 // Scenarios: -hot concentrates votes on one candidate (hot row / hot partition), -retry-every
 // re-sends requests with the same Idempotency-Key (retry storm), -actors controls quota
@@ -34,6 +35,7 @@ type result struct {
 
 func main() {
 	api := flag.String("api", "http://127.0.0.1:8080", "public voting-api URL")
+	identity := flag.String("identity", "http://127.0.0.1:8083", "identity-service URL (guest tokens)")
 	internal := flag.String("internal", "http://127.0.0.1:8090", "internal voting-api URL (snapshot seeding)")
 	candidates := flag.Int("candidates", 10, "candidates in the seeded campaign")
 	actors := flag.Int("actors", 5000, "distinct actors")
@@ -48,6 +50,11 @@ func main() {
 	campaignID, candidateIDs, err := seed(client, *internal, *candidates, *quota)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "seed campaign:", err)
+		os.Exit(1)
+	}
+	tokens, err := guestTokens(client, *identity, *actors, *concurrency)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "issue guest tokens:", err)
 		os.Exit(1)
 	}
 	fmt.Printf("campaign %s, %d candidates, %d actors, concurrency %d, %s\n", campaignID, *candidates, *actors, *concurrency, *duration)
@@ -66,16 +73,16 @@ func main() {
 			local := make([]result, 0, 4096)
 			n := 0
 			for ctx.Err() == nil {
-				actor := fmt.Sprintf("load-actor-%d", rng.IntN(*actors))
+				token := tokens[rng.IntN(len(tokens))]
 				cand := candidateIDs[rng.IntN(len(candidateIDs))]
 				if *hot > 0 && rng.Float64() < *hot {
 					cand = candidateIDs[0]
 				}
 				key := uuid.NewString()
-				local = append(local, cast(client, *api, campaignID, cand, actor, key))
+				local = append(local, cast(client, *api, campaignID, cand, token, key))
 				n++
 				if *retryEvery > 0 && n%*retryEvery == 0 {
-					local = append(local, cast(client, *api, campaignID, cand, actor, key))
+					local = append(local, cast(client, *api, campaignID, cand, token, key))
 				}
 			}
 			mu.Lock()
@@ -86,6 +93,43 @@ func main() {
 	wg.Wait()
 	report(results, time.Since(start))
 	fmt.Printf("\nverify: go run ./cmd/voting-worker ranking-reconcile -campaign %s\n", campaignID)
+}
+
+// guestTokens asks identity-service for n guest identities (access tokens live 15 minutes by default,
+// longer than any run). Each token is one actor.
+func guestTokens(client *http.Client, identity string, n, concurrency int) ([]string, error) {
+	tokens := make([]string, n)
+	errs := make(chan error, n)
+	sem := make(chan struct{}, concurrency)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			res, err := client.Post(identity+"/v1/auth/guest", "application/json", nil)
+			if err != nil {
+				errs <- err
+				return
+			}
+			defer res.Body.Close()
+			var body struct {
+				AccessToken string `json:"access_token"`
+			}
+			if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&body) != nil || body.AccessToken == "" {
+				errs <- fmt.Errorf("guest token: status %d", res.StatusCode)
+				return
+			}
+			tokens[i] = body.AccessToken
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	if err := <-errs; err != nil {
+		return nil, err
+	}
+	return tokens, nil
 }
 
 func seed(client *http.Client, internal string, n, quota int) (uuid.UUID, []uuid.UUID, error) {
@@ -116,10 +160,10 @@ func seed(client *http.Client, internal string, n, quota int) (uuid.UUID, []uuid
 	return id, ids, nil
 }
 
-func cast(client *http.Client, api string, campaign, candidate uuid.UUID, actor, key string) result {
+func cast(client *http.Client, api string, campaign, candidate uuid.UUID, token, key string) result {
 	body := []byte(`{"candidate_id":"` + candidate.String() + `"}`)
 	req, _ := http.NewRequest(http.MethodPost, api+"/v1/campaigns/"+campaign.String()+"/votes", bytes.NewReader(body))
-	req.Header.Set("X-Actor-Id", actor)
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Idempotency-Key", key)
 	t := time.Now()
 	res, err := client.Do(req)

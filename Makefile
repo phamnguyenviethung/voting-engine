@@ -4,7 +4,7 @@ JAVA_DIR := .
 DOCS_DIR := website
 JAVA     ?= $(if $(JAVA_HOME),$(JAVA_HOME)/bin/java,java)
 
-.PHONY: docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
+.PHONY: run-identity docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
 
 infra-up:
 	$(COMPOSE) up -d --wait
@@ -62,6 +62,10 @@ java-build:
 
 run-campaign: java-build
 	cd $(JAVA_DIR) && $(JAVA) -jar campaign-service/target/campaign-service-0.1.0-SNAPSHOT.jar
+
+run-identity: java-build ## identity-service on :8083; creates the development administrator
+	cd $(JAVA_DIR) && $(JAVA) -jar identity-service/target/identity-service-0.1.0-SNAPSHOT.jar \
+		--votee.identity.bootstrap-admin-email=admin@votee.local --votee.identity.bootstrap-admin-password=admin-password-change-me
 
 run-credit: java-build
 	cd $(JAVA_DIR) && $(JAVA) -jar credit-service/target/credit-service-0.1.0-SNAPSHOT.jar

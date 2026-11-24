@@ -1,0 +1,126 @@
+package auth_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/votee/voting-service/internal/auth"
+	"github.com/votee/voting-service/internal/auth/authtest"
+	"github.com/votee/voting-service/internal/voting"
+)
+
+func TestVerifyAcceptsAValidToken(t *testing.T) {
+	iss := authtest.NewIssuer("k1")
+	v := iss.Verifier()
+	p, err := v.Verify(context.Background(), iss.Verified("acc-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Subject != "acc-1" || p.ActorType != "ACCOUNT" || p.Level != voting.IdentityVerifiedAccount || p.IsAdmin() {
+		t.Fatalf("principal %+v", p)
+	}
+	g, err := v.Verify(context.Background(), iss.Guest("g_x"))
+	if err != nil || g.Level != voting.IdentityGuest || g.ActorType != "GUEST" {
+		t.Fatalf("guest %+v %v", g, err)
+	}
+}
+
+func TestVerifyRejectsUntrustedTokens(t *testing.T) {
+	iss := authtest.NewIssuer("k1")
+	forger := authtest.NewIssuer("k1") // same key id, different key
+	v := iss.Verifier()
+	good := iss.Account("a")
+	parts := strings.Split(good, ".")
+	tests := map[string]string{
+		"empty":          "",
+		"garbage":        "not-a-jwt",
+		"expired":        iss.Mint("a", "ACCOUNT", "ACCOUNT", -time.Minute),
+		"forged":         forger.Account("a"),
+		"tampered claim": parts[0] + "." + strings.Replace(parts[1], parts[1][:4], "AAAA", 1) + "." + parts[2],
+		"unsigned":       parts[0] + "." + parts[1] + ".",
+		"unknown level":  iss.Mint("a", "ACCOUNT", "ROOT", 0),
+		"no subject":     iss.Mint("", "ACCOUNT", "ACCOUNT", 0),
+		"unknown key id": authtest.NewIssuer("other").Account("a"),
+	}
+	for name, tok := range tests {
+		t.Run(name, func(t *testing.T) {
+			_, err := v.Verify(context.Background(), tok)
+			if !errors.Is(err, auth.ErrUnauthenticated) {
+				t.Fatalf("err = %v, want ErrUnauthenticated", err)
+			}
+		})
+	}
+}
+
+func TestVerifyRejectsTheNoneAlgorithm(t *testing.T) {
+	iss := authtest.NewIssuer("k1")
+	// header {"alg":"none","kid":"k1"} with a valid payload
+	header := "eyJhbGciOiJub25lIiwia2lkIjoiazEifQ"
+	payload := strings.Split(iss.Account("a"), ".")[1]
+	if _, err := iss.Verifier().Verify(context.Background(), header+"."+payload+"."); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("alg none accepted: %v", err)
+	}
+}
+
+func TestJWKSClientPicksUpRotationAndRetirement(t *testing.T) {
+	old := authtest.NewIssuer("k-old")
+	srv := authtest.NewJWKSServer(old)
+	defer srv.Close()
+	client := auth.NewJWKSClient(srv.JWKSURL())
+	client.MinRefresh = 0
+	v := auth.NewVerifier(client, "votee-identity", "votee")
+	ctx := context.Background()
+
+	if _, err := v.Verify(ctx, old.Account("a")); err != nil {
+		t.Fatalf("old key: %v", err)
+	}
+	fetches := srv.Requests()
+	if _, err := v.Verify(ctx, old.Account("b")); err != nil || srv.Requests() != fetches {
+		t.Fatalf("a cached key must not hit identity-service again (err %v, requests %d -> %d)", err, fetches, srv.Requests())
+	}
+
+	// rotation: a token under a new key id triggers one refresh, and then verifies without a restart
+	next := authtest.NewIssuer("k-new")
+	srv.Publish(next)
+	if _, err := v.Verify(ctx, next.Account("c")); err != nil {
+		t.Fatalf("rotated key: %v", err)
+	}
+	if _, err := v.Verify(ctx, old.Account("d")); err != nil {
+		t.Fatalf("a retired key stays valid while it is published: %v", err)
+	}
+
+	// retirement: once the key leaves the JWKS and the cache is refreshed, its tokens stop verifying
+	srv.Retire("k-old")
+	client.TTL = 0
+	if _, err := v.Verify(ctx, old.Account("e")); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("a dropped key must be refused: %v", err)
+	}
+	if _, err := v.Verify(ctx, next.Account("f")); err != nil {
+		t.Fatalf("new key after retirement: %v", err)
+	}
+}
+
+func TestJWKSClientKeepsKeysWhenIdentityIsDown(t *testing.T) {
+	iss := authtest.NewIssuer("k1")
+	srv := authtest.NewJWKSServer(iss)
+	client := auth.NewJWKSClient(srv.JWKSURL())
+	client.TTL = 0
+	v := auth.NewVerifier(client, "votee-identity", "votee")
+	if _, err := v.Verify(context.Background(), iss.Account("a")); err != nil {
+		t.Fatal(err)
+	}
+	srv.Close() // identity-service goes away
+	if _, err := v.Verify(context.Background(), iss.Account("b")); err != nil {
+		t.Fatalf("verification must keep working from the cached keys: %v", err)
+	}
+}
+
+func TestParseJWKSIgnoresMalformedKeys(t *testing.T) {
+	keys, err := auth.ParseJWKS([]byte(`{"keys":[{"kty":"EC","kid":"e"},{"kty":"RSA","kid":"","n":"AQAB","e":"AQAB"},{"kty":"RSA","kid":"bad","n":"!!","e":"AQAB"}]}`))
+	if err != nil || len(keys) != 0 {
+		t.Fatalf("keys %v err %v", keys, err)
+	}
+}

@@ -1,7 +1,7 @@
 //go:build smoke
 
 // Package smoke runs the full Votee flow against running services:
-// campaign-service, credit-service, voting-api and the voting-worker processes
+// identity-service, campaign-service, credit-service, voting-api and the voting-worker processes
 // (outbox-relay, ranking-projector, campaign-sync, finalizer, attempt-sweeper).
 //
 //	go test -tags smoke -count=1 -v ./internal/smoke
@@ -28,6 +28,7 @@ func env(k, d string) string {
 }
 
 var (
+	identityURL = env("SMOKE_IDENTITY_URL", "http://localhost:8083")
 	campaignURL = env("SMOKE_CAMPAIGN_URL", "http://localhost:8081")
 	creditURL   = env("SMOKE_CREDIT_URL", "http://localhost:8082")
 	voteURL     = env("SMOKE_VOTE_URL", "http://127.0.0.1:8080")
@@ -63,6 +64,46 @@ func call(t *testing.T, method, url string, body any, headers map[string]string)
 	return out
 }
 
+// account registers a new account and logs in; the credit account id is the token subject.
+type account struct{ id, token string }
+
+func newAccount(t *testing.T) account {
+	t.Helper()
+	email := "smoke-" + uuid.NewString() + "@example.com"
+	password := "smoke-password-" + uuid.NewString()[:8]
+	if r := call(t, "POST", identityURL+"/v1/accounts", map[string]any{"email": email, "password": password}, nil); r.status != 201 {
+		t.Fatalf("register: %d %s", r.status, r.raw)
+	}
+	r := call(t, "POST", identityURL+"/v1/auth/login", map[string]any{"email": email, "password": password}, nil)
+	if r.status != 200 {
+		t.Fatalf("login: %d %s", r.status, r.raw)
+	}
+	reg := call(t, "GET", identityURL+"/v1/accounts/me", nil, map[string]string{"Authorization": "Bearer " + str(r.body, "access_token")})
+	return account{id: str(reg.body, "subject"), token: str(r.body, "access_token")}
+}
+
+// adminHeaders logs in the bootstrap administrator (make run-identity creates it).
+func adminHeaders(t *testing.T) map[string]string {
+	t.Helper()
+	r := call(t, "POST", identityURL+"/v1/auth/login", map[string]any{
+		"email":    env("SMOKE_ADMIN_EMAIL", "admin@votee.local"),
+		"password": env("SMOKE_ADMIN_PASSWORD", "admin-password-change-me"),
+	}, nil)
+	if r.status != 200 {
+		t.Fatalf("admin login: %d %s (is identity-service running via `make run-identity`?)", r.status, r.raw)
+	}
+	return map[string]string{"Authorization": "Bearer " + str(r.body, "access_token")}
+}
+
+func guestToken(t *testing.T) string {
+	t.Helper()
+	r := call(t, "POST", identityURL+"/v1/auth/guest", nil, nil)
+	if r.status != 200 {
+		t.Fatalf("guest: %d %s", r.status, r.raw)
+	}
+	return str(r.body, "access_token")
+}
+
 func eventually(t *testing.T, what string, timeout time.Duration, fn func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -90,6 +131,7 @@ func num(m map[string]any, key string) float64 {
 
 func TestFullFlow(t *testing.T) {
 	now := time.Now().UTC()
+	admin := adminHeaders(t)
 	// 1. campaign-service: create and schedule.
 	created := call(t, "POST", campaignURL+"/v1/campaigns", map[string]any{
 		"name": "Smoke " + uuid.NewString()[:8], "starts_at": now.Add(-5 * time.Second), "ends_at": now.Add(10 * time.Minute),
@@ -105,45 +147,49 @@ func TestFullFlow(t *testing.T) {
 	cands := created.body["candidates"].([]any)
 	alpha := cands[0].(map[string]any)["candidate_id"].(string)
 	beta := cands[1].(map[string]any)["candidate_id"].(string)
-	if r := call(t, "POST", campaignURL+"/v1/campaigns/"+campaignID+"/schedule", nil, nil); r.status != 200 {
+	if r := call(t, "POST", campaignURL+"/v1/campaigns/"+campaignID+"/schedule", nil, admin); r.status != 200 {
 		t.Fatalf("schedule: %d %s", r.status, r.raw)
 	}
 	t.Logf("campaign %s", campaignID)
 
 	votePath := voteURL + "/v1/campaigns/" + campaignID + "/votes"
-	vote := func(actor, key, candidate, voteType string, count int) resp {
+	vote := func(token, key, candidate, voteType string, count int) resp {
 		return call(t, "POST", votePath, map[string]any{"candidate_id": candidate, "vote_count": count, "vote_type": voteType},
-			map[string]string{"X-Actor-Id": actor, "Idempotency-Key": key})
+			map[string]string{"Authorization": "Bearer " + token, "Idempotency-Key": key})
 	}
+	fan1, fan2, payer, poor := newAccount(t), newAccount(t), newAccount(t), newAccount(t)
 
 	// 2. The same key is retried until campaign-sync delivered the snapshot: 404s are not stored.
 	eventually(t, "campaign snapshot in voting-service", 30*time.Second, func() bool {
-		return vote("fan-1", "first", alpha, "FREE", 2).status == 201
+		return vote(fan1.token, "first", alpha, "FREE", 2).status == 201
 	})
-	if r := vote("fan-1", "first", alpha, "FREE", 2); r.status != 201 {
+	if r := vote(fan1.token, "first", alpha, "FREE", 2); r.status != 201 {
 		t.Fatalf("replay: %d", r.status)
 	}
-	vote("fan-2", "a", beta, "FREE", 3)
-	if r := vote("fan-2", "b", beta, "FREE", 3); str(r.body, "error", "code") != "QUOTA_EXCEEDED" {
+	vote(fan2.token, "a", beta, "FREE", 3)
+	if r := vote(fan2.token, "b", beta, "FREE", 3); str(r.body, "error", "code") != "QUOTA_EXCEEDED" {
 		t.Fatalf("free quota: %d %s", r.status, r.raw)
 	}
 
+	// Guests cannot vote in a campaign with paid votes (ADR-0010).
+	if r := vote(guestToken(t), "guest-1", alpha, "FREE", 1); r.status != 403 || str(r.body, "error", "code") != "ACCOUNT_REQUIRED" {
+		t.Fatalf("guest in a paid campaign: %d %s", r.status, r.raw)
+	}
+
 	// 3. credit-service: grant (simulated payment), then a paid vote through the saga.
-	payer := "payer-" + uuid.NewString()[:8]
-	if r := call(t, "POST", creditURL+"/v1/accounts/"+payer+"/campaigns/"+campaignID+"/grants", map[string]any{"amount": 1000, "payment_reference": "pay-" + payer}, nil); r.status != 200 {
+	if r := call(t, "POST", creditURL+"/v1/accounts/"+payer.id+"/campaigns/"+campaignID+"/grants", map[string]any{"amount": 1000, "payment_reference": "pay-" + payer.id}, nil); r.status != 200 {
 		t.Fatalf("grant: %d %s", r.status, r.raw)
 	}
-	paid := vote(payer, "paid-1", beta, "PAID", 3)
+	paid := vote(payer.token, "paid-1", beta, "PAID", 3)
 	if paid.status != 201 || num(paid.body, "points") != 30 {
 		t.Fatalf("paid vote: %d %s", paid.status, paid.raw)
 	}
 	eventually(t, "credit capture", 30*time.Second, func() bool {
-		a := call(t, "GET", creditURL+"/v1/accounts/"+payer+"/campaigns/"+campaignID, nil, nil).body
+		a := call(t, "GET", creditURL+"/v1/accounts/"+payer.id+"/campaigns/"+campaignID, nil, nil).body
 		return num(a, "available") == 700 && num(a, "reserved") == 0
 	})
-	poor := "poor-" + uuid.NewString()[:8]
-	call(t, "POST", creditURL+"/v1/accounts/"+poor+"/campaigns/"+campaignID+"/grants", map[string]any{"amount": 150, "payment_reference": "pay-" + poor}, nil)
-	if r := vote(poor, "paid-x", alpha, "PAID", 2); str(r.body, "error", "code") != "INSUFFICIENT_CREDIT" {
+	call(t, "POST", creditURL+"/v1/accounts/"+poor.id+"/campaigns/"+campaignID+"/grants", map[string]any{"amount": 150, "payment_reference": "pay-" + poor.id}, nil)
+	if r := vote(poor.token, "paid-x", alpha, "PAID", 2); str(r.body, "error", "code") != "INSUFFICIENT_CREDIT" {
 		t.Fatalf("insufficient: %d %s", r.status, r.raw)
 	}
 
@@ -157,16 +203,17 @@ func TestFullFlow(t *testing.T) {
 	// 5. End early → closing barrier → FINALIZING → final tally → FINALIZED.
 	// campaign-service activates a SCHEDULED campaign on its scheduler tick; END is only valid once ACTIVE.
 	eventually(t, "campaign active", 10*time.Second, func() bool {
-		return str(call(t, "GET", campaignURL+"/v1/campaigns/"+campaignID, nil, nil).body, "status") == "ACTIVE"
+		return str(call(t, "GET", campaignURL+"/v1/campaigns/"+campaignID, nil, admin).body, "status") == "ACTIVE"
 	})
-	if r := call(t, "POST", campaignURL+"/v1/campaigns/"+campaignID+"/end", map[string]any{"reason": "smoke test"}, nil); r.status != 200 {
+	if r := call(t, "POST", campaignURL+"/v1/campaigns/"+campaignID+"/end", map[string]any{"reason": "smoke test"}, admin); r.status != 200 {
 		t.Fatalf("end: %d %s", r.status, r.raw)
 	}
 	// A manual END reaches Voting Core asynchronously (ADR-0005): probes may still be accepted
 	// for a moment. Such votes are legitimate and must appear in the final tally.
 	lateAccepted := 0
+	late := newAccount(t) // a single account: a closed campaign answers before its quota is looked at
 	eventually(t, "votes rejected after end", 30*time.Second, func() bool {
-		r := vote("late-"+uuid.NewString()[:8], uuid.NewString(), alpha, "FREE", 1)
+		r := vote(late.token, uuid.NewString(), alpha, "FREE", 1)
 		if r.status == 201 {
 			lateAccepted++
 		}
@@ -175,7 +222,7 @@ func TestFullFlow(t *testing.T) {
 	t.Logf("votes accepted between END and its arrival in Voting Core: %d", lateAccepted)
 	var checksum string
 	eventually(t, "FINALIZED", 60*time.Second, func() bool {
-		c := call(t, "GET", campaignURL+"/v1/campaigns/"+campaignID, nil, nil).body
+		c := call(t, "GET", campaignURL+"/v1/campaigns/"+campaignID, nil, admin).body
 		checksum = str(c, "final_tally_checksum")
 		return str(c, "status") == "FINALIZED"
 	})
@@ -191,7 +238,7 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("invalidate: %d %s", inv.status, inv.raw)
 	}
 	eventually(t, "corrected tally in campaign-service", 30*time.Second, func() bool {
-		return num(call(t, "GET", campaignURL+"/v1/campaigns/"+campaignID, nil, nil).body, "final_tally_version") == 2
+		return num(call(t, "GET", campaignURL+"/v1/campaigns/"+campaignID, nil, admin).body, "final_tally_version") == 2
 	})
 	final = call(t, "GET", voteURL+"/v1/campaigns/"+campaignID+"/ranking?kind=final", nil, nil)
 	points := map[string]float64{}
@@ -202,6 +249,6 @@ func TestFullFlow(t *testing.T) {
 	if num(final.body, "tally_version") != 2 || points[beta] != 3 || points[alpha] != float64(2+lateAccepted) {
 		t.Fatalf("v2 standings %s (late accepted %d)", final.raw, lateAccepted)
 	}
-	transitions := call(t, "GET", campaignURL+"/v1/campaigns/"+campaignID+"/transitions", nil, nil)
+	transitions := call(t, "GET", campaignURL+"/v1/campaigns/"+campaignID+"/transitions", nil, admin)
 	t.Logf("transitions: %s", transitions.raw)
 }

@@ -4,6 +4,7 @@ import jakarta.persistence.Embeddable;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
 
+import io.votee.campaign.domain.model.MinIdentity;
 import io.votee.campaign.domain.model.QuotaPeriod;
 import io.votee.campaign.domain.model.Rules;
 
@@ -17,15 +18,16 @@ record RulesEmbeddable(
         int freeVotePoints,
         int paidVotePrice,
         int paidVotePoints,
-        Integer paidVotesPerPeriod) {
+        Integer paidVotesPerPeriod,
+        @Enumerated(EnumType.STRING) MinIdentity minIdentity) {
 
     static RulesEmbeddable of(Rules r) {
         return new RulesEmbeddable(r.freeVotesPerPeriod(), r.freeVotesPerCandidatePerPeriod(), r.quotaPeriod(),
-                r.maxVotesPerRequest(), r.freeVotePoints(), r.paidVotePrice(), r.paidVotePoints(), r.paidVotesPerPeriod());
+                r.maxVotesPerRequest(), r.freeVotePoints(), r.paidVotePrice(), r.paidVotePoints(), r.paidVotesPerPeriod(), r.minIdentity());
     }
 
     Rules toDomain() {
         return new Rules(freeVotesPerPeriod, freeVotesPerCandidatePerPeriod, quotaPeriod, maxVotesPerRequest,
-                freeVotePoints, paidVotePrice, paidVotePoints, paidVotesPerPeriod);
+                freeVotePoints, paidVotePrice, paidVotePoints, paidVotesPerPeriod, minIdentity);
     }
 }

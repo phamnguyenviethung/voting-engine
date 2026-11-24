@@ -6,18 +6,17 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/votee/voting-service/internal/auth"
 	"github.com/votee/voting-service/internal/platform/metrics"
 	"github.com/votee/voting-service/internal/voting"
 )
 
 const (
-	// HeaderActorID carries the authenticated actor. Development only: a JWT replaces it
-	// once authentication is introduced (docs/architecture.md §1).
-	HeaderActorID = "X-Actor-Id"
 	// HeaderIdempotencyKey is required for vote commands (ADR-0003).
 	HeaderIdempotencyKey = "Idempotency-Key"
 	// HeaderReplayed is set to "true" when a response is replayed from an idempotency record.
@@ -54,12 +53,39 @@ func toVoteResponse(v voting.Vote) voteResponse {
 	}
 }
 
+// principal verifies the Bearer token of the request locally (no call to identity-service) and
+// answers 401 itself when there is no valid token.
+func (h *handlers) principal(w http.ResponseWriter, r *http.Request) (auth.Principal, bool) {
+	if h.deps.Auth != nil {
+		if token, ok := bearerToken(r); ok {
+			p, err := h.deps.Auth.Verify(r.Context(), token)
+			if err == nil {
+				return p, true
+			}
+			h.log.Debug("token rejected", "error", err)
+			writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "the access token is not valid")
+			return auth.Principal{}, false
+		}
+	}
+	writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "a Bearer access token is required")
+	return auth.Principal{}, false
+}
+
+func bearerToken(r *http.Request) (string, bool) {
+	const prefix = "bearer "
+	h := r.Header.Get("Authorization")
+	if len(h) <= len(prefix) || !strings.EqualFold(h[:len(prefix)], prefix) {
+		return "", false
+	}
+	return strings.TrimSpace(h[len(prefix):]), true
+}
+
 func (h *handlers) castVote(w http.ResponseWriter, r *http.Request) {
-	actorID := r.Header.Get(HeaderActorID)
-	if actorID == "" {
-		writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED", HeaderActorID+" header is required")
+	who, ok := h.principal(w, r)
+	if !ok {
 		return
 	}
+	actorID := who.Subject
 	campaignID, err := uuid.Parse(r.PathValue("campaignID"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "campaign id must be a UUID")
@@ -91,6 +117,7 @@ func (h *handlers) castVote(w http.ResponseWriter, r *http.Request) {
 
 	cmd := voting.CastVoteCommand{
 		ActorID:        actorID,
+		Identity:       who.Level,
 		CampaignID:     campaignID,
 		CandidateID:    req.CandidateID,
 		VoteType:       voting.VoteFree,
@@ -127,9 +154,12 @@ func (h *handlers) castVote(w http.ResponseWriter, r *http.Request) {
 
 func (h *handlers) writeVoteError(w http.ResponseWriter, r *http.Request, err error) {
 	var ve *voting.ValidationError
+	var ad *voting.AccessDeniedError
 	switch {
 	case errors.As(err, &ve):
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", ve.Reason)
+	case errors.As(err, &ad):
+		writeError(w, http.StatusForbidden, ad.Code(), ad.Error())
 	case errors.Is(err, voting.ErrCampaignNotFound):
 		writeError(w, http.StatusNotFound, "CAMPAIGN_NOT_FOUND", err.Error())
 	case errors.Is(err, voting.ErrCandidateNotFound):
@@ -178,12 +208,11 @@ func decodeCursor(s string) (*voting.HistoryCursor, error) {
 }
 
 func (h *handlers) listMyVotes(w http.ResponseWriter, r *http.Request) {
-	actorID := r.Header.Get(HeaderActorID)
-	if actorID == "" {
-		writeError(w, http.StatusUnauthorized, "UNAUTHENTICATED", HeaderActorID+" header is required")
+	who, ok := h.principal(w, r)
+	if !ok {
 		return
 	}
-	q := voting.HistoryQuery{ActorID: actorID, Limit: defaultHistoryLimit}
+	q := voting.HistoryQuery{ActorID: who.Subject, Limit: defaultHistoryLimit}
 	params := r.URL.Query()
 	if raw := params.Get("campaign_id"); raw != "" {
 		id, err := uuid.Parse(raw)

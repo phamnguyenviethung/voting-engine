@@ -37,6 +37,11 @@ type Decision struct {
 // Decide evaluates the stateless voting rules for cmd at instant now (the database
 // transaction time). Stateful quota checks are expressed as Claims.
 func Decide(campaign CampaignSnapshot, candidate CandidateSnapshot, cmd CastVoteCommand, now time.Time) (Decision, error) {
+	// The access policy comes first: it is checked before quota and credit, and a request that
+	// the actor is not allowed to make is not a stored business outcome.
+	if required := campaign.Rules.EffectiveMinIdentity(); !cmd.Identity.AtLeast(required) {
+		return Decision{}, &AccessDeniedError{Required: required}
+	}
 	if !campaign.AcceptsVotesAt(now) {
 		return Decision{Rejection: RejectCampaignNotAccepting}, nil
 	}

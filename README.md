@@ -31,6 +31,7 @@ Docker, Go 1.27+, Java 25 (`JAVA_HOME` must point to a JDK 25; the Maven wrapper
 make infra-up       # PostgreSQL 17, Kafka, Redis
 make migrate        # Voting Core schema
 make kafka-topics   # topics and dead-letter topics
+make run-identity   # identity-service on :8083 (separate terminal); admin@votee.local for development
 make run-campaign   # campaign-service on :8081 (separate terminal)
 make run-credit     # credit-service on :8082 (separate terminal)
 make run-api        # voting-api on :8080, internal API on 127.0.0.1:8090
@@ -40,6 +41,11 @@ make run-sync       # campaign snapshots → Voting Core
 make run-finalizer  # final tallies
 make run-sweeper    # abandoned paid vote attempts
 ```
+
+`make run-identity` needs the `identity` schema and role from `deploy/postgres/init/01-schemas.sql`. On a
+database volume created before that file had them, run `make infra-reset` (it destroys local data) or
+create them by hand. Flyway migration V2 of credit-service also refuses to run while the credit tables
+hold rows (see ADR-0012).
 
 Host ports avoid clashing with other local services: PostgreSQL `15432` (`VOTEE_PG_PORT`),
 Kafka `19092`, Redis `16379` (`VOTEE_REDIS_PORT`).

@@ -31,6 +31,9 @@ spring:
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 votee:
+  auth:
+    jwks-url: http://localhost:8083/.well-known/jwks.json
+    required-role: ADMIN
   campaign:
     finalization-grace: 10s
     campaign-events-topic: votee.campaign.campaign-events.v1

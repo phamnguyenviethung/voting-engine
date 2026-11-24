@@ -1,7 +1,8 @@
 # Votee — Architecture
 
-Status: **Implemented core** (campaign, voting, ranking, credit per `(account, campaign)` with refunds).
-Identity and payment are **decided, not implemented**; they are marked *(planned)* below and recorded in
+Status: **Implemented core** (campaign, voting, ranking, credit per `(account, campaign)` with refunds,
+identity with token verification and the access policy). Payment is **decided, not implemented**; it is marked
+*(planned)* below and recorded in
 [ADR-0010](adr/0010-identity-access-and-guests.md), [ADR-0011](adr/0011-payment-and-package-purchase.md) and
 [ADR-0012](adr/0012-credit-per-campaign-and-refunds.md). Decisions are recorded as ADRs in
 [`docs/adr/`](adr/); operations in [`operations.md`](operations.md); measured performance in
@@ -15,8 +16,8 @@ The system covers the voting domain, identity and access, and package purchase: 
 candidates, voting rules and access policy, vote acceptance, quota, idempotency, accounts and guests,
 vote package purchase, paid voting through per-campaign credits, live and final ranking, domain
 events, and audit records. CMS features, an admin UI, eKYC and real money settlement with a payment
-provider are out of scope. *(Identity, payment and per-campaign credit are planned: scope change of
-2026-11-20.)*
+provider are out of scope. *(Payment is planned; identity and per-campaign credit are implemented. Scope change
+of 2026-11-20.)*
 
 ### Confirmed product decisions
 
@@ -25,18 +26,16 @@ provider are out of scope. *(Identity, payment and per-campaign credit are plann
   `quota = 1`.
 - **[R]** Credit is handled by a Spring Boot service using a reservation workflow.
 - **[R]** Campaign & Rules are owned by a Spring Boot service and replicated to Voting Core.
-- **[R]** Four Spring Boot services *(two implemented, two planned)*: `campaign-service`,
+- **[R]** Four Spring Boot services *(three implemented, payment planned)*: `campaign-service`,
   `credit-service`, `identity-service`, `payment-service`.
 - **[D]** Credit is scoped per `(account, campaign)`; purchased votes are not a shared wallet
   across campaigns.
-- **[D]** *(planned)* Paid votes are tied to an account. If `paid_vote_price > 0`, guests are blocked.
+- **[D]** Paid votes are tied to an account. If `paid_vote_price > 0`, guests are blocked.
 - **[D]** *(planned)* Vote packages are campaign configuration; payment keeps no second price catalogue.
 
 ### Assumptions
 
-- **[A]** *(today)* Authentication is not implemented. `actor_id` comes from the `X-Actor-Id` header (a
-  trusted gateway would set it from a verified token); admin APIs take `X-Admin-Id`.
-- **[D]** *(planned)* `identity-service` issues short-lived JWTs; voting-api verifies them locally against
+- **[D]** `identity-service` issues short-lived JWTs; voting-api verifies them locally against
   JWKS, with no synchronous call to identity per vote. `X-Actor-Id` is replaced by the verified token
   subject and `X-Admin-Id` by verified admin claims. See [ADR-0010](adr/0010-identity-access-and-guests.md).
 - **[A]** Payment provider integration starts with a fake provider; a sandbox may follow. Paid votes on
@@ -50,9 +49,9 @@ provider are out of scope. *(Identity, payment and per-campaign credit are plann
 |---|---|---|
 | `voting-api` | Go | Public API (`:8080`): votes (free and paid), vote history, live/final ranking. Internal API (`127.0.0.1:8090`): attempt resolution, vote invalidation, `/metrics`, optional dev snapshot seeding |
 | `voting-worker` | Go | One subcommand per worker: `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `idempotency-cleanup`, plus operations commands (`kafka-topics`, `ranking-rebuild`, `ranking-reconcile`, `ranking-cache-warm`) |
-| `campaign-service` | Java / Spring Boot | Campaign lifecycle, candidates, versioned rule sets, scheduler, finalization orchestration. *(planned)* also vote packages and the access policy (`min_identity`) |
-| `credit-service` | Java / Spring Boot | Credit accounts, reservations, credit ledger, capture/release, reservation expiry. balances per `(account, campaign)`, refunds of unspent credit; *(planned)* grants only by consuming `PaymentConfirmed` |
-| `identity-service` *(planned, proposed `:8083`)* | Java / Spring Boot | Accounts, credentials, PII, verification level, JWT and refresh tokens, JWKS, guest identities, admin identities |
+| `campaign-service` | Java / Spring Boot | Campaign lifecycle, candidates, versioned rule sets, scheduler, finalization orchestration, the access policy (`min_identity`); *(planned)* vote packages |
+| `credit-service` | Java / Spring Boot | Credit accounts, reservations, credit ledger, capture/release, reservation expiry, balances per `(account, campaign)`, refunds of unspent credit; *(planned)* grants only by consuming `PaymentConfirmed` |
+| `identity-service` (`:8083`) | Java / Spring Boot | Accounts, credentials, PII, verification level, JWT and refresh tokens, JWKS, guest identities, admin identities |
 | `payment-service` *(planned, proposed `:8084`)* | Java / Spring Boot | Orders (price snapshot), provider integration, webhooks, reconciliation, chargeback debt; outbox for `PaymentConfirmed` |
 | PostgreSQL | — | Source of truth (one instance, one schema per context) |
 | Kafka | — | Domain event distribution |
@@ -71,9 +70,9 @@ Ports `:8083` and `:8084` are proposals and still to be confirmed against the lo
 |---|---|---|---|
 | Voting | Go | `vote`, `vote_attempt`, `vote_ledger_entry`, `vote_quota_usage`, `idempotency_record`, `campaign_snapshot` (read model), `final_tally`, `outbox_event` | `voting` |
 | Ranking projection | Go worker | `candidate_tally`, `applied_ledger_entry`, Redis sorted sets | `ranking` |
-| Campaign & Rules | campaign-service | `campaign` (with embedded current rules), `candidate`, `rule_set_history`, `campaign_transition`, `outbox_event`; *(planned)* `vote_package`, access policy in the rule set | `campaign` |
+| Campaign & Rules | campaign-service | `campaign` (with embedded current rules), `candidate`, `rule_set_history`, `campaign_transition`, `outbox_event`; the access policy is part of the rule set; *(planned)* `vote_package` | `campaign` |
 | Credit | credit-service | `credit_account`, `credit_reservation`, `credit_ledger_entry` (append-only, unique per operation); all keyed by `(account_id, campaign_id)` (migration V2) | `credit` |
-| Identity *(planned)* | identity-service | accounts, credentials, PII, verification level, refresh tokens, guest identities, admin identities, signing keys | `identity` |
+| Identity | identity-service | accounts, credentials, PII, verification level, refresh tokens, guest identities, admin identities, signing keys | `identity` |
 | Payment *(planned)* | payment-service | orders, webhook events (dedupe), chargeback debt, `outbox_event` | `payment` |
 
 Rules:
@@ -81,7 +80,7 @@ Rules:
 - **[D]** A service writes only to its own schema. Cross-context communication is through
   HTTP APIs or Kafka events. Separate schemas on one instance keep local development simple;
   splitting into separate databases later requires no code change.
-- **[D]** *(planned)* PII (email, phone, national ID if ever collected) lives only in `identity`. Voting
+- **[D]** PII (email, phone, national ID if ever collected) lives only in `identity`. Voting
   and campaign never store PII.
 - **[D]** Voting Core is the sole authority for vote validity. Kafka and Redis are never
   consulted to decide whether a vote is accepted.
@@ -97,7 +96,7 @@ Rules:
 | Credit | account balances + reservation + credit ledger entry (per `(account, campaign)`) |
 | Campaign | campaign state + transition audit row + outbox event |
 | Payment *(planned)* | order transition + webhook event record (dedupe by provider event id) + outbox event |
-| Identity *(planned)* | account / token / key change; no event is required for authentication |
+| Identity | account / refresh token / key change; no event is required for authentication |
 
 ### Eventually consistent
 
@@ -226,7 +225,7 @@ DRAFT | SCHEDULED → CANCELLED
   per-candidate limit, max votes per request, free vote points, paid vote price and points,
   optional paid cap per period. campaign-service validates them with the same rules as
   Voting Core, so no snapshot is ever rejected downstream.
-- *(Planned)* The rule set gains an **access policy**: `min_identity` (`GUEST | ACCOUNT |
+- The rule set has an **access policy**: `min_identity` (`GUEST | ACCOUNT |
   VERIFIED_ACCOUNT`), versioned like the other rules. If `paid_vote_price > 0`, guests are blocked
   entirely. campaign-service rejects such a rule set on write and voting-api re-checks it from the
   snapshot; both implementations must change together. The policy is enforced **before** quota and
@@ -391,7 +390,7 @@ the Spring services, `voting-service/internal/archtest` in Go).
 | Technology | Usage | Why |
 |---|---|---|
 | Go | Voting Core API and workers | Hot path with high concurrency; explicit transaction control with `pgx`; goroutine-based workers |
-| Spring Boot | campaign-service, credit-service; *(planned)* identity-service, payment-service | Lifecycle state machine, scheduling, admin workflows, ledger/reservation logic with declarative transactions; token issuance and webhook/order handling |
+| Spring Boot | campaign-service, credit-service, identity-service; *(planned)* payment-service | Lifecycle state machine, scheduling, admin workflows, ledger/reservation logic with declarative transactions; token issuance and webhook/order handling |
 | Kafka | Event distribution, replay | Partition ordering, consumer groups, replay for projection rebuilds |
 | PostgreSQL | Source of truth | ACID, conditional upserts, unique constraints, `SKIP LOCKED`, `transaction_timeout` |
 | Redis | Live ranking, rate limiting | Sorted sets for top-N and rank queries; atomic Lua scripts; rate limiting fails open because correctness lives in PostgreSQL |
@@ -460,7 +459,7 @@ Each job is idempotent and runnable manually from the CLI.
 | 4 | Done | Redis live ranking, rate limiting, finalization, corrections with tally versions | Cache never moves backwards; Redis loss/outage falls back to PostgreSQL; finalization waits for snapshot catch-up and barrier; correction → tally v2 |
 | 5 | Done | Metrics, load generator, load and chaos runs, operations runbook, cross-service smoke test | [`performance.md`](performance.md): measured throughput/latency, contention, recovery |
 | 6 | Done | Credit per campaign: `(account, campaign)` keys, non-negative conditional debit, refund entry type idempotent by order id | Concurrent reservations never overdraw a balance; a refund never exceeds the available balance; spends in campaign A never affect campaign B |
-| 7 | Planned | identity-service: accounts, verification levels, JWT and JWKS, guest tokens, admin claims; voting-api verifies locally and enforces `min_identity` | Expired and tampered tokens rejected; guest blocked in a paid campaign; signing-key rotation |
+| 7 | Done | identity-service: accounts, verification levels, JWT and JWKS, guest tokens, admin claims; voting-api verifies locally and enforces `min_identity` | Expired and tampered tokens rejected; guest blocked in a paid campaign; signing-key rotation |
 | 8 | Planned | payment-service: orders, fake provider first, webhook endpoint, outbox for `PaymentConfirmed`, reconciliation, chargeback debt | Duplicate webhook grants once; out-of-order webhook converges; chargeback blocks purchase but keeps accepted votes; price snapshot survives a later price change |
 
 Phases 6–8 are decided in the scope change of 2026-11-20 and the three ADRs above. Not in scope: CMS, an

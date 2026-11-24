@@ -8,37 +8,46 @@ All services use snake_case JSON and the same error format:
 
 ## Authentication
 
-**Today (implemented):** there is no token verification. `X-Actor-Id` identifies voters and
-`X-Admin-Id` administrators; a gateway would set them from verified tokens.
+Callers send `Authorization: Bearer <access token>`, a short-lived RS256 JWT issued by identity-service
+([ADR-0010](adr/0010-identity-access-and-guests.md)). voting-api, campaign-service and the other services verify
+it **locally** against identity-service's JWKS (`/.well-known/jwks.json`, cached, re-read when a token names an
+unknown key id), so there is no call to identity per request. The verified `sub` is the actor; there are no
+`X-Actor-Id` or `X-Admin-Id` headers any more.
 
-**Planned** ([ADR-0010](adr/0010-identity-access-and-guests.md)); sections marked *(planned)* below
-describe the target API and their field names are proposals:
+Token claims: `iss` (`votee-identity`), `aud` (`votee`), `sub`, `exp`, `iat`, `jti`, `actor_type` (`ACCOUNT` or
+`GUEST`), `identity_level` (`GUEST`, `ACCOUNT` or `VERIFIED_ACCOUNT`), `roles` (`["ADMIN"]` for administrators).
+A guest is an anonymous actor issued by identity (`sub` = `g_…`, opaque id kept in an httpOnly cookie). Guests
+vote free only where the campaign allows it; never in a campaign with `paid_vote_price > 0`.
 
-- Callers send `Authorization: Bearer <JWT>`. identity-service signs short-lived access tokens;
-  voting-api verifies them **locally** with the JWKS (or public key). There is no call to identity per
-  vote. The token subject replaces `X-Actor-Id`; verified admin claims replace `X-Admin-Id`.
-- A **guest** is an anonymous actor issued by identity (`actor_type = GUEST`, opaque id, httpOnly
-  cookie). Guests may vote free only where the campaign allows it; never in a campaign with
-  `paid_vote_price > 0`.
-- Access policy: the campaign rule `min_identity` is `GUEST | ACCOUNT | VERIFIED_ACCOUNT`.
-- Errors: missing or invalid token → `401 UNAUTHENTICATED`; valid token but identity level too low →
-  `403 ACCOUNT_REQUIRED` or `403 VERIFICATION_REQUIRED` (names proposed). The token TTL and the
-  revocation approach are an open question.
+Access policy: the campaign rule `min_identity` is `GUEST | ACCOUNT | VERIFIED_ACCOUNT`; unset it defaults to
+`ACCOUNT` for a campaign with paid votes and `GUEST` otherwise, and `GUEST` is refused when
+`paid_vote_price > 0`. The policy is checked before quota and credit.
+
+| Status | Code | When |
+|---|---|---|
+| 401 | `UNAUTHENTICATED` | no token, or a token that is malformed, expired, tampered with, or signed by an unknown key |
+| 403 | `ACCOUNT_REQUIRED` | the campaign needs an account and the actor is a guest |
+| 403 | `VERIFICATION_REQUIRED` | the campaign needs a verified account |
+| 403 | `ADMIN_REQUIRED` | an administrator endpoint was called without the ADMIN role |
+
+The access-token lifetime is 15 minutes by default (`votee.identity.access-token-ttl`); the final value and the
+revocation approach are still open in ADR-0010. A change of level or role reaches existing tokens when they are
+refreshed.
 
 ## Voting Core (voting-api, public `:8080`)
 
 ### Cast a vote
 
-`POST /v1/campaigns/{campaign_id}/votes` — headers `X-Actor-Id` *(planned: `Authorization: Bearer`
-instead)*, `Idempotency-Key` (1–128 printable ASCII characters).
+`POST /v1/campaigns/{campaign_id}/votes` — headers `Authorization: Bearer <token>`, `Idempotency-Key`
+(1–128 printable ASCII characters). The actor is the token subject.
 
 ```json
 { "candidate_id": "0b6c…", "vote_count": 1, "vote_type": "FREE" }
 ```
 
 `vote_count` defaults to 1, `vote_type` to `FREE`. `PAID` votes reserve
-`paid_vote_price × vote_count` credits from the actor's credit account *(planned: the account's
-balance **for this campaign**)*. *(Planned)* The access policy is checked before quota and credit.
+`paid_vote_price × vote_count` credits from the actor's credit account (the balance **of this
+campaign**). The access policy is checked before quota and credit.
 
 `201 Created`, only after the vote is committed:
 
@@ -53,8 +62,8 @@ balance **for this campaign**)*. *(Planned)* The access policy is checked before
 | Status | Code | Stored for the key? | Retry with the same key? |
 |---|---|---|---|
 | 400 | `INVALID_REQUEST`, `PAID_VOTING_UNAVAILABLE` | no | after fixing the request |
-| 401 | `UNAUTHENTICATED` (missing actor today; *planned:* missing, expired or invalid token) | no | — |
-| 403 *(planned)* | `ACCOUNT_REQUIRED`, `VERIFICATION_REQUIRED` (identity below the campaign's `min_identity`; guests in a paid campaign) | no | after signing in or verifying |
+| 401 | `UNAUTHENTICATED` (missing, expired or invalid token) | no | with a valid token |
+| 403 | `ACCOUNT_REQUIRED`, `VERIFICATION_REQUIRED` (identity below the campaign's `min_identity`; guests in a paid campaign) | no | after signing in or verifying |
 | 404 | `CAMPAIGN_NOT_FOUND`, `CANDIDATE_NOT_FOUND` | no | yes (the snapshot may not have arrived) |
 | 409 | `CAMPAIGN_NOT_ACCEPTING_VOTES`, `CANDIDATE_NOT_ELIGIBLE`, `VOTE_COUNT_EXCEEDS_LIMIT`, `QUOTA_EXCEEDED`, `PAID_VOTING_DISABLED`, `INSUFFICIENT_CREDIT`, `ATTEMPT_ABANDONED` | **yes** | replays the same rejection; use a new key |
 | 422 | `IDEMPOTENCY_KEY_REUSED` | — | no: same key, different payload |
@@ -119,12 +128,13 @@ before finalization:
 Rules: `free_votes_per_period`, `free_votes_per_candidate_per_period` (optional), `quota_period`
 (`DAY` in the campaign timezone or `CAMPAIGN`), `max_votes_per_request`, `free_vote_points`,
 `paid_vote_price` (0 disables paid votes), `paid_vote_points`, `paid_votes_per_period`
-(optional cap). Errors: `400 INVALID_REQUEST`, `409 INVALID_STATE`, `409 CONCURRENT_MODIFICATION`,
+(optional cap), `min_identity` (optional access policy). Every endpoint needs an access token with the `ADMIN`
+role (`401 UNAUTHENTICATED`, `403 ADMIN_REQUIRED`); the token subject is recorded in the audit trail.
+Errors: `400 INVALID_REQUEST`, `409 INVALID_STATE`, `409 CONCURRENT_MODIFICATION`,
 `404 NOT_FOUND`. ACTIVE/ENDED/FINALIZING transitions are driven by the scheduler.
 
-*(Planned)* The rule set gains `min_identity` (`GUEST | ACCOUNT | VERIFIED_ACCOUNT`). A rule set with
-`paid_vote_price > 0` and `min_identity = GUEST` is rejected with `400 INVALID_REQUEST`. The default for
-paid campaigns is an open question (proposal: `ACCOUNT`).
+`min_identity` is `GUEST | ACCOUNT | VERIFIED_ACCOUNT`. A rule set with `paid_vote_price > 0` and
+`min_identity = GUEST` is rejected with `400 INVALID_REQUEST`; the default for paid campaigns is `ACCOUNT`.
 
 ### Vote packages *(planned)*
 
@@ -169,19 +179,23 @@ Once payment-service exists there is **no public grant endpoint**: credit-servic
 `GRANT` with reference `payment:<order_id>`. The ledger's unique `(entry_type, reference)` makes redelivery a
 no-op.
 
-## identity-service (*planned*, proposed `:8083`) — [ADR-0010](adr/0010-identity-access-and-guests.md)
+## identity-service (`:8083`) — [ADR-0010](adr/0010-identity-access-and-guests.md)
 
 | Endpoint | Effect |
 |---|---|
-| `POST /v1/accounts` | register an account (credentials, PII stay in `identity`) |
-| `POST /v1/auth/login` · `POST /v1/auth/refresh` · `POST /v1/auth/logout` | access token (short-lived JWT) and refresh token |
-| `POST /v1/auth/guest` | issue a guest identity (`actor_type = GUEST`, opaque id, httpOnly cookie) |
-| `GET /.well-known/jwks.json` | public keys; voting-api and other services verify tokens locally and refresh on `kid` miss |
-| `GET /v1/accounts/me` | the caller's account and verification level |
+| `POST /v1/accounts` `{ "email", "password" }` | register an account at level `ACCOUNT`; `201 { "id", "email", "identity_level" }`, `409 EMAIL_TAKEN`, `400 INVALID_REQUEST` (password shorter than 10 characters or longer than 72 bytes, malformed email). Emails are case-insensitive |
+| `POST /v1/auth/login` `{ "email", "password" }` | `{ "access_token", "token_type": "Bearer", "expires_in", "refresh_token", "actor_type", "identity_level" }`; `401 INVALID_CREDENTIALS` is the same for a wrong password and an unknown email |
+| `POST /v1/auth/refresh` `{ "refresh_token" }` | a new token pair. Refresh tokens are single-use and rotate within a family; presenting a spent token revokes the family. `401 INVALID_REFRESH_TOKEN` |
+| `POST /v1/auth/logout` `{ "refresh_token" }` | revokes the refresh token's family (`204`) |
+| `POST /v1/auth/guest` | a guest access token (no refresh token) and a `votee_guest` httpOnly, SameSite=Lax cookie. Sending the cookie back returns the same guest; an id that was never issued is ignored |
+| `GET /v1/accounts/me` | the caller's subject, actor type, level, email and roles (needs a token) |
+| `GET /.well-known/jwks.json` | public keys of the active key and of retired keys still inside their overlap window |
+| `POST /internal/v1/keys/rotate` | operators: new active key; the old one stays in the JWKS for `key-overlap` |
+| `PUT /internal/v1/accounts/{id}/access` `{ "identity_level", "roles" }` | operators: set `ACCOUNT` / `VERIFIED_ACCOUNT` and roles (`["ADMIN"]`) |
 
-Token claims (proposed): `sub`, `actor_type` (`GUEST | ACCOUNT | ADMIN`), `identity_level`, `exp`, `kid`.
-Open: access-token TTL, revocation approach, guest-to-account linking (recommendation: do not merge; guest
-votes stay with the guest id).
+`/internal/**` carries no authentication and must be reachable only from the deployment network. Passwords are
+hashed with bcrypt, refresh tokens are stored only as SHA-256 hashes. `make run-identity` creates the
+development administrator `admin@votee.local`.
 
 ## payment-service (*planned*, proposed `:8084`) — [ADR-0011](adr/0011-payment-and-package-purchase.md)
 

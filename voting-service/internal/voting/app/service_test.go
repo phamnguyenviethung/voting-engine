@@ -30,7 +30,7 @@ func setup(t *testing.T, credit voting.CreditReserver) (*memStore, *app.Service,
 	if credit != nil {
 		opts = append(opts, app.WithCredit(credit, time.Minute))
 	}
-	cmd := voting.CastVoteCommand{ActorID: "alice", CampaignID: campaign.CampaignID, CandidateID: candidate.CandidateID,
+	cmd := voting.CastVoteCommand{ActorID: "alice", Identity: voting.IdentityAccount, CampaignID: campaign.CampaignID, CandidateID: candidate.CandidateID,
 		VoteType: voting.VoteFree, VoteCount: 1, IdempotencyKey: "k1"}
 	return store, app.New(store, nil, opts...), cmd
 }

@@ -53,7 +53,7 @@ func NewCampaign(t testing.TB, pool *pgxpool.Pool, n int) *Campaign {
 func (c *Campaign) Cast(t testing.TB, actor string, i, count int) voting.Vote {
 	t.Helper()
 	res, err := c.Votes.CastVote(context.Background(), voting.CastVoteCommand{
-		ActorID: actor, CampaignID: c.ID, CandidateID: c.Candidates[i],
+		ActorID: actor, Identity: voting.IdentityAccount, CampaignID: c.ID, CandidateID: c.Candidates[i],
 		VoteType: voting.VoteFree, VoteCount: count, IdempotencyKey: uuid.NewString(),
 	})
 	if err != nil || res.Outcome != voting.OutcomeAccepted {

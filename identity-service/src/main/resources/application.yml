@@ -1,0 +1,32 @@
+server:
+  port: 8083
+
+spring:
+  application:
+    name: identity-service
+  datasource:
+    url: jdbc:postgresql://localhost:15432/votee?currentSchema=identity
+    username: identity_service
+    password: identity_service
+  flyway:
+    schemas: identity
+    default-schema: identity
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+
+votee:
+  auth:
+    issuer: votee-identity
+    audience: votee
+    # identity-service verifies its own tokens against its own keys; /internal/** is network-restricted.
+    public-paths: "/actuator/**,/internal/**,/v1/auth/**,/.well-known/**,/v1/accounts"
+  identity:
+    access-token-ttl: 15m
+    refresh-token-ttl: 30d
+    cookie-secure: false      # set true behind TLS
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus

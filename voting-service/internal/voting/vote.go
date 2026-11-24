@@ -38,6 +38,25 @@ var (
 	ErrIdempotencyKeyReused = errors.New("idempotency key reused with a different request")
 )
 
+// AccessDeniedError means the actor's identity is below the campaign's access policy (HTTP 403).
+// It is not stored for idempotency: signing in or verifying changes the actor, and the retry
+// carries a different token.
+type AccessDeniedError struct {
+	Required IdentityLevel
+}
+
+func (e *AccessDeniedError) Error() string {
+	return "this campaign requires an identity of at least " + string(e.Required)
+}
+
+// Code is the API error code: ACCOUNT_REQUIRED or VERIFICATION_REQUIRED.
+func (e *AccessDeniedError) Code() string {
+	if e.Required == IdentityVerifiedAccount {
+		return "VERIFICATION_REQUIRED"
+	}
+	return "ACCOUNT_REQUIRED"
+}
+
 // ValidationError reports a malformed command (HTTP 400). Not stored for idempotency.
 type ValidationError struct{ Reason string }
 
@@ -45,7 +64,9 @@ func (e *ValidationError) Error() string { return "invalid request: " + e.Reason
 
 // CastVoteCommand is a request to cast votes for a candidate.
 type CastVoteCommand struct {
-	ActorID        string
+	ActorID string
+	// Identity is the verified identity level of the actor (from the access token).
+	Identity       IdentityLevel
 	CampaignID     uuid.UUID
 	CandidateID    uuid.UUID
 	VoteType       VoteType

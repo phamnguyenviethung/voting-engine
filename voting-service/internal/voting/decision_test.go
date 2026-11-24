@@ -263,6 +263,7 @@ func TestDecidePaidVotes(t *testing.T) {
 	now := testStart.Add(time.Hour)
 	c := testCampaign()
 	cmd := testCommand(c)
+	cmd.Identity = IdentityAccount // paid campaigns admit accounts only
 	cmd.VoteType = VotePaid
 	cmd.VoteCount = 3
 
@@ -290,5 +291,88 @@ func TestDecidePaidVotes(t *testing.T) {
 	d, _ = Decide(c, activeCandidate(cmd), cmd, now)
 	if len(d.Claims) != 1 || d.Claims[0].Scope != ScopePaidActorCampaign {
 		t.Fatalf("paid claim = %+v", d.Claims)
+	}
+}
+
+func TestEffectiveMinIdentityDefaults(t *testing.T) {
+	free := Rules{}
+	paid := Rules{PaidVotePrice: 10}
+	if got := free.EffectiveMinIdentity(); got != IdentityGuest {
+		t.Errorf("free campaign default = %s, want GUEST", got)
+	}
+	if got := paid.EffectiveMinIdentity(); got != IdentityAccount {
+		t.Errorf("paid campaign default = %s, want ACCOUNT", got)
+	}
+	if got := (Rules{PaidVotePrice: 10, MinIdentity: IdentityVerifiedAccount}).EffectiveMinIdentity(); got != IdentityVerifiedAccount {
+		t.Errorf("explicit policy = %s", got)
+	}
+}
+
+func TestRulesRefuseGuestsInPaidCampaigns(t *testing.T) {
+	base := Rules{FreeVotesPerPeriod: 1, QuotaPeriod: QuotaPeriodDay, MaxVotesPerRequest: 1, FreeVotePoints: 1,
+		PaidVotePrice: 10, PaidVotePoints: 2}
+	if err := base.Validate(); err != nil {
+		t.Fatalf("paid rules with the default policy must be valid: %v", err)
+	}
+	guest := base
+	guest.MinIdentity = IdentityGuest
+	if err := guest.Validate(); err == nil {
+		t.Fatal("a paid campaign admitting guests must be invalid")
+	}
+	bogus := base
+	bogus.MinIdentity = "ROOT"
+	if err := bogus.Validate(); err == nil {
+		t.Fatal("an unknown identity level must be invalid")
+	}
+	free := Rules{FreeVotesPerPeriod: 1, QuotaPeriod: QuotaPeriodDay, MaxVotesPerRequest: 1, FreeVotePoints: 1, MinIdentity: IdentityGuest}
+	if err := free.Validate(); err != nil {
+		t.Fatalf("a free campaign may admit guests: %v", err)
+	}
+}
+
+func TestDecideEnforcesTheAccessPolicyBeforeAnythingElse(t *testing.T) {
+	c := testCampaign()
+	c.Rules.MinIdentity = IdentityAccount
+	cmd := testCommand(c)
+	candidate := CandidateSnapshot{CandidateID: cmd.CandidateID, Status: CandidateActive}
+	now := testStart.Add(time.Hour)
+
+	cmd.Identity = IdentityGuest
+	_, err := Decide(c, candidate, cmd, now)
+	var denied *AccessDeniedError
+	if !errors.As(err, &denied) || denied.Required != IdentityAccount || denied.Code() != "ACCOUNT_REQUIRED" {
+		t.Fatalf("guest: %v", err)
+	}
+	// even a request that would also fail for another reason reports the access problem first
+	c.Status = CampaignPaused
+	if _, err := Decide(c, candidate, cmd, now); !errors.As(err, &denied) {
+		t.Fatalf("access policy must come before campaign state: %v", err)
+	}
+	c.Status = CampaignActive
+
+	for _, level := range []IdentityLevel{IdentityAccount, IdentityVerifiedAccount} {
+		cmd.Identity = level
+		if d, err := Decide(c, candidate, cmd, now); err != nil || d.Rejection != "" {
+			t.Fatalf("%s: %+v %v", level, d, err)
+		}
+	}
+
+	c.Rules.MinIdentity = IdentityVerifiedAccount
+	cmd.Identity = IdentityAccount
+	_, err = Decide(c, candidate, cmd, now)
+	if !errors.As(err, &denied) || denied.Code() != "VERIFICATION_REQUIRED" {
+		t.Fatalf("account in a verified campaign: %v", err)
+	}
+}
+
+func TestIdentityLevelsAreOrdered(t *testing.T) {
+	if !IdentityVerifiedAccount.AtLeast(IdentityAccount) || !IdentityAccount.AtLeast(IdentityGuest) {
+		t.Fatal("higher levels satisfy lower requirements")
+	}
+	if IdentityGuest.AtLeast(IdentityAccount) || IdentityAccount.AtLeast(IdentityVerifiedAccount) {
+		t.Fatal("lower levels must not satisfy higher requirements")
+	}
+	if IdentityLevel("").AtLeast(IdentityAccount) || !IdentityLevel("").AtLeast(IdentityGuest) {
+		t.Fatal("an unset level is the least privilege")
 	}
 }

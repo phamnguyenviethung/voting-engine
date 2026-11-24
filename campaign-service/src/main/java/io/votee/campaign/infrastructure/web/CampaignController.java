@@ -14,7 +14,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -23,15 +22,15 @@ import io.votee.campaign.application.CampaignCommandService;
 import io.votee.campaign.application.CampaignCommandService.CreateCampaign;
 import io.votee.campaign.application.CampaignQueryService;
 import io.votee.campaign.infrastructure.web.CampaignResponse.TransitionResponse;
+import io.votee.platform.auth.Caller;
 
 /**
- * Admin API (inbound adapter). Authentication is out of scope; X-Admin-Id identifies the actor
- * in the audit trail.
+ * Admin API (inbound adapter). Every request carries an access token with the ADMIN role (checked
+ * by the shared auth filter); the verified token subject identifies the actor in the audit trail.
  */
 @RestController
 @RequestMapping("/v1/campaigns")
 class CampaignController {
-    private static final String ADMIN = "X-Admin-Id";
     private static final String NO_REASON = "no reason given";
 
     private final CampaignCommandService commands;
@@ -59,9 +58,9 @@ class CampaignController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    CampaignResponse create(@Valid @RequestBody CreateRequest req, @RequestHeader(value = ADMIN, defaultValue = "admin") String admin) {
+    CampaignResponse create(@Valid @RequestBody CreateRequest req, Caller caller) {
         return CampaignResponse.of(commands.create(new CreateCampaign(req.name(), req.startsAt(), req.endsAt(),
-                req.timezone(), req.rules().toDomain(), req.candidates()), admin));
+                req.timezone(), req.rules().toDomain(), req.candidates()), caller.subject()));
     }
 
     @GetMapping("/{id}")
@@ -75,54 +74,48 @@ class CampaignController {
     }
 
     @PostMapping("/{id}/schedule")
-    CampaignResponse schedule(@PathVariable UUID id, @RequestHeader(value = ADMIN, defaultValue = "admin") String admin) {
-        return CampaignResponse.of(commands.schedule(id, admin));
+    CampaignResponse schedule(@PathVariable UUID id, Caller caller) {
+        return CampaignResponse.of(commands.schedule(id, caller.subject()));
     }
 
     @PostMapping("/{id}/pause")
-    CampaignResponse pause(@PathVariable UUID id, @RequestHeader(value = ADMIN, defaultValue = "admin") String admin) {
-        return CampaignResponse.of(commands.pause(id, admin));
+    CampaignResponse pause(@PathVariable UUID id, Caller caller) {
+        return CampaignResponse.of(commands.pause(id, caller.subject()));
     }
 
     @PostMapping("/{id}/resume")
-    CampaignResponse resume(@PathVariable UUID id, @RequestHeader(value = ADMIN, defaultValue = "admin") String admin) {
-        return CampaignResponse.of(commands.resume(id, admin));
+    CampaignResponse resume(@PathVariable UUID id, Caller caller) {
+        return CampaignResponse.of(commands.resume(id, caller.subject()));
     }
 
     @PostMapping("/{id}/end")
-    CampaignResponse end(@PathVariable UUID id, @RequestBody(required = false) ReasonRequest req,
-                         @RequestHeader(value = ADMIN, defaultValue = "admin") String admin) {
-        return CampaignResponse.of(commands.end(id, ReasonRequest.text(req), admin));
+    CampaignResponse end(@PathVariable UUID id, @RequestBody(required = false) ReasonRequest req, Caller caller) {
+        return CampaignResponse.of(commands.end(id, ReasonRequest.text(req), caller.subject()));
     }
 
     @PostMapping("/{id}/cancel")
-    CampaignResponse cancel(@PathVariable UUID id, @RequestBody(required = false) ReasonRequest req,
-                            @RequestHeader(value = ADMIN, defaultValue = "admin") String admin) {
-        return CampaignResponse.of(commands.cancel(id, ReasonRequest.text(req), admin));
+    CampaignResponse cancel(@PathVariable UUID id, @RequestBody(required = false) ReasonRequest req, Caller caller) {
+        return CampaignResponse.of(commands.cancel(id, ReasonRequest.text(req), caller.subject()));
     }
 
     @PutMapping("/{id}/window")
-    CampaignResponse window(@PathVariable UUID id, @Valid @RequestBody WindowRequest req,
-                            @RequestHeader(value = ADMIN, defaultValue = "admin") String admin) {
-        return CampaignResponse.of(commands.reschedule(id, req.startsAt(), req.endsAt(), admin));
+    CampaignResponse window(@PathVariable UUID id, @Valid @RequestBody WindowRequest req, Caller caller) {
+        return CampaignResponse.of(commands.reschedule(id, req.startsAt(), req.endsAt(), caller.subject()));
     }
 
     @PutMapping("/{id}/rules")
-    CampaignResponse rules(@PathVariable UUID id, @Valid @RequestBody RulesRequest req,
-                           @RequestHeader(value = ADMIN, defaultValue = "admin") String admin) {
-        return CampaignResponse.of(commands.replaceRules(id, req.rules().toDomain(), admin));
+    CampaignResponse rules(@PathVariable UUID id, @Valid @RequestBody RulesRequest req, Caller caller) {
+        return CampaignResponse.of(commands.replaceRules(id, req.rules().toDomain(), caller.subject()));
     }
 
     @PostMapping("/{id}/candidates")
     @ResponseStatus(HttpStatus.CREATED)
-    CampaignResponse addCandidate(@PathVariable UUID id, @Valid @RequestBody CandidateRequest req,
-                                  @RequestHeader(value = ADMIN, defaultValue = "admin") String admin) {
-        return CampaignResponse.of(commands.addCandidate(id, req.name(), admin));
+    CampaignResponse addCandidate(@PathVariable UUID id, @Valid @RequestBody CandidateRequest req, Caller caller) {
+        return CampaignResponse.of(commands.addCandidate(id, req.name(), caller.subject()));
     }
 
     @PostMapping("/{id}/candidates/{candidateId}/withdraw")
-    CampaignResponse withdraw(@PathVariable UUID id, @PathVariable UUID candidateId,
-                              @RequestHeader(value = ADMIN, defaultValue = "admin") String admin) {
-        return CampaignResponse.of(commands.withdrawCandidate(id, candidateId, admin));
+    CampaignResponse withdraw(@PathVariable UUID id, @PathVariable UUID candidateId, Caller caller) {
+        return CampaignResponse.of(commands.withdrawCandidate(id, candidateId, caller.subject()));
     }
 }

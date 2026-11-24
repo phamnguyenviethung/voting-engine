@@ -50,6 +50,35 @@ const (
 	QuotaPeriodCampaign QuotaPeriod = "CAMPAIGN"
 )
 
+// IdentityLevel is how well an actor is known (ADR-0010). Levels are ordered: a higher level
+// satisfies a lower requirement.
+type IdentityLevel string
+
+const (
+	IdentityGuest           IdentityLevel = "GUEST"
+	IdentityAccount         IdentityLevel = "ACCOUNT"
+	IdentityVerifiedAccount IdentityLevel = "VERIFIED_ACCOUNT"
+)
+
+func (l IdentityLevel) rank() int {
+	switch l {
+	case IdentityAccount:
+		return 1
+	case IdentityVerifiedAccount:
+		return 2
+	default: // GUEST and anything unset: the least privilege
+		return 0
+	}
+}
+
+// Valid reports whether l is one of the three levels.
+func (l IdentityLevel) Valid() bool {
+	return l == IdentityGuest || l == IdentityAccount || l == IdentityVerifiedAccount
+}
+
+// AtLeast reports whether l satisfies the requirement.
+func (l IdentityLevel) AtLeast(required IdentityLevel) bool { return l.rank() >= required.rank() }
+
 // Rules is the versioned rule set attached to a campaign.
 type Rules struct {
 	FreeVotesPerPeriod             int         `json:"free_votes_per_period"`
@@ -63,6 +92,21 @@ type Rules struct {
 	PaidVotePoints int `json:"paid_vote_points,omitempty"`
 	// PaidVotesPerPeriod caps purchased votes per actor (anti-whale); nil means no cap.
 	PaidVotesPerPeriod *int `json:"paid_votes_per_period,omitempty"`
+	// MinIdentity is the weakest identity allowed to vote (the campaign access policy). Unset means
+	// ACCOUNT for a campaign with paid votes and GUEST otherwise; guests never vote in a paid campaign.
+	MinIdentity IdentityLevel `json:"min_identity,omitempty"`
+}
+
+// EffectiveMinIdentity is the access policy with the default applied.
+func (r Rules) EffectiveMinIdentity() IdentityLevel {
+	switch {
+	case r.MinIdentity != "":
+		return r.MinIdentity
+	case r.PaidVotingEnabled():
+		return IdentityAccount
+	default:
+		return IdentityGuest
+	}
 }
 
 // PaidVotingEnabled reports whether the rule set allows paid votes.
@@ -94,6 +138,11 @@ func (r Rules) Validate() error {
 	}
 	if r.PaidVotesPerPeriod != nil && *r.PaidVotesPerPeriod < 0 {
 		errs = append(errs, errors.New("paid_votes_per_period must be >= 0"))
+	}
+	if r.MinIdentity != "" && !r.MinIdentity.Valid() {
+		errs = append(errs, fmt.Errorf("min_identity must be %q, %q or %q", IdentityGuest, IdentityAccount, IdentityVerifiedAccount))
+	} else if r.PaidVotingEnabled() && r.EffectiveMinIdentity() == IdentityGuest {
+		errs = append(errs, errors.New("min_identity must be ACCOUNT or VERIFIED_ACCOUNT when paid voting is enabled: guests cannot vote in a paid campaign"))
 	}
 	return errors.Join(errs...)
 }

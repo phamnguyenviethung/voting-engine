@@ -71,6 +71,7 @@ func (f *fixture) apply(t *testing.T, c voting.CampaignSnapshot) {
 func (f *fixture) cmd(actor, key string, candidate int, count int) voting.CastVoteCommand {
 	return voting.CastVoteCommand{
 		ActorID:        actor,
+		Identity:       voting.IdentityAccount,
 		CampaignID:     f.campaign.CampaignID,
 		CandidateID:    f.candidates[candidate],
 		VoteType:       voting.VoteFree,

@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/votee/voting-service/internal/auth/authtest"
 	"github.com/votee/voting-service/internal/httpapi"
 	"github.com/votee/voting-service/internal/platform/postgres"
 	"github.com/votee/voting-service/internal/platform/testdb"
@@ -92,9 +93,13 @@ func errCode(r response) string {
 	return code
 }
 
+var issuer = authtest.NewIssuer("e2e-key")
+
+func bearer(token string) string { return "Bearer " + token }
+
 func TestVoteFlowOverHTTP(t *testing.T) {
 	store := pgstore.New(pool)
-	srv := httptest.NewServer(httpapi.NewRouter(httpapi.Deps{Votes: app.New(store, store), Ready: store}))
+	srv := httptest.NewServer(httpapi.NewRouter(httpapi.Deps{Auth: issuer.Verifier(), Votes: app.New(store, store), Ready: store}))
 	defer srv.Close()
 	internal := httptest.NewServer(httpapi.NewInternalRouter(httpapi.InternalDeps{Snapshots: store}))
 	defer internal.Close()
@@ -120,10 +125,11 @@ func TestVoteFlowOverHTTP(t *testing.T) {
 	}
 
 	actor := "e2e-" + uuid.NewString()
+	token := bearer(issuer.Account(actor))
 	votePath := "/v1/campaigns/" + campaignID.String() + "/votes"
 	vote := func(key string, count int) response {
 		return c.do(http.MethodPost, votePath, fmt.Sprintf(`{"candidate_id":%q,"vote_count":%d}`, candidateID, count),
-			map[string]string{"X-Actor-Id": actor, "Idempotency-Key": key})
+			map[string]string{"Authorization": token, "Idempotency-Key": key})
 	}
 
 	first := vote("k1", 2)
@@ -155,9 +161,82 @@ func TestVoteFlowOverHTTP(t *testing.T) {
 		t.Fatalf("last free vote: %d %v", r.status, r.body)
 	}
 
-	hist := c.do(http.MethodGet, "/v1/me/votes?campaign_id="+campaignID.String(), "", map[string]string{"X-Actor-Id": actor})
+	hist := c.do(http.MethodGet, "/v1/me/votes?campaign_id="+campaignID.String(), "", map[string]string{"Authorization": token})
 	votes, _ := hist.body["votes"].([]any)
 	if hist.status != http.StatusOK || len(votes) != 2 || hist.body["next_cursor"] != nil {
 		t.Fatalf("history: %d %v", hist.status, hist.body)
+	}
+}
+
+// TestAccessPolicyOverHTTP covers ADR-0010: a campaign with paid votes admits no guests, the policy
+// is checked before quota, and a 403 is not stored as the outcome of an idempotency key.
+func TestAccessPolicyOverHTTP(t *testing.T) {
+	store := pgstore.New(pool)
+	srv := httptest.NewServer(httpapi.NewRouter(httpapi.Deps{Auth: issuer.Verifier(), Votes: app.New(store, store), Ready: store}))
+	defer srv.Close()
+	internal := httptest.NewServer(httpapi.NewInternalRouter(httpapi.InternalDeps{Snapshots: store}))
+	defer internal.Close()
+	c := client{t: t, base: srv.URL}
+	ic := client{t: t, base: internal.URL}
+
+	now := time.Now().UTC()
+	seed := func(rules string) (campaign, candidate uuid.UUID) {
+		campaign, candidate = uuid.New(), uuid.New()
+		snapshot := fmt.Sprintf(`{"status":"ACTIVE","starts_at":%q,"ends_at":%q,"timezone":"Asia/Ho_Chi_Minh",
+			"snapshot_version":1,"rule_set_version":1,"rules":%s,
+			"candidates":[{"candidate_id":%q,"status":"ACTIVE"}]}`,
+			now.Add(-time.Hour).Format(time.RFC3339), now.Add(time.Hour).Format(time.RFC3339), rules, candidate)
+		if r := ic.do(http.MethodPut, "/internal/v1/campaign-snapshots/"+campaign.String(), snapshot, nil); r.status != 200 {
+			t.Fatalf("seed: %d %v", r.status, r.body)
+		}
+		return campaign, candidate
+	}
+	vote := func(campaign, candidate uuid.UUID, token, key string) response {
+		return c.do(http.MethodPost, "/v1/campaigns/"+campaign.String()+"/votes",
+			fmt.Sprintf(`{"candidate_id":%q}`, candidate),
+			map[string]string{"Authorization": bearer(token), "Idempotency-Key": key})
+	}
+	free := `"free_votes_per_period":3,"quota_period":"DAY","max_votes_per_request":1,"free_vote_points":1`
+
+	// free campaign: guests may vote
+	openCampaign, openCandidate := seed(`{` + free + `}`)
+	if r := vote(openCampaign, openCandidate, issuer.Guest("g_"+uuid.NewString()[:8]), "k"); r.status != http.StatusCreated {
+		t.Fatalf("guest in a free campaign: %d %v", r.status, r.body)
+	}
+
+	// paid campaign without an explicit policy: ACCOUNT is the default, so guests are blocked
+	paid, paidCandidate := seed(`{` + free + `,"paid_vote_price":10,"paid_vote_points":5}`)
+	guest := issuer.Guest("g_" + uuid.NewString()[:8])
+	if r := vote(paid, paidCandidate, guest, "k"); r.status != http.StatusForbidden || errCode(r) != "ACCOUNT_REQUIRED" {
+		t.Fatalf("guest in a paid campaign: %d %v", r.status, r.body)
+	}
+	account := "acc-" + uuid.NewString()[:8]
+	if r := vote(paid, paidCandidate, issuer.Account(account), "k"); r.status != http.StatusCreated {
+		t.Fatalf("account in a paid campaign: %d %v", r.status, r.body)
+	}
+	// the refusal consumed nothing: no vote, no quota, no idempotency record for the guest
+	var n int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM voting.idempotency_record WHERE campaign_id = $1`, paid).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("idempotency records = %d, want 1 (only the account's vote)", n)
+	}
+
+	// a guest-friendly policy cannot be combined with paid votes (the snapshot is refused)
+	bad := fmt.Sprintf(`{"status":"ACTIVE","starts_at":%q,"ends_at":%q,"timezone":"UTC","snapshot_version":1,"rule_set_version":1,
+		"rules":{`+free+`,"paid_vote_price":10,"paid_vote_points":5,"min_identity":"GUEST"},"candidates":[]}`,
+		now.Add(-time.Hour).Format(time.RFC3339), now.Add(time.Hour).Format(time.RFC3339))
+	if r := ic.do(http.MethodPut, "/internal/v1/campaign-snapshots/"+uuid.NewString(), bad, nil); r.status != http.StatusBadRequest {
+		t.Fatalf("paid campaign admitting guests: %d %v", r.status, r.body)
+	}
+
+	// VERIFIED_ACCOUNT campaigns: a plain account is told to verify
+	strict, strictCandidate := seed(`{` + free + `,"min_identity":"VERIFIED_ACCOUNT"}`)
+	if r := vote(strict, strictCandidate, issuer.Account(account), "k"); r.status != http.StatusForbidden || errCode(r) != "VERIFICATION_REQUIRED" {
+		t.Fatalf("account in a verified campaign: %d %v", r.status, r.body)
+	}
+	if r := vote(strict, strictCandidate, issuer.Verified(account), "k"); r.status != http.StatusCreated {
+		t.Fatalf("verified account: %d %v", r.status, r.body)
 	}
 }
