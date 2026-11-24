@@ -38,7 +38,8 @@ provider are out of scope.
   JWKS, with no synchronous call to identity per vote. `X-Actor-Id` is replaced by the verified token
   subject and `X-Admin-Id` by verified admin claims. See [ADR-0010](adr/0010-identity-access-and-guests.md).
 - **[A]** Payment provider integration is a fake provider (HMAC-signed webhooks); a sandbox adapter may follow. Paid votes on
-  prize campaigns stay disabled until a legal review (jurisdiction not decided).
+  prize campaigns must stay disabled until a legal review (jurisdiction not decided). This is an operating
+  policy: the system does not enforce it ([ADR-0011](adr/0011-payment-and-package-purchase.md)).
 - **[A]** Learning-scale load target: ~1–5k votes/s on a single machine; single region.
 - **[A]** Default campaign timezone for period-based quotas is `Asia/Ho_Chi_Minh`.
 
@@ -287,7 +288,7 @@ reservations`. Capture of a released reservation (or the reverse) is refused and
   endpoint no longer exists: this event is the only source of credit.
 - **Refunds** *(implemented in credit-service)*. Only unspent credit is refundable: refund = min(credits granted by that order, current
   available balance for the account and campaign). Attribution of spends to grants is FIFO per
-  `(account, campaign)`; this is still to be confirmed by the implementer (open question).
+  `(account, campaign)`; the refund formula does not depend on it, so no code attributes spends.
 - **Chargebacks** *(implemented)*. The card network imposes them, so a loss can occur while the balance must never go
   negative. payment-service records a **debt** for `(account, campaign)` and blocks further purchases there
   until a new order settles it: the buyer creates a **settlement order** for the debt amount (it grants no credit),

@@ -1,6 +1,6 @@
 # ADR-0012: Credit per campaign, non-negative balance and refunds
 
-- Status: Accepted. Implemented in credit-service and Voting Core's reservation call; grants come only from `PaymentConfirmed` (2026-11-24). Open questions below are not decided
+- Status: Accepted. Implemented in credit-service and Voting Core's reservation call; grants come only from `PaymentConfirmed` (2026-11-24). Questions left open by the scope change are answered at the end
 - Date: 2026-11-24
 
 ## Context
@@ -47,10 +47,12 @@ the votes already spent.
 - Tests: concurrent reservations never overdraw a balance; a refund never exceeds the available balance;
   spends in campaign A never affect campaign B.
 
-## Open questions (not decided)
-1. Attribution of a spend to a grant: FIFO per `(account, campaign)` is the proposal and must be
-   confirmed by the implementer.
-2. Backfill of existing single-key balances during the migration (they have no campaign). The ledger is
-   append-only, so rows cannot be attributed afterwards. Implemented default: migration `V2` **refuses to
-   run** when any credit table has rows, and the schema must be cleared explicitly first. This is a
-   conservative placeholder, not a decision about production data.
+## Decisions on the questions the scope change left open (2026-11-24)
+1. **Attribution of a spend to a grant: FIFO per `(account, campaign)`.** The refund formula,
+   `min(credits granted by the order, current available balance)`, does not depend on it, so no code attributes
+   spends to grants; FIFO is the rule to apply if refunds ever need to be split by order, for example for
+   accounting. Spent credit is never refundable either way.
+2. **Backfill of pre-existing balances: not done; the migration refuses.** Existing rows have no campaign and
+   the ledger is append-only, so they cannot be attributed afterwards. Migration `V2` refuses to run when a
+   credit table has rows, and the credit schema must be cleared explicitly first. This is safe for development
+   data; a deployment with real balances needs a decision before upgrading.

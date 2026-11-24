@@ -171,7 +171,7 @@ refundable, and the debit is one conditional statement, so the balance never goe
 **one** refund decision, recorded as a `REFUND` ledger entry with reference `refund:<order_id>`: repeating the
 call (or a concurrent call) returns the same amount with `created: false`, and credit released later is not
 refunded retroactively. `refunded` may be `0` when everything was spent. Which grant a spend is attributed to
-(FIFO per account and campaign) is still an open question; the formula above does not depend on it.
+(FIFO per account and campaign) is decided but not needed by the formula above, so no code attributes spends.
 
 ### Grants
 

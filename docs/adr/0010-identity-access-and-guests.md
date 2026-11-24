@@ -1,6 +1,6 @@
 # ADR-0010: Identity, access policy and guests
 
-- Status: Accepted. Implemented in identity-service, platform-common (token verification), voting-api and campaign-service (2026-11-24). Open questions below are not decided
+- Status: Accepted. Implemented in identity-service, platform-common (token verification), voting-api and campaign-service (2026-11-24). Questions left open by the scope change are answered at the end
 - Date: 2026-11-24
 
 ## Context
@@ -65,13 +65,15 @@ authoritative quota. Today `actor_id` comes from an unverified `X-Actor-Id` head
 - Guest quota stays a rate limit, not an authority.
 - Rules and snapshot contracts gain `min_identity`; Go and Java validation change together.
 
-## Open questions (not decided)
-1. Guest → account linking: keep or drop guest votes and quota on login? Implemented default, matching the
-   recommendation: no merge; guest votes stay with the guest id.
-2. Minimum verification level for paid campaigns. Implemented default: `ACCOUNT` (a campaign may require
-   `VERIFIED_ACCOUNT`; nothing yet sets that level automatically).
-3. Access-token TTL and revocation approach. Implemented: 15 minutes plus rotating refresh tokens; the value is
-   a configurable placeholder.
-4. Decree 147/2024 (phone or ID authentication) may not apply to a voting engine; check it before any
-   eKYC. eKYC is out of scope.
-5. Port for identity-service: `:8083` is used; confirm against your local setup.
+## Decisions on the questions the scope change left open (2026-11-24)
+1. **Guest → account linking: no merge.** Guest votes and quota stay with the guest id; signing in starts
+   from the account's own quota. Reason: merging would let anyone move a guest quota into an account, and a
+   guest quota is only a rate limit (see Context). Implemented that way.
+2. **Minimum identity for paid campaigns: `ACCOUNT`** (the default). A campaign may require
+   `VERIFIED_ACCOUNT`; nothing sets that level automatically yet, so it is raised by an operator through
+   `PUT /internal/v1/accounts/{id}/access`.
+3. **Access-token lifetime: 15 minutes**, with rotating refresh tokens (30 days). Both are configuration
+   (`votee.identity.*`), not constants. Revocation is bounded by the access-token lifetime.
+4. **Decree 147/2024** (phone or ID authentication) has not been checked against a voting engine. eKYC is
+   out of scope and nothing depends on the answer; check it before any eKYC work starts.
+5. **Port: `:8083`.**

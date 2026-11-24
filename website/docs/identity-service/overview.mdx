@@ -126,6 +126,16 @@ Mọi claim (kể cả `alg` trong header) do client kiểm soát cho tới khi 
 
 </details>
 
+## Quyết định đã chốt
+
+| Chủ đề | Quyết định |
+|---|---|
+| Guest → account | **Không gộp**: vote và quota của guest ở lại với guest id; đăng nhập bắt đầu từ quota của account. Gộp sẽ cho phép chuyển quota guest vào account |
+| Mức identity tối thiểu cho campaign trả tiền | `ACCOUNT` (mặc định); campaign có thể đòi `VERIFIED_ACCOUNT`, mức này hiện do operator đặt qua `PUT /internal/v1/accounts/{id}/access` |
+| TTL | Access token 15 phút, refresh token 30 ngày (cấu hình `votee.identity.*`); thu hồi trễ tối đa một TTL |
+| Decree 147/2024 | Chưa kiểm tra xem có áp dụng cho voting engine không; eKYC ngoài phạm vi và không có gì phụ thuộc vào câu trả lời |
+| Cổng | `:8083` |
+
 ## 10. Tham chiếu
 
 - [ADR-0010](/reference/adr/0010-identity-access-and-guests)

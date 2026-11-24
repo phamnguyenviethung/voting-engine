@@ -144,6 +144,16 @@ Số dư âm phá invariant `available ≥ 0` mà đường reserve dựa vào, 
 
 </details>
 
+## Chính sách & quyết định đã chốt
+
+| Chủ đề | Quyết định |
+|---|---|
+| Provider | Chỉ có provider giả (webhook ký HMAC-SHA256). Provider sandbox là adapter mới sau port `PaymentProvider`, không đổi domain; chưa chọn provider |
+| Cổng pháp lý | Paid vote ở campaign **có giải thưởng** phải tắt cho tới khi có review pháp lý; chưa chọn jurisdiction và chưa kiểm quy định Việt Nam. **Đây là chính sách vận hành, hệ thống KHÔNG enforce**: campaign-service không có khái niệm campaign có giải và nhận `paid_vote_price > 0` ở mọi campaign. Nếu cần enforce, đặt trong validate rule set của campaign-service (chưa làm) |
+| Trả nợ chargeback | Bằng settlement order đúng số tiền nợ, không cấp credit |
+| Credit đã cấp khi chargeback | Không thu hồi; operator có thể refund phần chưa dùng |
+| Cổng | `:8084` |
+
 ## 10. Tham chiếu
 
 - [ADR-0011](/reference/adr/0011-payment-and-package-purchase) · [ADR-0012](/reference/adr/0012-credit-per-campaign-and-refunds)

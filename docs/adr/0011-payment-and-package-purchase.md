@@ -1,6 +1,6 @@
 # ADR-0011: Payment and vote package purchase
 
-- Status: Accepted. Implemented in payment-service, campaign-service (packages) and credit-service (consumer) on 2026-11-24. Open questions below are not decided
+- Status: Accepted. Implemented in payment-service, campaign-service (packages) and credit-service (consumer) on 2026-11-24. Questions left open by the scope change are answered at the end
 - Date: 2026-11-24
 
 ## Context
@@ -65,8 +65,15 @@ must never go negative.
 - Tests: duplicate webhook grants once; out-of-order webhook converges; chargeback blocks purchase but
   keeps accepted votes; price snapshot survives a later price change.
 
-## Open questions (not decided)
-1. First provider: fake only, or a sandbox? Assumed fake first.
-2. Legal gate: paid votes on prize campaigns are disabled by default; enabling requires legal review.
-   Jurisdiction is not decided and Vietnam-specific rules were not verified.
-3. Port for payment-service (proposal `:8084`).
+## Decisions on the questions the scope change left open (2026-11-24)
+1. **Provider: fake only.** Webhooks are signed with HMAC-SHA256 over the raw body. A sandbox provider is a new
+   adapter behind `PaymentProvider`; the domain, the outbox event and the credit side do not change. Choosing
+   the provider is deferred until real checkout is wanted.
+2. **Legal gate: a policy, not a feature of the system.** Paid votes on campaigns that award prizes must stay
+   disabled until a legal review has been done, and the jurisdiction has not been decided (Vietnam-specific
+   rules were not verified). **Nothing in the code enforces this**: campaign-service has no notion of a prize
+   campaign and will accept `paid_vote_price > 0` on any campaign. Operators must not enable paid votes on
+   a prize campaign before the review. If enforcement becomes necessary, the place for it is the rule-set
+   validation in campaign-service (a `prize_campaign` flag refused together with `paid_vote_price > 0`
+   unless a configuration switch allows it); it is not built.
+3. **Port: `:8084`.**
