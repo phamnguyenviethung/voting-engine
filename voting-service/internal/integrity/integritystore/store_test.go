@@ -197,6 +197,32 @@ func TestDetectorsOpenCasesAndKeepDecidedOnes(t *testing.T) {
 	}
 }
 
+func TestHostingNetworksOpenACase(t *testing.T) {
+	ctx := context.Background()
+	store := integritystore.New(pool)
+	b := &builder{campaign: uuid.New()}
+	cand := uuid.New()
+	for i := range 4 {
+		b.add(fmt.Sprintf("vps-%d", i), "GUEST", nil, cand, fmt.Sprintf("n-%d", i), time.Now())
+		b.signals[len(b.signals)-1].ASN, b.signals[len(b.signals)-1].HostingNetwork = 16509, true
+	}
+	b.add("home", "GUEST", nil, cand, "n-home", time.Now())
+	b.signals[len(b.signals)-1].ASN = 7552
+	if err := store.RecordSignals(ctx, b.signals); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Scan(ctx, b.campaign, integrity.DefaultThresholds()); err != nil {
+		t.Fatal(err)
+	}
+	cases, err := store.ListCases(ctx, b.campaign, integrity.CaseOpen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cases) != 1 || cases[0].Rule != integrity.RuleHostingNetwork || cases[0].SubjectKey != "ASN:16509" || cases[0].MemberCount != 4 {
+		t.Fatalf("hosting case: %+v", cases)
+	}
+}
+
 func TestPurgeDeletesOnlyOldSignals(t *testing.T) {
 	ctx := context.Background()
 	store := integritystore.New(pool)

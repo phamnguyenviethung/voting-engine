@@ -28,6 +28,12 @@ var (
 		Name: "votee_rate_limited_total", Help: "Vote requests rejected by the rate limiter.",
 	})
 
+	// PowRequests counts vote requests that had to prove work (ADR-0018) by reason (hosting, busy_network) and
+	// outcome (missing, invalid, replayed, accepted).
+	PowRequests = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "votee_pow_requests_total", Help: "Vote requests that had to carry a proof of work.",
+	}, []string{"reason", "outcome"})
+
 	RateLimiterErrors = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "votee_rate_limiter_errors_total", Help: "Rate limiter failures (requests were allowed).",
 	})

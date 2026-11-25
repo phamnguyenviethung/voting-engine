@@ -6,8 +6,11 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/votee/voting-service/internal/pow"
 	"gopkg.in/yaml.v3"
 )
 
@@ -58,6 +61,7 @@ func TestEveryDocumentedOperationIsRouted(t *testing.T) {
 		Quota:     &fakeQuota{},
 		Audit:     fakeAudit{},
 		Integrity: fakeIntegrity{},
+		Pow:       &PowGate{Issuer: pow.NewIssuer([]byte("spec"), 4, time.Minute)},
 	})
 	for _, op := range documentedOperations(t) {
 		path := pathParam.ReplaceAllStringFunc(op.path, func(string) string { return uuid.NewString() })

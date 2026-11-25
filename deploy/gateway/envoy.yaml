@@ -122,7 +122,7 @@ static_resources:
                             - { exact: "http://localhost:5173" }
                             - { exact: "http://127.0.0.1:5173" }
                           allow_methods: "GET, POST, PUT, DELETE, OPTIONS"
-                          allow_headers: "authorization, content-type, idempotency-key"
+                          allow_headers: "authorization, content-type, idempotency-key, x-pow-challenge, x-pow-nonce"
                           expose_headers: "idempotent-replayed, retry-after, x-request-id"
                           max_age: "600"
                           allow_credentials: true
@@ -159,6 +159,8 @@ static_resources:
                           route: { cluster: voting, timeout: 3s, retry_policy: &retry_get { retry_on: "connect-failure,reset", num_retries: 1 } }
                         - match: { safe_regex: { regex: '^/v1/me/votes$' }, headers: *get }
                           route: { cluster: voting, timeout: 5s, retry_policy: *retry_get }
+                        - match: { safe_regex: { regex: '^/v1/pow/challenge$' }, headers: *get }
+                          route: { cluster: voting, timeout: 3s }
                         - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/me/quota$' }, headers: *get }
                           route: { cluster: voting, timeout: 5s, retry_policy: *retry_get }
                         # Read-only audit data; voting-api requires an AUDITOR or ADMIN token (ADR-0016).

@@ -243,10 +243,18 @@ func (c CampaignSnapshot) Validate() error {
 	return errors.Join(errs...)
 }
 
-// ResultOfficial reports whether the campaign's final result is official: CERTIFIED, or FINALIZED without a review
-// period. Before that the public sees neither the final tally nor, during a freeze, the live ranking.
+// ResultOfficial reports whether a final tally of the campaign, once one exists, is official: always without a
+// review period, and from CERTIFIED with one. It does not wait for FINALIZED: the tally is computed in Voting Core
+// while its snapshot still says FINALIZING, and campaign-service's FINALIZED reaches the snapshot only later. Before
+// that the public sees neither the final tally nor, during a freeze, the live ranking (ADR-0016, ADR-0017).
 func (c CampaignSnapshot) ResultOfficial() bool {
-	return c.Status == CampaignCertified || (c.Status == CampaignFinalized && c.Rules.ReviewPeriodSeconds == 0)
+	switch c.Status {
+	case CampaignCertified:
+		return true
+	case CampaignFinalizing, CampaignFinalized:
+		return c.Rules.ReviewPeriodSeconds == 0
+	}
+	return false
 }
 
 // RankingFreezeAt is when the public live ranking stops changing, and whether the campaign freezes it at all.

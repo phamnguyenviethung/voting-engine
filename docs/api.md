@@ -14,7 +14,7 @@ port (development). `GET /healthz` answers `{"status":"ok"}` from the gateway it
 
 | Public path | Service |
 |---|---|
-| `POST /v1/campaigns/{id}/votes`, `GET /v1/campaigns/{id}/ranking`, `GET /v1/campaigns/{id}/me/quota`, `GET /v1/me/votes`, `GET /v1/audit/campaigns/{id}/{tallies,invalidations}` | voting-api |
+| `POST /v1/campaigns/{id}/votes`, `GET /v1/campaigns/{id}/ranking`, `GET /v1/campaigns/{id}/me/quota`, `GET /v1/me/votes`, `GET /v1/pow/challenge`, `GET /v1/audit/campaigns/{id}/{tallies,invalidations,cases}` | voting-api |
 | `POST /v1/accounts`, `POST /v1/accounts/email-verification[/resend]`, `GET /v1/accounts/me`, `POST /v1/accounts/me/phone[/verification]`, `DELETE /v1/accounts/me/phone`, `POST /v1/auth/{login,refresh,logout,guest}` | identity-service |
 | `POST /v1/orders`, `GET /v1/orders/{id}`, `GET /v1/accounts/me/debts`, `POST /v1/debts/{id}/settlement`, `POST /v1/webhooks/{provider}` | payment-service |
 | `GET /v1/campaigns/{id}/packages` (the customer catalog, active packages only) | payment-service |
@@ -134,6 +134,22 @@ campaign**). The access policy is checked before quota and credit.
 
 Replays carry `Idempotent-Replayed: true` and the original status and body.
 
+### Proof of work ([ADR-0018](adr/0018-asn-and-proof-of-work.md))
+
+A vote from a hosting provider's network (needs `VOTEE_ASN_DB`), or from a network that sent more than
+`VOTEE_POW_NETWORK_VOTES_PER_MIN` votes this minute, must carry a solved challenge. Otherwise the answer is
+`428 POW_REQUIRED`, not stored under the idempotency key, with a fresh challenge:
+
+```json
+{ "error": { "code": "POW_REQUIRED", "message": "…" },
+  "pow": { "challenge": "…", "difficulty": 18, "expires_at": "…" } }
+```
+
+Find a `nonce` (any string up to 64 characters) such that `sha256(challenge + ":" + nonce)` starts with `difficulty`
+zero bits, then resend the vote with `X-Pow-Challenge: <challenge>` and `X-Pow-Nonce: <nonce>` and the same
+`Idempotency-Key`. A challenge works once and expires after 2 minutes. `GET /v1/pow/challenge` (no token) returns
+one ahead of time.
+
 ### Vote history
 
 `GET /v1/me/votes?campaign_id={id}&limit={1..200}&cursor={next_cursor}` — newest first, keyset
@@ -151,7 +167,7 @@ pagination: `{ "votes": [...], "next_cursor": "…" | null }`.
 Eventually consistent (typically < 1 s); ties share a rank; `source` is `redis` or `postgres`.
 
 **Freeze** ([ADR-0016](adr/0016-campaign-integrity-rules-and-auditors.md)). A campaign with `ranking_freeze_seconds`
-stops showing changes that long before `ends_at`. From the freeze instant until the campaign is finalized, `kind=live`
+stops showing changes that long before `ends_at`. From the freeze instant until the official final tally exists, `kind=live`
 answers the ledger as it stood at `frozen_at`; votes are still accepted and counted:
 
 ```json

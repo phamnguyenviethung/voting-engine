@@ -98,3 +98,17 @@ SELECT 'WINDOW:' || s.candidate_id || ':' || to_char(s.win AT TIME ZONE 'UTC', '
        NULL::text[]
   FROM s JOIN m USING (candidate_id) JOIN d USING (candidate_id)
  WHERE s.share - m.med >= $4 AND (d.mad = 0 OR (s.share - m.med) / (1.4826 * d.mad) >= $5)`
+
+// hostingNetworkSQL: hosting ASNs (ADR-0018) from which at least $2 distinct actors voted. Members: those actors.
+const hostingNetworkSQL = `
+WITH v AS (
+    SELECT asn, actor_id, candidate_id, points FROM integrity.vote_signal WHERE campaign_id = $1 AND hosting_network
+), a AS (
+    SELECT asn, count(DISTINCT actor_id) AS actors, sum(points) AS points, count(DISTINCT candidate_id) AS candidates
+      FROM v GROUP BY asn HAVING count(DISTINCT actor_id) >= $2
+)
+SELECT 'ASN:' || a.asn,
+       least(100, 40 + 10 * a.actors)::int,
+       jsonb_build_object('asn', a.asn, 'actors', a.actors, 'points', a.points, 'candidates', a.candidates),
+       (SELECT array_agg(DISTINCT v.actor_id ORDER BY v.actor_id) FROM v WHERE v.asn = a.asn)
+  FROM a`

@@ -23,8 +23,11 @@ func (s *Store) FrozenRanking(ctx context.Context, campaignID uuid.UUID, limit i
 		snap := voting.CampaignSnapshot{CampaignID: campaignID}
 		var status string
 		var now time.Time
-		err := tx.QueryRow(ctx, `SELECT status, ends_at, rules, now() FROM voting.campaign_snapshot WHERE campaign_id = $1`,
-			campaignID).Scan(&status, &snap.EndsAt, &snap.Rules, &now)
+		var hasTally bool
+		err := tx.QueryRow(ctx, `
+			SELECT status, ends_at, rules, now(), EXISTS (SELECT 1 FROM voting.final_tally_run WHERE campaign_id = $1)
+			  FROM voting.campaign_snapshot WHERE campaign_id = $1`,
+			campaignID).Scan(&status, &snap.EndsAt, &snap.Rules, &now, &hasTally)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return voting.ErrRankingNotFrozen
 		}
@@ -34,7 +37,7 @@ func (s *Store) FrozenRanking(ctx context.Context, campaignID uuid.UUID, limit i
 		snap.Status = voting.CampaignStatus(status)
 		frozenAt, freezes := snap.RankingFreezeAt()
 		switch {
-		case !freezes || now.Before(frozenAt) || snap.ResultOfficial():
+		case !freezes || now.Before(frozenAt) || (hasTally && snap.ResultOfficial()):
 			return voting.ErrRankingNotFrozen
 		case now.Before(frozenAt.Add(voting.FreezeBarrier)):
 			return voting.ErrFreezePending

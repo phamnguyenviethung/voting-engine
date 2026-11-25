@@ -39,6 +39,7 @@ which the vote transaction cannot have. Two more things were missing:
   | `REGULAR_INTERVAL` | an actor with ≥ 9 gaps, mean gap ≥ 5 s, coefficient of variation < 0.1 | member: the actor |
   | `NEW_ACCOUNT_COHORT` | ≥ 10 accounts registered in the same 10-minute bucket, first vote within 1 h of registering, ≥ 90 % to one candidate | members: those accounts |
   | `CANDIDATE_SHARE_SPIKE` | a candidate's share of a 5-minute window ≥ 0.2 above its median share with a robust z-score (MAD) ≥ 5 | informational, no members |
+  | `HOSTING_NETWORK` (ADR-0018) | ≥ 3 actors voting from one hosting provider's ASN | members: those actors |
 
   Shares, not counts: a broadcast that sends everyone voting lifts every candidate. A later scan refreshes OPEN cases
   and never touches decided ones. Nothing is invalidated automatically: without labeled data no threshold is precise
@@ -58,7 +59,7 @@ which the vote transaction cannot have. Two more things were missing:
     once `finalized_at + review_period_seconds` has passed.
   - Corrections during the review produce new tally versions without restarting the review. Corrections after
     certification keep `CERTIFIED` and are audited.
-  - Until the result is official (`CERTIFIED`, or `FINALIZED` without a review period), voting-api answers
+  - Until the result is official (any final tally without a review period, from `CERTIFIED` with one), voting-api answers
     `kind=final` with `409 RESULT_UNDER_REVIEW` for the public. Auditors and administrators see the tally with
     `official: false`. A ranking freeze (ADR-0016) lasts until the result is official.
   - Without a review period nothing changes: `FINALIZED` is final.

@@ -26,7 +26,7 @@ was invalidated, why, and how the final tally changed, without also being able t
   - The rule needs `min_identity` above `GUEST`, because a guest has no account age. campaign-service and voting-api
     both reject the combination, and the database has a check constraint for it.
 - **Ranking freeze**, a new versioned rule `ranking_freeze_seconds` (0 = never, at most 30 days):
-  - From `ends_at - ranking_freeze_seconds` until the campaign is finalized, the public `kind=live` ranking answers
+  - From `ends_at - ranking_freeze_seconds` until its official final tally exists, the public `kind=live` ranking answers
     `kind: FROZEN`: the ledger as it stood at the freeze instant. Votes are still accepted and counted.
   - It is computed once, by the first read after **the same closing barrier finalization uses**: the freeze instant
     plus 10 seconds, which is longer than the 5-second vote transaction timeout. By then every vote accepted before
@@ -58,5 +58,5 @@ was invalidated, why, and how the final tally changed, without also being able t
 - Rules and the snapshot contract gain two optional fields. Go and Java validation change together, and the
   database has check constraints for both.
 - The ranking endpoint makes one extra small query per request, to check whether the campaign is frozen.
-- `FINALIZED` ends the freeze. A review step before results become official is decided separately.
+- The official final tally ends the freeze (with a review period, certification does; ADR-0017).
 - Old tokens are refused in campaigns with a minimum age until they are refreshed.

@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/sync/errgroup"
 
+	"github.com/votee/voting-service/internal/asn"
 	"github.com/votee/voting-service/internal/auth"
 	"github.com/votee/voting-service/internal/creditclient"
 	"github.com/votee/voting-service/internal/httpapi"
@@ -22,6 +24,7 @@ import (
 	"github.com/votee/voting-service/internal/integrity/integritystore"
 	"github.com/votee/voting-service/internal/platform/config"
 	"github.com/votee/voting-service/internal/platform/postgres"
+	"github.com/votee/voting-service/internal/pow"
 	"github.com/votee/voting-service/internal/ranking"
 	"github.com/votee/voting-service/internal/ratelimit"
 	"github.com/votee/voting-service/internal/voting/app"
@@ -84,6 +87,22 @@ func run(logger *slog.Logger) error {
 	}
 	if cfg.SignalsKey == "" {
 		logger.Warn("VOTEE_SIGNALS_KEY is not set: no request signals are recorded and integrity review has nothing to scan")
+	}
+	if cfg.ASNDatabase != "" {
+		db, err := asn.LoadFile(cfg.ASNDatabase, asn.DefaultClassifier())
+		if err != nil {
+			return fmt.Errorf("VOTEE_ASN_DB: %w", err)
+		}
+		deps.Signals.ASN = db
+		logger.Info("ASN database loaded", "ranges", db.Len())
+	}
+	if cfg.PowSecret != "" {
+		gate := &httpapi.PowGate{Issuer: pow.NewIssuer([]byte(cfg.PowSecret), cfg.PowDifficulty, 2*time.Minute),
+			Guard: pow.NewRedisGuard(rdb, cfg.RedisPrefix)}
+		if cfg.PowNetworkVotesPerMinute > 0 {
+			gate.NetworkLimiter = ratelimit.New(rdb, cfg.RedisPrefix, cfg.PowNetworkVotesPerMinute, time.Minute)
+		}
+		deps.Pow = gate
 	}
 	reviewer := integrity.NewReviewer(integritystore.New(pool), store, integrity.DefaultThresholds())
 	deps.Integrity = reviewer

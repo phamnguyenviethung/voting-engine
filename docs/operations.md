@@ -29,7 +29,11 @@ Key configuration (Go, environment): `VOTEE_DATABASE_URL`, `VOTEE_KAFKA_BROKERS`
 (default 10s, must exceed 5s), `VOTEE_INTERNAL_API_ENABLED` (development snapshot seeding),
 `VOTEE_SIGNALS_KEY` (secret that hashes client networks for fraud review; empty records no signals),
 `VOTEE_CLIENT_IP_HEADER` (header with the client address, last entry used; `X-Forwarded-For` behind the gateway,
-empty uses the TCP peer).
+empty uses the TCP peer), `VOTEE_ASN_DB` (ip2asn TSV for hosting-network detection; `make asn-download` writes
+`deploy/asn/ip2asn-combined.tsv`, mounted at `/asn` in the stack), `VOTEE_POW_SECRET` (signs proof-of-work challenges;
+empty disables them), `VOTEE_POW_DIFFICULTY` (default 18 bits), `VOTEE_POW_NETWORK_VOTES_PER_MIN` (votes a network
+sends per minute before it must prove work; 0: only hosting networks must). Refresh the ASN file regularly: network
+ownership changes.
 
 ## Payment provider: SePay sandbox (development)
 

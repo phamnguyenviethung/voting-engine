@@ -106,6 +106,18 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "428":
+          description: |
+            The request must carry a proof of work (`POW_REQUIRED`): it comes from a hosting network or a busy one,
+            and `X-Pow-Challenge`/`X-Pow-Nonce` are missing, wrong, expired or already used. The body carries a fresh
+            challenge under `pow`. Not stored under the idempotency key.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error: { $ref: "#/components/schemas/Error/properties/error" }
+                  pow: { $ref: "#/components/schemas/PowChallenge" }
         "404":
           description: The campaign or the candidate does not exist (`CAMPAIGN_NOT_FOUND`, `CANDIDATE_NOT_FOUND`).
           content:
@@ -140,6 +152,22 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /v1/pow/challenge:
+    get:
+      tags: [Votes]
+      operationId: getPowChallenge
+      summary: A proof-of-work challenge
+      description: |
+        Votes from a hosting provider's network, or from a network that sent many votes this minute, must carry a
+        solved challenge (ADR-0018): find a `nonce` such that `sha256(challenge + ":" + nonce)` starts with
+        `difficulty` zero bits, and send `X-Pow-Challenge` and `X-Pow-Nonce` with the vote. A challenge works once and
+        expires at `expires_at`. A `428 POW_REQUIRED` answer carries a fresh challenge too.
+      responses:
+        "200":
+          description: A challenge.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PowChallenge" }
   /v1/me/votes:
     get:
       tags: [Votes]
@@ -193,7 +221,7 @@ paths:
         latest immutable final tally and exists only after the campaign is finalized.
 
         A campaign with `ranking_freeze_seconds` freezes the public live ranking that long before it ends: `kind=live`
-        then answers `kind: FROZEN`, the ledger as it stood at `frozen_at`, until the campaign is finalized. For the
+        then answers `kind: FROZEN`, the ledger as it stood at `frozen_at`, until the official final tally exists. For the
         first 10 seconds after `frozen_at` (the closing barrier) it answers `503 RANKING_FREEZING` with `Retry-After`.
         A token with the AUDITOR or ADMIN role still gets the live ranking.
 
@@ -555,13 +583,20 @@ components:
         standings:
           type: array
           items: { $ref: "#/components/schemas/Standing" }
+    PowChallenge:
+      type: object
+      required: [challenge, difficulty, expires_at]
+      properties:
+        challenge: { type: string }
+        difficulty: { type: integer, description: Leading zero bits of sha256(challenge ":" nonce). }
+        expires_at: { type: string, format: date-time }
     ReviewCase:
       type: object
       required: [case_id, campaign_id, rule, subject_key, score, evidence, member_count, status, created_at, updated_at]
       properties:
         case_id: { type: string, format: uuid }
         campaign_id: { type: string, format: uuid }
-        rule: { type: string, enum: [NETWORK_CONCENTRATION, REGULAR_INTERVAL, NEW_ACCOUNT_COHORT, CANDIDATE_SHARE_SPIKE] }
+        rule: { type: string, enum: [NETWORK_CONCENTRATION, REGULAR_INTERVAL, NEW_ACCOUNT_COHORT, CANDIDATE_SHARE_SPIKE, HOSTING_NETWORK] }
         subject_key: { type: string, example: "NETWORK:3f9a…" }
         score: { type: integer, minimum: 0, maximum: 100 }
         evidence: { type: object, additionalProperties: true }

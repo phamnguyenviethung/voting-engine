@@ -9,7 +9,7 @@ JAVA     ?= $(if $(JAVA_HOME),$(JAVA_HOME)/bin/java,java)
 VOTEE_INTERNAL_TOKEN ?= dev-internal-token-change-me
 export VOTEE_INTERNAL_TOKEN
 
-.PHONY: stack-up stack-down stack-logs stack-ps smoke gateway-validate gateway-logs gateway-stats run-identity run-payment sepay-listen docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
+.PHONY: asn-download stack-up stack-down stack-logs stack-ps smoke gateway-validate gateway-logs gateway-stats run-identity run-payment sepay-listen docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
 
 infra-up:
 	$(COMPOSE) up -d --wait
@@ -99,6 +99,9 @@ run-identity: java-build ## identity-service on :8083; creates the development a
 
 run-payment: java-build ## payment-service on :8084; VOTEE_PAYMENT_PROVIDER=sepay selects the SePay sandbox (default: fake)
 	cd $(JAVA_DIR) && $(JAVA) -jar payment-service/target/payment-service-0.1.0-SNAPSHOT.jar
+
+asn-download: ## Download the public-domain ip2asn database (iptoasn.com) to deploy/asn/ for VOTEE_ASN_DB (ADR-0018)
+	curl -fsSL https://iptoasn.com/data/ip2asn-combined.tsv.gz | gunzip > deploy/asn/ip2asn-combined.tsv
 
 sepay-listen: ## Streams SePay sandbox IPNs to the local payment-service (needs `sepay login`, see docs/operations.md)
 	sepay pg ipn listen --forward localhost:8084/v1/webhooks/sepay --print

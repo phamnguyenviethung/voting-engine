@@ -85,6 +85,13 @@ func TestGateway(t *testing.T) {
 		}
 	})
 
+	t.Run("proof-of-work challenges are public", func(t *testing.T) {
+		r := call(t, "GET", gatewayURL+"/v1/pow/challenge", nil, nil)
+		if r.status != 200 || str(r.body, "challenge") == "" || num(r.body, "difficulty") < 1 {
+			t.Fatalf("challenge: %d %s", r.status, r.raw)
+		}
+	})
+
 	t.Run("limits", func(t *testing.T) {
 		big := map[string]any{"campaign_id": id, "package_id": id, "padding": string(make([]byte, 100_000))}
 		if r := call(t, "POST", gatewayURL+"/v1/orders", big, nil); r.status != 413 || str(r.body, "error", "code") != "PAYLOAD_TOO_LARGE" {

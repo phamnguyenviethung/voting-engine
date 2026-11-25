@@ -101,6 +101,8 @@ type Deps struct {
 	Integrity IntegrityReview
 	// Signals derives pseudonymous request signals for accepted votes (ADR-0017); nil records none.
 	Signals *SignalSource
+	// Pow asks risky vote requests for a proof of work (ADR-0018); nil never does.
+	Pow     *PowGate
 	Names   NameDirectory // optional: without it rankings carry ids only
 	Quota   QuotaReader   // nil disables /me/quota
 	Limiter RateLimiter
@@ -149,6 +151,9 @@ func NewRouter(d Deps) http.Handler {
 	}
 	if d.Integrity != nil {
 		mux.HandleFunc("GET /v1/audit/campaigns/{campaignID}/cases", h.auditCases)
+	}
+	if d.Pow != nil {
+		mux.HandleFunc("GET /v1/pow/challenge", h.powChallenge)
 	}
 	registerAPIDocs(mux)
 	return withRecovery(d.Logger, withAccessLog(d.Logger, mux))

@@ -124,4 +124,6 @@ type VoteSignalsRecordedV1 struct {
 	AcceptedAt       time.Time  `json:"accepted_at"`
 	NetworkKey       string     `json:"network_key,omitempty"`
 	UserAgentFamily  string     `json:"user_agent_family"`
+	ASN              uint32     `json:"asn,omitempty"` // ADR-0018; absent without an ASN database
+	HostingNetwork   bool       `json:"hosting_network,omitempty"`
 }

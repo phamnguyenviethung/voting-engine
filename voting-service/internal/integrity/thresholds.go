@@ -18,6 +18,7 @@ type Thresholds struct {
 	SpikeMinWindows    int     // a candidate needs this many windows for a baseline
 	SpikeMinLift       float64 // share above the candidate's median share
 	SpikeMinZ          float64 // robust z-score: (share - median) / (1.4826 * MAD)
+	HostingMinActors   int     // distinct actors voting from one hosting ASN
 }
 
 // DefaultThresholds are the values used unless configured otherwise.
@@ -27,5 +28,6 @@ func DefaultThresholds() Thresholds {
 		IntervalMinGaps: 9, IntervalMinMeanGap: 5 * time.Second, IntervalMaxCV: 0.1,
 		CohortMinAccounts: 10, CohortBucket: 10 * time.Minute, CohortMaxAgeAtVote: time.Hour, CohortMinShare: 0.9,
 		SpikeWindowPoints: 50, SpikeMinWindows: 6, SpikeMinLift: 0.2, SpikeMinZ: 5,
+		HostingMinActors: 3,
 	}
 }

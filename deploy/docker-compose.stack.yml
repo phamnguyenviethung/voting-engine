@@ -18,6 +18,10 @@ x-go-env: &go-env
   # address to X-Forwarded-For, and voting-api takes the last entry.
   VOTEE_SIGNALS_KEY: ${VOTEE_SIGNALS_KEY:-dev-signals-key-change-me}
   VOTEE_CLIENT_IP_HEADER: X-Forwarded-For
+  # Proof of work (ADR-0018) for hosting networks (needs VOTEE_ASN_DB, an ip2asn TSV; `make asn-download`) and for
+  # networks sending more than this many votes a minute.
+  VOTEE_POW_SECRET: ${VOTEE_POW_SECRET:-dev-pow-secret-change-me}
+  VOTEE_POW_NETWORK_VOTES_PER_MIN: ${VOTEE_POW_NETWORK_VOTES_PER_MIN:-300}
 
 x-spring-env: &spring-env
   <<: *token
@@ -61,6 +65,11 @@ services:
   voting-api:
     <<: *go
     command: ["voting-api"]
+    environment:
+      <<: *go-env
+      VOTEE_ASN_DB: ${VOTEE_ASN_DB:-}   # e.g. /asn/ip2asn-combined.tsv after `make asn-download`
+    volumes:
+      - ./asn:/asn:ro
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 5s

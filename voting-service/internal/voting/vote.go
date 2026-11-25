@@ -99,6 +99,8 @@ type RequestSignals struct {
 	AccountCreatedAt time.Time // zero for guests and old tokens
 	NetworkKey       string    // keyed hash of the client network; empty if unknown
 	UserAgentFamily  string    // chrome, safari, firefox, edge, curl, script, other or none
+	ASN              uint32    // autonomous system of the client; 0 if unknown (ADR-0018)
+	HostingNetwork   bool      // the ASN belongs to a cloud or hosting provider
 }
 
 // Validate performs structural validation independent of campaign state.

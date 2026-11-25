@@ -113,6 +113,7 @@ Chi tiết: [Payment Service](../payment-service/overview), [Credit Service](../
 | Huỷ một phiếu | Ghi thêm một bút toán trừ điểm, mỗi phiếu chỉ huỷ được một lần. Nếu kết quả cuối cùng đã công bố, hệ thống tính một phiên bản kết quả mới kèm lý do |
 | Đồng điểm | Các thí sinh cùng điểm có cùng thứ hạng |
 | Hậu kiểm gian lận | Bộ phát hiện chạy định kỳ trên tín hiệu ẩn danh của phiếu (mạng đã băm, loại trình duyệt, tuổi tài khoản) và mở hồ sơ. Không bao giờ tự huỷ phiếu: người vận hành xác nhận thì toàn bộ phiếu của các tài khoản trong hồ sơ bị huỷ theo lô, mỗi lô một phiên bản kết quả; credit đã dùng không được hoàn |
+| Proof of work | Phiếu đến từ mạng của nhà cung cấp cloud/hosting (tra ASN offline), hoặc từ một mạng gửi quá nhiều phiếu trong một phút, phải kèm lời giải một thử thách tính toán (`428 POW_REQUIRED` nếu thiếu). Người dùng thường không bao giờ phải giải; mạng di động đông người chỉ bị làm chậm, không bị chặn |
 | Thời gian xem xét | Với `review_period_seconds > 0`, kết quả cuối cùng là tạm thời cho tới khi chương trình chuyển `CERTIFIED`; công chúng chỉ thấy kết quả chính thức |
 
 Chi tiết: [Ranking](../voting-service/ranking), [Finalization & corrections](../voting-service/finalization).

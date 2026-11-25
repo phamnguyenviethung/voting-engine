@@ -187,6 +187,7 @@ func acceptVote(ctx context.Context, tx Tx, v voting.Vote, creditAmount int64, s
 			VoteID: v.VoteID, CampaignID: v.CampaignID, CandidateID: v.CandidateID, ActorID: v.ActorID,
 			ActorType: signals.ActorType, VoteType: string(v.VoteType), VoteCount: v.VoteCount, Points: v.Points,
 			AcceptedAt: v.AcceptedAt, NetworkKey: signals.NetworkKey, UserAgentFamily: signals.UserAgentFamily,
+			ASN: signals.ASN, HostingNetwork: signals.HostingNetwork,
 		}
 		if !signals.AccountCreatedAt.IsZero() {
 			created := signals.AccountCreatedAt.UTC()

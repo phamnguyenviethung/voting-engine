@@ -344,8 +344,16 @@ func TestAccountAgeFreezeAndAuditOverHTTP(t *testing.T) {
 		}
 
 		put(campaign, a, b, 3, "FINALIZED", endsAt, frozenRules)
+		if r := c.do(http.MethodGet, path, "", nil); r.body["kind"] != "FROZEN" {
+			t.Fatalf("without a final tally the ranking stays frozen: %d %v", r.status, r.body)
+		}
+		if _, err := pool.Exec(context.Background(), `INSERT INTO voting.final_tally_run
+			(campaign_id, tally_version, ledger_watermark, entry_count, checksum, reason, computed_at)
+			VALUES ($1, 1, 0, 0, 'test', 'test', now())`, campaign); err != nil {
+			t.Fatal(err)
+		}
 		if r := c.do(http.MethodGet, path, "", nil); r.body["kind"] != "LIVE" {
-			t.Fatalf("a finalized campaign is not frozen: %d %v", r.status, r.body)
+			t.Fatalf("once the official final tally exists the ranking is not frozen: %d %v", r.status, r.body)
 		}
 	})
 

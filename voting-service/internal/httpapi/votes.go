@@ -104,6 +104,10 @@ func (h *handlers) castVote(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	signals := h.deps.Signals.Signals(r, who)
+	if !h.requireProof(w, r, signals) {
+		return
+	}
 	key := r.Header.Get(HeaderIdempotencyKey)
 	if key == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", HeaderIdempotencyKey+" header is required")
@@ -119,7 +123,7 @@ func (h *handlers) castVote(w http.ResponseWriter, r *http.Request) {
 		ActorID:          actorID,
 		Identity:         who.Level,
 		AccountCreatedAt: who.AccountCreatedAt,
-		Signals:          h.deps.Signals.Signals(r, who),
+		Signals:          signals,
 		CampaignID:       campaignID,
 		CandidateID:      req.CandidateID,
 		VoteType:         voting.VoteFree,

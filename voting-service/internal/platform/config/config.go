@@ -26,18 +26,27 @@ type Config struct {
 	SignalsKey string
 	// ClientIPHeader names the header that carries the client address set by the gateway (Envoy:
 	// X-Envoy-External-Address). Empty: the TCP peer address. Never a header a client can set unchecked.
-	ClientIPHeader     string
-	InternalHTTPAddr   string
-	InternalToken      string // secret other services send in X-Votee-Internal-Token (VOTEE_INTERNAL_TOKEN)
-	CreditURL          string
-	AuthJWKSURL        string
-	AuthIssuer         string
-	AuthAudience       string
-	AbandonAfter       time.Duration
-	RedisAddr          string
-	RedisPrefix        string
-	RateLimitPerSecond int // per actor; 0 disables
-	FinalizationGrace  time.Duration
+	ClientIPHeader string
+	// ASNDatabase is the path of an ip2asn TSV file (VOTEE_ASN_DB); empty: no ASN lookups (ADR-0018).
+	ASNDatabase string
+	// PowSecret signs proof-of-work challenges (VOTEE_POW_SECRET); empty disables proofs of work.
+	PowSecret string
+	// PowDifficulty is the leading zero bits a proof needs (VOTEE_POW_DIFFICULTY, default 18).
+	PowDifficulty int
+	// PowNetworkVotesPerMinute is how many votes a network sends per minute before it must prove work
+	// (VOTEE_POW_NETWORK_VOTES_PER_MIN; 0: only hosting networks must).
+	PowNetworkVotesPerMinute int
+	InternalHTTPAddr         string
+	InternalToken            string // secret other services send in X-Votee-Internal-Token (VOTEE_INTERNAL_TOKEN)
+	CreditURL                string
+	AuthJWKSURL              string
+	AuthIssuer               string
+	AuthAudience             string
+	AbandonAfter             time.Duration
+	RedisAddr                string
+	RedisPrefix              string
+	RateLimitPerSecond       int // per actor; 0 disables
+	FinalizationGrace        time.Duration
 }
 
 // Load reads configuration from the environment, applying development defaults.
@@ -55,6 +64,9 @@ func Load() (Config, error) {
 		TopicVoteSignals:   getenv("VOTEE_TOPIC_VOTE_SIGNALS", "votee.voting.vote-signals.v1"),
 		SignalsKey:         os.Getenv("VOTEE_SIGNALS_KEY"),
 		ClientIPHeader:     os.Getenv("VOTEE_CLIENT_IP_HEADER"),
+		ASNDatabase:        os.Getenv("VOTEE_ASN_DB"),
+		PowSecret:          os.Getenv("VOTEE_POW_SECRET"),
+		PowDifficulty:      18,
 		InternalHTTPAddr:   getenv("VOTEE_INTERNAL_HTTP_ADDR", "127.0.0.1:8090"),
 		InternalToken:      os.Getenv("VOTEE_INTERNAL_TOKEN"),
 		CreditURL:          getenv("VOTEE_CREDIT_URL", "http://localhost:8082"),
@@ -66,6 +78,18 @@ func Load() (Config, error) {
 		RedisPrefix:        getenv("VOTEE_REDIS_PREFIX", "votee:"),
 		RateLimitPerSecond: 20,
 		FinalizationGrace:  10 * time.Second,
+	}
+	for _, v := range []struct {
+		key string
+		dst *int
+	}{{"VOTEE_POW_DIFFICULTY", &cfg.PowDifficulty}, {"VOTEE_POW_NETWORK_VOTES_PER_MIN", &cfg.PowNetworkVotesPerMinute}} {
+		if raw := os.Getenv(v.key); raw != "" {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 0 || (v.key == "VOTEE_POW_DIFFICULTY" && n > 30) {
+				return cfg, fmt.Errorf("%s: invalid value %q", v.key, raw)
+			}
+			*v.dst = n
+		}
 	}
 	if raw := os.Getenv("VOTEE_RATE_LIMIT_PER_SEC"); raw != "" {
 		n, err := strconv.Atoi(raw)

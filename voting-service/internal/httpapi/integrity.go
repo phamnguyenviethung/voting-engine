@@ -5,10 +5,12 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 
 	"github.com/google/uuid"
 
+	"github.com/votee/voting-service/internal/asn"
 	"github.com/votee/voting-service/internal/auth"
 	"github.com/votee/voting-service/internal/integrity"
 	"github.com/votee/voting-service/internal/voting"
@@ -24,8 +26,9 @@ type IntegrityReview interface {
 
 // SignalSource derives the pseudonymous signals of a vote request.
 type SignalSource struct {
-	Secret         []byte // hashes client networks; nil records no signals
-	ClientIPHeader string // header the gateway sets with the client address (the last entry of a list); empty: the TCP peer
+	ASN            *asn.DB // optional offline ASN database (ADR-0018)
+	Secret         []byte  // hashes client networks; nil records no signals
+	ClientIPHeader string  // header the gateway sets with the client address (the last entry of a list); empty: the TCP peer
 }
 
 // Signals returns the request's signals, or nil when signals are disabled.
@@ -42,10 +45,16 @@ func (s *SignalSource) Signals(r *http.Request, who auth.Principal) *voting.Requ
 	} else if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 		addr = host
 	}
-	return &voting.RequestSignals{
+	signals := &voting.RequestSignals{
 		ActorType: who.ActorType, AccountCreatedAt: who.AccountCreatedAt,
 		NetworkKey: integrity.NetworkKey(s.Secret, addr), UserAgentFamily: integrity.UserAgentFamily(r.UserAgent()),
 	}
+	if ip, err := netip.ParseAddr(addr); err == nil {
+		if info, ok := s.ASN.Lookup(ip); ok {
+			signals.ASN, signals.HostingNetwork = info.ASN, info.Hosting
+		}
+	}
+	return signals
 }
 
 func caseStatus(raw string) (integrity.CaseStatus, bool) {

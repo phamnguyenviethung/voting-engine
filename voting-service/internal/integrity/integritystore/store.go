@@ -34,11 +34,11 @@ func (s *Store) RecordSignals(ctx context.Context, signals []events.VoteSignalsR
 	for _, v := range signals {
 		batch.Queue(`
 			INSERT INTO integrity.vote_signal (vote_id, campaign_id, candidate_id, actor_id, actor_type, account_created_at,
-			    vote_type, vote_count, points, accepted_at, network_key, user_agent_family)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+			    vote_type, vote_count, points, accepted_at, network_key, user_agent_family, asn, hosting_network)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 			ON CONFLICT (vote_id) DO NOTHING`,
 			v.VoteID, v.CampaignID, v.CandidateID, v.ActorID, v.ActorType, v.AccountCreatedAt, v.VoteType, v.VoteCount,
-			v.Points, v.AcceptedAt, v.NetworkKey, v.UserAgentFamily)
+			v.Points, v.AcceptedAt, v.NetworkKey, v.UserAgentFamily, int64(v.ASN), v.HostingNetwork)
 	}
 	return pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		return tx.SendBatch(ctx, batch).Close()
@@ -98,6 +98,7 @@ func (s *Store) Scan(ctx context.Context, campaignID uuid.UUID, t integrity.Thre
 				t.CohortBucket.Seconds(), t.CohortMinShare}},
 			{integrity.RuleCandidateShareSpike, candidateShareSpikeSQL, []any{campaignID, t.SpikeWindowPoints, t.SpikeMinWindows,
 				t.SpikeMinLift, t.SpikeMinZ}},
+			{integrity.RuleHostingNetwork, hostingNetworkSQL, []any{campaignID, t.HostingMinActors}},
 		}
 		for _, d := range detectors {
 			rows, err := tx.Query(ctx, d.sql, d.args...)

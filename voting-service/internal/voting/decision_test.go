@@ -424,3 +424,21 @@ func TestAccountAgeAndFreezeRulesAreValidated(t *testing.T) {
 		t.Fatalf("freeze at %v %v", at, ok)
 	}
 }
+
+func TestResultOfficial(t *testing.T) {
+	c := testCampaign()
+	for status, want := range map[CampaignStatus]bool{CampaignActive: false, CampaignEnded: false, CampaignFinalizing: true,
+		CampaignFinalized: true, CampaignCertified: true} {
+		c.Status = status
+		if c.ResultOfficial() != want {
+			t.Errorf("no review period, %s: %v", status, !want)
+		}
+	}
+	c.Rules.ReviewPeriodSeconds = 3600
+	for status, want := range map[CampaignStatus]bool{CampaignFinalizing: false, CampaignFinalized: false, CampaignCertified: true} {
+		c.Status = status
+		if c.ResultOfficial() != want {
+			t.Errorf("review period, %s: %v", status, !want)
+		}
+	}
+}

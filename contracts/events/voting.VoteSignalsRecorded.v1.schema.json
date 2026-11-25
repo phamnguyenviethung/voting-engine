@@ -74,6 +74,15 @@
         "other",
         "none"
       ]
+    },
+    "asn": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "ADR-0018: the client's autonomous system; absent without an ASN database."
+    },
+    "hosting_network": {
+      "type": "boolean",
+      "description": "ADR-0018: the ASN belongs to a cloud or hosting provider; absent means false."
     }
   },
   "additionalProperties": false
