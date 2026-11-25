@@ -171,7 +171,7 @@ sequenceDiagram
   B->>PAY: POST /v1/orders {campaign_id, package_id}
   PAY->>CS: GET /internal/v1/campaigns/{c}/packages/{p}
   PAY->>PAY: snapshot giá vào order PENDING (chặn nếu có nợ chargeback)
-  PAY-->>B: 201 + checkout_url
+  PAY-->>B: 201 + checkout_url (+ checkout_fields for a signed form)
   PRV->>PAY: webhook ký HMAC (succeeded)
   PAY->>PAY: ghi (provider, event_id) + khoá order + OrderPlan
   PAY->>PAY: order PAID + outbox PaymentConfirmed (cùng txn)

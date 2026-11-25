@@ -1,8 +1,10 @@
 package io.votee.payment.infrastructure.web;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
+import io.votee.payment.domain.model.CheckoutInstruction;
 import io.votee.payment.domain.model.Debt;
 import io.votee.payment.domain.model.Order;
 import io.votee.payment.domain.model.PackageOffer;
@@ -11,11 +13,15 @@ import io.votee.payment.domain.model.PackageOffer;
 final class PaymentResponses {
     private PaymentResponses() {}
 
+    /** {@code checkout_*} is absent until the provider has been asked how to pay; {@code checkout_fields} is empty for a plain GET. */
     record OrderResponse(UUID orderId, UUID campaignId, UUID packageId, String kind, String state, long amount, String currency,
-                         long credits, long refundedCredits, UUID debtId, String checkoutUrl, Instant createdAt) {
+                         long credits, long refundedCredits, UUID debtId, String checkoutUrl, String checkoutMethod,
+                         Map<String, String> checkoutFields, Instant createdAt) {
         static OrderResponse of(Order o) {
+            CheckoutInstruction c = o.checkout();
             return new OrderResponse(o.id(), o.campaignId(), o.packageId(), o.kind().name(), o.state().name(), o.amount(),
-                    o.currency(), o.credits(), o.refundedCredits(), o.debtId(), o.checkoutUrl(), o.createdAt());
+                    o.currency(), o.credits(), o.refundedCredits(), o.debtId(),
+                    c == null ? null : c.url(), c == null ? null : c.method(), c == null ? null : c.fields(), o.createdAt());
         }
     }
 

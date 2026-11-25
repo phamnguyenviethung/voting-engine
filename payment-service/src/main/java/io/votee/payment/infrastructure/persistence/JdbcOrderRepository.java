@@ -5,27 +5,34 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import io.votee.payment.domain.model.CheckoutInstruction;
 import io.votee.payment.domain.model.Order;
 import io.votee.payment.domain.model.OrderKind;
 import io.votee.payment.domain.model.OrderState;
 import io.votee.payment.domain.repository.OrderRepository;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 /** {@code payment_order}. */
 @Repository
 class JdbcOrderRepository implements OrderRepository {
     private static final String COLUMNS = "order_id, account_id, campaign_id, package_id, kind, amount, currency, credits, "
-            + "state, debt_id, checkout_url, refunded_credits, created_at";
+            + "state, debt_id, checkout_url, refunded_credits, created_at, checkout_method, checkout_fields";
+    private static final TypeReference<Map<String, String>> FIELDS = new TypeReference<>() {};
 
     private final JdbcClient jdbc;
+    private final ObjectMapper mapper;
 
-    JdbcOrderRepository(JdbcClient jdbc) {
+    JdbcOrderRepository(JdbcClient jdbc, ObjectMapper mapper) {
         this.jdbc = jdbc;
+        this.mapper = mapper;
     }
 
     @Override
@@ -59,9 +66,13 @@ class JdbcOrderRepository implements OrderRepository {
     }
 
     @Override
-    public void setCheckoutUrl(UUID id, String url, Instant now) {
-        jdbc.sql("UPDATE payment_order SET checkout_url = :url, updated_at = :now WHERE order_id = :id")
-                .param("url", url).param("now", Timestamp.from(now)).param("id", id).update();
+    public void setCheckout(UUID id, CheckoutInstruction checkout, Instant now) {
+        jdbc.sql("""
+                UPDATE payment_order
+                SET checkout_url = :url, checkout_method = :method, checkout_fields = CAST(:fields AS json), updated_at = :now
+                WHERE order_id = :id
+                """).param("url", checkout.url()).param("method", checkout.method())
+                .param("fields", mapper.writeValueAsString(checkout.fields())).param("now", Timestamp.from(now)).param("id", id).update();
     }
 
     @Override
@@ -82,9 +93,12 @@ class JdbcOrderRepository implements OrderRepository {
                 .param("t", Timestamp.from(olderThan)).param("n", limit).query((rs, i) -> map(rs)).list();
     }
 
-    private static Order map(ResultSet rs) throws SQLException {
+    private Order map(ResultSet rs) throws SQLException {
+        String url = rs.getString(11);
+        CheckoutInstruction checkout = url == null ? null
+                : new CheckoutInstruction(url, rs.getString(14), mapper.readValue(rs.getString(15), FIELDS));
         return new Order(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class), rs.getObject(4, UUID.class),
                 OrderKind.valueOf(rs.getString(5)), rs.getLong(6), rs.getString(7), rs.getLong(8), OrderState.valueOf(rs.getString(9)),
-                rs.getObject(10, UUID.class), rs.getString(11), rs.getLong(12), rs.getTimestamp(13).toInstant());
+                rs.getObject(10, UUID.class), checkout, rs.getLong(12), rs.getTimestamp(13).toInstant());
     }
 }

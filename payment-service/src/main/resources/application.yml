@@ -33,7 +33,15 @@ votee:
   payment:
     campaign-url: http://localhost:8081
     credit-url: http://localhost:8082
-    fake-provider-enabled: true    # development: /internal/v1/fake-provider/** plays the provider
+    provider: ${VOTEE_PAYMENT_PROVIDER:fake}   # fake | sepay (SePay sandbox; development only)
+    fake-provider-enabled: true    # development: /internal/v1/fake-provider/** plays the provider (fake only)
+    sepay:
+      merchant-id: ${VOTEE_SEPAY_MERCHANT_ID:}
+      secret-key: ${VOTEE_SEPAY_SECRET_KEY:}
+      ipn-secret-key: ${VOTEE_SEPAY_IPN_SECRET_KEY:}
+      # sandbox hosts; the production hosts are deliberately not configured here
+      pgapi-url: https://pgapi-sandbox.sepay.vn
+      checkout-url: https://pay-sandbox.sepay.vn/v1/checkout/init
     payment-events-topic: votee.payment.payment-events.v1
   outbox:
     routes:

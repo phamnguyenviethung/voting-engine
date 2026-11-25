@@ -126,6 +126,10 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/votee?currentSchema=payment
       VOTEE_PAYMENT_CAMPAIGN_URL: http://campaign-service:8081
       VOTEE_PAYMENT_CREDIT_URL: http://credit-service:8082
+      VOTEE_PAYMENT_PROVIDER: ${VOTEE_PAYMENT_PROVIDER:-fake}   # fake | sepay (sandbox)
+      VOTEE_SEPAY_MERCHANT_ID: ${VOTEE_SEPAY_MERCHANT_ID:-}
+      VOTEE_SEPAY_SECRET_KEY: ${VOTEE_SEPAY_SECRET_KEY:-}
+      VOTEE_SEPAY_IPN_SECRET_KEY: ${VOTEE_SEPAY_IPN_SECRET_KEY:-}
     healthcheck:
       <<: *spring-health
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8084/actuator/health"]

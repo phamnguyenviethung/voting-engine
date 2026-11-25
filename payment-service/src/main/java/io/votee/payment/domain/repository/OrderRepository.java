@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import io.votee.payment.domain.model.CheckoutInstruction;
 import io.votee.payment.domain.model.Order;
 import io.votee.payment.domain.model.OrderState;
 
@@ -19,7 +20,7 @@ public interface OrderRepository {
     /** A settlement order of this debt that is still waiting for payment. */
     Optional<Order> findPendingSettlement(UUID debtId);
 
-    void setCheckoutUrl(UUID id, String url, Instant now);
+    void setCheckout(UUID id, CheckoutInstruction checkout, Instant now);
 
     void updateState(UUID id, OrderState state, Instant now);
 

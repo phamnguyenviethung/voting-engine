@@ -14,11 +14,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import io.votee.payment.application.port.PaymentProvider;
 import io.votee.payment.domain.exception.InvalidInputException;
 import io.votee.payment.domain.exception.InvalidSignatureException;
+import io.votee.payment.domain.model.CheckoutInstruction;
 import io.votee.payment.domain.model.Order;
 import io.votee.payment.domain.model.ProviderEvent;
 import io.votee.payment.domain.model.ProviderEventType;
@@ -33,6 +35,7 @@ import tools.jackson.databind.ObjectMapper;
  * Body: {@code {"event_id","type":"payment.succeeded|payment.failed|payment.disputed","order_id","occurred_at"}}.
  */
 @Component
+@ConditionalOnProperty(name = "votee.payment.provider", havingValue = "fake", matchIfMissing = true)
 public class FakePaymentProvider implements PaymentProvider {
     public static final String NAME = "fake";
     public static final String SIGNATURE_HEADER = "X-Fake-Signature";
@@ -52,12 +55,13 @@ public class FakePaymentProvider implements PaymentProvider {
     }
 
     @Override
-    public String checkoutUrl(Order order) {
-        return "https://fake-pay.votee.local/checkout/" + order.id();
+    public CheckoutInstruction checkout(Order order) {
+        return new CheckoutInstruction("https://fake-pay.votee.local/checkout/" + order.id(), "GET", Map.of());
     }
 
     @Override
-    public ProviderEvent parseWebhook(String signature, String body) {
+    public ProviderEvent parseWebhook(Map<String, String> headers, String body) {
+        String signature = headers.get(SIGNATURE_HEADER);
         if (signature == null || !MessageDigest.isEqual(sign(body).getBytes(StandardCharsets.UTF_8), signature.getBytes(StandardCharsets.UTF_8))) {
             throw new InvalidSignatureException("the webhook signature does not match");
         }
@@ -73,7 +77,7 @@ public class FakePaymentProvider implements PaymentProvider {
             };
             UUID order = UUID.fromString(n.path("order_id").asString(""));
             Instant at = n.hasNonNull("occurred_at") ? Instant.parse(n.get("occurred_at").asString()) : Instant.now();
-            return new ProviderEvent(id, type, order, at);
+            return new ProviderEvent(id, type, order, null, at);
         } catch (InvalidInputException e) {
             throw e;
         } catch (RuntimeException e) {

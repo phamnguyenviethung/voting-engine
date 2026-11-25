@@ -68,8 +68,7 @@ public class CreateOrderService {
 
     private Order create(Order order) {
         orders.insert(order, clock.now());
-        String url = provider.checkoutUrl(order);
-        orders.setCheckoutUrl(order.id(), url, clock.now());
+        orders.setCheckout(order.id(), provider.checkout(order), clock.now());
         return orders.find(order.id()).orElseThrow();
     }
 

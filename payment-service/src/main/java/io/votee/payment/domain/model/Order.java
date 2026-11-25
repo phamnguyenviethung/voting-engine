@@ -9,7 +9,7 @@ import java.util.UUID;
  * order was created: a later price change never changes this order (ADR-0011).
  */
 public record Order(UUID id, String accountId, UUID campaignId, UUID packageId, OrderKind kind, long amount,
-                    String currency, long credits, OrderState state, UUID debtId, String checkoutUrl,
+                    String currency, long credits, OrderState state, UUID debtId, CheckoutInstruction checkout,
                     long refundedCredits, Instant createdAt) {
 
     public Order {

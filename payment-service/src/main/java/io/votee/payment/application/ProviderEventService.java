@@ -13,6 +13,7 @@ import io.votee.payment.domain.model.Debt;
 import io.votee.payment.domain.model.Order;
 import io.votee.payment.domain.model.OrderPlan;
 import io.votee.payment.domain.model.ProviderEvent;
+import io.votee.payment.domain.model.ProviderEventType;
 import io.votee.payment.domain.repository.DebtRepository;
 import io.votee.payment.domain.repository.OrderRepository;
 import io.votee.payment.domain.repository.WebhookEventRepository;
@@ -32,7 +33,7 @@ import io.votee.platform.Uuid7;
 public class ProviderEventService {
     private static final Logger log = LoggerFactory.getLogger(ProviderEventService.class);
 
-    public enum Outcome { APPLIED, DUPLICATE, IGNORED }
+    public enum Outcome { APPLIED, DUPLICATE, IGNORED, AMOUNT_MISMATCH }
 
     private final OrderRepository orders;
     private final DebtRepository debts;
@@ -56,6 +57,11 @@ public class ProviderEventService {
 
         Order order = orders.findForUpdate(event.orderId())
                 .orElseThrow(() -> new OrderNotFoundException("order " + event.orderId() + " does not exist"));
+        // A payment for another amount is recorded (so the delivery is not retried) but never confirms the order.
+        if (event.type() == ProviderEventType.SUCCEEDED && event.amount() != null && event.amount() != order.amount()) {
+            log.warn("event {} pays {} for order {} priced at {}; not applied", event.eventId(), event.amount(), order.id(), order.amount());
+            return Outcome.AMOUNT_MISMATCH;
+        }
         var plan = OrderPlan.of(order.state(), event.type());
         if (plan.isEmpty()) {
             log.debug("event {} ({}) changes nothing for order {} in state {}", event.eventId(), event.type(), order.id(), order.state());

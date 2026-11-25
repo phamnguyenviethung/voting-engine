@@ -69,6 +69,11 @@ must never go negative.
 1. **Provider: fake only.** Webhooks are signed with HMAC-SHA256 over the raw body. A sandbox provider is a new
    adapter behind `PaymentProvider`; the domain, the outbox event and the credit side do not change. Choosing
    the provider is deferred until real checkout is wanted.
+   *Amendment (2026-11-25):* SePay's **sandbox** is now a second adapter (`SepayPaymentProvider`, Payment Gateway),
+   selected with `votee.payment.provider=sepay`; the fake stays the default. Its checkout is a signed form
+   (`checkout_method`, `checkout_fields` on the order), its IPN is verified by the `X-Secret-Key` header, and a payment
+   for another amount than the order's is recorded but never confirms the order (`amount_mismatch`). No production
+   host is configured; choosing a production provider is still deferred.
 2. **Legal gate: a policy, not a feature of the system.** Paid votes on campaigns that award prizes must stay
    disabled until a legal review has been done, and the jurisdiction has not been decided (Vietnam-specific
    rules were not verified). **Nothing in the code enforces this**: campaign-service has no notion of a prize

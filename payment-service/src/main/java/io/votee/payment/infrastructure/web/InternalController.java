@@ -28,10 +28,12 @@ class InternalController {
 
     /**
      * Plays the provider for development: records what happened to the charge and delivers the signed
-     * webhook to this service's own intake. Only exists while {@code votee.payment.fake-provider-enabled} is true.
+     * webhook to this service's own intake. Only exists while the fake is the provider and
+     * {@code votee.payment.fake-provider-enabled} is true.
      */
     @RestController
-    @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "votee.payment.fake-provider-enabled", havingValue = "true")
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnExpression(
+            "'${votee.payment.provider:fake}' == 'fake' and ${votee.payment.fake-provider-enabled:false}")
     static class FakeProviderController {
         private final FakePaymentProvider provider;
         private final WebhookService webhooks;
@@ -51,7 +53,8 @@ class InternalController {
                 default -> throw new io.votee.payment.domain.exception.InvalidInputException("event must be succeed, fail or dispute");
             };
             String body = provider.simulate(orderId, type, eventId == null ? UUID.randomUUID().toString() : eventId);
-            return java.util.Map.of("status", webhooks.receive(FakePaymentProvider.NAME, provider.sign(body), body).name().toLowerCase());
+            var headers = java.util.Map.of(FakePaymentProvider.SIGNATURE_HEADER, provider.sign(body));
+            return java.util.Map.of("status", webhooks.receive(FakePaymentProvider.NAME, headers, body).name().toLowerCase());
         }
     }
 }

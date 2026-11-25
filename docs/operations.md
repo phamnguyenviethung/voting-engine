@@ -26,6 +26,31 @@ Key configuration (Go, environment): `VOTEE_DATABASE_URL`, `VOTEE_KAFKA_BROKERS`
 (0 disables), `VOTEE_ATTEMPT_ABANDON_AFTER` (default 2m), `VOTEE_FINALIZATION_GRACE`
 (default 10s, must exceed 5s), `VOTEE_INTERNAL_API_ENABLED` (development snapshot seeding).
 
+## Payment provider: SePay sandbox (development)
+
+`payment-service` uses the fake provider unless `VOTEE_PAYMENT_PROVIDER=sepay`. The SePay adapter is configured for the
+**sandbox only** (`pgapi-sandbox.sepay.vn`, `pay-sandbox.sepay.vn`); production hosts are not configured.
+
+One-time setup:
+
+1. Install the CLI with `brew install sepayvn/sepay-cli/sepay`, then sign in with `sepay login` (needs a my.sepay.vn account with Test mode on).
+2. On my.sepay.vn, start Payment Gateway in Sandbox and copy the merchant ID and secret key (the secret is shown once). Configure the IPN with auth type `SECRET_KEY` and note its secret.
+3. Set where SePay delivers IPNs: `sepay pg ipn set <url> --auth-type SECRET_KEY --secret <IPN secret>`. `<url>` must be reachable by SePay.
+
+Run:
+
+```bash
+export VOTEE_PAYMENT_PROVIDER=sepay
+export VOTEE_SEPAY_MERCHANT_ID=<merchant id>
+export VOTEE_SEPAY_SECRET_KEY=<sandbox secret key>
+export VOTEE_SEPAY_IPN_SECRET_KEY=<IPN secret>
+make run-payment
+```
+
+In a second terminal, `make sepay-listen` mirrors each IPN to `localhost:8084/v1/webhooks/sepay` with the same headers.
+`sepay pg order get <order id>` shows what SePay holds for an order; the order id is the invoice number. The compose
+stack reads the same variables.
+
 ## Deployment modes
 
 | Mode | Command | What is reachable |

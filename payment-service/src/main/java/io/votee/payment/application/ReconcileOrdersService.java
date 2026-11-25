@@ -56,11 +56,11 @@ public class ReconcileOrdersService {
             try {
                 var status = provider.status(order.id());
                 if (status.isPresent()) {
-                    var outcome = events.handle(provider.name(), new ProviderEvent("reconcile:" + order.id() + ":" + status.get(), status.get(), order.id(), now));
+                    var outcome = events.handle(provider.name(), new ProviderEvent("reconcile:" + order.id() + ":" + status.get(), status.get(), order.id(), null, now));
                     if (outcome == ProviderEventService.Outcome.APPLIED) applied++;
                 } else if (order.createdAt().isBefore(now.minus(abandonAfter))) {
                     var outcome = events.handle(provider.name(), new ProviderEvent("reconcile:" + order.id() + ":" + ProviderEventType.FAILED,
-                            ProviderEventType.FAILED, order.id(), now));
+                            ProviderEventType.FAILED, order.id(), null, now));
                     if (outcome == ProviderEventService.Outcome.APPLIED) abandoned++;
                 }
             } catch (RuntimeException e) {
