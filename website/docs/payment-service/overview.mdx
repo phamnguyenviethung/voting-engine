@@ -10,14 +10,20 @@ description: Đơn hàng với giá snapshot, webhook idempotent và chịu out-
 - Webhook: kiểm chữ ký → ghi `(provider, event_id)` → khoá order → áp transition bằng **một hàm thuần** (`OrderPlan`). Giao lại, đồng thời hay sai thứ tự đều hội tụ về cùng một trạng thái.
 - **Chargeback** ⇒ **nợ** của (account, campaign) chặn mua tiếp ở campaign đó; không bao giờ là số dư âm; vote đã nhận vẫn giữ.
 - **Code:** `payment-service/src/main/java/io/votee/payment/`.
+- **Giải case:** [C13](../business/payment#c13), [C15](../business/payment#c15), [C14](../business/credit#c14).
 :::
 
-## 1. Bối cảnh & yêu cầu
+## 1. Bối cảnh & case cần giải
 
-- Provider gửi webhook **at-least-once và không đảm bảo thứ tự**: success đến hai lần, failure đến sau success, dispute đến **trước** success.
-- Giá gói có thể đổi sau khi buyer đã tạo order; số tiền thu và số credit cấp phải là của lúc tạo order.
-- Chargeback do card network áp đặt: merchant không từ chối được. Số dư credit vẫn không được âm.
-- Webhook có thể không bao giờ đến: cần reconciliation.
+payment-service là cửa vào duy nhất của credit: tiền đã thu phải khớp với credit đã cấp, dù provider gửi webhook theo thứ tự nào.
+
+| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
+|---|---|---|---|
+| [C13](../business/payment#c13) | Provider gửi webhook at-least-once và không đảm bảo thứ tự: success đến hai lần, failure đến sau success, dispute đến **trước** success | Xử lý theo thứ tự đến: failure ghi đè success, success hai lần cấp credit hai lần | `webhook_event (provider, event_id)` làm dedup; transition là hàm thuần `OrderPlan.of` |
+| [C13](../business/payment#c13) | Giá gói đổi sau khi buyer đã tạo order | Tính giá lúc thanh toán: số tiền thu và số credit cấp thuộc hai mức giá khác nhau | Order chụp giá và credit lúc tạo |
+| [C13](../business/payment#c13) | Webhook có thể không bao giờ đến | Chỉ chờ webhook: tiền đã thu nhưng order `PENDING` mãi | Reconciliation đi qua cùng đường với webhook |
+| [C13](../business/payment#c13) | Order `PAID` phải phát `PaymentConfirmed` đúng một lần | Gọi Kafka sau khi cập nhật order: crash ở giữa làm mất credit | Transactional outbox |
+| [C15](../business/payment#c15) | Chargeback do card network áp đặt, merchant không từ chối được; số dư credit vẫn không âm | Thu hồi credit đã cấp (có thể âm số dư) hoặc bỏ qua khoản nợ | `payment_debt` chặn mua tiếp; credit đã cấp không bị thu hồi |
 
 ## 2. Thiết kế
 
@@ -36,29 +42,29 @@ stateDiagram-v2
   PENDING --> DISPUTED: disputed đến trước succeeded (xác nhận rồi mở nợ)
 ```
 
-| Quyết định | Vì sao |
-|---|---|
-| Package là cấu hình của campaign-service, payment không có bảng giá riêng | Một nguồn sự thật; order chụp giá nên đổi giá sau đó không ảnh hưởng order cũ |
-| Ghi `webhook_event (provider, event_id)` **trước**, trong cùng transaction với khoá order | Giao lại và giao đồng thời xếp hàng trên primary key; event cho order không tồn tại rollback nên provider retry được |
-| Transition là hàm thuần `OrderPlan.of(state, event)` | Hội tụ chứng minh được bằng test mọi hoán vị; không phụ thuộc thứ tự đến |
-| `PaymentConfirmed` qua **transactional outbox** | Event tồn tại khi và chỉ khi order thật sự `PAID` (ADR-0007) |
-| Chargeback ⇒ `payment_debt` (một nợ cho mỗi order bị dispute) | Nợ không làm số dư credit âm; chặn mua theo (account, campaign) |
-| Trả nợ bằng **settlement order** đúng số tiền nợ, không cấp credit | Trả bằng mua gói thường sẽ để buyer giữ credit mới mua mà chưa trả nợ |
-| Credit đã cấp **không bị thu hồi** khi chargeback | Vote đã nhận giữ nguyên; operator có thể refund phần chưa dùng |
-| Reconciliation đi qua **cùng đường** với webhook (event id tổng hợp) | Idempotent, không thể mâu thuẫn với webhook đến muộn |
-| Provider là port; hiện chỉ có `FakePaymentProvider` (HMAC-SHA256 trên raw body) | Chưa có tiền thật; adapter sandbox thêm sau không đổi domain |
+| Quyết định | Vì sao | Case |
+|---|---|---|
+| Package là cấu hình của campaign-service, payment không có bảng giá riêng | Một nguồn sự thật; order chụp giá nên đổi giá sau đó không ảnh hưởng order cũ | [C13](../business/payment#c13) |
+| Ghi `webhook_event (provider, event_id)` **trước**, trong cùng transaction với khoá order | Giao lại và giao đồng thời xếp hàng trên primary key; event cho order không tồn tại rollback nên provider retry được | [C13](../business/payment#c13) |
+| Transition là hàm thuần `OrderPlan.of(state, event)` | Hội tụ chứng minh được bằng test mọi hoán vị; không phụ thuộc thứ tự đến | [C13](../business/payment#c13) |
+| `PaymentConfirmed` qua **transactional outbox** | Event tồn tại khi và chỉ khi order thật sự `PAID` | [C13](../business/payment#c13) |
+| Chargeback ⇒ `payment_debt` (một nợ cho mỗi order bị dispute) | Nợ không làm số dư credit âm; chặn mua theo (account, campaign) | [C15](../business/payment#c15) |
+| Trả nợ bằng **settlement order** đúng số tiền nợ, không cấp credit | Trả bằng mua gói thường sẽ để buyer giữ credit mới mua mà chưa trả nợ | [C15](../business/payment#c15) |
+| Credit đã cấp **không bị thu hồi** khi chargeback | Vote đã nhận giữ nguyên; operator có thể refund phần chưa dùng | [C15](../business/payment#c15), [C14](../business/credit#c14) |
+| Reconciliation đi qua **cùng đường** với webhook (event id tổng hợp) | Idempotent, không thể mâu thuẫn với webhook đến muộn | [C13](../business/payment#c13) |
+| Provider là port; hiện chỉ có `FakePaymentProvider` (HMAC-SHA256 trên raw body) | Chưa có tiền thật; adapter sandbox thêm sau không đổi domain | [C13](../business/payment#c13) |
 
 ## 3. Invariants
 
-| Invariant | Ai đảm bảo |
-|---|---|
-| Một event của provider tác động tối đa một lần | `webhook_event` primary key `(provider, event_id)` |
-| Mỗi order chỉ phát **một** `PaymentConfirmed` | `OrderPlan` + khoá dòng order + transition có điều kiện |
-| Mọi thứ tự đến của success/failure/dispute (kể cả trùng) cho cùng kết quả | `OrderPlanTest.anyArrivalOrderConvergesToTheSameOutcome` |
-| Order giữ giá lúc tạo | Cột `amount`, `currency`, `credits` ghi lúc insert, không có UPDATE |
-| Có nợ mở ⇒ không tạo được order mua ở (account, campaign) đó | `CreateOrderService.purchase` kiểm `DebtRepository.findOpen` |
-| Một order bị dispute ⇒ tối đa một nợ | `payment_debt.order_id UNIQUE` |
-| Webhook không chữ ký đúng không có tác dụng | `FakePaymentProvider.parseWebhook` kiểm trước khi parse |
+| Invariant | Ai đảm bảo | Case |
+|---|---|---|
+| Một event của provider tác động tối đa một lần | `webhook_event` primary key `(provider, event_id)` | [C13](../business/payment#c13) |
+| Mỗi order chỉ phát **một** `PaymentConfirmed` | `OrderPlan` + khoá dòng order + transition có điều kiện | [C13](../business/payment#c13) |
+| Mọi thứ tự đến của success/failure/dispute (kể cả trùng) cho cùng kết quả | `OrderPlanTest.anyArrivalOrderConvergesToTheSameOutcome` | [C13](../business/payment#c13) |
+| Order giữ giá lúc tạo | Cột `amount`, `currency`, `credits` ghi lúc insert, không có UPDATE | [C13](../business/payment#c13) |
+| Có nợ mở ⇒ không tạo được order mua ở (account, campaign) đó | `CreateOrderService.purchase` kiểm `DebtRepository.findOpen` | [C15](../business/payment#c15) |
+| Một order bị dispute ⇒ tối đa một nợ | `payment_debt.order_id UNIQUE` | [C15](../business/payment#c15) |
+| Webhook không chữ ký đúng không có tác dụng | `FakePaymentProvider.parseWebhook` kiểm trước khi parse | [C13](../business/payment#c13) |
 
 ## 4. Data model / DB
 
@@ -166,5 +172,5 @@ Số dư âm phá invariant `available ≥ 0` mà đường reserve dựa vào, 
 
 ## 10. Tham chiếu
 
-- [ADR-0011](/reference/adr/0011-payment-and-package-purchase) · [ADR-0012](/reference/adr/0012-credit-per-campaign-and-refunds)
+-  · 
 - [Credit Service](../credit-service/overview) · [Identity Service](../identity-service/overview)

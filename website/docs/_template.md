@@ -13,23 +13,31 @@ File này bị loại khỏi build (tên bắt đầu bằng "_").
 :::tip[TL;DR]
 - **Làm gì:** <một câu>
 - **Invariant chính:** <điều luôn đúng>
+- **Giải case:** <C<n>, C<m>: mã case, định nghĩa ở trang module trong business/>
 - **Code:** `<đường dẫn package/file chính>`
 :::
 
-## 1. Bối cảnh & yêu cầu
+## 1. Bối cảnh & case cần giải
 
-Yêu cầu (từ ADR hoặc tài liệu kiến trúc) và lý do bài toán khó: concurrency, failure, thời gian.
+Một đến hai câu bối cảnh, rồi bảng case. Mỗi dòng là một tình huống cụ thể (có số liệu nếu có) và phải trả lời: cách ngây thơ hỏng ở đâu, và quyết định nào ở section 2 giải nó.
+
+| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
+|---|---|---|---|
+| [C<n>](../business/<module>#c<n>) | <điều xảy ra trong thực tế> | <cách đơn giản nhất và lý do nó sai> | <quyết định ở section 2> |
 
 ## 2. Thiết kế
 
 - Diagram (Mermaid).
-- Các quyết định chính, mỗi quyết định một dòng "vì sao".
-- Alternatives đã cân nhắc và lý do không chọn → link ADR.
+- Các quyết định chính, mỗi quyết định một dòng "vì sao" và một ô **Case** (quyết định này giải case nào).
+
+| Quyết định | Vì sao | Case |
+|---|---|---|
+- Alternatives đã cân nhắc và lý do không chọn.
 
 ## 3. Invariants
 
-| Invariant | Ai đảm bảo (constraint / transaction / code) |
-|---|---|
+| Invariant | Ai đảm bảo (constraint / transaction / code) | Case |
+|---|---|---|
 
 ## 4. Data model / DB
 
@@ -69,4 +77,4 @@ Giải đáp.
 
 ## 10. Tham chiếu
 
-- ADR, file, trang liên quan.
+- File và trang liên quan.

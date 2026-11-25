@@ -12,27 +12,27 @@ description: Mọi domain event, topic, partition key, producer, consumer và kh
 
 ## Topics
 
-| Topic | Partitions | Event | Partition key |
-|---|---|---|---|
-| `votee.voting.vote-events.v1` | 6 | `voting.VoteAccepted`, `voting.VoteInvalidated` | `candidate_id` |
-| | | `voting.CreditReleaseRequested` | `attempt_id` (= `reservation_key`) |
-| `votee.campaign.campaign-events.v1` | 6 | `campaign.CampaignSnapshotPublished`, `campaign.FinalizationRequested` | `campaign_id` |
-| `votee.voting.tally-events.v1` | 6 | `voting.FinalTallyComputed` | `campaign_id` |
-| `votee.payment.payment-events.v1` | 6 | `payment.PaymentConfirmed` | `campaign_id` |
+| Topic | Partitions | Event | Partition key | Case |
+|---|---|---|---|---|
+| `votee.voting.vote-events.v1` | 6 | `voting.VoteAccepted`, `voting.VoteInvalidated` | `candidate_id` | [C10](../business/credit#c10), [C16](../business/results#c16) |
+| | | `voting.CreditReleaseRequested` | `attempt_id` (= `reservation_key`) | [C12](../business/credit#c12) |
+| `votee.campaign.campaign-events.v1` | 6 | `campaign.CampaignSnapshotPublished`, `campaign.FinalizationRequested` | `campaign_id` | [C7](../business/campaign#c7), [C17](../business/results#c17) |
+| `votee.voting.tally-events.v1` | 6 | `voting.FinalTallyComputed` | `campaign_id` | [C17](../business/results#c17), [C18](../business/results#c18) |
+| `votee.payment.payment-events.v1` | 6 | `payment.PaymentConfirmed` | `campaign_id` | [C13](../business/payment#c13) |
 
 Mỗi topic có `<topic>.dlq` cho poison record. Topic được tạo tường minh bằng `voting-worker kafka-topics` (auto-create của broker tắt). Go và Java dùng cùng **murmur2 key partitioner**, nên một key luôn rơi vào cùng partition dù producer là ngôn ngữ nào.
 
 ## Events
 
-| Event | Producer | Consumer | Dedup / idempotency |
-|---|---|---|---|
-| `voting.VoteAccepted` | Voting Core (outbox, cùng txn với vote) | ranking-projector; credit-service (chỉ `PAID`) | Projector: `ledger_entry_id` vào `applied_ledger_entry`. Credit: `UPDATE … WHERE state = 'RESERVED'` |
-| `voting.VoteInvalidated` | Voting Core (`InvalidateVote`) | ranking-projector | `ledger_entry_id` |
-| `voting.CreditReleaseRequested` | Voting Core (attempt rejected/abandoned) | credit-service | `UPDATE … WHERE reservation_key = ? AND state = 'RESERVED'` |
-| `voting.FinalTallyComputed` | Voting Core (finalizer, correction) | campaign-service | Bỏ qua `tally_version` ≤ version đã ghi |
-| `campaign.CampaignSnapshotPublished` | campaign-service (mỗi thay đổi) | campaign-sync | Chỉ apply nếu `snapshot_version` lớn hơn |
-| `campaign.FinalizationRequested` | campaign-service (`ENDED → FINALIZING`) | finalizer | Tally mới chỉ khi ledger watermark đổi |
-| `payment.PaymentConfirmed` | payment-service (outbox, cùng txn với order `PAID`) | credit-service (group `votee-credit-service-payments`) | `UNIQUE (entry_type, reference)` với reference `payment:<order_id>`; event không áp dụng được vào DLQ |
+| Event | Producer | Consumer | Dedup / idempotency | Case |
+|---|---|---|---|---|
+| `voting.VoteAccepted` | Voting Core (outbox, cùng txn với vote) | ranking-projector; credit-service (chỉ `PAID`) | Projector: `ledger_entry_id` vào `applied_ledger_entry`. Credit: `UPDATE … WHERE state = 'RESERVED'` | [C10](../business/credit#c10), [C16](../business/results#c16) |
+| `voting.VoteInvalidated` | Voting Core (`InvalidateVote`) | ranking-projector | `ledger_entry_id` | [C16](../business/results#c16), [C18](../business/results#c18) |
+| `voting.CreditReleaseRequested` | Voting Core (attempt rejected/abandoned) | credit-service | `UPDATE … WHERE reservation_key = ? AND state = 'RESERVED'` | [C12](../business/credit#c12) |
+| `voting.FinalTallyComputed` | Voting Core (finalizer, correction) | campaign-service | Bỏ qua `tally_version` ≤ version đã ghi | [C17](../business/results#c17), [C18](../business/results#c18) |
+| `campaign.CampaignSnapshotPublished` | campaign-service (mỗi thay đổi) | campaign-sync | Chỉ apply nếu `snapshot_version` lớn hơn | [C7](../business/campaign#c7) |
+| `campaign.FinalizationRequested` | campaign-service (`ENDED → FINALIZING`) | finalizer | Tally mới chỉ khi ledger watermark đổi | [C17](../business/results#c17) |
+| `payment.PaymentConfirmed` | payment-service (outbox, cùng txn với order `PAID`) | credit-service (group `votee-credit-service-payments`) | `UNIQUE (entry_type, reference)` với reference `payment:<order_id>`; event không áp dụng được vào DLQ | [C11](../business/credit#c11), [C13](../business/payment#c13) |
 
 ## Envelope
 
@@ -117,5 +117,4 @@ Toàn bộ state của campaign (event-carried state transfer): `campaign_id`, `
 ## Tham chiếu
 
 - `contracts/events/envelope.schema.json` và các `*.v1.schema.json`
-- [ADR-0007: Transactional outbox](/reference/adr/0007-transactional-outbox)
 - [Kafka error handling & DLQ](../platform-common/kafka-errors)

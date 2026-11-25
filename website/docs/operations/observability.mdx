@@ -30,14 +30,14 @@ Nguồn: `voting-service/internal/platform/metrics/metrics.go`.
 
 ## Tín hiệu quan trọng theo câu hỏi
 
-| Câu hỏi | Xem |
-|---|---|
-| Vote có đang được nhận bình thường? | `votee_votes_total{outcome}` theo thời gian, p99 latency |
-| Downstream có bị trễ? | `votee_outbox_lag_seconds`, consumer lag theo group |
-| Có message hỏng? | `votee_consumer_records_total{result="poison"}`, số record trong `.dlq` |
-| Paid vote có ổn? | `votee_votes_total{vote_type="PAID",outcome="ERROR"}`, `votee_paid_attempts_abandoned_total`, reservation RESERVED quá hạn |
-| Redis có ổn? | `votee_rate_limiter_errors_total`, `source` trong response ranking |
-| DB có tranh chấp? | `pg_stat_statements` (extension đã bật trong init), `pg_locks`, deadlock count |
+| Câu hỏi | Xem | Case |
+|---|---|---|
+| Vote có đang được nhận bình thường? | `votee_votes_total{outcome}` theo thời gian, p99 latency | [C5](../business/voting#c5), [C1](../business/voting#c1) |
+| Downstream có bị trễ? | `votee_outbox_lag_seconds`, consumer lag theo group | [C16](../business/results#c16) |
+| Có message hỏng? | `votee_consumer_records_total{result="poison"}`, số record trong `.dlq` |  |
+| Paid vote có ổn? | `votee_votes_total{vote_type="PAID",outcome="ERROR"}`, `votee_paid_attempts_abandoned_total`, reservation RESERVED quá hạn | [C10](../business/credit#c10), [C12](../business/credit#c12) |
+| Redis có ổn? | `votee_rate_limiter_errors_total`, `source` trong response ranking | [C16](../business/results#c16) |
+| DB có tranh chấp? | `pg_stat_statements` (extension đã bật trong init), `pg_locks`, deadlock count | [C3](../business/voting#c3) |
 
 ## Label cardinality
 

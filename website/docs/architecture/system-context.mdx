@@ -81,33 +81,33 @@ flowchart LR
 
 *Hình 1. Topology môi trường phát triển local. Nguồn: `website/diagrams/local-topology.drawio`.*
 
-| Deployable | Entry point | Scale | Ghi chú |
-|---|---|---|---|
-| `voting-api` | `voting-service/cmd/voting-api/main.go` | horizontal | Hai listener: public và internal (loopback) |
-| `voting-worker <name>` | `voting-service/cmd/voting-worker/main.go` | tuỳ worker | Mỗi worker một subcommand để scale/restart độc lập |
-| `voting-migrate` | `voting-service/cmd/voting-migrate/main.go` | một lần | goose, migration embedded |
-| `voting-load` | `voting-service/cmd/voting-load/main.go` | — | Load generator cho [performance](../operations/performance) |
-| `campaign-service` | `campaign-service` | nhiều instance | Scheduler dùng `SKIP LOCKED` |
-| `credit-service` | `credit-service` | nhiều instance | Expiry job dùng `SKIP LOCKED` |
-| `identity-service` | `identity-service` | nhiều instance | Khoá ký trong DB, đúng một khoá `ACTIVE` |
-| `payment-service` | `payment-service` | nhiều instance | Webhook dedupe bằng primary key; reconciliation idempotent |
+| Deployable | Entry point | Scale | Ghi chú | Case |
+|---|---|---|---|---|
+| `voting-api` | `voting-service/cmd/voting-api/main.go` | horizontal | Hai listener: public và internal (loopback) | [C5](../business/voting#c5) |
+| `voting-worker <name>` | `voting-service/cmd/voting-worker/main.go` | tuỳ worker | Mỗi worker một subcommand để scale/restart độc lập | [C16](../business/results#c16) |
+| `voting-migrate` | `voting-service/cmd/voting-migrate/main.go` | một lần | goose, migration embedded |  |
+| `voting-load` | `voting-service/cmd/voting-load/main.go` | — | Load generator cho [performance](../operations/performance) |  |
+| `campaign-service` | `campaign-service` | nhiều instance | Scheduler dùng `SKIP LOCKED` | [C6](../business/campaign#c6), [C9](../business/campaign#c9) |
+| `credit-service` | `credit-service` | nhiều instance | Expiry job dùng `SKIP LOCKED` | [C11](../business/credit#c11), [C12](../business/credit#c12) |
+| `identity-service` | `identity-service` | nhiều instance | Khoá ký trong DB, đúng một khoá `ACTIVE` | [C19](../business/identity#c19) |
+| `payment-service` | `payment-service` | nhiều instance | Webhook dedupe bằng primary key; reconciliation idempotent | [C13](../business/payment#c13) |
 
 ## Vai trò công nghệ
 
-| Công nghệ | Dùng cho | Không dùng cho | Vì sao |
-|---|---|---|---|
-| **PostgreSQL** | Vote, quota, idempotency, credit, campaign, outbox | — | ACID, conditional upsert, unique constraint, `SKIP LOCKED`, `transaction_timeout` (PG17) |
-| **Kafka** | Phân phối event, replay, consumer group | Quyết định vote hợp lệ | Ordering theo partition, replay để rebuild |
-| **Redis** | Sorted set cho live ranking, rate limit | Quota, idempotency | Đọc top-N nhanh; mất dữ liệu không ảnh hưởng correctness |
-| **Go** | Hot path + workers | — | Concurrency, kiểm soát transaction tường minh với `pgx` |
-| **Spring Boot** | Lifecycle, scheduler, ledger | Hot path vote | `@Transactional`, JPA optimistic lock, `@Scheduled` |
+| Công nghệ | Dùng cho | Không dùng cho | Vì sao | Case |
+|---|---|---|---|---|
+| **PostgreSQL** | Vote, quota, idempotency, credit, campaign, outbox | — | ACID, conditional upsert, unique constraint, `SKIP LOCKED`, `transaction_timeout` (PG17) | [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5), [C11](../business/credit#c11) |
+| **Kafka** | Phân phối event, replay, consumer group | Quyết định vote hợp lệ | Ordering theo partition, replay để rebuild |  |
+| **Redis** | Sorted set cho live ranking, rate limit | Quota, idempotency | Đọc top-N nhanh; mất dữ liệu không ảnh hưởng correctness | [C16](../business/results#c16) |
+| **Go** | Hot path + workers | — | Concurrency, kiểm soát transaction tường minh với `pgx` | [C5](../business/voting#c5) |
+| **Spring Boot** | Lifecycle, scheduler, ledger | Hot path vote | `@Transactional`, JPA optimistic lock, `@Scheduled` | [C9](../business/campaign#c9), [C11](../business/credit#c11) |
 
 ## Hai đường gọi sync trên đường vote
 
-| Gọi | Khi nào | Timeout / retry | Nếu lỗi |
-|---|---|---|---|
-| Voting Core → `POST /internal/v1/reservations` | Paid vote, giữa Txn A và Txn B | 2 lần × 3 s, idempotent theo `reservation_key` | Attempt giữ pending, client nhận `503` và retry cùng key |
-| credit-service → `GET /internal/v1/vote-attempts/{id}/resolution` | Reservation quá TTL | connect 2 s, read 3 s | Giữ nguyên reserved, hỏi lại sau 30 s |
+| Gọi | Khi nào | Timeout / retry | Nếu lỗi | Case |
+|---|---|---|---|---|
+| Voting Core → `POST /internal/v1/reservations` | Paid vote, giữa Txn A và Txn B | 2 lần × 3 s, idempotent theo `reservation_key` | Attempt giữ pending, client nhận `503` và retry cùng key | [C10](../business/credit#c10) |
+| credit-service → `GET /internal/v1/vote-attempts/{id}/resolution` | Reservation quá TTL | connect 2 s, read 3 s | Giữ nguyên reserved, hỏi lại sau 30 s | [C12](../business/credit#c12) |
 
 Chi tiết: [Paid vote saga](../voting-service/paid-vote-saga) và [Saga participant](../credit-service/saga-participant).
 
@@ -115,5 +115,4 @@ Ngoài đường vote còn các lời gọi sync ít nóng hơn: payment-service
 
 ## Tham chiếu
 
-- [ADR-0001: System decomposition](/reference/adr/0001-system-decomposition)
 - [Architecture §2, §6 (EN)](/reference/architecture)

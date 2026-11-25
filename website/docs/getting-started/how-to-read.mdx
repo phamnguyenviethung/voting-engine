@@ -6,7 +6,8 @@ description: Cấu trúc mục lục, bố cục chuẩn của trang module và 
 
 :::tip[TL;DR]
 - Mục lục đi từ tổng quan đến chi tiết: **Giới thiệu → Nghiệp vụ → Kiến trúc giải pháp → Services → Cơ sở dữ liệu → Kiểm thử → Vận hành → Tham chiếu**.
-- Mọi trang **module** dùng **cùng 10 section** theo cùng thứ tự.
+- Tài liệu đi từ **bài toán** đến **giải pháp**: [19 case](../business/cases) (C1…C19) được nêu trước, mỗi trang kỹ thuật cho biết nó giải case nào và vì sao thiết kế như vậy.
+- Mọi trang **module** dùng **cùng 10 section** theo cùng thứ tự; section 1 là bảng case, section 2 và 3 gắn nhãn case.
 - Thuật ngữ kỹ thuật giữ tiếng Anh (transaction, idempotency, outbox…); định nghĩa ở [Glossary](../review/glossary).
 :::
 
@@ -15,7 +16,7 @@ description: Cấu trúc mục lục, bố cục chuẩn của trang module và 
 | Nhóm | Nội dung | Đọc khi cần |
 |---|---|---|
 | **Giới thiệu** | Tổng quan, hướng dẫn đọc, quickstart | Làm quen với hệ thống và chạy thử |
-| **Nghiệp vụ** | [Phạm vi & các bên liên quan](../business/scope-and-actors), [Quy tắc nghiệp vụ](../business/rules) | Hiểu hệ thống làm gì và theo quy tắc nào |
+| **Nghiệp vụ** | [Bài toán & các case](../business/cases), [Phạm vi & các bên liên quan](../business/scope-and-actors), [Quy tắc nghiệp vụ](../business/rules) | Biết hệ thống phải giải những tình huống nào và theo quy tắc nào |
 | **Kiến trúc giải pháp** | [System context](../architecture/system-context), bounded context, consistency, event, flow end-to-end | Hiểu các thành phần và cách chúng phối hợp |
 | **Services** | Identity, Campaign, Voting, Payment, Credit, Platform Common | Đi sâu vào thiết kế và code của từng service |
 | **Cơ sở dữ liệu** | Schema, migration, concurrency pattern | Tra cứu mô hình dữ liệu và kỹ thuật xử lý đồng thời |
@@ -28,24 +29,32 @@ description: Cấu trúc mục lục, bố cục chuẩn của trang module và 
 | # | Section | Nội dung |
 |---|---|---|
 | — | **TL;DR** | Module làm gì, invariant chính, code nằm ở đâu |
-| 1 | **Bối cảnh & yêu cầu** | Yêu cầu và lý do bài toán khó (concurrency, failure, thời gian) |
-| 2 | **Thiết kế** | Diagram, các quyết định chính, phương án thay thế và liên kết ADR |
-| 3 | **Invariants** | Điều luôn đúng và cơ chế bảo đảm (constraint, transaction, code) |
+| 1 | **Bối cảnh & case cần giải** | Bảng case: tình huống, cách ngây thơ và vì sao hỏng, quyết định ở section 2 giải nó |
+| 2 | **Thiết kế** | Diagram, các quyết định chính kèm cột **Case** (quyết định này giải case nào) và phương án thay thế |
+| 3 | **Invariants** | Điều luôn đúng, cơ chế bảo đảm (constraint, transaction, code) và case tương ứng |
 | 4 | **Data model / DB** | Bảng, key, constraint, index, migration |
 | 5 | **Code walkthrough** | Bản đồ file và trích đoạn critical path |
 | 6 | **Failure modes** | Tình huống lỗi, hành vi của hệ thống, cách phục hồi |
 | 7 | **Testing** | Test nào chứng minh điều gì, lệnh chạy |
 | 8 | **Observability** | Metric và log liên quan |
 | 9 | **Câu hỏi thường gặp** | Các câu hỏi về thiết kế kèm giải đáp (bấm để mở) |
-| 10 | **Tham chiếu** | ADR, file, trang liên quan |
+| 10 | **Tham chiếu** | File và trang liên quan |
 
 Trang **overview của service** dùng bố cục ngắn hơn: trách nhiệm và ranh giới, cấu trúc package, process và port, cấu hình, dependency, danh sách module.
 
 :::note[Quy ước]
 - Đường dẫn file tính từ gốc repo, ví dụ `voting-service/internal/voting/pgstore/store.go`.
 - Trích đoạn code được lấy nguyên văn từ code hiện tại; phần lược bớt được đánh dấu bằng `// ...`.
-- **[Reference (EN)](/reference/architecture)** là tài liệu gốc bằng tiếng Anh (architecture, API, operations, ADR). Tài liệu tiếng Việt giải thích lại và đi sâu vào code; khi hai nơi khác nhau, code là chuẩn.
+- **[Reference (EN)](/reference/architecture)** là tài liệu gốc bằng tiếng Anh (architecture, API, operations). Tài liệu tiếng Việt giải thích lại và đi sâu vào code; khi hai nơi khác nhau, code là chuẩn.
 :::
+
+## Đọc theo case
+
+Mã case (`C1`…`C19`) là khoá nối giữa các trang:
+
+- Từ [Bài toán & các case](../business/cases): mục lục 19 case nghiệp vụ chia theo 6 module ([Nhận vote](../business/voting), [Campaign](../business/campaign), [Danh tính](../business/identity), [Thanh toán](../business/payment), [Credit](../business/credit), [Kết quả](../business/results)); mỗi case có **trang nhà** và test chứng minh.
+- Từ [Tổng quan](./overview): hành trình một vote cho biết case nào nảy sinh ở chặng nào.
+- Từ trang module: bảng ở section 1 cho biết trang đó giải case nào; cột **Case** ở section 2 và 3 cho biết từng quyết định và invariant phục vụ case nào.
 
 ## Lộ trình đọc đề xuất
 
@@ -60,7 +69,7 @@ flowchart LR
 
 | Chặng | Nội dung | Nắm được |
 |---|---|---|
-| 1 | [Tổng quan](./overview), [Phạm vi & các bên liên quan](../business/scope-and-actors), [Quy tắc nghiệp vụ](../business/rules), [System context](../architecture/system-context), [Consistency](../architecture/consistency) | Ai sở hữu dữ liệu nào; phần nào strongly consistent, phần nào eventually consistent |
+| 1 | [Tổng quan](./overview), [Bài toán & các case](../business/cases), [Phạm vi & các bên liên quan](../business/scope-and-actors), [Quy tắc nghiệp vụ](../business/rules), [System context](../architecture/system-context), [Consistency](../architecture/consistency) | Ai sở hữu dữ liệu nào; phần nào strongly consistent, phần nào eventually consistent |
 | 2 | [Vote acceptance](../voting-service/vote-acceptance), [Idempotency](../voting-service/idempotency), [Quota](../voting-service/quota), [Concurrency patterns](../database/concurrency-patterns) | Cách một vote được chấp nhận trong một transaction |
 | 3 | [Outbox](../voting-service/outbox), [Ranking](../voting-service/ranking), [Kafka error handling](../platform-common/kafka-errors) | Giao event at-least-once end-to-end và khử trùng |
 | 4 | [Lifecycle](../campaign-service/lifecycle), [Scheduler & snapshot](../campaign-service/scheduler-snapshot), [Campaign snapshot](../voting-service/campaign-snapshot) | Event-carried state transfer và ngữ nghĩa thời gian |
@@ -73,4 +82,4 @@ Sau đó: [Testing strategy](../testing/strategy), [Runbook](../operations/runbo
 
 1. Mở file code tương ứng ở section 5 của trang để xem nguyên hàm.
 2. Chạy test của module ở section 7 (cần `make infra-up`); assertion cho thấy cách từng invariant được kiểm chứng.
-3. Khi nghi ngờ nội dung tài liệu, đối chiếu với code và ADR; code là nguồn chuẩn.
+3. Khi nghi ngờ nội dung tài liệu, đối chiếu với code; code là nguồn chuẩn.

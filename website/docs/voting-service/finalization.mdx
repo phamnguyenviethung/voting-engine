@@ -9,14 +9,19 @@ description: Final tally tính từ ledger sau closing barrier, version append-o
 - **Làm gì:** khi nhận `FinalizationRequested{snapshot_version}`, finalizer chỉ tính tally nếu snapshot **của chính Voting Core** ≥ version đó, campaign đã đóng và `now ≥ ends_at + grace`. Tally tính từ **ledger** trong một statement, lưu thành version append-only có checksum.
 - **Invariant chính:** final tally không bỏ sót vote nào được accept; không version nào bị sửa; correction tạo version mới có lý do.
 - **Code:** `voting-service/internal/voting/pgstore/final.go`, `voting-service/internal/finalizer/finalizer.go`.
+- **Giải case:** [C17](../business/results#c17), [C18](../business/results#c18).
 :::
 
-## 1. Bối cảnh & yêu cầu
+## 1. Bối cảnh & case cần giải
 
-- Không được finalize khi còn vote transaction có thể commit (bắt đầu trước `ends_at`, commit sau).
-- END thủ công là eventual: campaign-service đã `ENDED` nhưng Voting Core có thể vẫn đang nhận vote vì snapshot chưa tới.
-- Phải chứng minh được final tally khớp dữ liệu (checksum, watermark).
-- Vote gian lận phát hiện sau khi finalize: phải sửa được mà vẫn giữ lịch sử.
+Kết quả cuối cùng phải đúng, chứng minh được và vẫn sửa được khi phát hiện gian lận, mà không làm mất lịch sử.
+
+| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
+|---|---|---|---|
+| [C17](../business/results#c17) | Một vote transaction bắt đầu trước `ends_at` nhưng commit sau | Tính tally ngay khi qua `ends_at`: vote cuối bị bỏ khỏi kết quả | `grace` lớn hơn `transaction_timeout` trước khi tính |
+| [C17](../business/results#c17) | Kết thúc thủ công là eventual: campaign-service đã `ENDED` nhưng Voting Core có thể vẫn đang nhận vote | Tin trạng thái từ campaign-service | Chờ snapshot của chính Voting Core |
+| [C17](../business/results#c17) | Phải chứng minh tally khớp dữ liệu | Tính từ projection: lag hoặc drift làm kết quả sai mà không phát hiện được | Tính từ ledger trong một statement, kèm watermark và checksum |
+| [C18](../business/results#c18) | Vote gian lận được phát hiện sau khi campaign `FINALIZED` | `UPDATE`/`DELETE` vote: mất lịch sử, kết quả đã công bố bị đổi âm thầm | Correction là ledger entry âm và tally version mới |
 
 ## 2. Thiết kế
 
@@ -51,26 +56,26 @@ WITH totals AS (
 SELECT checksum, computed_at FROM run, (SELECT count(*) FROM rows) r
 ```
 
-| Quyết định | Vì sao |
-|---|---|
-| Chờ snapshot **của Voting Core** chứ không tin campaign-service | Chỉ khi Voting Core đã thấy trạng thái đóng thì nó mới ngừng nhận vote |
-| `grace` (10 s) > `transaction_timeout` (5 s) | Mọi vote txn bắt đầu trước `ends_at` đã commit hoặc bị huỷ |
-| Tính từ **ledger**, không từ projection | Ledger là authoritative; projection có thể lag/drift |
-| `ledger_watermark` = `max(entry_id)` | Xác định chính xác tập entry đã tính; dùng để idempotent |
-| Một statement (CTE) | Run, rows, checksum mô tả cùng một trạng thái ledger |
-| Version append-only + trigger | Không bao giờ ghi đè kết quả đã công bố |
-| Correction = ledger entry **âm** + tally version mới | Vote row bất biến; lịch sử đầy đủ |
-| Advisory lock dùng chung cho finalize và invalidate | Correction và tính tally không xen kẽ |
+| Quyết định | Vì sao | Case |
+|---|---|---|
+| Chờ snapshot **của Voting Core** chứ không tin campaign-service | Chỉ khi Voting Core đã thấy trạng thái đóng thì nó mới ngừng nhận vote | [C17](../business/results#c17) |
+| `grace` (10 s) > `transaction_timeout` (5 s) | Mọi vote txn bắt đầu trước `ends_at` đã commit hoặc bị huỷ | [C17](../business/results#c17) |
+| Tính từ **ledger**, không từ projection | Ledger là authoritative; projection có thể lag/drift | [C17](../business/results#c17) |
+| `ledger_watermark` = `max(entry_id)` | Xác định chính xác tập entry đã tính; dùng để idempotent | [C17](../business/results#c17) |
+| Một statement (CTE) | Run, rows, checksum mô tả cùng một trạng thái ledger | [C17](../business/results#c17) |
+| Version append-only + trigger | Không bao giờ ghi đè kết quả đã công bố | [C17](../business/results#c17), [C18](../business/results#c18) |
+| Correction = ledger entry **âm** + tally version mới | Vote row bất biến; lịch sử đầy đủ | [C18](../business/results#c18) |
+| Advisory lock dùng chung cho finalize và invalidate | Correction và tính tally không xen kẽ | [C18](../business/results#c18) |
 
 ## 3. Invariants
 
-| Invariant | Ai đảm bảo |
-|---|---|
-| Không finalize trước barrier hoặc khi snapshot local cũ | Ba điều kiện trên |
-| Request trùng không tạo version mới | So `latest.LedgerWatermark == watermark` |
-| `final_tally_run`, `final_tally` không bị sửa/xoá | Trigger `forbid_mutation` (migration 00005) |
-| Mỗi vote bị invalidate tối đa một lần | `UNIQUE (vote_id, entry_type)` + `ON CONFLICT DO NOTHING` |
-| Campaign đã có tally ⇒ correction tự tạo version mới | `InvalidateVote` gọi `computeTallyVersion` trong cùng txn |
+| Invariant | Ai đảm bảo | Case |
+|---|---|---|
+| Không finalize trước barrier hoặc khi snapshot local cũ | Ba điều kiện trên | [C17](../business/results#c17) |
+| Request trùng không tạo version mới | So `latest.LedgerWatermark == watermark` | [C17](../business/results#c17) |
+| `final_tally_run`, `final_tally` không bị sửa/xoá | Trigger `forbid_mutation` (migration 00005) | [C17](../business/results#c17), [C18](../business/results#c18) |
+| Mỗi vote bị invalidate tối đa một lần | `UNIQUE (vote_id, entry_type)` + `ON CONFLICT DO NOTHING` | [C18](../business/results#c18) |
+| Campaign đã có tally ⇒ correction tự tạo version mới | `InvalidateVote` gọi `computeTallyVersion` trong cùng txn | [C18](../business/results#c18) |
 
 ## 4. Data model / DB
 
@@ -154,5 +159,4 @@ Kết quả đã công bố là dữ kiện lịch sử; sửa nó làm mất kh
 
 ## 10. Tham chiếu
 
-- [ADR-0009: Finalization protocol and corrections](/reference/adr/0009-finalization-and-corrections)
 - [Finalization handshake (campaign-service)](../campaign-service/finalization-handshake) · [Flow: finalization](../architecture/flows#4-finalization)

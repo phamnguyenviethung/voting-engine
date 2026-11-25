@@ -12,17 +12,17 @@ description: Cái gì strong consistent trong một transaction, cái gì eventu
 
 ## Transaction boundaries
 
-| Context | Một transaction chứa | Isolation |
-|---|---|---|
-| Voting: free vote | idempotency record + quota counters + vote + ledger entry + outbox `VoteAccepted` | READ COMMITTED |
-| Voting: paid vote, Txn A | idempotency (`PENDING`) + `vote_attempt(PENDING_RESERVATION)` | READ COMMITTED |
-| Voting: paid vote, Txn B | lock attempt + quota + vote + ledger + idempotency + outbox (`VoteAccepted` hoặc `CreditReleaseRequested`) | READ COMMITTED |
-| Voting: finalization | advisory lock + tally run + tally rows + outbox `FinalTallyComputed` | READ COMMITTED |
-| Campaign: command | campaign row (`@Version`) + `campaign_transition` + `rule_set_history` + outbox snapshot | READ COMMITTED |
-| Credit: reserve | reservation row + account `(account, campaign)` conditional update + ledger entry | READ COMMITTED |
-| Credit: refund | khoá dòng balance + conditional debit `LEAST(granted, available)` + ledger `REFUND` | READ COMMITTED |
-| Payment: webhook | `webhook_event (provider, event_id)` + khoá order + chuyển trạng thái + nợ chargeback + outbox `PaymentConfirmed` | READ COMMITTED |
-| Identity: refresh | `UPDATE refresh_token … WHERE used_at IS NULL … RETURNING` (một statement) + token mới | READ COMMITTED |
+| Context | Một transaction chứa | Isolation | Case |
+|---|---|---|---|
+| Voting: free vote | idempotency record + quota counters + vote + ledger entry + outbox `VoteAccepted` | READ COMMITTED | [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5) |
+| Voting: paid vote, Txn A | idempotency (`PENDING`) + `vote_attempt(PENDING_RESERVATION)` | READ COMMITTED | [C10](../business/credit#c10) |
+| Voting: paid vote, Txn B | lock attempt + quota + vote + ledger + idempotency + outbox (`VoteAccepted` hoặc `CreditReleaseRequested`) | READ COMMITTED | [C10](../business/credit#c10) |
+| Voting: finalization | advisory lock + tally run + tally rows + outbox `FinalTallyComputed` | READ COMMITTED | [C17](../business/results#c17) |
+| Campaign: command | campaign row (`@Version`) + `campaign_transition` + `rule_set_history` + outbox snapshot | READ COMMITTED | [C9](../business/campaign#c9) |
+| Credit: reserve | reservation row + account `(account, campaign)` conditional update + ledger entry | READ COMMITTED | [C11](../business/credit#c11) |
+| Credit: refund | khoá dòng balance + conditional debit `LEAST(granted, available)` + ledger `REFUND` | READ COMMITTED | [C14](../business/credit#c14) |
+| Payment: webhook | `webhook_event (provider, event_id)` + khoá order + chuyển trạng thái + nợ chargeback + outbox `PaymentConfirmed` | READ COMMITTED | [C13](../business/payment#c13), [C15](../business/payment#c15) |
+| Identity: refresh | `UPDATE refresh_token … WHERE used_at IS NULL … RETURNING` (một statement) + token mới | READ COMMITTED | [C19](../business/identity#c19) |
 
 :::info[Vì sao READ COMMITTED đủ?]
 Correctness đến từ **atomic conditional statement** và **unique constraint**, không đến từ isolation level. Ví dụ quota dùng `INSERT … ON CONFLICT DO UPDATE … WHERE used + n <= limit`: Postgres khoá row và đánh giá lại điều kiện trên phiên bản mới nhất. SERIALIZABLE cũng đúng nhưng sinh lỗi `40001` cần retry khi tải cao. Xem [Concurrency patterns](../database/concurrency-patterns).
@@ -30,14 +30,14 @@ Correctness đến từ **atomic conditional statement** và **unique constraint
 
 ## Eventually consistent
 
-| Dữ liệu | Nguồn | Lag ảnh hưởng gì | Không ảnh hưởng gì |
-|---|---|---|---|
-| `campaign_snapshot` | `CampaignSnapshotPublished` | Lệnh PAUSE/END thủ công có hiệu lực trễ vài trăm ms | Biên `starts_at`/`ends_at` (deterministic, tính bằng DB clock) |
-| Live ranking (PG + Redis) | `VoteAccepted`, `VoteInvalidated` | Bảng xếp hạng chậm vài trăm ms | Việc nhận vote |
-| Capture credit | `VoteAccepted` (paid) | Credit ở trạng thái reserved lâu hơn | Số dư khả dụng (đã trừ lúc reserve) |
-| Grant credit | `payment.PaymentConfirmed` | Order đã `PAID` nhưng credit cộng sau vài trăm ms; refund trả `GRANT_PENDING` trong lúc chờ | Việc ghi nhận thanh toán |
-| Claim của token (level, role) | identity-service | Đổi level/role có hiệu lực khi token được refresh, tối đa một TTL (15 phút) | Chữ ký và hạn của token (verify cục bộ) |
-| Campaign `FINALIZED` | `FinalTallyComputed` | Trạng thái campaign cập nhật trễ | Final ranking (đọc trực tiếp từ Voting Core) |
+| Dữ liệu | Nguồn | Lag ảnh hưởng gì | Không ảnh hưởng gì | Case |
+|---|---|---|---|---|
+| `campaign_snapshot` | `CampaignSnapshotPublished` | Lệnh PAUSE/END thủ công có hiệu lực trễ vài trăm ms | Biên `starts_at`/`ends_at` (deterministic, tính bằng DB clock) | [C6](../business/campaign#c6), [C7](../business/campaign#c7) |
+| Live ranking (PG + Redis) | `VoteAccepted`, `VoteInvalidated` | Bảng xếp hạng chậm vài trăm ms | Việc nhận vote | [C16](../business/results#c16) |
+| Capture credit | `VoteAccepted` (paid) | Credit ở trạng thái reserved lâu hơn | Số dư khả dụng (đã trừ lúc reserve) | [C10](../business/credit#c10), [C12](../business/credit#c12) |
+| Grant credit | `payment.PaymentConfirmed` | Order đã `PAID` nhưng credit cộng sau vài trăm ms; refund trả `GRANT_PENDING` trong lúc chờ | Việc ghi nhận thanh toán | [C13](../business/payment#c13) |
+| Claim của token (level, role) | identity-service | Đổi level/role có hiệu lực khi token được refresh, tối đa một TTL (15 phút) | Chữ ký và hạn của token (verify cục bộ) | [C8](../business/identity#c8), [C19](../business/identity#c19) |
+| Campaign `FINALIZED` | `FinalTallyComputed` | Trạng thái campaign cập nhật trễ | Final ranking (đọc trực tiếp từ Voting Core) | [C17](../business/results#c17) |
 
 ## Một clock duy nhất: `now()` của PostgreSQL
 
@@ -68,6 +68,4 @@ sequenceDiagram
 
 ## Tham chiếu
 
-- [ADR-0002: Single-transaction vote acceptance](/reference/adr/0002-single-transaction-vote-acceptance)
-- [ADR-0005: Campaign snapshot and time semantics](/reference/adr/0005-campaign-snapshot-and-time-semantics)
 - [Architecture §4 (EN)](/reference/architecture)

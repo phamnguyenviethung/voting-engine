@@ -8,12 +8,19 @@ description: campaign-service yêu cầu finalize sau closing barrier và ghi nh
 - **Làm gì:** `ENDED → FINALIZING` (sau `ends_at + grace`) phát `FinalizationRequested`; `TallyListener` nhận `FinalTallyComputed` và gọi `Campaign.recordFinalTally` ⇒ `FINALIZED`, hoặc ghi nhận correction nếu đã `FINALIZED`.
 - **Invariant chính:** ghi nhận tally idempotent: version ≤ version đã có bị bỏ qua; campaign chưa ở `FINALIZING`/`FINALIZED` thì event là poison.
 - **Code:** `campaign-service/src/main/java/io/votee/campaign/infrastructure/messaging/TallyListener.java`, `Campaign.recordFinalTally`, `CampaignCommandService.recordFinalTally`.
+- **Giải case:** [C17](../business/results#c17), [C18](../business/results#c18).
 :::
 
-## 1. Bối cảnh & yêu cầu
+## 1. Bối cảnh & case cần giải
 
-- campaign-service không tự tính tally (dữ liệu vote nằm ở Voting Core), nhưng cần biết khi nào campaign "xong" và giữ checksum để đối chiếu.
-- Event có thể trùng; correction có thể đến sau khi đã `FINALIZED`.
+campaign-service không tự tính tally (dữ liệu vote nằm ở Voting Core) nhưng phải biết khi nào campaign "xong" và giữ checksum để đối chiếu.
+
+| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
+|---|---|---|---|
+| [C17](../business/results#c17) | Ai quyết định thời điểm an toàn để chốt | campaign-service tự tính khi qua `ends_at`: không biết Voting Core còn vote nào đang commit | Chỉ yêu cầu; Voting Core quyết định khi nào an toàn |
+| [C17](../business/results#c17) | Phải đối chiếu kết quả hai service | Chỉ lưu cờ "hoàn tất": không kiểm chứng được tally khớp | Lưu `final_tally_version` và `checksum` trên campaign |
+| [C17](../business/results#c17) | Event `FinalTallyComputed` đến trùng hoặc sai thứ tự | Ghi mọi event nhận được: version cũ ghi đè version mới | Bỏ qua `tallyVersion <= finalTallyVersion` |
+| [C18](../business/results#c18) | Correction đến sau khi đã `FINALIZED` | Quay lại `FINALIZING` hoặc từ chối: kết quả công bố và dữ liệu thật lệch nhau | Campaign vẫn `FINALIZED`, cập nhật version có audit |
 
 ## 2. Thiết kế
 
@@ -40,20 +47,20 @@ sequenceDiagram
   end
 ```
 
-| Quyết định | Vì sao |
-|---|---|
-| campaign-service chỉ **yêu cầu**, Voting Core quyết định khi nào an toàn | Chỉ Voting Core biết snapshot của nó đã bắt kịp chưa |
-| Lưu `final_tally_version` + `checksum` trên campaign | Đối chiếu với `GET ranking?kind=final`; smoke test so checksum hai bên |
-| Correction trên campaign đã FINALIZED vẫn là FINALIZED | Kết quả được cập nhật có audit, không quay lại trạng thái cũ |
-| `LifecycleException` ⇒ `PoisonEventException` | Event cho campaign ở trạng thái sai sẽ không bao giờ thành công khi retry ⇒ DLQ |
+| Quyết định | Vì sao | Case |
+|---|---|---|
+| campaign-service chỉ **yêu cầu**, Voting Core quyết định khi nào an toàn | Chỉ Voting Core biết snapshot của nó đã bắt kịp chưa | [C17](../business/results#c17) |
+| Lưu `final_tally_version` + `checksum` trên campaign | Đối chiếu với `GET ranking?kind=final`; smoke test so checksum hai bên | [C17](../business/results#c17) |
+| Correction trên campaign đã FINALIZED vẫn là FINALIZED | Kết quả được cập nhật có audit, không quay lại trạng thái cũ | [C18](../business/results#c18) |
+| `LifecycleException` ⇒ `PoisonEventException` | Event cho campaign ở trạng thái sai sẽ không bao giờ thành công khi retry ⇒ DLQ |  |
 
 ## 3. Invariants
 
-| Invariant | Ai đảm bảo |
-|---|---|
-| Version tally chỉ tăng | `tallyVersion <= finalTallyVersion` ⇒ không ghi event nào (no-op) |
-| Chỉ `FINALIZING`/`FINALIZED` nhận tally | Guard trong `recordFinalTally` |
-| Mỗi ghi nhận ⇒ audit + snapshot mới | `CampaignTransitioned` ⇒ `CampaignCommandService.dispatch` |
+| Invariant | Ai đảm bảo | Case |
+|---|---|---|
+| Version tally chỉ tăng | `tallyVersion <= finalTallyVersion` ⇒ không ghi event nào (no-op) | [C17](../business/results#c17) |
+| Chỉ `FINALIZING`/`FINALIZED` nhận tally | Guard trong `recordFinalTally` | [C17](../business/results#c17) |
+| Mỗi ghi nhận ⇒ audit + snapshot mới | `CampaignTransitioned` ⇒ `CampaignCommandService.dispatch` | [C17](../business/results#c17), [C9](../business/campaign#c9) |
 
 ## 4. Data model / DB
 
@@ -121,5 +128,4 @@ Voting Core chỉ tạo version mới cho correction khi campaign đã có final
 
 ## 10. Tham chiếu
 
-- [ADR-0009](/reference/adr/0009-finalization-and-corrections)
 - [Voting Service: finalization](../voting-service/finalization)

@@ -9,14 +9,20 @@ description: Enforce quota bằng conditional upsert trên counter row, không S
 - **Làm gì:** mỗi scope quota là một **counter row**; tiêu quota bằng một `INSERT … ON CONFLICT DO UPDATE … WHERE used + n <= limit RETURNING used`.
 - **Invariant chính:** `used ≤ limit` cho mọi counter, dưới bất kỳ mức concurrency nào; nhiều scope được tiêu **tất cả hoặc không gì cả**.
 - **Code:** `ClaimQuotas` trong `voting-service/internal/voting/pgstore/tx.go` (adapter, gọi từ use case `voting-service/internal/voting/app/service.go`); claims sinh ra bởi `Decide` trong `voting-service/internal/voting/decision.go`.
+- **Giải case:** [C3](../business/voting#c3), [C4](../business/voting#c4).
 :::
 
-## 1. Bối cảnh & yêu cầu
+## 1. Bối cảnh & case cần giải
 
-- Thiết kế không dùng `SELECT COUNT(*)` rồi `INSERT`: giữa hai statement, request khác có thể chen vào ⇒ vượt quota (race kinh điển check-then-act).
-- Một vote có thể chạm **nhiều** quota (campaign-wide và per-candidate); nếu scope thứ hai fail thì scope thứ nhất phải được hoàn.
-- Free và paid có **ngân sách riêng**: mua vote không được ăn vào free allowance.
-- Kỳ quota "ngày" tính theo **timezone của campaign**, không theo UTC hay giờ máy chủ.
+Hạn mức vote phải đúng khi nhiều request của cùng actor chạy song song, và đúng theo từng phạm vi, loại vote và kỳ.
+
+| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
+|---|---|---|---|
+| [C3](../business/voting#c3) | Một actor có hạn mức 10 gửi nhiều request song song | `SELECT COUNT(*)` rồi `INSERT`: giữa hai statement request khác chen vào, nhiều request cùng thấy "còn chỗ" (race check-then-act) | Conditional upsert một statement; pre-check `amount > limit` |
+| [C4](../business/voting#c4) | Một vote chạm nhiều scope (campaign-wide và per-candidate) | Claim lần lượt: scope thứ hai fail nhưng scope thứ nhất vẫn bị trừ | `SAVEPOINT` quanh các claim |
+| [C4](../business/voting#c4) | Free và paid có ngân sách riêng | Dùng chung một counter: mua vote ăn vào hạn mức miễn phí | Mỗi loại vote một scope riêng trong `Decide` |
+| [C4](../business/voting#c4) | Kỳ "ngày" của campaign | Tính theo UTC hoặc giờ máy chủ: hạn mức reset lệch so với nửa đêm của campaign | `period_start` tính theo timezone của campaign |
+| [C3](../business/voting#c3) | Candidate hot nhận phần lớn vote | Giữ tổng theo candidate trong counter: mọi request tranh nhau một hot row | Counter theo actor; tổng theo candidate là projection async |
 
 ## 2. Thiết kế
 
@@ -41,13 +47,13 @@ RETURNING used
 
 Không có row trả về ⇒ vượt quota.
 
-| Quyết định | Vì sao |
-|---|---|
-| Conditional upsert một statement | Postgres khoá row và đánh giá lại `WHERE` trên phiên bản mới nhất (EvalPlanQual) ⇒ không có khoảng hở check-then-act |
-| **Pre-check `amount > limit`** trong `Decide` | `WHERE` chỉ bảo vệ nhánh UPDATE; INSERT đầu tiên của counter row sẽ bỏ qua limit. Đây là **bắt buộc**, không phải tối ưu |
-| `SAVEPOINT` quanh các claim | Scope sau fail ⇒ rollback về savepoint huỷ scope trước, còn idempotency record vẫn sống để lưu `QUOTA_EXCEEDED` |
-| Sort claims theo `ScopeKey` | Thứ tự lock cố định giữa các request của cùng actor ⇒ không deadlock |
-| Counter theo actor, không giữ tổng theo candidate | Row chỉ "nóng" theo từng actor. Tổng theo candidate là projection async, tránh hot row trên candidate được vote nhiều |
+| Quyết định | Vì sao | Case |
+|---|---|---|
+| Conditional upsert một statement | Postgres khoá row và đánh giá lại `WHERE` trên phiên bản mới nhất (EvalPlanQual) ⇒ không có khoảng hở check-then-act | [C3](../business/voting#c3) |
+| **Pre-check `amount > limit`** trong `Decide` | `WHERE` chỉ bảo vệ nhánh UPDATE; INSERT đầu tiên của counter row sẽ bỏ qua limit. Đây là **bắt buộc**, không phải tối ưu | [C3](../business/voting#c3) |
+| `SAVEPOINT` quanh các claim | Scope sau fail ⇒ rollback về savepoint huỷ scope trước, còn idempotency record vẫn sống để lưu `QUOTA_EXCEEDED` | [C4](../business/voting#c4) |
+| Sort claims theo `ScopeKey` | Thứ tự lock cố định giữa các request của cùng actor ⇒ không deadlock | [C3](../business/voting#c3) |
+| Counter theo actor, không giữ tổng theo candidate | Row chỉ "nóng" theo từng actor. Tổng theo candidate là projection async, tránh hot row trên candidate được vote nhiều | [C3](../business/voting#c3), [C16](../business/results#c16) |
 
 ```go title="voting-service/internal/voting/decision.go"
 // A claim larger than its limit can never succeed. This check is required, not an
@@ -63,18 +69,18 @@ for _, c := range claims {
 sort.Slice(claims, func(i, j int) bool { return claims[i].ScopeKey < claims[j].ScopeKey })
 ```
 
-Alternatives: unique constraint `(actor, campaign, day)` chỉ dùng được khi quota = 1; advisory lock theo actor (đúng nhưng khó quan sát hơn); Redis `INCR` (nhanh nhưng không authoritative, mất dữ liệu ⇒ vượt quota). Xem [ADR-0004](/reference/adr/0004-quota-counters).
+Alternatives: unique constraint `(actor, campaign, day)` chỉ dùng được khi quota = 1; advisory lock theo actor (đúng nhưng khó quan sát hơn); Redis `INCR` (nhanh nhưng không authoritative, mất dữ liệu ⇒ vượt quota). Xem .
 
 ## 3. Invariants
 
-| Invariant | Ai đảm bảo |
-|---|---|
-| `used ≤ limit` | `WHERE` của upsert + pre-check `amount > limit` |
-| `used ≥ 0` | `CHECK (used >= 0)` |
-| Nhiều scope: tất cả hoặc không gì cả | `SAVEPOINT` / `ROLLBACK TO SAVEPOINT` |
-| `Σ vote_count (free) của actor = used` | Cùng transaction với vote; kiểm bằng `assertInvariants` |
-| Free và paid không dùng chung counter | Scope khác nhau trong `Decide` |
-| Quota 0 không tạo counter row | Pre-check reject trước khi chạm DB |
+| Invariant | Ai đảm bảo | Case |
+|---|---|---|
+| `used ≤ limit` | `WHERE` của upsert + pre-check `amount > limit` | [C3](../business/voting#c3) |
+| `used ≥ 0` | `CHECK (used >= 0)` | [C3](../business/voting#c3) |
+| Nhiều scope: tất cả hoặc không gì cả | `SAVEPOINT` / `ROLLBACK TO SAVEPOINT` | [C4](../business/voting#c4) |
+| `Σ vote_count (free) của actor = used` | Cùng transaction với vote; kiểm bằng `assertInvariants` | [C3](../business/voting#c3), [C5](../business/voting#c5) |
+| Free và paid không dùng chung counter | Scope khác nhau trong `Decide` | [C4](../business/voting#c4) |
+| Quota 0 không tạo counter row | Pre-check reject trước khi chạm DB | [C3](../business/voting#c3) |
 
 ## 4. Data model / DB
 
@@ -177,5 +183,4 @@ Rollback cả transaction sẽ xoá luôn idempotency record, nên rejection kh�
 
 ## 10. Tham chiếu
 
-- [ADR-0004: Quota enforcement with conditional counter upserts](/reference/adr/0004-quota-counters)
 - [Concurrency patterns: conditional upsert, savepoint](../database/concurrency-patterns)

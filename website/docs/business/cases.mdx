@@ -1,0 +1,82 @@
+---
+title: Bài toán & các case
+sidebar_position: 0
+description: Danh mục 19 case nghiệp vụ của Votee theo module, kèm bảng truy vết từ case đến trang kỹ thuật và test chứng minh.
+---
+
+:::tip[TL;DR]
+- Votee phải giữ kết quả bình chọn **đúng và kiểm toán được** khi có retry, concurrency, lỗi từng phần, tiền thật và thời gian.
+- Các case được chia thành **6 module nghiệp vụ**; mỗi module có một trang riêng nêu bối cảnh, các tình huống và trang kỹ thuật giải chúng.
+- Mã case (C1…C19) là cố định. Mọi trang kỹ thuật dùng mã này để nói "quyết định này giải case nào". Trang này là mục lục và bảng truy vết.
+:::
+
+## Các module
+
+| Module | Case | Nội dung |
+|---|---|---|
+| [Nhận vote](./voting) | C1, C2, C3, C4, C5 | Gửi vote, hạn mức, bấm lại, báo thành công. |
+| [Campaign](./campaign) | C6, C7, C9 | Giờ mở/đóng, chỉnh sửa chương trình, thay đổi đến nơi nhận vote. |
+| [Danh tính & truy cập](./identity) | C8, C19 | Ai được vote, xác thực người dùng. |
+| [Thanh toán](./payment) | C13, C15 | Mua gói, thông báo thanh toán, khiếu nại từ ngân hàng. |
+| [Credit & vote trả phí](./credit) | C10, C11, C12, C14 | Vote bằng credit, số dư, giữ chỗ, hoàn tiền. |
+| [Xếp hạng & kết quả](./results) | C16, C17, C18 | Bảng xếp hạng, chốt kết quả, điều chỉnh sau chốt. |
+
+## Danh mục case nghiệp vụ
+
+| Case | Tên | Module |
+|---|---|---|
+| [C1](./voting#c1) | Bấm gửi vote hai lần | [Nhận vote](./voting) |
+| [C2](./voting#c2) | Gửi lại nhưng đổi nội dung | [Nhận vote](./voting) |
+| [C3](./voting#c3) | Nhiều lượt vote cùng lúc vượt hạn mức | [Nhận vote](./voting) |
+| [C4](./voting#c4) | Nhiều loại hạn mức áp dụng cùng nhau | [Nhận vote](./voting) |
+| [C5](./voting#c5) | Báo thành công thì phiếu phải đã được lưu | [Nhận vote](./voting) |
+| [C6](./campaign#c6) | Phiếu đến đúng lúc chương trình đóng | [Campaign](./campaign) |
+| [C7](./campaign#c7) | Chương trình thay đổi nhưng nơi nhận vote chưa kịp biết | [Campaign](./campaign) |
+| [C8](./identity#c8) | Ai được phép vote | [Danh tính & truy cập](./identity) |
+| [C9](./campaign#c9) | Hai quản trị viên sửa cùng một chương trình | [Campaign](./campaign) |
+| [C10](./credit#c10) | Vote mua bằng tiền đi qua hai hệ thống | [Credit & vote trả phí](./credit) |
+| [C11](./credit#c11) | Số dư credit luôn đúng | [Credit & vote trả phí](./credit) |
+| [C12](./credit#c12) | Credit đã giữ nhưng không ai xác nhận | [Credit & vote trả phí](./credit) |
+| [C13](./payment#c13) | Thông báo thanh toán đến trùng, trễ hoặc sai thứ tự | [Thanh toán](./payment) |
+| [C14](./credit#c14) | Hoàn tiền khi đã dùng một phần credit | [Credit & vote trả phí](./credit) |
+| [C15](./payment#c15) | Khiếu nại thanh toán từ ngân hàng (chargeback) | [Thanh toán](./payment) |
+| [C16](./results#c16) | Bảng xếp hạng cập nhật trực tiếp | [Xếp hạng & kết quả](./results) |
+| [C17](./results#c17) | Chốt kết quả cuối cùng | [Xếp hạng & kết quả](./results) |
+| [C18](./results#c18) | Phát hiện phiếu gian lận sau khi kết quả được công bố | [Xếp hạng & kết quả](./results) |
+| [C19](./identity#c19) | Biết ai đang gọi mà không làm chậm việc vote | [Danh tính & truy cập](./identity) |
+
+## Cách dùng
+
+- **Tình huống** mô tả điều xảy ra trong thực tế, không phải cơ chế; **hành vi mong đợi** là điều hệ thống phải bảo đảm.
+- **Trang nhà** của một case giải thích vì sao cách làm đơn giản không đủ và vì sao thiết kế hiện tại được chọn. Các trang khác chỉ liên quan, không lặp lại nội dung.
+- Ở mỗi trang module kỹ thuật, section 1 có bảng "trang này giải case nào"; các quyết định ở section 2 và invariant ở section 3 gắn nhãn `C<n>`.
+
+## Bảng truy vết
+
+| Case | Trang nhà | Test chứng minh chính |
+|---|---|---|
+| C1 | [Idempotency](../voting-service/idempotency) | `TestRetryWithSameKeyReplaysOriginalVote`, `TestConcurrentRetriesWithSameKeyAcceptExactlyOnce`, `TestRejectionIsFinalForItsKey` |
+| C2 | [Idempotency](../voting-service/idempotency) | `TestSameKeyWithDifferentPayloadIsRejected` |
+| C3 | [Quota](../voting-service/quota) | `TestConcurrentVotesNeverExceedQuota` |
+| C4 | [Quota](../voting-service/quota) | `TestFailedCandidateClaimRollsBackCampaignClaim`, `TestPaidAntiWhaleCap`, `TestQuotaPeriodStartUsesCampaignTimezone` |
+| C5 | [Vote acceptance](../voting-service/vote-acceptance) | `TestAcceptedVoteWritesAllRecordsAtomically`, `TestPoolEnforcesTransactionTimeout` |
+| C6 | [Scheduler & snapshot](../campaign-service/scheduler-snapshot) | `TestVotesOutsideWindowAreRejected`, `TestAcceptsVotesAtWindowBoundaries`, `CampaignTest.fullLifecycleIsTimeDriven` |
+| C7 | [Campaign snapshot](../voting-service/campaign-snapshot) | `TestStaleSnapshotIsIgnored`, `CampaignServiceIntegrationTest.relayPublishesSnapshotsMatchingTheVotingCoreContract` |
+| C8 | [Identity Service](../identity-service/overview) | `TestAccessPolicyOverHTTP` |
+| C9 | [Lifecycle & Rules](../campaign-service/lifecycle) | `CampaignServiceIntegrationTest.concurrentCommandsChangeStateOnce`, `CampaignTest.windowCanOnlyBeExtendedOnceVotingStarted`, `CampaignTest.candidatesAreFixedOnceVotingStarts` |
+| C10 | [Paid vote saga](../voting-service/paid-vote-saga) | `TestConcurrentPaidRetriesProduceOneVoteAndOneReservation`, `TestUnknownReservationOutcomeIsResumedWithSameKey`, `TestRejectionAfterReservationRequestsRelease` |
+| C11 | [Accounts, ledger & reservations](../credit-service/accounts-ledger-reservations) | `concurrentReservationsNeverOverdraw`, `balancesAreIsolatedPerCampaign`, `grantsAreIdempotentByPaymentReference` |
+| C12 | [Saga participant](../credit-service/saga-participant) | `expiredReservationsAreOnlySettledOnADefinitiveAnswer`, `captureAndReleaseAreIdempotentAndExclusive` |
+| C13 | [Payment Service](../payment-service/overview) | `concurrentDeliveriesOfOneEventGrantOnce`, `outOfOrderEventsConverge`, `theOrderKeepsThePriceItWasCreatedAt` |
+| C14 | [Accounts, ledger & reservations](../credit-service/accounts-ledger-reservations) | `refundNeverExceedsTheAvailableBalance`, `concurrentRefundsOfOneOrderDebitOnce` |
+| C15 | [Payment Service](../payment-service/overview) | `aChargebackBlocksPurchasesInThatCampaignUntilTheDebtIsSettled` |
+| C16 | [Ranking](../voting-service/ranking) | `TestApplyIsIdempotent`, `TestRebuildMatchesProjectionAndIgnoresLaterReplays`, `TestCacheNeverMovesBackwards` |
+| C17 | [Finalization](../voting-service/finalization) | `TestFinalizationWaitsForSnapshotAndBarrier`, `TestFinalTallyFollowsTheLedgerAndIsIdempotent` |
+| C18 | [Finalization](../voting-service/finalization) | `TestInvalidationIsIdempotentAndCorrectsFinalTally` |
+| C19 | [Identity Service](../identity-service/overview) | `keyRotationKeepsOldTokensValidAndPublishesTheNewKey`, `refreshTokensAreSingleUseAndReplayRevokesTheFamily`, `TestVerifyRejectsUntrustedTokens` |
+
+## Tham chiếu
+
+- [Quy tắc nghiệp vụ](./rules): hành vi mong đợi theo từng nhóm quy tắc.
+- [Phạm vi & các bên liên quan](./scope-and-actors)
+- [Tổng quan Votee](../getting-started/overview): hành trình một vote đi qua các case.

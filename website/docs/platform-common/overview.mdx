@@ -9,6 +9,7 @@ description: Thư viện hạ tầng dùng chung của hai Spring service. Khôn
 - **platform-common** là Maven module chứa **hạ tầng**: outbox writer/relay, event envelope + reader, Kafka error policy, error format HTTP, `Uuid7`.
 - Service bật nó bằng `@Import(PlatformConfiguration.class)`.
 - Quy tắc: **không có domain code**: hai service vẫn deploy và tiến hoá độc lập.
+- **Giải case:** [C19](../business/identity#c19).
 :::
 
 ## 1. Trách nhiệm & ranh giới

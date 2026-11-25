@@ -1,0 +1,68 @@
+---
+title: "Nhận vote"
+sidebar_label: Nhận vote
+description: Các tình huống nghiệp vụ của nhóm nhận vote và điều hệ thống phải bảo đảm trong từng tình huống.
+---
+
+:::tip[TL;DR]
+- **Tình huống của nhóm này:** [C1](#c1), [C2](#c2), [C3](#c3), [C4](#c4), [C5](#c5).
+- Một lần bấm chỉ được tính một phiếu, dù gửi lại hay gửi cùng lúc.
+- Hạn mức vote luôn đúng, kể cả khi bị gửi dồn dập.
+- Chỉ báo thành công khi phiếu đã thật sự được lưu.
+- Mã tình huống (C1…C19) là cố định; danh mục đầy đủ ở [Bài toán & các case](./cases).
+:::
+
+## Bối cảnh
+
+Một người gửi vote cho một thí sinh. Vote miễn phí có hạn mức theo ngày hoặc theo cả chương trình. Hệ thống bình chọn là nơi duy nhất quyết định một phiếu có hợp lệ hay không.
+
+Quy tắc nghiệp vụ tương ứng: [Quy tắc nghiệp vụ](./rules#2-hạn-mức-vote), [Quy tắc nghiệp vụ](./rules#3-gửi-lại-cùng-một-vote).
+
+## Các tình huống
+
+### C1. Bấm gửi vote hai lần \{#c1}
+
+- **Tình huống:** Người dùng bấm "Vote", mạng chậm nên không thấy phản hồi và bấm lại; hoặc ứng dụng tự gửi lại yêu cầu. Hai lần gửi có thể đến cùng một lúc.
+- **Điều cần bảo đảm:** Một lần bấm chỉ được tính một phiếu, và gửi lại luôn nhận đúng kết quả của lần đầu. Nếu lần đầu bị từ chối (ví dụ hết lượt vote), gửi lại vẫn nhận lời từ chối đó; muốn thử lại phải là một lần bấm mới.
+- **Cách giải (kỹ thuật):** [Idempotency](../voting-service/idempotency). Xem thêm: [Vote acceptance](../voting-service/vote-acceptance), [Paid vote saga](../voting-service/paid-vote-saga).
+
+### C2. Gửi lại nhưng đổi nội dung \{#c2}
+
+- **Tình huống:** Một ứng dụng bị lỗi gửi lại lần thử cũ nhưng đã đổi sang thí sinh khác hoặc số phiếu khác.
+- **Điều cần bảo đảm:** Hệ thống báo lỗi rõ ràng, không lặng lẽ trả về kết quả của lần gửi cũ như thể đó là yêu cầu mới.
+- **Cách giải (kỹ thuật):** [Idempotency](../voting-service/idempotency).
+
+### C3. Nhiều lượt vote cùng lúc vượt hạn mức \{#c3}
+
+- **Tình huống:** Mỗi người được vote miễn phí 10 lần mỗi ngày. Một người (hoặc một công cụ tự động) gửi 40 yêu cầu cùng một lúc.
+- **Điều cần bảo đảm:** Đúng 10 phiếu được tính; các yêu cầu còn lại bị từ chối, bất kể chúng đến sát nhau đến mức nào.
+- **Cách giải (kỹ thuật):** [Quota](../voting-service/quota). Xem thêm: [Concurrency patterns](../database/concurrency-patterns).
+
+### C4. Nhiều loại hạn mức áp dụng cùng nhau \{#c4}
+
+- **Tình huống:** Một phiếu có thể chạm cả giới hạn của toàn chương trình lẫn giới hạn cho từng thí sinh. Vote miễn phí và vote mua bằng tiền có hạn mức riêng. "Một ngày" được tính theo múi giờ của chương trình, không phải giờ máy chủ.
+- **Điều cần bảo đảm:** Phiếu bị từ chối ở giới hạn nào thì không làm hao các giới hạn khác. Mua vote không làm mất lượt miễn phí. Lượt đã dùng không được hoàn lại khi phiếu về sau bị huỷ.
+- **Cách giải (kỹ thuật):** [Quota](../voting-service/quota).
+
+### C5. Báo thành công thì phiếu phải đã được lưu \{#c5}
+
+- **Tình huống:** Người dùng thấy "Vote thành công" nhưng sự cố xảy ra khiến phiếu không được lưu; hoặc hệ thống chờ một dịch vụ khác phản hồi trong lúc đang ghi nên bị nghẽn khi có hàng nghìn yêu cầu.
+- **Điều cần bảo đảm:** Chỉ báo thành công khi phiếu, điểm và thông tin để cập nhật bảng xếp hạng đã được lưu cùng nhau. Việc ghi phiếu không chờ bất kỳ hệ thống bên ngoài nào.
+- **Cách giải (kỹ thuật):** [Vote acceptance](../voting-service/vote-acceptance).
+
+## Trang kỹ thuật giải các tình huống
+
+| Trang kỹ thuật | Giải case |
+|---|---|
+| [Idempotency](../voting-service/idempotency) | [C1](#c1), [C2](#c2) |
+| [Vote acceptance](../voting-service/vote-acceptance) | [C1](#c1), [C5](#c5) |
+| [Paid vote saga](../voting-service/paid-vote-saga) | [C1](#c1) |
+| [Quota](../voting-service/quota) | [C3](#c3), [C4](#c4) |
+| [Concurrency patterns](../database/concurrency-patterns) | [C3](#c3) |
+
+## Tình huống liên quan ở nhóm khác
+
+- [C6](./campaign#c6): Phiếu đến đúng lúc chương trình đóng (nhóm [Campaign](./campaign))
+- [C7](./campaign#c7): Chương trình thay đổi nhưng nơi nhận vote chưa kịp biết (nhóm [Campaign](./campaign))
+- [C8](./identity#c8): Ai được phép vote (nhóm [Danh tính & truy cập](./identity))
+- [C10](./credit#c10): Vote mua bằng tiền đi qua hai hệ thống (nhóm [Credit & vote trả phí](./credit))

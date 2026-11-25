@@ -9,50 +9,56 @@ description: Router public/internal, mapping lỗi domain ra HTTP, header idempo
 - **Làm gì:** `httpapi` dịch HTTP ⇄ command/result của domain; hai router riêng: **public** (`:8080`) và **internal** (`127.0.0.1:8090`).
 - **Invariant chính:** mọi lỗi mà client có thể retry an toàn đều trả `503` kèm thông điệp "retrying with the same Idempotency-Key is safe"; rejection nghiệp vụ là `409` và được replay.
 - **Code:** `voting-service/internal/httpapi/` (`router.go`, `votes.go`, `ranking.go`), `voting-service/internal/ratelimit/ratelimit.go`.
+- **Giải case:** [C8](../business/identity#c8), [C19](../business/identity#c19), [C1](../business/voting#c1).
 :::
 
-## 1. Bối cảnh & yêu cầu
+## 1. Bối cảnh & case cần giải
 
-- Client cần biết **retry hay không**: lỗi tạm thời, lỗi nghiệp vụ cuối cùng và lỗi request sai phải phân biệt rõ.
-- Endpoint nội bộ (resolution, invalidate, metrics, seed snapshot) không được lộ ra public.
-- Chặn abuse (một actor spam vote) mà không biến Redis thành điểm chết của correctness.
+Tầng HTTP là nơi client quyết định có retry hay không, nên cách trả lỗi là một phần của correctness. Đồng thời đây là cửa vào cần chặn abuse mà không phụ thuộc vào Redis.
+
+| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
+|---|---|---|---|
+| [C1](../business/voting#c1) | Retry sau lỗi tạm thời phải an toàn | Lưu mọi lỗi theo key: retry nhận lại đúng lỗi tạm thời cũ | Chỉ rejection nghiệp vụ (`409`) được lưu cho key; lỗi khác không |
+| [C8](../business/identity#c8) | Actor và mức identity của người gọi | Tin header `X-Actor-Id` do client gửi: ai cũng giả được danh tính | Actor là `sub` của access token đã verify; thiếu verifier thì `401` |
+| [C19](../business/identity#c19) | Endpoint nội bộ (resolution, invalidate, metrics) không được lộ ra ngoài | Cùng một router cho mọi route, dựa vào cấu hình network | Hai listener, internal bind `127.0.0.1` |
+| [C3](../business/voting#c3) | Một actor spam vote | Dùng Redis để chặn mọi thứ: Redis down thì cả hệ thống ngừng nhận vote | Rate limit theo `sub`, fail open; correctness nằm ở Postgres |
 
 ## 2. Thiết kế
 
-| Quyết định | Vì sao |
-|---|---|
-| Handler phụ thuộc **interface** (`VoteService`, `RankingService`, `AttemptResolver`…) | Unit test router bằng fake, không cần DB |
-| Hai listener, internal bind `127.0.0.1` | Endpoint nội bộ không thể truy cập từ ngoài kể cả khi cấu hình nhầm route |
-| Route theo Go 1.22+ `ServeMux` pattern (`POST /v1/campaigns/{campaignID}/votes`) | Không cần router lib; `r.Pattern` dùng làm label metric (cardinality có giới hạn) |
-| JSON body tối đa 4 KiB, `DisallowUnknownFields` | Fail sớm khi client gửi sai field |
-| Rate limit (theo `sub`) trước khi đọc body, **fail open** | Rate limit bảo vệ capacity; correctness nằm ở Postgres |
-| Fixed window `INCR` + `PEXPIRE` trong Lua | Atomic: key không bao giờ bị kẹt không có TTL |
-| Middleware `withRecovery`, `withAccessLog` | Panic ⇒ `500` JSON; metric latency theo route |
-| Actor = `sub` của **access token đã verify** (`Authorization: Bearer`), không còn `X-Actor-Id` | Client không tự khai danh tính; verify cục bộ bằng JWKS nên không gọi identity mỗi vote (2.560 req/s, p99 12 ms đo live) |
-| Handler chỉ nhận `Authenticator` interface; không có verifier ⇒ mọi route cần auth trả `401` | Cấu hình thiếu thì từ chối, không mở |
+| Quyết định | Vì sao | Case |
+|---|---|---|
+| Handler phụ thuộc **interface** (`VoteService`, `RankingService`, `AttemptResolver`…) | Unit test router bằng fake, không cần DB |  |
+| Hai listener, internal bind `127.0.0.1` | Endpoint nội bộ không thể truy cập từ ngoài kể cả khi cấu hình nhầm route | [C19](../business/identity#c19) |
+| Route theo Go 1.22+ `ServeMux` pattern (`POST /v1/campaigns/{campaignID}/votes`) | Không cần router lib; `r.Pattern` dùng làm label metric (cardinality có giới hạn) |  |
+| JSON body tối đa 4 KiB, `DisallowUnknownFields` | Fail sớm khi client gửi sai field |  |
+| Rate limit (theo `sub`) trước khi đọc body, **fail open** | Rate limit bảo vệ capacity; correctness nằm ở Postgres | [C3](../business/voting#c3) |
+| Fixed window `INCR` + `PEXPIRE` trong Lua | Atomic: key không bao giờ bị kẹt không có TTL | [C3](../business/voting#c3) |
+| Middleware `withRecovery`, `withAccessLog` | Panic ⇒ `500` JSON; metric latency theo route |  |
+| Actor = `sub` của **access token đã verify** (`Authorization: Bearer`), không còn `X-Actor-Id` | Client không tự khai danh tính; verify cục bộ bằng JWKS nên không gọi identity mỗi vote (2.560 req/s, p99 12 ms đo live) | [C8](../business/identity#c8), [C19](../business/identity#c19) |
+| Handler chỉ nhận `Authenticator` interface; không có verifier ⇒ mọi route cần auth trả `401` | Cấu hình thiếu thì từ chối, không mở | [C8](../business/identity#c8) |
 
 ### Mapping lỗi
 
-| Nguồn | HTTP | Code | Lưu cho key? |
-|---|---|---|---|
-| Thiếu/sai/hết hạn token, chữ ký không đúng, `kid` lạ | 401 | `UNAUTHENTICATED` | không |
-| `AccessDeniedError`: identity thấp hơn `min_identity` của campaign (guest ở campaign trả tiền) | 403 | `ACCOUNT_REQUIRED` / `VERIFICATION_REQUIRED` | không (rollback, không có idempotency record) |
-| `ValidationError`, body sai, thiếu `Idempotency-Key` | 400 | `INVALID_REQUEST` | không |
-| `ErrPaidVotingUnavailable` | 400 | `PAID_VOTING_UNAVAILABLE` | không |
-| `ErrCampaignNotFound` / `ErrCandidateNotFound` | 404 | `CAMPAIGN_NOT_FOUND` / `CANDIDATE_NOT_FOUND` | không |
-| Outcome `REJECTED` | 409 | mã rejection (`QUOTA_EXCEEDED`…) | **có** |
-| `ErrIdempotencyKeyReused` | 422 | `IDEMPOTENCY_KEY_REUSED` | — |
-| Rate limited | 429 | `RATE_LIMITED` + `Retry-After` | không |
-| Mọi lỗi khác | 503 | `TEMPORARILY_UNAVAILABLE` | không |
+| Nguồn | HTTP | Code | Lưu cho key? | Case |
+|---|---|---|---|---|
+| Thiếu/sai/hết hạn token, chữ ký không đúng, `kid` lạ | 401 | `UNAUTHENTICATED` | không | [C19](../business/identity#c19) |
+| `AccessDeniedError`: identity thấp hơn `min_identity` của campaign (guest ở campaign trả tiền) | 403 | `ACCOUNT_REQUIRED` / `VERIFICATION_REQUIRED` | không (rollback, không có idempotency record) | [C8](../business/identity#c8) |
+| `ValidationError`, body sai, thiếu `Idempotency-Key` | 400 | `INVALID_REQUEST` | không |  |
+| `ErrPaidVotingUnavailable` | 400 | `PAID_VOTING_UNAVAILABLE` | không |  |
+| `ErrCampaignNotFound` / `ErrCandidateNotFound` | 404 | `CAMPAIGN_NOT_FOUND` / `CANDIDATE_NOT_FOUND` | không |  |
+| Outcome `REJECTED` | 409 | mã rejection (`QUOTA_EXCEEDED`…) | **có** | [C1](../business/voting#c1) |
+| `ErrIdempotencyKeyReused` | 422 | `IDEMPOTENCY_KEY_REUSED` | — | [C2](../business/voting#c2) |
+| Rate limited | 429 | `RATE_LIMITED` + `Retry-After` | không | [C3](../business/voting#c3) |
+| Mọi lỗi khác | 503 | `TEMPORARILY_UNAVAILABLE` | không |  |
 
 ## 3. Invariants
 
-| Invariant | Ai đảm bảo |
-|---|---|
-| `201` chỉ khi `CastVote` trả `ACCEPTED` không lỗi (tức là đã commit) | `castVote` handler |
-| Replay luôn có `Idempotent-Replayed: true` và cùng status/body | `res.Replayed` |
-| Route internal không có trên listener public | Hai `ServeMux` riêng; test kiểm chứng |
-| Lỗi rate limiter không làm fail request | Nhánh `err != nil` ⇒ log + metric + cho qua |
+| Invariant | Ai đảm bảo | Case |
+|---|---|---|
+| `201` chỉ khi `CastVote` trả `ACCEPTED` không lỗi (tức là đã commit) | `castVote` handler | [C5](../business/voting#c5) |
+| Replay luôn có `Idempotent-Replayed: true` và cùng status/body | `res.Replayed` | [C1](../business/voting#c1) |
+| Route internal không có trên listener public | Hai `ServeMux` riêng; test kiểm chứng | [C19](../business/identity#c19) |
+| Lỗi rate limiter không làm fail request | Nhánh `err != nil` ⇒ log + metric + cho qua | [C3](../business/voting#c3) |
 
 ## 4. Data model / DB
 

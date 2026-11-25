@@ -18,7 +18,7 @@ make migrate        # schema voting + ranking (goose, embedded)
 make kafka-topics   # topic + .dlq, auto-create của broker đã tắt
 ```
 
-`deploy/postgres/init/01-schemas.sql` tạo một role và một schema cho mỗi bounded context (`voting_service` → `voting`, `ranking`; `campaign_service` → `campaign`; `credit_service` → `credit`; `identity_service` → `identity`; `payment_service` → `payment`). Volume tạo trước khi có `identity`/`payment` cần `make infra-reset` (xoá dữ liệu local) hoặc tạo tay hai role/schema đó; migration V2 của credit-service từ chối chạy khi các bảng credit còn dòng cũ (ADR-0012). Spring service tự chạy Flyway cho schema của mình khi khởi động.
+`deploy/postgres/init/01-schemas.sql` tạo một role và một schema cho mỗi bounded context (`voting_service` → `voting`, `ranking`; `campaign_service` → `campaign`; `credit_service` → `credit`; `identity_service` → `identity`; `payment_service` → `payment`). Volume tạo trước khi có `identity`/`payment` cần `make infra-reset` (xoá dữ liệu local) hoặc tạo tay hai role/schema đó; migration V2 của credit-service từ chối chạy khi các bảng credit còn dòng cũ. Spring service tự chạy Flyway cho schema của mình khi khởi động.
 
 ## 2. Các process
 

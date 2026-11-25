@@ -8,13 +8,20 @@ description: Scheduler chuyển trạng thái theo DB clock với SKIP LOCKED, v
 - **Làm gì:** mỗi giây scheduler chọn campaign "đến hạn" bằng `FOR UPDATE SKIP LOCKED`, gọi `Campaign.advance(now, grace)`, rồi trong cùng transaction ghi audit + outbox `CampaignSnapshotPublished` (và `FinalizationRequested` khi vào `FINALIZING`).
 - **Invariant chính:** mọi thay đổi đã commit đều có đúng một snapshot event mô tả **chính xác** trạng thái đã commit; nhiều instance không xử lý trùng một campaign.
 - **Code:** `advanceDueCampaigns`, `dispatch` trong `campaign-service/src/main/java/io/votee/campaign/application/CampaignCommandService.java`; query khoá trong `infrastructure/persistence/JpaCampaignRepository.java`; `CampaignScheduler.java`, `DbClock.java`, `OutboxCampaignEventPublisher.java`, `SnapshotPayloads.java`.
+- **Giải case:** [C6](../business/campaign#c6), [C7](../business/campaign#c7).
 :::
 
-## 1. Bối cảnh & yêu cầu
+## 1. Bối cảnh & case cần giải
 
-- Chuyển `SCHEDULED → ACTIVE → ENDED → FINALIZING` đúng giờ, kể cả khi chạy nhiều instance.
-- Clock của các instance có thể lệch nhau và lệch Voting Core.
-- Voting Core phải thấy mọi thay đổi theo đúng trạng thái đã commit, kể cả khi event đến trùng/sai thứ tự.
+Trạng thái campaign thay đổi theo thời gian mà không cần ai thao tác, và Voting Core phải thấy mọi thay đổi đó.
+
+| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
+|---|---|---|---|
+| [C6](../business/campaign#c6) | Chuyển `SCHEDULED → ACTIVE → ENDED → FINALIZING` đúng giờ khi chạy nhiều instance | Mỗi instance tự quét và chuyển trạng thái: hai instance chuyển trùng, hoặc chờ nhau | `FOR UPDATE SKIP LOCKED`, mỗi campaign một instance xử lý |
+| [C6](../business/campaign#c6) | Clock các instance lệch nhau và lệch Voting Core | Dùng `System.currentTimeMillis()`: biên window mỗi nơi một khác | `DbClock`: `SELECT now()`, cùng clock với Voting Core |
+| [C6](../business/campaign#c6) | Service down qua cả window | Mỗi tick chỉ chuyển một bước: campaign kẹt ở trạng thái cũ nhiều tick | `advance()` sinh nhiều transition trong một lần |
+| [C7](../business/campaign#c7) | Voting Core thấy thay đổi theo đúng trạng thái đã commit, dù event trùng hoặc sai thứ tự | Publish event sau commit, mang delta: mất event hoặc áp dụng sai thứ tự làm snapshot lệch | Outbox cùng transaction; event chứa toàn bộ state; consumer giữ version lớn nhất |
+| [C17](../business/results#c17) | Finalizer phải biết chờ Voting Core bắt kịp tới đâu | Finalize ngay khi nhận event: Voting Core có thể chưa thấy trạng thái đóng | `FinalizationRequested` mang `snapshot_version` |
 
 ## 2. Thiết kế
 
@@ -40,25 +47,25 @@ SELECT campaign_id FROM campaign
    FOR UPDATE SKIP LOCKED
 ```
 
-| Quyết định | Vì sao |
-|---|---|
-| `DbClock`: `SELECT now()` | Cùng clock với Voting Core ⇒ đồng ý về biên window |
-| `SKIP LOCKED` | Nhiều instance chia việc, không chờ nhau, không xử lý trùng |
-| `advance()` có thể sinh **nhiều** transition một lần | Service down qua cả window ⇒ bắt kịp trong một tick |
-| **Event-carried state transfer**: snapshot chứa toàn bộ campaign + candidates | Consumer chỉ giữ version lớn nhất (xem [Voting Service: snapshot](../voting-service/campaign-snapshot)) |
-| Outbox trong cùng transaction | Event phản ánh đúng trạng thái đã commit; rollback ⇒ không có event |
-| `FinalizationRequested` mang `snapshot_version` | Finalizer biết phải chờ Voting Core bắt kịp tới version nào |
-| Partition key `campaign_id` | Snapshot của cùng campaign theo thứ tự trong một partition |
-| Index partial `campaign_due_idx` | Query scheduler chỉ quét campaign còn sống |
+| Quyết định | Vì sao | Case |
+|---|---|---|
+| `DbClock`: `SELECT now()` | Cùng clock với Voting Core ⇒ đồng ý về biên window | [C6](../business/campaign#c6) |
+| `SKIP LOCKED` | Nhiều instance chia việc, không chờ nhau, không xử lý trùng | [C6](../business/campaign#c6) |
+| `advance()` có thể sinh **nhiều** transition một lần | Service down qua cả window ⇒ bắt kịp trong một tick | [C6](../business/campaign#c6) |
+| **Event-carried state transfer**: snapshot chứa toàn bộ campaign + candidates | Consumer chỉ giữ version lớn nhất (xem [Voting Service: snapshot](../voting-service/campaign-snapshot)) | [C7](../business/campaign#c7) |
+| Outbox trong cùng transaction | Event phản ánh đúng trạng thái đã commit; rollback ⇒ không có event | [C7](../business/campaign#c7) |
+| `FinalizationRequested` mang `snapshot_version` | Finalizer biết phải chờ Voting Core bắt kịp tới version nào | [C17](../business/results#c17) |
+| Partition key `campaign_id` | Snapshot của cùng campaign theo thứ tự trong một partition | [C7](../business/campaign#c7) |
+| Index partial `campaign_due_idx` | Query scheduler chỉ quét campaign còn sống | [C6](../business/campaign#c6) |
 
 ## 3. Invariants
 
-| Invariant | Ai đảm bảo |
-|---|---|
-| Một campaign không được hai instance xử lý cùng lúc | `FOR UPDATE SKIP LOCKED` |
-| `FINALIZING` chỉ sau `ends_at + grace` | Điều kiện trong `advance` và query |
-| Mỗi commit thay đổi ⇒ một snapshot event | `dispatch()` gọi `CampaignEventPublisher` trong cùng `@Transactional` |
-| `FinalizationRequested` chỉ phát khi chuyển vào `FINALIZING` | `CampaignTransitioned.entersFinalizing()` |
+| Invariant | Ai đảm bảo | Case |
+|---|---|---|
+| Một campaign không được hai instance xử lý cùng lúc | `FOR UPDATE SKIP LOCKED` | [C6](../business/campaign#c6) |
+| `FINALIZING` chỉ sau `ends_at + grace` | Điều kiện trong `advance` và query | [C17](../business/results#c17) |
+| Mỗi commit thay đổi ⇒ một snapshot event | `dispatch()` gọi `CampaignEventPublisher` trong cùng `@Transactional` | [C7](../business/campaign#c7) |
+| `FinalizationRequested` chỉ phát khi chuyển vào `FINALIZING` | `CampaignTransitioned.entersFinalizing()` | [C17](../business/results#c17) |
 
 ## 4. Data model / DB
 
@@ -127,5 +134,5 @@ Full state + version làm consumer idempotent và chịu out-of-order: chỉ c�
 
 ## 10. Tham chiếu
 
-- [ADR-0005](/reference/adr/0005-campaign-snapshot-and-time-semantics) · [ADR-0007](/reference/adr/0007-transactional-outbox)
+-  · 
 - [Event catalog](../architecture/event-catalog)

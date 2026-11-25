@@ -9,13 +9,18 @@ description: Capture/release theo vote events và reservation expiry chỉ settl
 - **Làm gì:** `VoteEventsListener` capture khi nhận `VoteAccepted` (PAID) và release khi nhận `CreditReleaseRequested`. `ReservationExpiryService` (kích hoạt bởi `ReservationExpiryJob`) hỏi Voting Core về reservation quá hạn và chỉ settle khi câu trả lời là `CAPTURE` hoặc `RELEASE`.
 - **Invariant chính:** credit **không bao giờ** được release khi kết cục của vote còn chưa rõ.
 - **Code:** `credit-service/src/main/java/io/votee/credit/infrastructure/messaging/VoteEventsListener.java`, `application/ReservationExpiryService.java`, `infrastructure/scheduling/ReservationExpiryJob.java`, `infrastructure/client/VotingResolutionClient.java` (port `AttemptResolutionPort`).
+- **Giải case:** [C12](../business/credit#c12), [C10](../business/credit#c10).
 :::
 
-## 1. Bối cảnh & yêu cầu
+## 1. Bối cảnh & case cần giải
 
-- Event đến at-least-once; capture/release phải idempotent.
-- Release có thể đến **trước** khi reservation được ghi (attempt bị abandon trong lúc reserve đang bay).
-- Reservation có thể "mồ côi" (Voting Core crash). Nếu tự release khi hết TTL trong khi Voting Core thực ra đã accept vote ⇒ **vote miễn phí**.
+credit-service là participant của paid vote saga: nó thực hiện reserve, capture, release theo lệnh của Voting Core và không bao giờ tự quyết định kết cục của vote.
+
+| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
+|---|---|---|---|
+| [C12](../business/credit#c12) | Release đến **trước** khi reservation được ghi (attempt bị abandon trong lúc reserve đang bay) | Coi `NOT_FOUND` là lỗi: yêu cầu release vào DLQ và bị mất | Release `NOT_FOUND` là bình thường; reservation muộn sẽ được expiry giải quyết |
+| [C12](../business/credit#c12) | Reservation mồ côi (Voting Core crash) | Tự release khi hết TTL: nếu vote thực ra đã được chấp nhận thì đó là vote miễn phí | Expiry không bao giờ tự release, chỉ settle khi Voting Core trả lời chắc chắn |
+| [C12](../business/credit#c12) | Nhiều instance cùng hỏi Voting Core về reservation quá TTL | Mỗi instance hỏi và giữ lock suốt lời gọi HTTP: hỏi trùng, lock qua network | `claimDue` đẩy `next_check_at` trước khi gọi HTTP, `SKIP LOCKED` |
 
 ## 2. Thiết kế
 
@@ -35,23 +40,23 @@ flowchart TD
   Q -- "PENDING / lỗi / timeout" --> KEEP[giữ RESERVED, hỏi lại sau 30s]
 ```
 
-| Quyết định | Vì sao |
-|---|---|
-| Expiry **không bao giờ** tự release | Chỉ Voting Core biết vote đã accept hay chưa |
-| Voting Core trả `PENDING` cho attempt < 2 phút; attempt cũ hơn bị **abandon** atomically rồi mới trả `RELEASE` | Câu trả lời `RELEASE` luôn là cuối cùng: attempt không thể được accept sau đó |
-| `claimDue` đẩy `next_check_at` lên trước khi gọi HTTP | Nhiều instance không hỏi trùng; không giữ lock qua network |
-| Capture `NOT_FOUND` ⇒ poison | Paid vote phải có reservation; thiếu là bug cần điều tra |
-| Release `NOT_FOUND` ⇒ bình thường | Release có thể đến trước reservation; reservation muộn sẽ được expiry giải quyết (`UNKNOWN_ATTEMPT`/`ABANDONED` ⇒ `RELEASE`) |
-| Policy lỗi Kafka chung (`KafkaErrorHandling`) | Poison ⇒ DLQ ngay; lỗi khác retry vô hạn |
+| Quyết định | Vì sao | Case |
+|---|---|---|
+| Expiry **không bao giờ** tự release | Chỉ Voting Core biết vote đã accept hay chưa | [C12](../business/credit#c12) |
+| Voting Core trả `PENDING` cho attempt < 2 phút; attempt cũ hơn bị **abandon** atomically rồi mới trả `RELEASE` | Câu trả lời `RELEASE` luôn là cuối cùng: attempt không thể được accept sau đó | [C12](../business/credit#c12) |
+| `claimDue` đẩy `next_check_at` lên trước khi gọi HTTP | Nhiều instance không hỏi trùng; không giữ lock qua network | [C12](../business/credit#c12) |
+| Capture `NOT_FOUND` ⇒ poison | Paid vote phải có reservation; thiếu là bug cần điều tra | [C10](../business/credit#c10) |
+| Release `NOT_FOUND` ⇒ bình thường | Release có thể đến trước reservation; reservation muộn sẽ được expiry giải quyết (`UNKNOWN_ATTEMPT`/`ABANDONED` ⇒ `RELEASE`) | [C12](../business/credit#c12) |
+| Policy lỗi Kafka chung (`KafkaErrorHandling`) | Poison ⇒ DLQ ngay; lỗi khác retry vô hạn |  |
 
 ## 3. Invariants
 
-| Invariant | Ai đảm bảo |
-|---|---|
-| Release chỉ khi vote chắc chắn không tồn tại | Chỉ release theo `CreditReleaseRequested` hoặc resolution `RELEASE` |
-| Capture/release idempotent | `WHERE state = 'RESERVED'` |
-| Mọi reservation cuối cùng được settle | Expiry job hỏi lại vô hạn cho tới khi có câu trả lời chắc chắn |
-| Một reservation chỉ được một instance kiểm tra tại một thời điểm | `FOR UPDATE SKIP LOCKED` + `next_check_at` |
+| Invariant | Ai đảm bảo | Case |
+|---|---|---|
+| Release chỉ khi vote chắc chắn không tồn tại | Chỉ release theo `CreditReleaseRequested` hoặc resolution `RELEASE` | [C12](../business/credit#c12) |
+| Capture/release idempotent | `WHERE state = 'RESERVED'` |  |
+| Mọi reservation cuối cùng được settle | Expiry job hỏi lại vô hạn cho tới khi có câu trả lời chắc chắn | [C12](../business/credit#c12) |
+| Một reservation chỉ được một instance kiểm tra tại một thời điểm | `FOR UPDATE SKIP LOCKED` + `next_check_at` | [C12](../business/credit#c12) |
 
 ## 4. Data model / DB
 
@@ -131,5 +136,4 @@ Paid vote chỉ được accept sau khi reservation tồn tại (Txn B cần `re
 
 ## 10. Tham chiếu
 
-- [ADR-0006](/reference/adr/0006-paid-vote-reservation-saga)
 - [Runbook: reservations stay RESERVED](../operations/runbook)

@@ -10,13 +10,20 @@ description: Tài khoản, guest, access token RS256, JWKS và xoay khoá của 
 - Cấp **access token RS256 sống ngắn** (mặc định 15 phút) và refresh token dùng một lần. Voting Core, campaign-service và payment-service **verify cục bộ bằng JWKS**: không gọi identity cho mỗi request, không gọi identity cho mỗi vote.
 - Campaign có **access policy** `min_identity` (`GUEST | ACCOUNT | VERIFIED_ACCOUNT`); campaign có paid vote **không bao giờ** cho guest.
 - **Code:** `identity-service/src/main/java/io/votee/identity/`; phía verify dùng chung: `platform-common/src/main/java/io/votee/platform/auth/`, Go: `voting-service/internal/auth/`.
+- **Giải case:** [C8](../business/identity#c8), [C19](../business/identity#c19).
 :::
 
-## 1. Bối cảnh & yêu cầu
+## 1. Bối cảnh & case cần giải
 
-- Paid vote cần một **chủ sở hữu bền vững** cho số dư, refund và chargeback. Email là định danh yếu (một người nhiều email); instrument thanh toán không phải danh tính (Eurovision 2026 giới hạn vote theo phương thức thanh toán nhưng vẫn bị lách).
-- Vote ẩn danh bị tấn công thật (poll Time 100 năm 2009 bị script vượt reCAPTCHA): quota của guest chỉ là **rate limit**, không phải quota có thẩm quyền.
-- Hot path của vote không được phụ thuộc identity: 2.500 req/s, p99 12 ms **đã gồm** verify token (xem [runbook](../operations/runbook)).
+Mọi service cần biết ai đang gọi, campaign có paid vote cần chủ sở hữu bền vững cho số dư, và vote ẩn danh là mục tiêu tấn công thật.
+
+| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
+|---|---|---|---|
+| [C19](../business/identity#c19) | Hot path vote không được phụ thuộc identity (2.500 req/s, p99 12 ms **đã gồm** verify token, xem [runbook](../operations/runbook)) | Gọi identity-service mỗi request để introspect token: thêm latency và biến identity thành điểm chết | Verify cục bộ bằng JWKS, cache 5 phút |
+| [C19](../business/identity#c19) | Xoay khoá ký mà không làm token đang dùng bị lỗi | Đổi khoá rồi restart mọi service: token cũ chết hàng loạt | Refresh JWKS khi gặp `kid` lạ; khoá `RETIRED` vẫn verify trong thời gian chồng lấn |
+| [C19](../business/identity#c19) | Refresh token bị đánh cắp | Cho dùng nhiều lần: kẻ trộm và chủ token cùng dùng được, không ai biết | Refresh token dùng một lần, lưu SHA-256; dùng lại thì thu hồi cả family |
+| [C8](../business/identity#c8) | Vote ẩn danh bị tấn công (poll Time 100 năm 2009 bị script vượt reCAPTCHA); quota của guest chỉ là rate limit | Coi guest như account: đổi cookie là có quota mới và vote trả phí | Guest là id ngẫu nhiên trong cookie `httpOnly`; campaign có paid vote chặn guest qua `min_identity` |
+| [C8](../business/identity#c8) | Paid vote cần chủ sở hữu bền vững cho số dư, refund, chargeback | Dùng email (một người nhiều email) hoặc instrument thanh toán làm định danh | Account riêng với `identity_level` và `roles` trong claim |
 
 ## 2. Thiết kế
 
@@ -37,29 +44,29 @@ sequenceDiagram
   V-->>C: 201 / 403 ACCOUNT_REQUIRED / 401
 ```
 
-| Quyết định | Vì sao |
-|---|---|
-| Verify **cục bộ** bằng JWKS, cache 5 phút, refresh khi gặp `kid` lạ | Identity không nằm trên hot path; xoay khoá được nhận ra mà không restart |
-| Refresh JWKS thất bại ⇒ **giữ khoá cũ** | Identity chết không làm voting chết (đã kiểm chứng live) |
-| Refresh token dùng một lần, lưu **SHA-256**; dùng lại token đã dùng ⇒ thu hồi cả family | Chỉ token bị lộ mới bị trình hai lần |
-| Thu hồi = TTL ngắn + refresh token (không introspect) | Không thêm lời gọi mỗi request; trễ tối đa một TTL |
-| Guest = id ngẫu nhiên 128 bit trong cookie `httpOnly`; id chưa từng cấp bị bỏ qua | Không thể "chọn" subject của người khác |
-| Khoá ký lưu DB (dev), đúng một khoá `ACTIVE` (partial unique index) | Nhiều instance cùng khởi động: một bên thắng. Production dùng KMS/HSM |
-| Admin = account có role `ADMIN` trong claim `roles` | campaign-service chỉ cần verify token, không có `X-Admin-Id` tự khai |
-| bcrypt cost 12; so sánh với hash "mồi" khi email không tồn tại | Email lạ và mật khẩu sai không phân biệt được (cả thời gian) |
+| Quyết định | Vì sao | Case |
+|---|---|---|
+| Verify **cục bộ** bằng JWKS, cache 5 phút, refresh khi gặp `kid` lạ | Identity không nằm trên hot path; xoay khoá được nhận ra mà không restart | [C19](../business/identity#c19) |
+| Refresh JWKS thất bại ⇒ **giữ khoá cũ** | Identity chết không làm voting chết (đã kiểm chứng live) | [C19](../business/identity#c19) |
+| Refresh token dùng một lần, lưu **SHA-256**; dùng lại token đã dùng ⇒ thu hồi cả family | Chỉ token bị lộ mới bị trình hai lần | [C19](../business/identity#c19) |
+| Thu hồi = TTL ngắn + refresh token (không introspect) | Không thêm lời gọi mỗi request; trễ tối đa một TTL | [C19](../business/identity#c19) |
+| Guest = id ngẫu nhiên 128 bit trong cookie `httpOnly`; id chưa từng cấp bị bỏ qua | Không thể "chọn" subject của người khác | [C8](../business/identity#c8) |
+| Khoá ký lưu DB (dev), đúng một khoá `ACTIVE` (partial unique index) | Nhiều instance cùng khởi động: một bên thắng. Production dùng KMS/HSM | [C19](../business/identity#c19) |
+| Admin = account có role `ADMIN` trong claim `roles` | campaign-service chỉ cần verify token, không có `X-Admin-Id` tự khai | [C8](../business/identity#c8), [C9](../business/campaign#c9) |
+| bcrypt cost 12; so sánh với hash "mồi" khi email không tồn tại | Email lạ và mật khẩu sai không phân biệt được (cả thời gian) | [C19](../business/identity#c19) |
 
 Claim của token: `iss` `votee-identity`, `aud` `votee`, `sub`, `exp`, `iat`, `jti`, `actor_type` (`ACCOUNT`/`GUEST`), `identity_level`, `roles`.
 
 ## 3. Invariants
 
-| Invariant | Ai đảm bảo |
-|---|---|
-| Token không hợp lệ (hết hạn, bị sửa, ký bởi khoá lạ, alg `none`/khác RS256, sai issuer/audience) không bao giờ được tin | `JwtVerifier` (Java), `auth.Verifier` (Go): kiểm chữ ký **trước** mọi thứ |
-| Một email ⇒ một account (không phân biệt hoa thường) | `account.email UNIQUE` + `ON CONFLICT DO NOTHING` |
-| Refresh token chỉ dùng được một lần, kể cả đồng thời | `UPDATE … WHERE used_at IS NULL … RETURNING` một statement |
-| Luôn có đúng một khoá ký `ACTIVE` | `signing_key_one_active` (partial unique index) |
-| Khoá cũ vẫn verify được trong thời gian overlap, rồi biến mất khỏi JWKS | `valid_until` của khoá `RETIRED` |
-| Guest không bao giờ vote trong campaign có paid vote | `Rules.Validate` (Go và Java) + `Decide` kiểm access policy **trước** quota/credit |
+| Invariant | Ai đảm bảo | Case |
+|---|---|---|
+| Token không hợp lệ (hết hạn, bị sửa, ký bởi khoá lạ, alg `none`/khác RS256, sai issuer/audience) không bao giờ được tin | `JwtVerifier` (Java), `auth.Verifier` (Go): kiểm chữ ký **trước** mọi thứ | [C19](../business/identity#c19) |
+| Một email ⇒ một account (không phân biệt hoa thường) | `account.email UNIQUE` + `ON CONFLICT DO NOTHING` | [C8](../business/identity#c8) |
+| Refresh token chỉ dùng được một lần, kể cả đồng thời | `UPDATE … WHERE used_at IS NULL … RETURNING` một statement | [C19](../business/identity#c19) |
+| Luôn có đúng một khoá ký `ACTIVE` | `signing_key_one_active` (partial unique index) | [C19](../business/identity#c19) |
+| Khoá cũ vẫn verify được trong thời gian overlap, rồi biến mất khỏi JWKS | `valid_until` của khoá `RETIRED` | [C19](../business/identity#c19) |
+| Guest không bao giờ vote trong campaign có paid vote | `Rules.Validate` (Go và Java) + `Decide` kiểm access policy **trước** quota/credit | [C8](../business/identity#c8) |
 
 ## 4. Data model / DB
 
@@ -90,7 +97,7 @@ Access policy được kiểm trong `Decide` ⇒ lỗi `AccessDeniedError` làm 
 | Xoay khoá | Token mới ký bằng khoá mới (trong ≤ 30 s ở instance khác); verifier tự nạp khoá mới khi gặp `kid` lạ; token cũ còn valid trong overlap | `POST /internal/v1/keys/rotate` |
 | Token bị lộ refresh | Lần dùng lại thu hồi cả family | Người dùng đăng nhập lại |
 | Đổi level/role của account | Token đang chạy giữ claim cũ tới khi hết hạn/refresh | Chờ tối đa một TTL |
-| Guest xoá cookie | Thành guest mới; quota guest chỉ là rate limit | Chấp nhận (ADR-0010) |
+| Guest xoá cookie | Thành guest mới; quota guest chỉ là rate limit | Chấp nhận |
 
 ## 7. Testing
 
@@ -119,7 +126,7 @@ Metric HTTP và Kafka qua `/actuator/prometheus`; voting-api đếm lỗi xác t
 <details>
 <summary>Vì sao verify token cục bộ thay vì introspect?</summary>
 
-Introspect đặt identity vào đường đi của mọi vote: thêm một round trip, và identity chết ⇒ voting chết. Verify cục bộ chỉ cần khoá công khai; đổi lại, thu hồi bị trễ tối đa một TTL (ADR-0010).
+Introspect đặt identity vào đường đi của mọi vote: thêm một round trip, và identity chết ⇒ voting chết. Verify cục bộ chỉ cần khoá công khai; đổi lại, thu hồi bị trễ tối đa một TTL.
 
 </details>
 
@@ -147,5 +154,4 @@ Mọi claim (kể cả `alg` trong header) do client kiểm soát cho tới khi 
 
 ## 10. Tham chiếu
 
-- [ADR-0010](/reference/adr/0010-identity-access-and-guests)
 - [Payment Service](../payment-service/overview) · [Voting Service: HTTP API](../voting-service/http-api)

@@ -10,6 +10,8 @@ Sáu luồng nghiệp vụ chính, mỗi luồng một sequence diagram. Đọc 
 
 ## 1. Free vote
 
+**Case:** [C1](../business/voting#c1), [C2](../business/voting#c2), [C3](../business/voting#c3), [C4](../business/voting#c4), [C5](../business/voting#c5), [C6](../business/campaign#c6), [C7](../business/campaign#c7), [C8](../business/identity#c8), [C16](../business/results#c16).
+
 ```mermaid
 sequenceDiagram
   autonumber
@@ -46,6 +48,8 @@ Module: [Vote acceptance](../voting-service/vote-acceptance) · [Idempotency](..
 
 ## 2. Paid vote saga
 
+**Case:** [C10](../business/credit#c10), [C11](../business/credit#c11), [C12](../business/credit#c12).
+
 ```mermaid
 sequenceDiagram
   autonumber
@@ -80,6 +84,8 @@ Khi có sự cố (timeout, crash giữa các bước, reservation hết hạn):
 
 ## 3. Campaign change → Voting Core
 
+**Case:** [C6](../business/campaign#c6), [C7](../business/campaign#c7), [C9](../business/campaign#c9).
+
 ```mermaid
 sequenceDiagram
   participant A as Admin
@@ -99,6 +105,8 @@ sequenceDiagram
 Module: [Lifecycle](../campaign-service/lifecycle) · [Scheduler & snapshot](../campaign-service/scheduler-snapshot) · [Campaign snapshot](../voting-service/campaign-snapshot)
 
 ## 4. Finalization
+
+**Case:** [C17](../business/results#c17).
 
 ```mermaid
 sequenceDiagram
@@ -125,6 +133,8 @@ Module: [Finalization](../voting-service/finalization) · [Finalization handshak
 
 ## 5. Correction (huỷ vote gian lận)
 
+**Case:** [C18](../business/results#c18).
+
 ```mermaid
 sequenceDiagram
   participant O as Operator
@@ -144,6 +154,8 @@ sequenceDiagram
 Vote row không bao giờ bị sửa/xoá (trigger append-only). Quota không được hoàn, credit không được trả: refund là quy trình nghiệp vụ khác (xem [mua gói và cấp credit](#6-mua-gói-và-cấp-credit)).
 
 ## 6. Mua gói và cấp credit
+
+**Case:** [C11](../business/credit#c11), [C13](../business/payment#c13), [C14](../business/credit#c14), [C15](../business/payment#c15).
 
 ```mermaid
 sequenceDiagram

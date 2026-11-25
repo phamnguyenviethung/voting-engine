@@ -1,0 +1,45 @@
+---
+title: "Danh tính và truy cập"
+sidebar_label: Danh tính & truy cập
+description: Các tình huống nghiệp vụ của nhóm danh tính & truy cập và điều hệ thống phải bảo đảm trong từng tình huống.
+---
+
+:::tip[TL;DR]
+- **Tình huống của nhóm này:** [C8](#c8), [C19](#c19).
+- Chương trình có vote mua bằng tiền không dành cho khách ẩn danh.
+- Danh tính được kiểm tra mà không làm chậm việc vote.
+- Đổi khoá bảo mật không làm người đang dùng bị lỗi.
+- Mã tình huống (C1…C19) là cố định; danh mục đầy đủ ở [Bài toán & các case](./cases).
+:::
+
+## Bối cảnh
+
+Mỗi yêu cầu đi kèm danh tính của người gửi, có thể là khách ẩn danh hoặc tài khoản đã đăng ký. Chương trình quy định mức xác minh tối thiểu để được vote.
+
+Quy tắc nghiệp vụ tương ứng: [Quy tắc nghiệp vụ](./rules#5-ai-được-vote).
+
+## Các tình huống
+
+### C8. Ai được phép vote \{#c8}
+
+- **Tình huống:** Chương trình có vote mua bằng tiền không cho khách ẩn danh. Một khách đăng nhập giữa chừng không được mang phiếu và lượt vote cũ sang tài khoản mới.
+- **Điều cần bảo đảm:** Mức xác minh tối thiểu của chương trình (khách, tài khoản, tài khoản đã xác minh) được kiểm tra trước khi tính hạn mức hay trừ tiền. Một lần bị từ chối vì chưa đủ mức xác minh không bị tính là đã dùng một lượt.
+- **Cách giải (kỹ thuật):** [Identity Service](../identity-service/overview). Xem thêm: [Vote acceptance](../voting-service/vote-acceptance).
+
+### C19. Biết ai đang gọi mà không làm chậm việc vote \{#c19}
+
+- **Tình huống:** Mỗi yêu cầu cần biết người dùng là ai, nhưng hỏi dịch vụ danh tính cho từng phiếu sẽ chậm và biến nó thành điểm nghẽn. Khoá bảo mật cần được đổi định kỳ mà không làm người đang đăng nhập bị lỗi. Mã đăng nhập lại (refresh) có thể bị đánh cắp.
+- **Điều cần bảo đảm:** Mỗi dịch vụ tự xác thực người dùng mà không phải hỏi lại dịch vụ danh tính. Đổi khoá không làm người đang dùng bị văng. Mã đăng nhập lại chỉ dùng được một lần; nếu bị dùng lại thì toàn bộ phiên bị thu hồi.
+- **Cách giải (kỹ thuật):** [Identity Service](../identity-service/overview). Xem thêm: [Platform Common](../platform-common/overview).
+
+## Trang kỹ thuật giải các tình huống
+
+| Trang kỹ thuật | Giải case |
+|---|---|
+| [Identity Service](../identity-service/overview) | [C8](#c8), [C19](#c19) |
+| [Vote acceptance](../voting-service/vote-acceptance) | [C8](#c8) |
+| [Platform Common](../platform-common/overview) | [C19](#c19) |
+
+## Tình huống liên quan ở nhóm khác
+
+- [C10](./credit#c10): Vote mua bằng tiền đi qua hai hệ thống (nhóm [Credit & vote trả phí](./credit))

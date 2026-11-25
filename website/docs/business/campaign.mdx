@@ -1,0 +1,52 @@
+---
+title: "Campaign và thời gian"
+sidebar_label: Campaign
+description: Các tình huống nghiệp vụ của nhóm campaign và điều hệ thống phải bảo đảm trong từng tình huống.
+---
+
+:::tip[TL;DR]
+- **Tình huống của nhóm này:** [C6](#c6), [C7](#c7), [C9](#c9).
+- Giờ bắt đầu và kết thúc được áp dụng chính xác.
+- Chỉnh sửa chương trình có kiểm soát, có ghi lại, và không làm các phiếu đã nhận trở thành sai.
+- Nơi nhận vote không bao giờ quay về luật cũ.
+- Mã tình huống (C1…C19) là cố định; danh mục đầy đủ ở [Bài toán & các case](./cases).
+:::
+
+## Bối cảnh
+
+Chương trình bình chọn (campaign) có thời gian bắt đầu và kết thúc, danh sách thí sinh và bộ luật. Quản trị viên chỉnh sửa chương trình, hệ thống tự chuyển trạng thái theo giờ, và nơi nhận vote phải áp dụng đúng phiên bản mới nhất.
+
+Quy tắc nghiệp vụ tương ứng: [Quy tắc nghiệp vụ](./rules#4-thời-gian-và-trạng-thái-của-chương-trình).
+
+## Các tình huống
+
+### C6. Phiếu đến đúng lúc chương trình đóng \{#c6}
+
+- **Tình huống:** Chương trình kết thúc lúc 20:00:00. Một phiếu đến lúc 19:59:59.9, phiếu khác đến lúc 20:00:00.1. Quản trị viên cũng có thể tạm dừng hoặc kết thúc sớm bằng tay.
+- **Điều cần bảo đảm:** Phiếu đến trước giờ kết thúc được tính, sau giờ kết thúc thì không, và mọi nơi trong hệ thống dùng cùng một đồng hồ. Tạm dừng hoặc kết thúc sớm bằng tay có thể mất vài giây mới có hiệu lực.
+- **Cách giải (kỹ thuật):** [Scheduler & snapshot](../campaign-service/scheduler-snapshot). Xem thêm: [Campaign snapshot](../voting-service/campaign-snapshot).
+
+### C7. Chương trình thay đổi nhưng nơi nhận vote chưa kịp biết \{#c7}
+
+- **Tình huống:** Quản trị viên đổi luật hoặc tạm dừng chương trình. Thông tin này đến nơi nhận vote có thể trễ, đến hai lần hoặc sai thứ tự.
+- **Điều cần bảo đảm:** Nơi nhận vote luôn dùng phiên bản mới nhất đã nhận, không bao giờ quay về bản cũ. Mỗi phiếu ghi lại nó được tính theo phiên bản luật nào để có thể giải trình sau này.
+- **Cách giải (kỹ thuật):** [Campaign snapshot](../voting-service/campaign-snapshot). Xem thêm: [Scheduler & snapshot](../campaign-service/scheduler-snapshot).
+
+### C9. Hai quản trị viên sửa cùng một chương trình \{#c9}
+
+- **Tình huống:** Hai người (hoặc một người và bộ hẹn giờ của hệ thống) sửa cùng một chương trình cùng lúc. Có người đổi lịch hoặc danh sách thí sinh sau khi đã có người vote, hoặc nhập một luật mà hệ thống nhận vote không chấp nhận.
+- **Điều cần bảo đảm:** Chỉ một thay đổi được áp dụng, người còn lại được báo để thử lại. Khi đã bắt đầu nhận vote, chỉ được kéo dài thời gian và không được đổi danh sách thí sinh. Luật sai bị chặn ngay khi lưu. Mọi thay đổi đều ghi lại ai làm, khi nào và vì sao.
+- **Cách giải (kỹ thuật):** [Lifecycle & Rules](../campaign-service/lifecycle).
+
+## Trang kỹ thuật giải các tình huống
+
+| Trang kỹ thuật | Giải case |
+|---|---|
+| [Scheduler & snapshot](../campaign-service/scheduler-snapshot) | [C6](#c6), [C7](#c7) |
+| [Campaign snapshot](../voting-service/campaign-snapshot) | [C6](#c6), [C7](#c7) |
+| [Lifecycle & Rules](../campaign-service/lifecycle) | [C9](#c9) |
+
+## Tình huống liên quan ở nhóm khác
+
+- [C1](./voting#c1): Bấm gửi vote hai lần (nhóm [Nhận vote](./voting))
+- [C17](./results#c17): Chốt kết quả cuối cùng (nhóm [Xếp hạng & kết quả](./results))

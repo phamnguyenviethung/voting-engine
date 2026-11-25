@@ -12,15 +12,15 @@ description: goose (embedded) cho Voting Core, Flyway cho Spring service; danh s
 
 ## Danh sách migration
 
-| File | Nội dung |
-|---|---|
-| `voting-service/migrations/00001_voting_core.sql` | `campaign_snapshot`, `candidate_snapshot`, `vote`, `vote_ledger_entry`, `vote_quota_usage`, `idempotency_record`, `outbox_event` |
-| `voting-service/migrations/00002_append_only_audit.sql` | Hàm `voting.forbid_mutation()` + trigger UPDATE/DELETE/TRUNCATE cho `vote`, `vote_ledger_entry` |
-| `voting-service/migrations/00003_ranking_projection.sql` | `ranking.candidate_tally`, `ranking.applied_ledger_entry` |
-| `voting-service/migrations/00004_paid_vote_attempts.sql` | `vote_attempt`; cột `attempt_id`, `credit_reservation_id` trên `vote`; trạng thái `PENDING` cho idempotency |
-| `voting-service/migrations/00005_final_tally.sql` | `final_tally_run`, `final_tally` + trigger append-only |
-| `campaign-service/src/main/resources/db/migration/V1__campaign.sql` | Toàn bộ schema `campaign` |
-| `credit-service/src/main/resources/db/migration/V1__credit.sql` | Toàn bộ schema `credit` + trigger append-only cho ledger |
+| File | Nội dung | Case |
+|---|---|---|
+| `voting-service/migrations/00001_voting_core.sql` | `campaign_snapshot`, `candidate_snapshot`, `vote`, `vote_ledger_entry`, `vote_quota_usage`, `idempotency_record`, `outbox_event` | [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5), [C7](../business/campaign#c7) |
+| `voting-service/migrations/00002_append_only_audit.sql` | Hàm `voting.forbid_mutation()` + trigger UPDATE/DELETE/TRUNCATE cho `vote`, `vote_ledger_entry` | [C5](../business/voting#c5), [C18](../business/results#c18) |
+| `voting-service/migrations/00003_ranking_projection.sql` | `ranking.candidate_tally`, `ranking.applied_ledger_entry` | [C16](../business/results#c16) |
+| `voting-service/migrations/00004_paid_vote_attempts.sql` | `vote_attempt`; cột `attempt_id`, `credit_reservation_id` trên `vote`; trạng thái `PENDING` cho idempotency | [C10](../business/credit#c10) |
+| `voting-service/migrations/00005_final_tally.sql` | `final_tally_run`, `final_tally` + trigger append-only | [C17](../business/results#c17), [C18](../business/results#c18) |
+| `campaign-service/src/main/resources/db/migration/V1__campaign.sql` | Toàn bộ schema `campaign` | [C7](../business/campaign#c7), [C9](../business/campaign#c9) |
+| `credit-service/src/main/resources/db/migration/V1__credit.sql` | Toàn bộ schema `credit` + trigger append-only cho ledger | [C11](../business/credit#c11), [C12](../business/credit#c12) |
 
 ## Ví dụ: tiến hoá constraint an toàn (00004)
 

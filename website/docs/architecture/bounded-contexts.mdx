@@ -12,15 +12,15 @@ description: Mỗi context sở hữu dữ liệu nào, schema nào và giao ti�
 
 ## Bản đồ ownership
 
-| Context | Owner | Bảng chính | Schema | Loại dữ liệu |
-|---|---|---|---|---|
-| Voting | Go | `vote`, `vote_ledger_entry`, `vote_quota_usage`, `idempotency_record`, `vote_attempt`, `final_tally_run`, `final_tally`, `outbox_event` | `voting` | <span className="badge-strong">authoritative</span> |
-| Voting (read model) | Go | `campaign_snapshot`, `candidate_snapshot` | `voting` | <span className="badge-eventual">replica</span> |
-| Ranking projection | Go worker | `candidate_tally`, `applied_ledger_entry` + Redis sorted set | `ranking` | <span className="badge-derived">derived</span> |
-| Campaign & Rules | campaign-service | `campaign` (kèm rules và access policy), `candidate`, `campaign_transition`, `rule_set_history`, `vote_package`, `outbox_event` | `campaign` | <span className="badge-strong">authoritative</span> |
-| Credit | credit-service | `credit_account`, `credit_reservation`, `credit_ledger_entry`: khoá theo `(account_id, campaign_id)` | `credit` | <span className="badge-strong">authoritative</span> |
-| Identity | identity-service | `account` (PII), `guest`, `refresh_token`, `signing_key` | `identity` | <span className="badge-strong">authoritative</span> |
-| Payment | payment-service | `payment_order`, `payment_debt`, `webhook_event`, `outbox_event` | `payment` | <span className="badge-strong">authoritative</span> |
+| Context | Owner | Bảng chính | Schema | Loại dữ liệu | Case |
+|---|---|---|---|---|---|
+| Voting | Go | `vote`, `vote_ledger_entry`, `vote_quota_usage`, `idempotency_record`, `vote_attempt`, `final_tally_run`, `final_tally`, `outbox_event` | `voting` | <span className="badge-strong">authoritative</span> | [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5) |
+| Voting (read model) | Go | `campaign_snapshot`, `candidate_snapshot` | `voting` | <span className="badge-eventual">replica</span> | [C7](../business/campaign#c7) |
+| Ranking projection | Go worker | `candidate_tally`, `applied_ledger_entry` + Redis sorted set | `ranking` | <span className="badge-derived">derived</span> | [C16](../business/results#c16) |
+| Campaign & Rules | campaign-service | `campaign` (kèm rules và access policy), `candidate`, `campaign_transition`, `rule_set_history`, `vote_package`, `outbox_event` | `campaign` | <span className="badge-strong">authoritative</span> | [C7](../business/campaign#c7), [C9](../business/campaign#c9) |
+| Credit | credit-service | `credit_account`, `credit_reservation`, `credit_ledger_entry`: khoá theo `(account_id, campaign_id)` | `credit` | <span className="badge-strong">authoritative</span> | [C11](../business/credit#c11), [C12](../business/credit#c12) |
+| Identity | identity-service | `account` (PII), `guest`, `refresh_token`, `signing_key` | `identity` | <span className="badge-strong">authoritative</span> | [C8](../business/identity#c8), [C19](../business/identity#c19) |
+| Payment | payment-service | `payment_order`, `payment_debt`, `webhook_event`, `outbox_event` | `payment` | <span className="badge-strong">authoritative</span> | [C13](../business/payment#c13), [C15](../business/payment#c15) |
 
 ## Context map
 
@@ -40,15 +40,15 @@ flowchart LR
   payment -- "refund (sync, idempotent)" --> credit
 ```
 
-| Quan hệ | Kiểu | Ghi chú |
-|---|---|---|
-| Campaign → Voting | Published language (snapshot event) | Voting giữ snapshot mới nhất theo `snapshot_version` |
-| Voting → Credit | Customer/supplier, saga | Voting điều phối; Credit không cần biết rules (giá đã cố định trên attempt) |
-| Voting → Ranking | Projection | Ranking có thể xoá và rebuild từ ledger bất cứ lúc nào |
-| Voting → Campaign | Event | Campaign chuyển `FINALIZING → FINALIZED` khi nhận tally |
-| Identity → mọi service | Published language (JWT + JWKS) | Verify cục bộ; PII (email) chỉ ở `identity`, các context khác chỉ thấy `sub` |
-| Campaign → Payment | Customer/supplier (HTTP đọc) | Gói vote là cấu hình của campaign; payment chụp giá vào order |
-| Payment → Credit | Event + HTTP refund | `PaymentConfirmed` là nguồn credit duy nhất; refund idempotent theo order id |
+| Quan hệ | Kiểu | Ghi chú | Case |
+|---|---|---|---|
+| Campaign → Voting | Published language (snapshot event) | Voting giữ snapshot mới nhất theo `snapshot_version` | [C7](../business/campaign#c7) |
+| Voting → Credit | Customer/supplier, saga | Voting điều phối; Credit không cần biết rules (giá đã cố định trên attempt) | [C10](../business/credit#c10) |
+| Voting → Ranking | Projection | Ranking có thể xoá và rebuild từ ledger bất cứ lúc nào | [C16](../business/results#c16) |
+| Voting → Campaign | Event | Campaign chuyển `FINALIZING → FINALIZED` khi nhận tally | [C17](../business/results#c17) |
+| Identity → mọi service | Published language (JWT + JWKS) | Verify cục bộ; PII (email) chỉ ở `identity`, các context khác chỉ thấy `sub` | [C19](../business/identity#c19) |
+| Campaign → Payment | Customer/supplier (HTTP đọc) | Gói vote là cấu hình của campaign; payment chụp giá vào order | [C13](../business/payment#c13) |
+| Payment → Credit | Event + HTTP refund | `PaymentConfirmed` là nguồn credit duy nhất; refund idempotent theo order id | [C11](../business/credit#c11), [C13](../business/payment#c13) |
 
 ## Ranh giới được enforce ở DB
 
@@ -75,5 +75,5 @@ Một instance cho đơn giản khi phát triển local; tách thành nhiều da
 
 ## Tham chiếu
 
-- [ADR-0001: System decomposition](/reference/adr/0001-system-decomposition) · [ADR-0010](/reference/adr/0010-identity-access-and-guests) · [ADR-0011](/reference/adr/0011-payment-and-package-purchase)
+-  ·  · 
 - [Database: schemas & ownership](../database/schemas)

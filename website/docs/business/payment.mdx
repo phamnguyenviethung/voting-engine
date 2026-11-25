@@ -1,0 +1,44 @@
+---
+title: "Thanh toán"
+sidebar_label: Thanh toán
+description: Các tình huống nghiệp vụ của nhóm thanh toán và điều hệ thống phải bảo đảm trong từng tình huống.
+---
+
+:::tip[TL;DR]
+- **Tình huống của nhóm này:** [C13](#c13), [C15](#c15).
+- Dù thông báo đến theo thứ tự nào, kết quả của đơn vẫn như nhau.
+- Mỗi đơn chỉ cấp credit một lần và giữ giá lúc tạo.
+- Khiếu nại từ ngân hàng không bao giờ tạo số dư âm.
+- Mã tình huống (C1…C19) là cố định; danh mục đầy đủ ở [Bài toán & các case](./cases).
+:::
+
+## Bối cảnh
+
+Người mua chọn một gói vote và thanh toán qua cổng thanh toán. Khi đơn được xác nhận, hệ thống cấp credit cho người mua. Cổng thanh toán có thể báo trùng, báo sai thứ tự, không báo, hoặc sau này đòi lại tiền qua ngân hàng.
+
+Quy tắc nghiệp vụ tương ứng: [Quy tắc nghiệp vụ](./rules#6-mua-credit-và-vote-bằng-credit).
+
+## Các tình huống
+
+### C13. Thông báo thanh toán đến trùng, trễ hoặc sai thứ tự \{#c13}
+
+- **Tình huống:** Cổng thanh toán báo thành công hai lần, báo thất bại sau khi đã báo thành công, hoặc không báo gì. Giá gói có thể đổi sau khi người mua đã tạo đơn.
+- **Điều cần bảo đảm:** Dù thông báo đến theo thứ tự nào, kết quả cuối cùng của đơn vẫn như nhau và credit chỉ được cấp một lần. Đơn giữ nguyên giá lúc tạo. Thông báo bị mất vẫn được phát hiện qua đối soát với cổng thanh toán.
+- **Cách giải (kỹ thuật):** [Payment Service](../payment-service/overview).
+
+### C15. Khiếu nại thanh toán từ ngân hàng (chargeback) \{#c15}
+
+- **Tình huống:** Ngân hàng của người mua đòi lại khoản tiền sau khi credit đã được cấp và có thể đã dùng. Hệ thống không từ chối được.
+- **Điều cần bảo đảm:** Khoản này được ghi thành nợ trong đúng chương trình đó và chặn mua tiếp cho tới khi tất toán. Số dư không bao giờ âm, và các phiếu đã được tính giữ nguyên.
+- **Cách giải (kỹ thuật):** [Payment Service](../payment-service/overview).
+
+## Trang kỹ thuật giải các tình huống
+
+| Trang kỹ thuật | Giải case |
+|---|---|
+| [Payment Service](../payment-service/overview) | [C13](#c13), [C15](#c15) |
+
+## Tình huống liên quan ở nhóm khác
+
+- [C11](./credit#c11): Số dư credit luôn đúng (nhóm [Credit & vote trả phí](./credit))
+- [C14](./credit#c14): Hoàn tiền khi đã dùng một phần credit (nhóm [Credit & vote trả phí](./credit))

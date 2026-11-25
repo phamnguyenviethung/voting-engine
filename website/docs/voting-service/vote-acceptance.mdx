@@ -9,14 +9,18 @@ description: Một free vote được nhận trong đúng một PostgreSQL trans
 - **Làm gì:** nhận/reject một free vote trong **một** transaction READ COMMITTED: idempotency → snapshot → `Decide()` → quota → vote + ledger + outbox → hoàn tất idempotency.
 - **Invariant chính:** `201` chỉ trả sau `COMMIT`; vote, ledger entry, quota, idempotency record và outbox event cùng tồn tại hoặc cùng không tồn tại.
 - **Code:** `voting-service/internal/voting/app/service.go` (`CastVote`, `castFreeVote`: use case), `voting-service/internal/voting/pgstore/tx.go` (SQL adapter), `voting-service/internal/voting/decision.go` (`Decide`).
+- **Giải case:** [C5](../business/voting#c5), [C6](../business/campaign#c6).
 :::
 
-## 1. Bối cảnh & yêu cầu
+## 1. Bối cảnh & case cần giải
 
-- Vote phải **durable và auditable**; client chỉ được biết "thành công" khi dữ liệu đã commit.
-- Hàng nghìn request/giây, nhiều request của cùng actor chạy song song.
-- Không được gọi network (Kafka, Redis, service khác) trong transaction: giữ lock qua network là công thức cho latency spike và deadlock dây chuyền.
-- Event cho downstream (ranking, credit) phải được phát **khi và chỉ khi** vote commit.
+Vote là dữ liệu durable và auditable: client chỉ được biết "thành công" khi dữ liệu đã commit, trong khi hàng nghìn request/giây có thể đến cùng lúc, kể cả nhiều request của cùng một actor.
+
+| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
+|---|---|---|---|
+| [C5](../business/voting#c5) | Client nhận `201` thì vote phải tồn tại cùng ledger entry và event | Ghi vote, ledger, outbox bằng các transaction riêng: crash giữa chừng để lại vote thiếu ledger hoặc thiếu event | Một transaction, READ COMMITTED; outbox trong cùng transaction |
+| [C5](../business/voting#c5) | Gọi Kafka, Redis hay service khác trong lúc xử lý vote | Giữ lock qua network call: latency spike và deadlock dây chuyền | Không network call trong transaction; `transaction_timeout = 5s` |
+| [C6](../business/campaign#c6) | Window và status được kiểm tra bằng đồng hồ nào | Dùng giờ của từng instance: hai instance bất đồng về vote sát `ends_at` | `now()` của DB là clock duy nhất; đọc campaign + candidate trong một statement |
 
 ## 2. Thiết kế
 
@@ -44,27 +48,27 @@ flowchart TD
 
 Quyết định chính:
 
-| Quyết định | Vì sao |
-|---|---|
-| Một transaction, READ COMMITTED | Correctness đến từ unique constraint + conditional statement; không cần trả giá retry của SERIALIZABLE |
-| Tách **domain thuần** (`Decide`) khỏi **store** | Rules test bằng unit test, không cần DB; store chỉ lo thứ tự statement và locking |
-| `now()` của DB là clock duy nhất | Window check, quota period, `accepted_at` nhất quán giữa mọi instance |
-| Đọc campaign + candidate trong **một** statement | Dưới READ COMMITTED mỗi statement có snapshot riêng; hai statement có thể thấy hai phiên bản snapshot khác nhau |
-| Outbox trong cùng transaction | Event tồn tại khi và chỉ khi vote commit, xem [Outbox](./outbox) |
-| `transaction_timeout = 5s` trên pool của voting-api | Chặn trên thời gian một vote txn có thể commit sau `ends_at` → [closing barrier](../architecture/consistency#closing-barrier) |
+| Quyết định | Vì sao | Case |
+|---|---|---|
+| Một transaction, READ COMMITTED | Correctness đến từ unique constraint + conditional statement; không cần trả giá retry của SERIALIZABLE | [C5](../business/voting#c5) |
+| Tách **domain thuần** (`Decide`) khỏi **store** | Rules test bằng unit test, không cần DB; store chỉ lo thứ tự statement và locking | [C5](../business/voting#c5) |
+| `now()` của DB là clock duy nhất | Window check, quota period, `accepted_at` nhất quán giữa mọi instance | [C6](../business/campaign#c6) |
+| Đọc campaign + candidate trong **một** statement | Dưới READ COMMITTED mỗi statement có snapshot riêng; hai statement có thể thấy hai phiên bản snapshot khác nhau | [C6](../business/campaign#c6), [C7](../business/campaign#c7) |
+| Outbox trong cùng transaction | Event tồn tại khi và chỉ khi vote commit, xem [Outbox](./outbox) | [C5](../business/voting#c5) |
+| `transaction_timeout = 5s` trên pool của voting-api | Chặn trên thời gian một vote txn có thể commit sau `ends_at` → [closing barrier](../architecture/consistency#closing-barrier) | [C5](../business/voting#c5), [C17](../business/results#c17) |
 
-Alternatives bị loại: Redis-first rồi ghi DB async (nhanh nhưng mất tính authoritative); SERIALIZABLE (đúng nhưng abort nhiều dưới tải); gọi Kafka trực tiếp sau commit (mất event nếu crash giữa commit và produce). Xem [ADR-0002](/reference/adr/0002-single-transaction-vote-acceptance).
+Alternatives bị loại: Redis-first rồi ghi DB async (nhanh nhưng mất tính authoritative); SERIALIZABLE (đúng nhưng abort nhiều dưới tải); gọi Kafka trực tiếp sau commit (mất event nếu crash giữa commit và produce). Xem .
 
 ## 3. Invariants
 
-| Invariant | Ai đảm bảo |
-|---|---|
-| Mỗi vote có đúng một ledger entry `VOTE_ACCEPTED` với `points_delta = vote.points` | Cùng transaction + `UNIQUE (vote_id, entry_type)` |
-| Mỗi vote có đúng một outbox `VoteAccepted` | Cùng transaction |
-| Mỗi vote có đúng một idempotency record `ACCEPTED` trỏ tới nó | Cùng transaction + PK idempotency |
-| `Σ vote.points = Σ ledger.points_delta` (khi chưa có correction) | Test `assertInvariants` |
-| Vote và ledger không bao giờ bị sửa/xoá | Trigger `forbid_mutation` (migration 00002) |
-| Vote chỉ được accept trong `[starts_at, ends_at)` với status `SCHEDULED`/`ACTIVE` | `CampaignSnapshot.AcceptsVotesAt` |
+| Invariant | Ai đảm bảo | Case |
+|---|---|---|
+| Mỗi vote có đúng một ledger entry `VOTE_ACCEPTED` với `points_delta = vote.points` | Cùng transaction + `UNIQUE (vote_id, entry_type)` | [C5](../business/voting#c5) |
+| Mỗi vote có đúng một outbox `VoteAccepted` | Cùng transaction |  |
+| Mỗi vote có đúng một idempotency record `ACCEPTED` trỏ tới nó | Cùng transaction + PK idempotency | [C1](../business/voting#c1), [C5](../business/voting#c5) |
+| `Σ vote.points = Σ ledger.points_delta` (khi chưa có correction) | Test `assertInvariants` | [C5](../business/voting#c5) |
+| Vote và ledger không bao giờ bị sửa/xoá | Trigger `forbid_mutation` (migration 00002) | [C18](../business/results#c18) |
+| Vote chỉ được accept trong `[starts_at, ends_at)` với status `SCHEDULED`/`ACTIVE` | `CampaignSnapshot.AcceptsVotesAt` | [C6](../business/campaign#c6) |
 
 ## 4. Data model / DB
 
@@ -215,5 +219,4 @@ Không. Hoặc transaction đã rollback (không có record, retry là lần đ�
 
 ## 10. Tham chiếu
 
-- [ADR-0002: Single-transaction vote acceptance](/reference/adr/0002-single-transaction-vote-acceptance)
 - Trang liên quan: [Idempotency](./idempotency), [Quota](./quota), [Concurrency patterns](../database/concurrency-patterns)

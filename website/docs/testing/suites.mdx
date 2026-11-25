@@ -6,134 +6,134 @@ description: Bảng tra cứu toàn bộ test theo package, kèm invariant mà m
 ---
 
 :::tip[TL;DR]
-Bảng tra cứu: khi sửa một module, chạy các test trong nhóm tương ứng và đọc cột "Chứng minh" để biết thay đổi có thể đang phá invariant nào.
+Bảng tra cứu: khi sửa một module, chạy các test trong nhóm tương ứng và đọc cột "Chứng minh" để biết thay đổi có thể đang phá invariant nào, và cột "Case" để biết case nghiệp vụ nào bị ảnh hưởng ([danh mục case](../business/cases)).
 :::
 
 ## Go: `internal/voting` (unit)
 
-| Test | Chứng minh |
-|---|---|
-| `TestAcceptsVotesAtWindowBoundaries` | `[starts_at, ends_at)`: biên dưới inclusive, biên trên exclusive |
-| `TestAcceptsVotesAtByStatus` | Chỉ `SCHEDULED`/`ACTIVE` nhận vote |
-| `TestDecideRejections` | Thứ tự và mã rejection |
-| `TestDecideAcceptedProducesSortedClaims` | Claims sort theo `ScopeKey` |
-| `TestQuotaPeriodStartUsesCampaignTimezone` | Kỳ "ngày" theo timezone campaign |
-| `TestFingerprint` | Fingerprint ổn định, nhạy với payload |
-| `TestCommandValidate`, `TestSnapshotValidate` | Validation cấu trúc |
-| `TestDecidePaidVotes` | Giá, điểm, cap paid |
+| Test | Chứng minh | Case |
+|---|---|---|
+| `TestAcceptsVotesAtWindowBoundaries` | `[starts_at, ends_at)`: biên dưới inclusive, biên trên exclusive | [C6](../business/campaign#c6) |
+| `TestAcceptsVotesAtByStatus` | Chỉ `SCHEDULED`/`ACTIVE` nhận vote | [C6](../business/campaign#c6) |
+| `TestDecideRejections` | Thứ tự và mã rejection | [C4](../business/voting#c4), [C8](../business/identity#c8) |
+| `TestDecideAcceptedProducesSortedClaims` | Claims sort theo `ScopeKey` | [C3](../business/voting#c3) |
+| `TestQuotaPeriodStartUsesCampaignTimezone` | Kỳ "ngày" theo timezone campaign | [C4](../business/voting#c4) |
+| `TestFingerprint` | Fingerprint ổn định, nhạy với payload | [C2](../business/voting#c2) |
+| `TestCommandValidate`, `TestSnapshotValidate` | Validation cấu trúc | [C7](../business/campaign#c7) |
+| `TestDecidePaidVotes` | Giá, điểm, cap paid | [C4](../business/voting#c4), [C10](../business/credit#c10) |
 
 ## Go: `internal/voting/pgstore` (integration)
 
-| Test | Chứng minh |
-|---|---|
-| `TestAcceptedVoteWritesAllRecordsAtomically` | Vote + ledger + outbox + idempotency cùng commit |
-| `TestRetryWithSameKeyReplaysOriginalVote` | Replay |
-| `TestSameKeyWithDifferentPayloadIsRejected` | Fingerprint mismatch ⇒ 422 |
-| `TestConcurrentRetriesWithSameKeyAcceptExactlyOnce` | 100 request cùng key ⇒ 1 vote |
-| `TestConcurrentVotesNeverExceedQuota` | 5 × 40 song song, quota 10 ⇒ đúng 10/actor |
-| `TestFailedCandidateClaimRollsBackCampaignClaim` | SAVEPOINT |
-| `TestZeroQuotaNeverCreatesCounterRow` | Pre-check nhánh INSERT |
-| `TestRejectionIsFinalForItsKey` | Rejection final |
-| `TestVotesOutsideWindowAreRejected` | Window |
-| `TestUnknownCampaignIsNotRecorded` | 404 không lưu |
-| `TestUnknownAndWithdrawnCandidates` | Candidate not found / not eligible |
-| `TestStaleSnapshotIsIgnored` | Version guard |
-| `TestActorHistoryPagination` | Keyset pagination |
-| `TestPoolEnforcesTransactionTimeout` | `transaction_timeout` |
-| `TestAcceptedAtIsUTC` | UTC |
-| `TestVoteAndLedgerAreAppendOnly` | Trigger append-only |
-| `TestDeleteExpiredIdempotencyRecords` | Cleanup theo batch |
-| `TestPaidVoteAcceptedAndCaptureEventEmitted` | Saga happy path |
-| `TestInsufficientCreditIsFinal` | `INSUFFICIENT_CREDIT` final |
-| `TestUnknownReservationOutcomeIsResumedWithSameKey` | Resume sau timeout |
-| `TestRejectionAfterReservationRequestsRelease` | Release qua outbox |
-| `TestConcurrentPaidRetriesProduceOneVoteAndOneReservation` | Retry song song paid |
-| `TestSweeperAbandonsStuckAttemptsForever` | `ABANDONED` terminal |
-| `TestResolveAttempt` | CAPTURE / RELEASE / PENDING |
-| `TestPaidAntiWhaleCap` | Cap paid riêng |
-| `TestPaidVotesUnavailableWithoutCreditService` | Không cấu hình credit |
-| `TestFinalTallyFollowsTheLedgerAndIsIdempotent` | Tally = ledger, idempotent |
-| `TestFinalizationWaitsForSnapshotAndBarrier` | Điều kiện finalize |
-| `TestInvalidationIsIdempotentAndCorrectsFinalTally` | Correction ⇒ version mới |
+| Test | Chứng minh | Case |
+|---|---|---|
+| `TestAcceptedVoteWritesAllRecordsAtomically` | Vote + ledger + outbox + idempotency cùng commit | [C5](../business/voting#c5) |
+| `TestRetryWithSameKeyReplaysOriginalVote` | Replay | [C1](../business/voting#c1) |
+| `TestSameKeyWithDifferentPayloadIsRejected` | Fingerprint mismatch ⇒ 422 | [C2](../business/voting#c2) |
+| `TestConcurrentRetriesWithSameKeyAcceptExactlyOnce` | 100 request cùng key ⇒ 1 vote | [C1](../business/voting#c1) |
+| `TestConcurrentVotesNeverExceedQuota` | 5 × 40 song song, quota 10 ⇒ đúng 10/actor | [C3](../business/voting#c3) |
+| `TestFailedCandidateClaimRollsBackCampaignClaim` | SAVEPOINT | [C4](../business/voting#c4) |
+| `TestZeroQuotaNeverCreatesCounterRow` | Pre-check nhánh INSERT | [C3](../business/voting#c3) |
+| `TestRejectionIsFinalForItsKey` | Rejection final | [C1](../business/voting#c1) |
+| `TestVotesOutsideWindowAreRejected` | Window | [C6](../business/campaign#c6) |
+| `TestUnknownCampaignIsNotRecorded` | 404 không lưu | [C1](../business/voting#c1) |
+| `TestUnknownAndWithdrawnCandidates` | Candidate not found / not eligible | [C9](../business/campaign#c9) |
+| `TestStaleSnapshotIsIgnored` | Version guard | [C7](../business/campaign#c7) |
+| `TestActorHistoryPagination` | Keyset pagination |  |
+| `TestPoolEnforcesTransactionTimeout` | `transaction_timeout` | [C5](../business/voting#c5), [C17](../business/results#c17) |
+| `TestAcceptedAtIsUTC` | UTC | [C6](../business/campaign#c6) |
+| `TestVoteAndLedgerAreAppendOnly` | Trigger append-only | [C18](../business/results#c18) |
+| `TestDeleteExpiredIdempotencyRecords` | Cleanup theo batch | [C1](../business/voting#c1) |
+| `TestPaidVoteAcceptedAndCaptureEventEmitted` | Saga happy path | [C10](../business/credit#c10) |
+| `TestInsufficientCreditIsFinal` | `INSUFFICIENT_CREDIT` final | [C10](../business/credit#c10) |
+| `TestUnknownReservationOutcomeIsResumedWithSameKey` | Resume sau timeout | [C10](../business/credit#c10) |
+| `TestRejectionAfterReservationRequestsRelease` | Release qua outbox | [C10](../business/credit#c10) |
+| `TestConcurrentPaidRetriesProduceOneVoteAndOneReservation` | Retry song song paid | [C10](../business/credit#c10) |
+| `TestSweeperAbandonsStuckAttemptsForever` | `ABANDONED` terminal | [C12](../business/credit#c12) |
+| `TestResolveAttempt` | CAPTURE / RELEASE / PENDING | [C12](../business/credit#c12) |
+| `TestPaidAntiWhaleCap` | Cap paid riêng | [C4](../business/voting#c4) |
+| `TestPaidVotesUnavailableWithoutCreditService` | Không cấu hình credit | [C10](../business/credit#c10) |
+| `TestFinalTallyFollowsTheLedgerAndIsIdempotent` | Tally = ledger, idempotent | [C17](../business/results#c17) |
+| `TestFinalizationWaitsForSnapshotAndBarrier` | Điều kiện finalize | [C17](../business/results#c17) |
+| `TestInvalidationIsIdempotentAndCorrectsFinalTally` | Correction ⇒ version mới | [C18](../business/results#c18) |
 
 ## Go: ranking, outbox, consumers
 
-| Test | Chứng minh |
-|---|---|
-| `TestApplyIsIdempotent` | Dedup theo entry id |
-| `TestConcurrentOverlappingApplies` | Không deadlock, đúng tổng |
-| `TestRebuildMatchesProjectionAndIgnoresLaterReplays` | Rebuild = projection |
-| `TestRebuildConcurrentWithApplies` | Advisory lock |
-| `TestReconcileDetectsLagAndDrift` | Lag vs drift |
-| `TestLiveRankingSharesRankOnTies` | Đồng hạng |
-| `TestDecode` (ranking, campaignsync, finalizer) | Decode / poison |
-| `TestCacheNeverMovesBackwards` | Lua version guard |
-| `TestReaderUsesCacheAndFallsBackToPostgres` | Fallback |
-| `TestInvalidationEntriesLowerTheTally` | Entry âm |
-| `TestRelayPublishesEnvelopesOnce` | Relay |
-| `TestPublishFailureLeavesRowsForRetry` | Không mark khi lỗi |
-| `TestConcurrentRelaysDoNotPublishTheSameRow` | `SKIP LOCKED` |
-| `TestUnknownEventTypeFailsLoudly` | Không bỏ qua âm thầm |
-| `TestFixedWindow` | Rate limiter |
-| `TestReserve` | Credit client mapping |
+| Test | Chứng minh | Case |
+|---|---|---|
+| `TestApplyIsIdempotent` | Dedup theo entry id | [C16](../business/results#c16) |
+| `TestConcurrentOverlappingApplies` | Không deadlock, đúng tổng | [C16](../business/results#c16) |
+| `TestRebuildMatchesProjectionAndIgnoresLaterReplays` | Rebuild = projection | [C16](../business/results#c16) |
+| `TestRebuildConcurrentWithApplies` | Advisory lock | [C16](../business/results#c16) |
+| `TestReconcileDetectsLagAndDrift` | Lag vs drift | [C16](../business/results#c16) |
+| `TestLiveRankingSharesRankOnTies` | Đồng hạng | [C16](../business/results#c16) |
+| `TestDecode` (ranking, campaignsync, finalizer) | Decode / poison |  |
+| `TestCacheNeverMovesBackwards` | Lua version guard | [C16](../business/results#c16) |
+| `TestReaderUsesCacheAndFallsBackToPostgres` | Fallback | [C16](../business/results#c16) |
+| `TestInvalidationEntriesLowerTheTally` | Entry âm | [C18](../business/results#c18) |
+| `TestRelayPublishesEnvelopesOnce` | Relay |  |
+| `TestPublishFailureLeavesRowsForRetry` | Không mark khi lỗi |  |
+| `TestConcurrentRelaysDoNotPublishTheSameRow` | `SKIP LOCKED` |  |
+| `TestUnknownEventTypeFailsLoudly` | Không bỏ qua âm thầm |  |
+| `TestFixedWindow` | Rate limiter |  |
+| `TestReserve` | Credit client mapping | [C10](../business/credit#c10) |
 
 ## Go: HTTP & end-to-end
 
-| Test | Chứng minh |
-|---|---|
-| `TestHealth`, `TestCastVote*`, `TestListMyVotes*`, `TestRankingKinds`, `TestRateLimitedVotes`, `TestResolveAttemptEndpoint` | Router (fake services) |
-| `TestInternalRoutesAreNotOnThePublicListener` | Tách listener |
-| `TestVoteFlowOverHTTP` | HTTP thật + Postgres thật |
-| `TestPipelineSurvivesDuplicatesPoisonAndReplay` | Relay crash, poison, replay, rebuild |
-| `TestFullFlow` (smoke) | Toàn hệ thống |
+| Test | Chứng minh | Case |
+|---|---|---|
+| `TestHealth`, `TestCastVote*`, `TestListMyVotes*`, `TestRankingKinds`, `TestRateLimitedVotes`, `TestResolveAttemptEndpoint` | Router (fake services) |  |
+| `TestInternalRoutesAreNotOnThePublicListener` | Tách listener | [C19](../business/identity#c19) |
+| `TestVoteFlowOverHTTP` | HTTP thật + Postgres thật | [C5](../business/voting#c5) |
+| `TestPipelineSurvivesDuplicatesPoisonAndReplay` | Relay crash, poison, replay, rebuild | [C16](../business/results#c16) |
+| `TestFullFlow` (smoke) | Toàn hệ thống | [C10](../business/credit#c10), [C17](../business/results#c17), [C18](../business/results#c18) |
 
 ## Java: campaign-service
 
-| Test | Chứng minh |
-|---|---|
-| `CampaignTest.fullLifecycleIsTimeDriven` | Lifecycle theo thời gian |
-| `CampaignTest.scheduledCampaignWhoseWindowPassedEndsWithoutActivating` | SCHEDULED ⇒ ENDED |
-| `CampaignTest.finalTallyIsIdempotentAndCorrectionsKeepFinalized` | Tally idempotent |
-| `CampaignTest.invalidTransitionsAreRejected` | Guard |
-| `CampaignTest.windowCanOnlyBeExtendedOnceVotingStarted` | Reschedule |
-| `CampaignTest.earlyEndCutsTheWindowAtNow` | END sớm |
-| `CampaignTest.candidatesAreFixedOnceVotingStarts` | Candidate |
-| `CampaignTest.rulesAreValidatedLikeVotingCore` | Rules mirror Go |
-| `CampaignServiceIntegrationTest.lifecycleOverHttpWithAuditAndOutbox` | HTTP + audit + outbox |
-| `CampaignServiceIntegrationTest.validationErrorsUseTheSharedFormat` | Error format |
-| `CampaignServiceIntegrationTest.relayPublishesSnapshotsMatchingTheVotingCoreContract` | Contract với Go |
-| `CampaignServiceIntegrationTest.finalizationWaitsForTheClosingBarrierThenRecordsTheTally` | Barrier + tally |
-| `CampaignServiceIntegrationTest.concurrentCommandsChangeStateOnce` | Optimistic lock |
+| Test | Chứng minh | Case |
+|---|---|---|
+| `CampaignTest.fullLifecycleIsTimeDriven` | Lifecycle theo thời gian | [C6](../business/campaign#c6) |
+| `CampaignTest.scheduledCampaignWhoseWindowPassedEndsWithoutActivating` | SCHEDULED ⇒ ENDED | [C6](../business/campaign#c6) |
+| `CampaignTest.finalTallyIsIdempotentAndCorrectionsKeepFinalized` | Tally idempotent | [C17](../business/results#c17), [C18](../business/results#c18) |
+| `CampaignTest.invalidTransitionsAreRejected` | Guard | [C9](../business/campaign#c9) |
+| `CampaignTest.windowCanOnlyBeExtendedOnceVotingStarted` | Reschedule | [C9](../business/campaign#c9) |
+| `CampaignTest.earlyEndCutsTheWindowAtNow` | END sớm | [C6](../business/campaign#c6) |
+| `CampaignTest.candidatesAreFixedOnceVotingStarts` | Candidate | [C9](../business/campaign#c9) |
+| `CampaignTest.rulesAreValidatedLikeVotingCore` | Rules mirror Go | [C9](../business/campaign#c9) |
+| `CampaignServiceIntegrationTest.lifecycleOverHttpWithAuditAndOutbox` | HTTP + audit + outbox | [C9](../business/campaign#c9) |
+| `CampaignServiceIntegrationTest.validationErrorsUseTheSharedFormat` | Error format |  |
+| `CampaignServiceIntegrationTest.relayPublishesSnapshotsMatchingTheVotingCoreContract` | Contract với Go | [C7](../business/campaign#c7) |
+| `CampaignServiceIntegrationTest.finalizationWaitsForTheClosingBarrierThenRecordsTheTally` | Barrier + tally | [C17](../business/results#c17) |
+| `CampaignServiceIntegrationTest.concurrentCommandsChangeStateOnce` | Optimistic lock | [C9](../business/campaign#c9) |
 
 ## Java: identity-service
 
-| Test | Chứng minh |
-|---|---|
-| `registeredAccountsLogInAndGetTokensOtherServicesCanVerify` | Token verify được qua JWKS thật |
-| `refreshTokensAreSingleUseAndReplayRevokesTheFamily` | Refresh một lần, dùng lại ⇒ thu hồi family |
-| `guestsGetAnHttpOnlyCookieAndKeepTheirIdentity` | Guest cookie |
-| `keyRotationKeepsOldTokensValidAndPublishesTheNewKey` | Xoay khoá |
+| Test | Chứng minh | Case |
+|---|---|---|
+| `registeredAccountsLogInAndGetTokensOtherServicesCanVerify` | Token verify được qua JWKS thật | [C19](../business/identity#c19) |
+| `refreshTokensAreSingleUseAndReplayRevokesTheFamily` | Refresh một lần, dùng lại ⇒ thu hồi family | [C19](../business/identity#c19) |
+| `guestsGetAnHttpOnlyCookieAndKeepTheirIdentity` | Guest cookie | [C8](../business/identity#c8) |
+| `keyRotationKeepsOldTokensValidAndPublishesTheNewKey` | Xoay khoá | [C19](../business/identity#c19) |
 
 ## Java: payment-service
 
-| Test | Chứng minh |
-|---|---|
-| `aDuplicateWebhookGrantsOnce` | Webhook trùng ⇒ một event |
-| `outOfOrderEventsConverge` | Sai thứ tự vẫn hội tụ |
-| `aChargebackBlocksPurchasesInThatCampaignUntilTheDebtIsSettled` | Nợ chặn mua đúng campaign |
-| `theOrderKeepsThePriceItWasCreatedAt` | Snapshot giá |
+| Test | Chứng minh | Case |
+|---|---|---|
+| `aDuplicateWebhookGrantsOnce` | Webhook trùng ⇒ một event | [C13](../business/payment#c13) |
+| `outOfOrderEventsConverge` | Sai thứ tự vẫn hội tụ | [C13](../business/payment#c13) |
+| `aChargebackBlocksPurchasesInThatCampaignUntilTheDebtIsSettled` | Nợ chặn mua đúng campaign | [C15](../business/payment#c15) |
+| `theOrderKeepsThePriceItWasCreatedAt` | Snapshot giá | [C13](../business/payment#c13) |
 
 ## Java: credit-service
 
-| Test | Chứng minh |
-|---|---|
-| `grantsAreIdempotentByPaymentReference` | Grant idempotent |
-| `balancesAreIsolatedPerCampaign` | Credit tách biệt theo campaign |
-| `refundNeverExceedsTheAvailableBalance` | Refund ≤ available, không đụng reserved |
-| `paymentConfirmedGrantsCreditOnceToTheOrdersCampaign` | `PaymentConfirmed` giao lại ⇒ một grant |
-| `anUnappliablePaymentEventGoesToTheDeadLetterTopic` | Event sai hợp đồng vào DLQ |
-| `concurrentReservationsNeverOverdraw` | Không âm số dư |
-| `reservationsAreIdempotentByKey` | Reserve idempotent |
-| `captureAndReleaseAreIdempotentAndExclusive` | Settle idempotent, loại trừ nhau |
-| `voteEventsSettleReservationsAndPoisonGoesToDlq` | Kafka listener + DLQ |
-| `expiredReservationsAreOnlySettledOnADefinitiveAnswer` | Expiry an toàn |
+| Test | Chứng minh | Case |
+|---|---|---|
+| `grantsAreIdempotentByPaymentReference` | Grant idempotent | [C11](../business/credit#c11) |
+| `balancesAreIsolatedPerCampaign` | Credit tách biệt theo campaign | [C11](../business/credit#c11) |
+| `refundNeverExceedsTheAvailableBalance` | Refund ≤ available, không đụng reserved | [C14](../business/credit#c14) |
+| `paymentConfirmedGrantsCreditOnceToTheOrdersCampaign` | `PaymentConfirmed` giao lại ⇒ một grant | [C11](../business/credit#c11), [C13](../business/payment#c13) |
+| `anUnappliablePaymentEventGoesToTheDeadLetterTopic` | Event sai hợp đồng vào DLQ |  |
+| `concurrentReservationsNeverOverdraw` | Không âm số dư | [C11](../business/credit#c11) |
+| `reservationsAreIdempotentByKey` | Reserve idempotent | [C11](../business/credit#c11) |
+| `captureAndReleaseAreIdempotentAndExclusive` | Settle idempotent, loại trừ nhau | [C12](../business/credit#c12) |
+| `voteEventsSettleReservationsAndPoisonGoesToDlq` | Kafka listener + DLQ | [C12](../business/credit#c12) |
+| `expiredReservationsAreOnlySettledOnADefinitiveAnswer` | Expiry an toàn | [C12](../business/credit#c12) |

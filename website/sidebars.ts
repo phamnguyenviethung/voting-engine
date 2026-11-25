@@ -20,9 +20,25 @@ const sidebars: SidebarsConfig = {
       link: {
         type: 'generated-index',
         slug: '/business',
-        description: 'Phạm vi, các bên liên quan và quy tắc nghiệp vụ của hệ thống.',
+        description: 'Các case cần giải, phạm vi, các bên liên quan và quy tắc nghiệp vụ của hệ thống.',
       },
-      items: ['business/scope-and-actors', 'business/rules'],
+      items: [
+        'business/scope-and-actors',
+        {
+          type: 'category',
+          label: 'Bài toán & các case',
+          link: {type: 'doc', id: 'business/cases'},
+          items: [
+            'business/voting',
+            'business/campaign',
+            'business/identity',
+            'business/payment',
+            'business/credit',
+            'business/results',
+          ],
+        },
+        'business/rules',
+      ],
     },
     {
       type: 'category',

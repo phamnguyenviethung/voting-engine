@@ -10,6 +10,8 @@ Dùng checklist này khi review PR. Mỗi mục là một lỗi đã từng xả
 
 ## Transaction & SQL
 
+**Case liên quan:** [C3](../business/voting#c3), [C5](../business/voting#c5), [C11](../business/credit#c11).
+
 - [ ] Có network call (Kafka, Redis, HTTP) nào nằm **trong** transaction không? (Ngoại lệ có chủ đích: outbox relay.)
 - [ ] Có mẫu "SELECT rồi kiểm tra trong code rồi INSERT/UPDATE" không? Thay bằng conditional statement.
 - [ ] Hai đọc liên tiếp cần nhất quán? Gộp vào **một statement**.
@@ -20,11 +22,15 @@ Dùng checklist này khi review PR. Mỗi mục là một lỗi đã từng xả
 
 ## Idempotency
 
+**Case liên quan:** [C1](../business/voting#c1), [C2](../business/voting#c2).
+
 - [ ] Thao tác mới có thể bị retry không? Khoá idempotency là gì?
 - [ ] Rejection nghiệp vụ có được lưu để replay không? Lỗi tạm thời có **không** được lưu không?
 - [ ] Fingerprint có bao gồm mọi field ảnh hưởng tới kết quả không?
 
 ## Events & consumers
+
+**Case liên quan:** [C16](../business/results#c16).
 
 - [ ] Event được ghi qua **outbox** trong cùng transaction với thay đổi?
 - [ ] Event type mới đã có **route** tới topic chưa (Go `outboxRoutes`, Java `votee.outbox.routes`)?
@@ -36,11 +42,15 @@ Dùng checklist này khi review PR. Mỗi mục là một lỗi đã từng xả
 
 ## Saga & cross-service
 
+**Case liên quan:** [C10](../business/credit#c10), [C11](../business/credit#c11), [C12](../business/credit#c12).
+
 - [ ] Có trạng thái nào mà hai tác nhân (request, sweeper, resolution) cùng có thể quyết định? Có `FOR UPDATE` + điều kiện state không?
 - [ ] Trạng thái terminal có thể bị "hồi sinh" không?
 - [ ] Bên participant có tự quyết định khi chưa chắc chắn không (ví dụ tự release)?
 
 ## Campaign & time
+
+**Case liên quan:** [C6](../business/campaign#c6), [C7](../business/campaign#c7), [C9](../business/campaign#c9).
 
 - [ ] Thay đổi Voting Core cần biết có tăng `snapshotVersion` (qua `touch()`) không?
 - [ ] Validation rules ở Java và Go có còn khớp nhau không?
@@ -57,4 +67,4 @@ Dùng checklist này khi review PR. Mỗi mục là một lỗi đã từng xả
 
 - [ ] Label metric có cardinality bị chặn (không dùng ID làm label)?
 - [ ] Job mới có idempotent, chạy tay được, an toàn khi nhiều instance (`SKIP LOCKED`)?
-- [ ] Runbook/ADR có cần cập nhật không?
+- [ ] Runbook có cần cập nhật không?

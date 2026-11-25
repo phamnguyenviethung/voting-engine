@@ -9,14 +9,20 @@ description: Campaign aggregate, state machine, các lệnh admin, rule set có 
 - **Làm gì:** aggregate `Campaign` chứa toàn bộ luật lifecycle dưới dạng method thuần nhận `now` (DB clock); mỗi thay đổi Voting Core cần biết làm tăng `snapshotVersion`.
 - **Invariant chính:** chỉ các transition hợp lệ xảy ra; sau khi bắt đầu, window chỉ được **kéo dài**; candidate cố định sau khi bắt đầu; rules không đổi sau khi đóng.
 - **Code:** `campaign-service/src/main/java/io/votee/campaign/domain/model/Campaign.java`, `Rules.java`; use case trong `campaign-service/src/main/java/io/votee/campaign/application/CampaignCommandService.java`.
+- **Giải case:** [C9](../business/campaign#c9), [C6](../business/campaign#c6).
 :::
 
-## 1. Bối cảnh & yêu cầu
+## 1. Bối cảnh & case cần giải
 
-- Nhiều admin (hoặc admin + scheduler) có thể sửa cùng campaign đồng thời.
-- Sửa window hay candidate **sau khi đã có vote** có thể làm vote đã accept trở thành "sai".
-- Rules phải được Voting Core chấp nhận: rule campaign-service cho qua mà Voting Core từ chối thì snapshot bị kẹt.
-- Mọi thay đổi phải audit được (ai, khi nào, vì sao).
+Campaign là dữ liệu cấu hình mà cả admin lẫn scheduler cùng thay đổi, và Voting Core phải chấp nhận mọi thay đổi đã được publish.
+
+| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
+|---|---|---|---|
+| [C9](../business/campaign#c9) | Nhiều admin (hoặc admin và scheduler) sửa cùng campaign đồng thời | Đọc rồi ghi đè: lệnh sau xoá thay đổi của lệnh trước mà không ai biết | `@Version` (optimistic lock): một lệnh thắng, lệnh kia nhận `409` |
+| [C9](../business/campaign#c9) | Sửa window hoặc candidate **sau khi đã có vote** | Cho sửa tự do: vote đã chấp nhận nằm ngoài window mới hoặc thuộc candidate đã đổi | Sau start, window chỉ kéo dài và candidate bị cố định |
+| [C9](../business/campaign#c9) | Rule mà campaign-service cho qua nhưng Voting Core từ chối | Hai bộ validation khác nhau: snapshot được publish rồi bị Voting Core đưa vào DLQ, campaign kẹt | `Rules` validate giống hệt Voting Core |
+| [C9](../business/campaign#c9) | Mọi thay đổi phải truy được (ai, khi nào, vì sao) | Ghi log ứng dụng: không đảm bảo khớp với trạng thái đã commit | `touch()` tăng version, audit và outbox cùng một transaction |
+| [C6](../business/campaign#c6) | Lệnh tạm dừng, kết thúc sớm và biên thời gian | Cho lệnh tuỳ ý theo trạng thái: resume sau khi window đã đóng, hoặc kết thúc sớm làm `ends_at` trước `starts_at` | Bảng lệnh và guard theo trạng thái; `endEarly` cắt `ends_at = now` |
 
 ## 2. Thiết kế
 
@@ -37,35 +43,35 @@ stateDiagram-v2
   FINALIZED --> FINALIZED: tally version mới (correction)
 ```
 
-| Lệnh | Điều kiện | Ghi chú |
-|---|---|---|
-| `schedule` | `DRAFT`, có candidate active, `ends_at > now` | |
-| `pause` / `resume` | `ACTIVE` / `PAUSED` (resume khi còn trong window) | |
-| `endEarly` | `ACTIVE` hoặc `PAUSED` | Cắt `ends_at = now` (tối thiểu `starts_at + 1ms`), có lý do |
-| `cancel` | `DRAFT`, hoặc `SCHEDULED` trước `starts_at` | |
-| `reschedule` | Trước start: đổi tự do. Sau start: chỉ **kéo dài** `ends_at`, không đổi `starts_at` | Rút ngắn = `end` |
-| `replaceRules` | Chưa đóng | `ruleSetVersion++`, ghi `rule_set_history` |
-| `addCandidate` | Trước start | Tên không trùng (không phân biệt hoa thường) |
-| `withdrawCandidate` | Chưa đóng | Idempotent |
+| Lệnh | Điều kiện | Ghi chú | Case |
+|---|---|---|---|
+| `schedule` | `DRAFT`, có candidate active, `ends_at > now` | | [C9](../business/campaign#c9) |
+| `pause` / `resume` | `ACTIVE` / `PAUSED` (resume khi còn trong window) | | [C6](../business/campaign#c6) |
+| `endEarly` | `ACTIVE` hoặc `PAUSED` | Cắt `ends_at = now` (tối thiểu `starts_at + 1ms`), có lý do | [C6](../business/campaign#c6) |
+| `cancel` | `DRAFT`, hoặc `SCHEDULED` trước `starts_at` | | [C9](../business/campaign#c9) |
+| `reschedule` | Trước start: đổi tự do. Sau start: chỉ **kéo dài** `ends_at`, không đổi `starts_at` | Rút ngắn = `end` | [C6](../business/campaign#c6), [C9](../business/campaign#c9) |
+| `replaceRules` | Chưa đóng | `ruleSetVersion++`, ghi `rule_set_history` | [C9](../business/campaign#c9), [C7](../business/campaign#c7) |
+| `addCandidate` | Trước start | Tên không trùng (không phân biệt hoa thường) | [C9](../business/campaign#c9) |
+| `withdrawCandidate` | Chưa đóng | Idempotent | [C9](../business/campaign#c9) |
 
-| Quyết định | Vì sao |
-|---|---|
-| Luật nằm trong aggregate, method nhận `Instant now` | Test không cần Spring/DB; clock do caller cung cấp (DB clock) |
-| Mọi thay đổi qua `touch()` ⇒ `snapshotVersion++` | Voting Core chỉ áp dụng version lớn hơn; không thể quên tăng version |
-| `@Version` (optimistic lock) cho lệnh admin | Hai lệnh đồng thời: một thắng, một nhận `409 CONCURRENT_MODIFICATION` |
-| `Rules` validate **giống hệt** Voting Core | Không bao giờ publish snapshot mà Voting Core sẽ từ chối |
-| `command()` no-op nếu `snapshotVersion` không đổi | Không publish event thừa (ví dụ withdraw candidate đã withdraw) |
+| Quyết định | Vì sao | Case |
+|---|---|---|
+| Luật nằm trong aggregate, method nhận `Instant now` | Test không cần Spring/DB; clock do caller cung cấp (DB clock) | [C9](../business/campaign#c9) |
+| Mọi thay đổi qua `touch()` ⇒ `snapshotVersion++` | Voting Core chỉ áp dụng version lớn hơn; không thể quên tăng version | [C7](../business/campaign#c7), [C9](../business/campaign#c9) |
+| `@Version` (optimistic lock) cho lệnh admin | Hai lệnh đồng thời: một thắng, một nhận `409 CONCURRENT_MODIFICATION` | [C9](../business/campaign#c9) |
+| `Rules` validate **giống hệt** Voting Core | Không bao giờ publish snapshot mà Voting Core sẽ từ chối | [C9](../business/campaign#c9), [C7](../business/campaign#c7) |
+| `command()` no-op nếu `snapshotVersion` không đổi | Không publish event thừa (ví dụ withdraw candidate đã withdraw) | [C7](../business/campaign#c7) |
 
 ## 3. Invariants
 
-| Invariant | Ai đảm bảo |
-|---|---|
-| Chỉ transition hợp lệ | `expect(...)` và các guard trong `Campaign` |
-| `ends_at > starts_at` | `requireWindow` + `CHECK` trong DB |
-| Sau start, window chỉ kéo dài | `reschedule` |
-| Mọi thay đổi ⇒ version tăng + domain event ⇒ audit + outbox | Aggregate ghi event; `CampaignCommandService.apply` biến event thành audit/outbox trong một `@Transactional` |
-| Không mất cập nhật khi đồng thời | `@Version` ⇒ `OptimisticLockingFailureException` ⇒ `409 CONCURRENT_MODIFICATION` (`ApiExceptionHandler` trong platform-common) |
-| Rule hợp lệ ở Voting Core | `Rules.violations()` mirror `voting.Rules.Validate()` |
+| Invariant | Ai đảm bảo | Case |
+|---|---|---|
+| Chỉ transition hợp lệ | `expect(...)` và các guard trong `Campaign` | [C9](../business/campaign#c9) |
+| `ends_at > starts_at` | `requireWindow` + `CHECK` trong DB | [C6](../business/campaign#c6) |
+| Sau start, window chỉ kéo dài | `reschedule` | [C9](../business/campaign#c9), [C6](../business/campaign#c6) |
+| Mọi thay đổi ⇒ version tăng + domain event ⇒ audit + outbox | Aggregate ghi event; `CampaignCommandService.apply` biến event thành audit/outbox trong một `@Transactional` | [C9](../business/campaign#c9) |
+| Không mất cập nhật khi đồng thời | `@Version` ⇒ `OptimisticLockingFailureException` ⇒ `409 CONCURRENT_MODIFICATION` (`ApiExceptionHandler` trong platform-common) | [C9](../business/campaign#c9) |
+| Rule hợp lệ ở Voting Core | `Rules.violations()` mirror `voting.Rules.Validate()` | [C7](../business/campaign#c7), [C9](../business/campaign#c9) |
 
 ## 4. Data model / DB
 
@@ -203,5 +209,4 @@ Voting Core bỏ qua snapshot vì version không lớn hơn ⇒ vẫn dùng rule
 
 ## 10. Tham chiếu
 
-- [ADR-0005](/reference/adr/0005-campaign-snapshot-and-time-semantics)
 - [Scheduler & snapshot](./scheduler-snapshot) · [Voting Service: campaign snapshot](../voting-service/campaign-snapshot)

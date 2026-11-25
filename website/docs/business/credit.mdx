@@ -1,0 +1,60 @@
+---
+title: "Credit và vote trả phí"
+sidebar_label: Credit & vote trả phí
+description: Các tình huống nghiệp vụ của nhóm credit & vote trả phí và điều hệ thống phải bảo đảm trong từng tình huống.
+---
+
+:::tip[TL;DR]
+- **Tình huống của nhóm này:** [C10](#c10), [C11](#c11), [C12](#c12), [C14](#c14).
+- Không bao giờ bị trừ credit mà không có phiếu, hoặc có phiếu mà không trừ credit.
+- Số dư luôn đúng, kể cả khi nhiều thao tác diễn ra cùng lúc.
+- Hoàn tiền chỉ lấy phần chưa dùng.
+- Mã tình huống (C1…C19) là cố định; danh mục đầy đủ ở [Bài toán & các case](./cases).
+:::
+
+## Bối cảnh
+
+Credit thuộc về một người trong một chương trình và chỉ có được từ thanh toán đã xác nhận. Khi vote bằng credit, hệ thống giữ chỗ credit trước, rồi trừ hẳn khi phiếu được chấp nhận hoặc trả lại nếu phiếu bị từ chối.
+
+Quy tắc nghiệp vụ tương ứng: [Quy tắc nghiệp vụ](./rules#6-mua-credit-và-vote-bằng-credit).
+
+## Các tình huống
+
+### C10. Vote mua bằng tiền đi qua hai hệ thống \{#c10}
+
+- **Tình huống:** Số dư credit nằm ở một hệ thống, phiếu bình chọn nằm ở hệ thống khác. Sự cố có thể xảy ra giữa chừng: đã giữ credit nhưng chưa ghi phiếu, mạng chập chờn, hoặc ứng dụng gửi lại yêu cầu.
+- **Điều cần bảo đảm:** Không bao giờ trừ credit mà không có phiếu, hoặc có phiếu mà không trừ credit. Nếu phiếu bị từ chối thì credit được trả lại. Gửi lại yêu cầu không làm giữ credit hai lần.
+- **Cách giải (kỹ thuật):** [Paid vote saga](../voting-service/paid-vote-saga). Xem thêm: [Saga participant](../credit-service/saga-participant).
+
+### C11. Số dư credit luôn đúng \{#c11}
+
+- **Tình huống:** Người dùng dùng credit ở 50 yêu cầu cùng lúc; hệ thống gửi lại yêu cầu do chậm; thông báo thanh toán đến hai lần; credit mua cho chương trình A bị đem dùng ở chương trình B.
+- **Điều cần bảo đảm:** Số dư không bao giờ âm, không bị trừ hay cộng hai lần, và credit chỉ dùng được trong đúng chương trình đã mua.
+- **Cách giải (kỹ thuật):** [Accounts, ledger & reservations](../credit-service/accounts-ledger-reservations).
+
+### C12. Credit đã giữ nhưng không ai xác nhận \{#c12}
+
+- **Tình huống:** Hệ thống bình chọn gặp sự cố sau khi credit đã được giữ chỗ cho một phiếu; hoặc yêu cầu trả credit đến trước yêu cầu giữ credit.
+- **Điều cần bảo đảm:** Credit chỉ được trả lại khi chắc chắn không có phiếu nào được tính. Nếu chưa chắc, credit được giữ nguyên và hệ thống hỏi lại cho tới khi có câu trả lời. Tự trả credit khi phiếu đã được tính nghĩa là người dùng vote miễn phí.
+- **Cách giải (kỹ thuật):** [Saga participant](../credit-service/saga-participant). Xem thêm: [Paid vote saga](../voting-service/paid-vote-saga).
+
+### C14. Hoàn tiền khi đã dùng một phần credit \{#c14}
+
+- **Tình huống:** Người mua mua 100 credit, đã dùng 60 rồi yêu cầu hoàn tiền; hoặc hai yêu cầu hoàn cho cùng một đơn được gửi cùng lúc.
+- **Điều cần bảo đảm:** Chỉ hoàn phần chưa dùng. Credit đang được giữ cho một phiếu chưa xử lý xong không bị lấy lại. Yêu cầu lặp lại không hoàn hai lần.
+- **Cách giải (kỹ thuật):** [Accounts, ledger & reservations](../credit-service/accounts-ledger-reservations). Xem thêm: [Payment Service](../payment-service/overview).
+
+## Trang kỹ thuật giải các tình huống
+
+| Trang kỹ thuật | Giải case |
+|---|---|
+| [Paid vote saga](../voting-service/paid-vote-saga) | [C10](#c10), [C12](#c12) |
+| [Saga participant](../credit-service/saga-participant) | [C10](#c10), [C12](#c12) |
+| [Accounts, ledger & reservations](../credit-service/accounts-ledger-reservations) | [C11](#c11), [C14](#c14) |
+| [Payment Service](../payment-service/overview) | [C14](#c14) |
+
+## Tình huống liên quan ở nhóm khác
+
+- [C13](./payment#c13): Thông báo thanh toán đến trùng, trễ hoặc sai thứ tự (nhóm [Thanh toán](./payment))
+- [C15](./payment#c15): Khiếu nại thanh toán từ ngân hàng (chargeback) (nhóm [Thanh toán](./payment))
+- [C1](./voting#c1): Bấm gửi vote hai lần (nhóm [Nhận vote](./voting))

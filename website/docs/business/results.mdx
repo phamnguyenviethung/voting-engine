@@ -1,0 +1,51 @@
+---
+title: "Xếp hạng và kết quả cuối cùng"
+sidebar_label: Xếp hạng & kết quả
+description: Các tình huống nghiệp vụ của nhóm xếp hạng & kết quả và điều hệ thống phải bảo đảm trong từng tình huống.
+---
+
+:::tip[TL;DR]
+- **Tình huống của nhóm này:** [C16](#c16), [C17](#c17), [C18](#c18).
+- Bảng xếp hạng không làm chậm việc nhận vote và dựng lại chính xác được.
+- Kết quả cuối cùng không bỏ sót phiếu nào và đối chiếu được.
+- Mọi điều chỉnh để lại lịch sử, không ghi đè kết quả cũ.
+- Mã tình huống (C1…C19) là cố định; danh mục đầy đủ ở [Bài toán & các case](./cases).
+:::
+
+## Bối cảnh
+
+Bảng xếp hạng trực tiếp phản ánh phiếu với độ trễ vài giây. Sau khi chương trình đóng, kết quả cuối cùng được tính từ dữ liệu gốc và có thể được điều chỉnh nếu phát hiện phiếu gian lận.
+
+Quy tắc nghiệp vụ tương ứng: [Quy tắc nghiệp vụ](./rules#7-bảng-xếp-hạng-kết-quả-cuối-cùng-và-điều-chỉnh).
+
+## Các tình huống
+
+### C16. Bảng xếp hạng cập nhật trực tiếp \{#c16}
+
+- **Tình huống:** Hàng nghìn người xem bảng xếp hạng cùng lúc; một thí sinh nhận phần lớn số phiếu; bộ nhớ tạm của bảng xếp hạng có thể mất dữ liệu.
+- **Điều cần bảo đảm:** Bảng xếp hạng có thể chậm vài giây nhưng không làm chậm hay ngừng việc nhận vote, và luôn dựng lại chính xác được từ dữ liệu gốc. Các thí sinh cùng điểm có cùng thứ hạng.
+- **Cách giải (kỹ thuật):** [Ranking](../voting-service/ranking).
+
+### C17. Chốt kết quả cuối cùng \{#c17}
+
+- **Tình huống:** Một phiếu được gửi trước giờ kết thúc nhưng vừa kịp lưu sau giờ đó; hoặc nơi quản lý chương trình đã báo "đã kết thúc" trong khi nơi nhận vote chưa biết.
+- **Điều cần bảo đảm:** Chỉ chốt khi chắc chắn không còn phiếu hợp lệ nào đang được xử lý. Kết quả có số phiên bản và mã kiểm tra để đối chiếu được. Yêu cầu chốt lặp lại không tạo ra kết quả mới.
+- **Cách giải (kỹ thuật):** [Finalization](../voting-service/finalization). Xem thêm: [Finalization handshake](../campaign-service/finalization-handshake).
+
+### C18. Phát hiện phiếu gian lận sau khi kết quả được công bố \{#c18}
+
+- **Tình huống:** Người vận hành phát hiện một phiếu gian lận khi kết quả cuối cùng của chương trình đã được công bố.
+- **Điều cần bảo đảm:** Phiếu gốc không bị sửa hay xoá. Hệ thống ghi thêm một bút toán trừ điểm kèm lý do, tạo kết quả phiên bản mới; phiên bản cũ vẫn xem lại được.
+- **Cách giải (kỹ thuật):** [Finalization](../voting-service/finalization). Xem thêm: [Finalization handshake](../campaign-service/finalization-handshake).
+
+## Trang kỹ thuật giải các tình huống
+
+| Trang kỹ thuật | Giải case |
+|---|---|
+| [Ranking](../voting-service/ranking) | [C16](#c16) |
+| [Finalization](../voting-service/finalization) | [C17](#c17), [C18](#c18) |
+| [Finalization handshake](../campaign-service/finalization-handshake) | [C17](#c17), [C18](#c18) |
+
+## Tình huống liên quan ở nhóm khác
+
+- [C6](./campaign#c6): Phiếu đến đúng lúc chương trình đóng (nhóm [Campaign](./campaign))

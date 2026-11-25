@@ -12,19 +12,39 @@ description: Votee là gì, giải quyết bài toán nào, gồm những thành
 
 ## Votee giải quyết bài toán gì?
 
-Một chương trình bình chọn lớn có hàng nghìn request/giây dồn vào vài candidate, client retry khi mạng chập chờn, và người dùng có thể trả tiền để vote thêm. Hệ thống phải:
+Một chương trình bình chọn lớn có hàng nghìn request/giây dồn vào vài candidate, client retry khi mạng chập chờn, và người dùng có thể trả tiền để vote thêm. Kết quả phải đúng và giải thích được dù có retry, concurrency, lỗi từng phần và tiền thật.
 
-| Yêu cầu | Ví dụ lỗi nếu làm sai |
-|---|---|
-| Không accept trùng do retry | Client timeout, gửi lại → vote bị đếm 2 lần |
-| Không vượt quota dưới concurrency | 40 request song song của cùng actor với quota 10 → 13 vote được accept |
-| Chỉ trả `201` sau khi commit | Trả thành công nhưng DB rollback → vote "biến mất" |
-| Biên thời gian chính xác | Vote lúc `ends_at` vẫn được tính |
-| Paid vote không mất/không trừ tiền 2 lần | Trừ credit nhưng vote bị reject, credit không được hoàn |
-| Ranking phục hồi được | Redis mất dữ liệu → bảng xếp hạng sai vĩnh viễn |
-| Final ranking audit được | Không giải thích được vì sao kết quả thay đổi sau khi huỷ vote gian lận |
+Các tình huống khó nhất được gom thành **19 case** có mã cố định (C1…C19) ở [Bài toán & các case](../business/cases). Một số case tiêu biểu:
+
+| Case | Tình huống | Hậu quả nếu làm sai |
+|---|---|---|
+| [C1](../business/voting#c1) | Client timeout rồi gửi lại cùng một vote | Vote bị đếm hai lần |
+| [C3](../business/voting#c3) | 40 request song song của cùng actor, hạn mức 10 | 13 vote được chấp nhận |
+| [C5](../business/voting#c5) | Trả thành công nhưng DB rollback | Vote "biến mất" sau khi người dùng đã được báo thành công |
+| [C6](../business/campaign#c6) | Vote đến đúng lúc `ends_at` | Vote sau giờ kết thúc vẫn được tính |
+| [C10](../business/credit#c10) | Vote trả phí đi qua hai service | Credit bị trừ nhưng vote bị từ chối mà không hoàn lại |
+| [C16](../business/results#c16) | Redis mất dữ liệu | Bảng xếp hạng sai vĩnh viễn |
+| [C18](../business/results#c18) | Vote gian lận bị huỷ sau khi campaign `FINALIZED` | Không giải thích được vì sao kết quả thay đổi |
 
 Ngoài phạm vi: tiền thật với payment provider (hiện có provider giả), CMS, admin UI, eKYC. Danh tính, thanh toán và credit theo campaign **đã nằm trong phạm vi**: xem [Identity Service](../identity-service/overview) và [Payment Service](../payment-service/overview).
+
+## Hành trình một vote
+
+Mỗi chặng dưới đây nêu case nảy sinh và trang giải thích cách xử lý. Đọc theo thứ tự này cho thấy vì sao hệ thống được chia thành các thành phần như hiện tại.
+
+| Chặng | Điều xảy ra | Case nảy sinh | Trang giải |
+|---|---|---|---|
+| 1. Đến cổng API | Xác thực token, kiểm tra access policy, giới hạn tốc độ | [C8](../business/identity#c8), [C19](../business/identity#c19) | [Identity](../identity-service/overview), [HTTP API](../voting-service/http-api) |
+| 2. Được chấp nhận | Một transaction duy nhất ghi idempotency, quota, vote, ledger, outbox | [C1](../business/voting#c1), [C2](../business/voting#c2), [C3](../business/voting#c3), [C4](../business/voting#c4), [C5](../business/voting#c5), [C6](../business/campaign#c6), [C7](../business/campaign#c7) | [Vote acceptance](../voting-service/vote-acceptance), [Idempotency](../voting-service/idempotency), [Quota](../voting-service/quota), [Campaign snapshot](../voting-service/campaign-snapshot) |
+| 3. Trả bằng credit | Reservation ở credit-service, capture hoặc release theo kết quả | [C10](../business/credit#c10), [C11](../business/credit#c11), [C12](../business/credit#c12) | [Paid vote saga](../voting-service/paid-vote-saga), [Credit](../credit-service/overview) |
+| 4. Phát event | Outbox đưa event ra Kafka, consumer xử lý at-least-once | không đặt thành case | [Outbox](../voting-service/outbox), [Kafka errors](../platform-common/kafka-errors) |
+| 5. Lên bảng xếp hạng | Projection cập nhật tally và cache | [C16](../business/results#c16) | [Ranking](../voting-service/ranking) |
+| 6. Đóng và chốt | Campaign kết thúc, tally cuối được tính, hiệu chỉnh sau đó | [C17](../business/results#c17), [C18](../business/results#c18) | [Finalization](../voting-service/finalization), [Handshake](../campaign-service/finalization-handshake) |
+
+Hai nhánh chạy song song với hành trình trên:
+
+- **Mua credit:** order, webhook, cấp credit, hoàn tiền, chargeback: [C13](../business/payment#c13), [C14](../business/credit#c14), [C15](../business/payment#c15) tại [Payment](../payment-service/overview).
+- **Vận hành campaign:** tạo, sửa, chuyển trạng thái theo thời gian: [C9](../business/campaign#c9), [C6](../business/campaign#c6) tại [Campaign](../campaign-service/overview).
 
 ## Thành phần
 
@@ -57,6 +77,6 @@ Ngoài phạm vi: tiền thật với payment provider (hiện có provider gi�
 ## Đọc tiếp
 
 1. [Hướng dẫn đọc tài liệu](./how-to-read): cấu trúc mục lục, bố cục trang và thứ tự đọc.
-2. [Phạm vi & các bên liên quan](../business/scope-and-actors) và [Quy tắc nghiệp vụ](../business/rules).
+2. [Bài toán & các case](../business/cases), [Phạm vi & các bên liên quan](../business/scope-and-actors) và [Quy tắc nghiệp vụ](../business/rules).
 2. [Quickstart](./quickstart): chạy toàn bộ hệ thống trên máy.
 3. [Kiến trúc: system context](../architecture/system-context).

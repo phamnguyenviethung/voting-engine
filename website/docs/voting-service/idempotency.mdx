@@ -8,14 +8,19 @@ description: Idempotency record commit cùng vote, fingerprint, replay theo outc
 - **Làm gì:** mỗi `Idempotency-Key` xác định **một attempt**; outcome của nó (accepted hoặc business-rejected) là **cuối cùng** và được replay cho mọi retry.
 - **Invariant chính:** cùng `(actor, campaign, operation, key)` ⇒ tối đa một vote, kể cả khi 100 request đến cùng lúc.
 - **Code:** `claimKey`, `replay` trong `voting-service/internal/voting/app/service.go` (quyết định); `ClaimIdempotencyKey`, `ReadIdempotency` trong `voting-service/internal/voting/pgstore/tx.go` (SQL); `Fingerprint`, `IdempotencyScope` trong `voting-service/internal/voting/vote.go`.
+- **Giải case:** [C1](../business/voting#c1), [C2](../business/voting#c2).
 :::
 
-## 1. Bối cảnh & yêu cầu
+## 1. Bối cảnh & case cần giải
 
-- Client retry khi timeout; gateway có thể gửi trùng; người dùng bấm hai lần.
-- Hai request cùng key có thể **chạy song song**: request thứ hai đến khi request đầu chưa commit.
-- Cùng key nhưng payload khác (bug client) phải bị phát hiện, không được âm thầm trả kết quả của payload cũ.
-- Lỗi tạm thời (DB down, snapshot chưa tới) **không** được "khoá" key: retry phải có cơ hội thành công.
+Client retry khi timeout, gateway có thể gửi trùng, người dùng bấm hai lần. Một `Idempotency-Key` xác định **một lần thử**, và kết quả của lần thử đó phải giống nhau với mọi lần gửi lại.
+
+| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
+|---|---|---|---|
+| [C1](../business/voting#c1) | Hai request cùng key chạy **song song**: request thứ hai đến khi request đầu chưa commit | Đọc xem key đã dùng chưa rồi mới ghi: cả hai cùng thấy "chưa dùng" và tạo hai vote | Claim key bằng `INSERT … ON CONFLICT` ở đầu transaction |
+| [C1](../business/voting#c1) | Retry cùng key sau khi lần đầu bị từ chối (hết quota, campaign đang tạm dừng) | Xử lý lại từ đầu: một lần thử có hai kết quả khác nhau tuỳ thời điểm gửi lại | Mọi business rejection là final cho key đó |
+| [C1](../business/voting#c1) | Lỗi tạm thời (DB down, snapshot chưa tới) | Lưu cả lỗi tạm thời: key bị khoá vĩnh viễn, retry không bao giờ thành công | Không lưu `400`, `404`, `503` |
+| [C2](../business/voting#c2) | Cùng key nhưng payload khác (bug client) | Chỉ so sánh key: âm thầm trả kết quả của payload cũ | Fingerprint SHA-256 của payload canonical |
 
 ## 2. Thiết kế
 
@@ -32,15 +37,15 @@ sequenceDiagram
   B->>PG: SELECT record → fingerprint khớp → replay vote của A
 ```
 
-| Quyết định | Vì sao |
-|---|---|
-| Claim key bằng `INSERT … ON CONFLICT DO NOTHING` ở **đầu** transaction | Request song song cùng key tự xếp hàng trên unique index; không cần lock riêng |
-| `IN_PROGRESS` → `COMPLETED` trong **cùng** transaction | `IN_PROGRESS` không bao giờ được transaction khác nhìn thấy (với free vote) |
-| Lưu **outcome** (`ACCEPTED` + `vote_id` hoặc `REJECTED` + `rejection_code`), không lưu HTTP response | Replay dựng lại response từ vote row bất biến; DB không dính chi tiết HTTP |
-| Fingerprint = SHA-256 của payload canonical | Phát hiện cùng key khác payload → `422 IDEMPOTENCY_KEY_REUSED` |
-| Mọi **business rejection là final** cho key đó | Retry cùng key nhận lại đúng rejection; muốn thử lại phải dùng key mới |
-| Không lưu `400`, `404`, `503` | Lỗi validation, snapshot chưa tới, lỗi hạ tầng: retry cùng key vẫn có thể thành công |
-| TTL 7 ngày + cleanup theo batch | Bảng không phình vô hạn; `vote.idempotency_key` giữ audit trail |
+| Quyết định | Vì sao | Case |
+|---|---|---|
+| Claim key bằng `INSERT … ON CONFLICT DO NOTHING` ở **đầu** transaction | Request song song cùng key tự xếp hàng trên unique index; không cần lock riêng | [C1](../business/voting#c1) |
+| `IN_PROGRESS` → `COMPLETED` trong **cùng** transaction | `IN_PROGRESS` không bao giờ được transaction khác nhìn thấy (với free vote) | [C1](../business/voting#c1), [C5](../business/voting#c5) |
+| Lưu **outcome** (`ACCEPTED` + `vote_id` hoặc `REJECTED` + `rejection_code`), không lưu HTTP response | Replay dựng lại response từ vote row bất biến; DB không dính chi tiết HTTP | [C1](../business/voting#c1) |
+| Fingerprint = SHA-256 của payload canonical | Phát hiện cùng key khác payload → `422 IDEMPOTENCY_KEY_REUSED` | [C2](../business/voting#c2) |
+| Mọi **business rejection là final** cho key đó | Retry cùng key nhận lại đúng rejection; muốn thử lại phải dùng key mới | [C1](../business/voting#c1) |
+| Không lưu `400`, `404`, `503` | Lỗi validation, snapshot chưa tới, lỗi hạ tầng: retry cùng key vẫn có thể thành công | [C1](../business/voting#c1) |
+| TTL 7 ngày + cleanup theo batch | Bảng không phình vô hạn; `vote.idempotency_key` giữ audit trail | [C1](../business/voting#c1) |
 
 ```go title="voting-service/internal/voting/vote.go"
 // Fingerprint identifies the request payload bound to an idempotency key. The actor,
@@ -56,13 +61,13 @@ Tiền tố `v1|` cho phép đổi cách canonical hoá sau này mà không va c
 
 ## 3. Invariants
 
-| Invariant | Ai đảm bảo |
-|---|---|
-| Một key ⇒ tối đa một vote | PK `(actor_id, campaign_id, operation, idempotency_key)` + claim đầu transaction |
-| `COMPLETED` luôn có outcome | `CHECK (status <> 'COMPLETED' OR outcome IS NOT NULL)` |
-| `ACCEPTED` luôn có `vote_id`; `REJECTED` luôn có `rejection_code` | CHECK constraint (migration 00001) |
-| `PENDING` (paid) luôn có `attempt_id` | `idempotency_record_pending_has_attempt` (migration 00004) |
-| Cùng key khác payload không bao giờ được replay | So sánh fingerprint trong `readIdempotency` |
+| Invariant | Ai đảm bảo | Case |
+|---|---|---|
+| Một key ⇒ tối đa một vote | PK `(actor_id, campaign_id, operation, idempotency_key)` + claim đầu transaction | [C1](../business/voting#c1) |
+| `COMPLETED` luôn có outcome | `CHECK (status <> 'COMPLETED' OR outcome IS NOT NULL)` | [C1](../business/voting#c1) |
+| `ACCEPTED` luôn có `vote_id`; `REJECTED` luôn có `rejection_code` | CHECK constraint (migration 00001) | [C1](../business/voting#c1) |
+| `PENDING` (paid) luôn có `attempt_id` | `idempotency_record_pending_has_attempt` (migration 00004) | [C1](../business/voting#c1), [C10](../business/credit#c10) |
+| Cùng key khác payload không bao giờ được replay | So sánh fingerprint trong `readIdempotency` | [C2](../business/voting#c2) |
 
 ## 4. Data model / DB
 
@@ -182,6 +187,5 @@ Không. Primary key gồm `actor_id` và `campaign_id`, nên key chỉ có nghĩ
 
 ## 10. Tham chiếu
 
-- [ADR-0003: Idempotency records committed with the vote](/reference/adr/0003-idempotency)
 - [HTTP APIs: bảng status/retry (EN)](/reference/api)
 - Trang liên quan: [Vote acceptance](./vote-acceptance), [Paid vote saga](./paid-vote-saga) (trạng thái `PENDING`)

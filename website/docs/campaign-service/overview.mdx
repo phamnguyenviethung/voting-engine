@@ -9,6 +9,7 @@ description: Trách nhiệm, cấu trúc package, process, config và danh sách
 - **campaign-service** sở hữu campaign, candidate, rule set và lifecycle. Mọi thay đổi đi kèm một **snapshot đầy đủ** vào outbox để Voting Core đồng bộ.
 - Domain rules nằm trong **aggregate `Campaign`** (Java thuần, nhận `now` làm tham số) ⇒ unit test không cần Spring.
 - Concurrency: **optimistic lock** (`@Version`) cho lệnh admin, **`FOR UPDATE SKIP LOCKED`** cho scheduler chạy nhiều instance.
+- **Giải case:** [C6](../business/campaign#c6), [C7](../business/campaign#c7), [C9](../business/campaign#c9), [C17](../business/results#c17).
 :::
 
 ## 1. Trách nhiệm & ranh giới
@@ -89,8 +90,8 @@ Spring Boot 4.2 (Jackson 3 `tools.jackson`), Spring Data JPA (aggregate + `@Vers
 
 ## 6. Danh sách module
 
-| Module | Câu hỏi nó trả lời |
-|---|---|
-| [Lifecycle & Rules](./lifecycle) | Trạng thái nào được chuyển sang trạng thái nào, ai kiểm tra? |
-| [Scheduler & snapshot publishing](./scheduler-snapshot) | Chuyển trạng thái theo thời gian thế nào khi chạy nhiều instance? Voting Core thấy thay đổi ra sao? |
-| [Finalization handshake](./finalization-handshake) | `FINALIZING → FINALIZED` và correction được ghi nhận thế nào? |
+| Module | Câu hỏi nó trả lời | Case |
+|---|---|---|
+| [Lifecycle & Rules](./lifecycle) | Trạng thái nào được chuyển sang trạng thái nào, ai kiểm tra? | [C9](../business/campaign#c9) |
+| [Scheduler & snapshot publishing](./scheduler-snapshot) | Chuyển trạng thái theo thời gian thế nào khi chạy nhiều instance? Voting Core thấy thay đổi ra sao? | [C6](../business/campaign#c6), [C7](../business/campaign#c7) |
+| [Finalization handshake](./finalization-handshake) | `FINALIZING → FINALIZED` và correction được ghi nhận thế nào? | [C17](../business/results#c17), [C18](../business/results#c18) |
