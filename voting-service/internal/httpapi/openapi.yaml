@@ -228,6 +228,46 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /v1/campaigns/{campaign_id}/me/quota:
+    get:
+      tags: [Votes]
+      operationId: getMyQuota
+      summary: What the caller may still vote in a campaign
+      description: |
+        The free and the paid allowance of the caller (the token subject) in the current quota period, how much is used,
+        and when the period resets. It is advice, not a reservation: a vote can still be rejected with `QUOTA_EXCEEDED`,
+        and counters never go down when a vote is invalidated. `identity_allowed` is false when the campaign needs a
+        higher identity level than the token has (guests in a paid campaign, for one).
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CampaignId"
+      responses:
+        "200":
+          description: The quota view.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QuotaView" }
+        "400":
+          description: Invalid `campaign_id`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401":
+          description: No valid access token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Unknown campaign (`CAMPAIGN_NOT_FOUND`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: The quota is temporarily unavailable.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 components:
   securitySchemes:
     bearerAuth:
@@ -288,12 +328,59 @@ components:
           type: string
           nullable: true
           description: Pass as `cursor` to fetch the next page; null on the last page.
+    QuotaBudget:
+      type: object
+      required: [limit, used, remaining]
+      properties:
+        limit: { type: integer }
+        used: { type: integer }
+        remaining: { type: integer, minimum: 0 }
+    QuotaView:
+      type: object
+      required: [campaign_id, status, accepting_votes, min_identity, identity_allowed, quota_period, period_start, resets_at, max_votes_per_request, free]
+      properties:
+        campaign_id: { type: string, format: uuid }
+        status: { type: string, enum: [DRAFT, SCHEDULED, ACTIVE, PAUSED, ENDED, FINALIZING, FINALIZED, CANCELLED] }
+        accepting_votes: { type: boolean, description: Whether votes are accepted right now (status and window). }
+        min_identity: { type: string, enum: [GUEST, ACCOUNT, VERIFIED_ACCOUNT] }
+        identity_allowed: { type: boolean, description: Whether the caller's identity level is enough to vote here. }
+        quota_period: { type: string, enum: [DAY, CAMPAIGN] }
+        period_start: { type: string, format: date-time }
+        resets_at: { type: string, format: date-time, description: End of the current period (local midnight, or the campaign end). }
+        max_votes_per_request: { type: integer }
+        free:
+          allOf:
+            - $ref: "#/components/schemas/QuotaBudget"
+            - type: object
+              properties:
+                per_candidate_limit: { type: integer, description: Present when the rules cap free votes per candidate. }
+                candidates:
+                  type: array
+                  description: Used and remaining free votes for each active candidate (only with a per-candidate cap).
+                  items:
+                    type: object
+                    required: [candidate_id, used, remaining]
+                    properties:
+                      candidate_id: { type: string, format: uuid }
+                      used: { type: integer }
+                      remaining: { type: integer }
+        paid:
+          type: object
+          description: Present only when the campaign sells paid votes. `limit` and `remaining` are null without a cap.
+          required: [price, points_per_vote, limit, used, remaining]
+          properties:
+            price: { type: integer, description: Credits per vote. }
+            points_per_vote: { type: integer }
+            limit: { type: integer, nullable: true }
+            used: { type: integer }
+            remaining: { type: integer, nullable: true }
     Standing:
       type: object
       required: [rank, candidate_id, points, vote_count]
       properties:
         rank: { type: integer, format: int64, description: Candidates with equal points share a rank. }
         candidate_id: { type: string, format: uuid }
+        name: { type: string, description: The candidate's name; absent when the snapshot did not carry one. }
         points: { type: integer, format: int64 }
         vote_count: { type: integer, format: int64 }
     LiveRanking:
@@ -302,6 +389,7 @@ components:
       properties:
         kind: { type: string, enum: [LIVE] }
         campaign_id: { type: string, format: uuid }
+        campaign_name: { type: string, description: Absent when the snapshot did not carry a name. }
         source:
           type: string
           enum: [redis, postgres]
@@ -315,6 +403,7 @@ components:
       properties:
         kind: { type: string, enum: [FINAL] }
         campaign_id: { type: string, format: uuid }
+        campaign_name: { type: string, description: Absent when the snapshot did not carry a name. }
         tally_version: { type: integer }
         ledger_watermark: { type: integer, format: int64 }
         entry_count: { type: integer, format: int64 }

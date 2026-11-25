@@ -305,6 +305,41 @@ func TestFullFlow(t *testing.T) {
 		return len(s) == 2 && num(s[0].(map[string]any), "points") == 33 && num(s[1].(map[string]any), "points") == 2
 	})
 
+	// 4b. What a frontend reads: names in the ranking, the quota of the caller, the public campaign pages (no token).
+	ranking := call(t, "GET", voteURL+"/v1/campaigns/"+campaignID+"/ranking", nil, nil)
+	top := ranking.body["standings"].([]any)[0].(map[string]any)
+	if str(ranking.body, "campaign_name") != str(created.body, "name") || str(top, "name") != "Beta" {
+		t.Fatalf("ranking names: %s", ranking.raw)
+	}
+	quota := call(t, "GET", voteURL+"/v1/campaigns/"+campaignID+"/me/quota", nil, map[string]string{"Authorization": "Bearer " + payer.token})
+	free, _ := quota.body["free"].(map[string]any)
+	paidQuota, _ := quota.body["paid"].(map[string]any)
+	if quota.status != 200 || num(free, "limit") != 5 || num(free, "used")+num(free, "remaining") != 5 ||
+		num(paidQuota, "price") != 100 || num(paidQuota, "limit") != 10 || quota.body["identity_allowed"] != true || quota.body["accepting_votes"] != true {
+		t.Fatalf("quota of the payer: %d %s", quota.status, quota.raw)
+	}
+	if g := call(t, "GET", voteURL+"/v1/campaigns/"+campaignID+"/me/quota", nil, map[string]string{"Authorization": "Bearer " + guestToken(t)}); g.body["identity_allowed"] != false {
+		t.Fatalf("a guest must be told it cannot vote in a paid campaign: %s", g.raw)
+	}
+	if r := call(t, "GET", voteURL+"/v1/campaigns/"+campaignID+"/me/quota", nil, nil); r.status != 401 {
+		t.Fatalf("quota without a token: %d", r.status)
+	}
+	pub := call(t, "GET", campaignURL+"/v1/public/campaigns/"+campaignID, nil, nil)
+	if pub.status != 200 || str(pub.body, "name") != str(created.body, "name") || len(pub.body["candidates"].([]any)) != 2 {
+		t.Fatalf("public campaign: %d %s", pub.status, pub.raw)
+	}
+	if _, leaked := pub.body["snapshot_version"]; leaked {
+		t.Fatalf("the public page leaks administrator fields: %s", pub.raw)
+	}
+	var listed bool
+	list := call(t, "GET", campaignURL+"/v1/public/campaigns?status=ACTIVE&limit=200", nil, nil)
+	for _, c := range list.body["campaigns"].([]any) {
+		listed = listed || str(c.(map[string]any), "campaign_id") == campaignID
+	}
+	if list.status != 200 || !listed {
+		t.Fatalf("public listing: %d (campaign listed: %v)", list.status, listed)
+	}
+
 	// 5. End early → closing barrier → FINALIZING → final tally → FINALIZED.
 	// campaign-service activates a SCHEDULED campaign on its scheduler tick; END is only valid once ACTIVE.
 	eventually(t, "campaign active", 10*time.Second, func() bool {

@@ -150,12 +150,21 @@ func (r Rules) Validate() error {
 // CandidateSnapshot is a candidate as replicated from campaign-service.
 type CandidateSnapshot struct {
 	CandidateID uuid.UUID       `json:"candidate_id"`
+	Name        string          `json:"name,omitempty"`
 	Status      CandidateStatus `json:"status"`
+}
+
+// CampaignNames are the display names of a campaign and its candidates, as the last snapshot carried them. A name that
+// the snapshot did not carry is absent.
+type CampaignNames struct {
+	Name       string
+	Candidates map[uuid.UUID]string
 }
 
 // CampaignSnapshot is Voting Core's read model of a campaign.
 type CampaignSnapshot struct {
 	CampaignID      uuid.UUID           `json:"campaign_id"`
+	Name            string              `json:"name,omitempty"`
 	Status          CampaignStatus      `json:"status"`
 	StartsAt        time.Time           `json:"starts_at"`
 	EndsAt          time.Time           `json:"ends_at"`

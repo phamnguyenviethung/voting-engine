@@ -480,3 +480,79 @@ func TestAcceptedAtIsUTC(t *testing.T) {
 		t.Fatalf("accepted_at location = %s, want UTC", res.Vote.AcceptedAt.Location())
 	}
 }
+
+func TestCampaignNamesComeFromTheSnapshot(t *testing.T) {
+	f := newFixture(t, func(c *voting.CampaignSnapshot) {
+		c.Name = "Song of the year"
+		c.Candidates[0].Name = "Alpha"
+		c.Candidates[1].Name = "Beta" // the third candidate has no name
+	})
+	got, err := f.store.CampaignNames(context.Background(), f.campaign.CampaignID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != "Song of the year" || got.Candidates[f.candidates[0]] != "Alpha" || got.Candidates[f.candidates[1]] != "Beta" {
+		t.Fatalf("names = %+v", got)
+	}
+	if _, ok := got.Candidates[f.candidates[2]]; ok {
+		t.Fatalf("an unnamed candidate must have no entry: %+v", got)
+	}
+	// a newer snapshot replaces the names; a stale one does not
+	newer := f.campaign
+	newer.SnapshotVersion, newer.Name = 2, "Song of the decade"
+	newer.Candidates = append([]voting.CandidateSnapshot(nil), f.campaign.Candidates...)
+	newer.Candidates[0].Name = "Alpha 2"
+	f.apply(t, newer)
+	got, _ = f.store.CampaignNames(context.Background(), f.campaign.CampaignID)
+	if got.Name != "Song of the decade" || got.Candidates[f.candidates[0]] != "Alpha 2" {
+		t.Fatalf("after a newer snapshot: %+v", got)
+	}
+	if _, err := f.store.CampaignNames(context.Background(), uuid.New()); !errors.Is(err, voting.ErrCampaignNotFound) {
+		t.Fatalf("unknown campaign: %v", err)
+	}
+}
+
+func TestActorQuotaFollowsTheVotesTheActorCast(t *testing.T) {
+	f := newFixture(t, func(c *voting.CampaignSnapshot) {
+		c.Rules.FreeVotesPerPeriod = 6
+		c.Rules.FreeVotesPerCandidatePerPeriod = func() *int { n := 2; return &n }()
+	})
+	ctx := context.Background()
+
+	fresh, err := f.store.ActorQuota(ctx, f.campaign.CampaignID, "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh.Free.Used != 0 || fresh.Free.Remaining != 6 || len(fresh.Free.Candidates) != 3 || !fresh.AcceptingVotes {
+		t.Fatalf("before any vote: %+v", fresh)
+	}
+
+	mustCast(t, f.votes, f.cmd("u1", "k1", 0, 2))
+	mustCast(t, f.votes, f.cmd("u1", "k2", 1, 1))
+	mustCast(t, f.votes, f.cmd("u2", "k3", 0, 1)) // another actor
+
+	got, err := f.store.ActorQuota(ctx, f.campaign.CampaignID, "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Free.Used != 3 || got.Free.Remaining != 3 {
+		t.Fatalf("free = %+v", got.Free.QuotaBudget)
+	}
+	byCandidate := map[uuid.UUID]voting.CandidateQuota{}
+	for _, c := range got.Free.Candidates {
+		byCandidate[c.CandidateID] = c
+	}
+	if byCandidate[f.candidates[0]].Remaining != 0 || byCandidate[f.candidates[1]].Remaining != 1 || byCandidate[f.candidates[2]].Remaining != 2 {
+		t.Fatalf("per candidate = %+v", got.Free.Candidates)
+	}
+	// the view agrees with what a vote does: the exhausted candidate is refused, another one is not
+	if res := mustCast(t, f.votes, f.cmd("u1", "k4", 0, 1)); res.Outcome != voting.OutcomeRejected || res.Rejection != voting.RejectQuotaExceeded {
+		t.Fatalf("a vote for the exhausted candidate: %+v", res)
+	}
+	if res := mustCast(t, f.votes, f.cmd("u1", "k5", 2, 1)); res.Outcome != voting.OutcomeAccepted {
+		t.Fatalf("a vote for a candidate with quota left: %+v", res)
+	}
+	if _, err := f.store.ActorQuota(ctx, uuid.New(), "u1"); !errors.Is(err, voting.ErrCampaignNotFound) {
+		t.Fatalf("unknown campaign: %v", err)
+	}
+}

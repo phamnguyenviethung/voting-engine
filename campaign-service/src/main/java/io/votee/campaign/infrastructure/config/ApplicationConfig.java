@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Configuration;
 import io.votee.campaign.application.CampaignCommandService;
 import io.votee.campaign.application.CampaignQueryService;
 import io.votee.campaign.application.VotePackageService;
+import io.votee.campaign.application.port.CampaignCatalog;
 import io.votee.campaign.application.port.CampaignEventPublisher;
 import io.votee.campaign.application.port.Clock;
 import io.votee.campaign.application.port.RuleSetHistory;
@@ -30,7 +31,7 @@ class ApplicationConfig {
     }
 
     @Bean
-    CampaignQueryService campaignQueryService(CampaignRepository campaigns, TransitionLog transitions) {
-        return new CampaignQueryService(campaigns, transitions);
+    CampaignQueryService campaignQueryService(CampaignRepository campaigns, TransitionLog transitions, CampaignCatalog catalog) {
+        return new CampaignQueryService(campaigns, transitions, catalog);
     }
 }

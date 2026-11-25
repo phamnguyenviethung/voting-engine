@@ -36,6 +36,8 @@ votee:
   auth:
     jwks-url: http://localhost:8083/.well-known/jwks.json
     required-role: ADMIN
+    # the public campaign pages need no token; everything else under /v1/campaigns is for administrators
+    public-paths: "/actuator/**,/internal/**,/v3/api-docs*,/v3/api-docs/**,/swagger-ui/**,/swagger-ui.html,/v1/public/**"
   campaign:
     finalization-grace: 10s
     campaign-events-topic: votee.campaign.campaign-events.v1

@@ -430,3 +430,174 @@ func TestInternalAPINeedsTheToken(t *testing.T) {
 		t.Errorf("metrics must stay open for scrapers, got %d", rec.Code)
 	}
 }
+
+type fakeNames struct {
+	names voting.CampaignNames
+	err   error
+	calls int
+}
+
+func (f *fakeNames) CampaignNames(context.Context, uuid.UUID) (voting.CampaignNames, error) {
+	f.calls++
+	return f.names, f.err
+}
+
+func TestLiveRankingCarriesNamesWhenKnown(t *testing.T) {
+	named, unnamed := uuid.New(), uuid.New()
+	rk := &fakeRanking{standings: []ranking.Standing{{Rank: 1, CandidateID: named, Points: 5}, {Rank: 2, CandidateID: unnamed, Points: 1}}}
+	names := &fakeNames{names: voting.CampaignNames{Name: "Song of the year", Candidates: map[uuid.UUID]string{named: "Alpha"}}}
+	h := NewRouter(Deps{Ranking: rk, Names: names})
+
+	rec := do(t, h, http.MethodGet, "/v1/campaigns/"+uuid.NewString()+"/ranking", "", nil)
+	var body struct {
+		CampaignName string `json:"campaign_name"`
+		Standings    []struct {
+			CandidateID uuid.UUID `json:"candidate_id"`
+			Name        string    `json:"name"`
+			Points      int64     `json:"points"`
+		} `json:"standings"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("%d %s (%v)", rec.Code, rec.Body, err)
+	}
+	if body.CampaignName != "Song of the year" || body.Standings[0].Name != "Alpha" || body.Standings[1].Name != "" || body.Standings[0].Points != 5 {
+		t.Fatalf("body = %+v", body)
+	}
+	if strings.Contains(rec.Body.String(), `"name":""`) {
+		t.Fatalf("an unknown name must be absent, not empty: %s", rec.Body)
+	}
+}
+
+func TestRankingStillAnswersWhenNamesAreUnavailable(t *testing.T) {
+	rk := &fakeRanking{standings: []ranking.Standing{{Rank: 1, CandidateID: uuid.New(), Points: 5}}}
+	for _, err := range []error{errors.New("db down"), voting.ErrCampaignNotFound} {
+		h := NewRouter(Deps{Ranking: rk, Names: &fakeNames{err: err}})
+		rec := do(t, h, http.MethodGet, "/v1/campaigns/"+uuid.NewString()+"/ranking", "", nil)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"points":5`) {
+			t.Fatalf("names error %v: %d %s", err, rec.Code, rec.Body)
+		}
+	}
+}
+
+func TestCachedNamesReadsOncePerTTLAndRemembersUnknownCampaigns(t *testing.T) {
+	id := uuid.New()
+	src := &fakeNames{names: voting.CampaignNames{Name: "X"}}
+	now := time.Now()
+	c := NewCachedNames(src, 10*time.Second).(*cachedNames)
+	c.now = func() time.Time { return now }
+	for range 3 {
+		if n, err := c.CampaignNames(context.Background(), id); err != nil || n.Name != "X" {
+			t.Fatalf("%+v %v", n, err)
+		}
+	}
+	if src.calls != 1 {
+		t.Fatalf("source read %d times, want 1", src.calls)
+	}
+	now = now.Add(11 * time.Second)
+	_, _ = c.CampaignNames(context.Background(), id)
+	if src.calls != 2 {
+		t.Fatalf("after the ttl the source is read again, calls = %d", src.calls)
+	}
+
+	missing := &fakeNames{err: voting.ErrCampaignNotFound}
+	c2 := NewCachedNames(missing, time.Minute)
+	for range 3 {
+		if _, err := c2.CampaignNames(context.Background(), id); !errors.Is(err, voting.ErrCampaignNotFound) {
+			t.Fatalf("err = %v", err)
+		}
+	}
+	if missing.calls != 1 {
+		t.Fatalf("an unknown campaign must be remembered too, source read %d times", missing.calls)
+	}
+	broken := &fakeNames{err: errors.New("db down")}
+	c3 := NewCachedNames(broken, time.Minute)
+	_, _ = c3.CampaignNames(context.Background(), id)
+	_, _ = c3.CampaignNames(context.Background(), id)
+	if broken.calls != 2 {
+		t.Fatalf("a failure must not be cached, source read %d times", broken.calls)
+	}
+}
+
+type fakeQuota struct {
+	gotCampaign uuid.UUID
+	gotActor    string
+	view        voting.QuotaView
+	err         error
+}
+
+func (f *fakeQuota) ActorQuota(_ context.Context, campaignID uuid.UUID, actorID string) (voting.QuotaView, error) {
+	f.gotCampaign, f.gotActor = campaignID, actorID
+	return f.view, f.err
+}
+
+func TestMyQuotaIsForTheTokenSubject(t *testing.T) {
+	q := &fakeQuota{view: voting.QuotaView{MinIdentity: voting.IdentityAccount, Free: voting.FreeQuota{QuotaBudget: voting.QuotaBudget{Limit: 10, Used: 4, Remaining: 6}}}}
+	h := NewRouter(Deps{Auth: testIssuer.Verifier(), Quota: q})
+	id := uuid.New()
+	path := "/v1/campaigns/" + id.String() + "/me/quota"
+
+	if rec := do(t, h, http.MethodGet, path, "", nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("without a token: %d", rec.Code)
+	}
+	rec := do(t, h, http.MethodGet, path, "", map[string]string{"Authorization": bearer("acc-1")})
+	if rec.Code != http.StatusOK || q.gotActor != "acc-1" || q.gotCampaign != id {
+		t.Fatalf("%d %s (actor %q)", rec.Code, rec.Body, q.gotActor)
+	}
+	if !strings.Contains(rec.Body.String(), `"remaining":6`) || !strings.Contains(rec.Body.String(), `"identity_allowed":true`) {
+		t.Fatalf("body = %s", rec.Body)
+	}
+	// a guest is told it may not vote here, instead of being shown a quota it cannot use
+	guest := map[string]string{"Authorization": "Bearer " + testIssuer.Guest("g_1")}
+	if rec := do(t, h, http.MethodGet, path, "", guest); !strings.Contains(rec.Body.String(), `"identity_allowed":false`) {
+		t.Fatalf("guest body = %s", rec.Body)
+	}
+	if rec := do(t, h, http.MethodGet, "/v1/campaigns/nope/me/quota", "", map[string]string{"Authorization": bearer("a")}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad campaign id: %d", rec.Code)
+	}
+	q.err = voting.ErrCampaignNotFound
+	if rec := do(t, h, http.MethodGet, path, "", map[string]string{"Authorization": bearer("a")}); rec.Code != http.StatusNotFound || errorCode(t, rec) != "CAMPAIGN_NOT_FOUND" {
+		t.Fatalf("unknown campaign: %d %s", rec.Code, rec.Body)
+	}
+	q.err = errors.New("db down")
+	if rec := do(t, h, http.MethodGet, path, "", map[string]string{"Authorization": bearer("a")}); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("db down: %d", rec.Code)
+	}
+	if rec := do(t, NewRouter(Deps{Auth: testIssuer.Verifier()}), http.MethodGet, path, "", map[string]string{"Authorization": bearer("a")}); rec.Code != http.StatusNotFound {
+		t.Fatalf("without a quota reader the route does not exist: %d", rec.Code)
+	}
+}
+
+type fakeFinalTally struct{ tally voting.FinalTally }
+
+func (f fakeFinalTally) FinalTally(context.Context, uuid.UUID) (voting.FinalTally, error) {
+	return f.tally, nil
+}
+
+func TestFinalRankingCarriesNamesAndKeepsTheTallyFields(t *testing.T) {
+	named := uuid.New()
+	tally := voting.FinalTally{TallyVersion: 2, Checksum: "abc", Standings: []voting.FinalStanding{{Rank: 1, CandidateID: named, Points: 7}, {Rank: 2, CandidateID: uuid.New(), Points: 3}}}
+	names := &fakeNames{names: voting.CampaignNames{Name: "Song", Candidates: map[uuid.UUID]string{named: "Alpha"}}}
+	h := NewRouter(Deps{Final: fakeFinalTally{tally}, Names: names})
+	rec := do(t, h, http.MethodGet, "/v1/campaigns/"+uuid.NewString()+"/ranking?kind=final", "", nil)
+	var body struct {
+		Kind         string `json:"kind"`
+		CampaignName string `json:"campaign_name"`
+		TallyVersion int    `json:"tally_version"`
+		Checksum     string `json:"checksum"`
+		Standings    []struct {
+			Name   string `json:"name"`
+			Points int64  `json:"points"`
+			Rank   int64  `json:"rank"`
+		} `json:"standings"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("%d %s (%v)", rec.Code, rec.Body, err)
+	}
+	if body.Kind != "FINAL" || body.CampaignName != "Song" || body.TallyVersion != 2 || body.Checksum != "abc" ||
+		len(body.Standings) != 2 || body.Standings[0].Name != "Alpha" || body.Standings[0].Points != 7 || body.Standings[1].Name != "" {
+		t.Fatalf("body = %+v\n%s", body, rec.Body)
+	}
+	if strings.Count(rec.Body.String(), `"standings"`) != 1 {
+		t.Fatalf("standings must appear once: %s", rec.Body)
+	}
+}

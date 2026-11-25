@@ -56,6 +56,16 @@ type VoteCorrector interface {
 	InvalidateVote(ctx context.Context, voteID uuid.UUID, reason string) (voting.Invalidation, error)
 }
 
+// NameDirectory resolves the display names of a campaign and its candidates (from the campaign snapshot).
+type NameDirectory interface {
+	CampaignNames(ctx context.Context, campaignID uuid.UUID) (voting.CampaignNames, error)
+}
+
+// QuotaReader answers what an actor may still vote in a campaign (read-only).
+type QuotaReader interface {
+	ActorQuota(ctx context.Context, campaignID uuid.UUID, actorID string) (voting.QuotaView, error)
+}
+
 // Pinger reports readiness of a dependency.
 type Pinger interface {
 	Ping(ctx context.Context) error
@@ -73,6 +83,8 @@ type Deps struct {
 	Votes   VoteService
 	Ranking RankingService
 	Final   FinalTallyService
+	Names   NameDirectory // optional: without it rankings carry ids only
+	Quota   QuotaReader   // nil disables /me/quota
 	Limiter RateLimiter
 	Ready   Pinger
 	Logger  *slog.Logger
@@ -105,6 +117,9 @@ func NewRouter(d Deps) http.Handler {
 	if d.Votes != nil {
 		mux.HandleFunc("POST /v1/campaigns/{campaignID}/votes", h.castVote)
 		mux.HandleFunc("GET /v1/me/votes", h.listMyVotes)
+	}
+	if d.Quota != nil {
+		mux.HandleFunc("GET /v1/campaigns/{campaignID}/me/quota", h.myQuota)
 	}
 	if d.Ranking != nil || d.Final != nil {
 		mux.HandleFunc("GET /v1/campaigns/{campaignID}/ranking", h.ranking)

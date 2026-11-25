@@ -16,16 +16,44 @@ const (
 	maxRankingLimit     = 200
 )
 
+// liveStanding and finalStanding add the candidate name to a standing. The name is read from the campaign snapshot, not
+// from the ranking projection, so a standing of a candidate whose name is unknown simply has none.
+type liveStanding struct {
+	ranking.Standing
+	Name string `json:"name,omitempty"`
+}
+
+type finalStanding struct {
+	voting.FinalStanding
+	Name string `json:"name,omitempty"`
+}
+
 type rankingResponse struct {
-	CampaignID uuid.UUID          `json:"campaign_id"`
-	Kind       string             `json:"kind"`
-	Source     string             `json:"source"`
-	Standings  []ranking.Standing `json:"standings"`
+	CampaignID   uuid.UUID      `json:"campaign_id"`
+	CampaignName string         `json:"campaign_name,omitempty"`
+	Kind         string         `json:"kind"`
+	Source       string         `json:"source"`
+	Standings    []liveStanding `json:"standings"`
 }
 
 type finalRankingResponse struct {
-	Kind string `json:"kind"`
+	Kind         string `json:"kind"`
+	CampaignName string `json:"campaign_name,omitempty"`
 	voting.FinalTally
+	Standings []finalStanding `json:"standings"` // shadows FinalTally.Standings: same fields plus the name
+}
+
+// names returns the names of a campaign, or empty names when none can be read: a ranking without names is still a
+// correct ranking, so a failure here is logged and never fails the request.
+func (h *handlers) names(r *http.Request, campaignID uuid.UUID) voting.CampaignNames {
+	if h.deps.Names == nil {
+		return voting.CampaignNames{}
+	}
+	n, err := h.deps.Names.CampaignNames(r.Context(), campaignID)
+	if err != nil && !errors.Is(err, voting.ErrCampaignNotFound) {
+		h.log.Warn("campaign names unavailable", "error", err, "campaign_id", campaignID)
+	}
+	return n
 }
 
 // ranking serves ?kind=live (default, eventually consistent) or ?kind=final (latest
@@ -66,10 +94,12 @@ func (h *handlers) liveRanking(w http.ResponseWriter, r *http.Request, campaignI
 		writeError(w, http.StatusServiceUnavailable, "TEMPORARILY_UNAVAILABLE", "try again later")
 		return
 	}
-	if view.Standings == nil {
-		view.Standings = []ranking.Standing{}
+	names := h.names(r, campaignID)
+	standings := make([]liveStanding, 0, len(view.Standings))
+	for _, s := range view.Standings {
+		standings = append(standings, liveStanding{Standing: s, Name: names.Candidates[s.CandidateID]})
 	}
-	writeJSON(w, http.StatusOK, rankingResponse{CampaignID: campaignID, Kind: "LIVE", Source: view.Source, Standings: view.Standings})
+	writeJSON(w, http.StatusOK, rankingResponse{CampaignID: campaignID, CampaignName: names.Name, Kind: "LIVE", Source: view.Source, Standings: standings})
 }
 
 func (h *handlers) finalRanking(w http.ResponseWriter, r *http.Request, campaignID uuid.UUID) {
@@ -85,6 +115,11 @@ func (h *handlers) finalRanking(w http.ResponseWriter, r *http.Request, campaign
 		h.log.Error("final ranking failed", "error", err)
 		writeError(w, http.StatusServiceUnavailable, "TEMPORARILY_UNAVAILABLE", "try again later")
 	default:
-		writeJSON(w, http.StatusOK, finalRankingResponse{Kind: "FINAL", FinalTally: t})
+		names := h.names(r, campaignID)
+		standings := make([]finalStanding, 0, len(t.Standings))
+		for _, s := range t.Standings {
+			standings = append(standings, finalStanding{FinalStanding: s, Name: names.Candidates[s.CandidateID]})
+		}
+		writeJSON(w, http.StatusOK, finalRankingResponse{Kind: "FINAL", CampaignName: names.Name, FinalTally: t, Standings: standings})
 	}
 }

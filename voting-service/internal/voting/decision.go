@@ -53,7 +53,7 @@ func Decide(campaign CampaignSnapshot, candidate CandidateSnapshot, cmd CastVote
 		return Decision{Rejection: RejectVoteCountExceeded}, nil
 	}
 
-	periodStart, err := quotaPeriodStart(campaign, now)
+	periodStart, err := QuotaPeriodStart(campaign, now)
 	if err != nil {
 		return Decision{}, err
 	}
@@ -66,7 +66,7 @@ func Decide(campaign CampaignSnapshot, candidate CandidateSnapshot, cmd CastVote
 		points = cmd.VoteCount * rules.FreeVotePoints
 		claims = append(claims, QuotaClaim{
 			Scope:       ScopeFreeActorCampaign,
-			ScopeKey:    fmt.Sprintf("%s:%s:%s", ScopeFreeActorCampaign, cmd.CampaignID, cmd.ActorID),
+			ScopeKey:    FreeCampaignScopeKey(cmd.CampaignID, cmd.ActorID),
 			PeriodStart: periodStart,
 			Amount:      cmd.VoteCount,
 			Limit:       rules.FreeVotesPerPeriod,
@@ -74,7 +74,7 @@ func Decide(campaign CampaignSnapshot, candidate CandidateSnapshot, cmd CastVote
 		if limit := rules.FreeVotesPerCandidatePerPeriod; limit != nil {
 			claims = append(claims, QuotaClaim{
 				Scope:       ScopeFreeActorCandidate,
-				ScopeKey:    fmt.Sprintf("%s:%s:%s:%s", ScopeFreeActorCandidate, cmd.CampaignID, cmd.CandidateID, cmd.ActorID),
+				ScopeKey:    FreeCandidateScopeKey(cmd.CampaignID, cmd.CandidateID, cmd.ActorID),
 				PeriodStart: periodStart,
 				Amount:      cmd.VoteCount,
 				Limit:       *limit,
@@ -90,7 +90,7 @@ func Decide(campaign CampaignSnapshot, candidate CandidateSnapshot, cmd CastVote
 		if limit := rules.PaidVotesPerPeriod; limit != nil {
 			claims = append(claims, QuotaClaim{
 				Scope:       ScopePaidActorCampaign,
-				ScopeKey:    fmt.Sprintf("%s:%s:%s", ScopePaidActorCampaign, cmd.CampaignID, cmd.ActorID),
+				ScopeKey:    PaidCampaignScopeKey(cmd.CampaignID, cmd.ActorID),
 				PeriodStart: periodStart,
 				Amount:      cmd.VoteCount,
 				Limit:       *limit,
@@ -115,7 +115,9 @@ func Decide(campaign CampaignSnapshot, candidate CandidateSnapshot, cmd CastVote
 	return Decision{Points: points, Claims: claims, CreditAmount: amount}, nil
 }
 
-func quotaPeriodStart(campaign CampaignSnapshot, now time.Time) (time.Time, error) {
+// QuotaPeriodStart is the start of the quota period that contains now: the campaign start, or local midnight in the
+// campaign's timezone. Voting and the read-only quota view both use it.
+func QuotaPeriodStart(campaign CampaignSnapshot, now time.Time) (time.Time, error) {
 	switch campaign.Rules.QuotaPeriod {
 	case QuotaPeriodCampaign:
 		return campaign.StartsAt, nil

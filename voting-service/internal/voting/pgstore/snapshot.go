@@ -20,8 +20,8 @@ func (s *Store) ApplyCampaignSnapshot(ctx context.Context, snap voting.CampaignS
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO voting.campaign_snapshot
-			    (campaign_id, status, starts_at, ends_at, timezone, snapshot_version, rule_set_version, rules, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now())
+			    (campaign_id, status, starts_at, ends_at, timezone, snapshot_version, rule_set_version, rules, name, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
 			ON CONFLICT (campaign_id) DO UPDATE
 			   SET status = EXCLUDED.status,
 			       starts_at = EXCLUDED.starts_at,
@@ -30,10 +30,11 @@ func (s *Store) ApplyCampaignSnapshot(ctx context.Context, snap voting.CampaignS
 			       snapshot_version = EXCLUDED.snapshot_version,
 			       rule_set_version = EXCLUDED.rule_set_version,
 			       rules = EXCLUDED.rules,
+			       name = EXCLUDED.name,
 			       updated_at = EXCLUDED.updated_at
 			 WHERE voting.campaign_snapshot.snapshot_version < EXCLUDED.snapshot_version`,
 			snap.CampaignID, string(snap.Status), snap.StartsAt, snap.EndsAt, snap.Timezone,
-			snap.SnapshotVersion, snap.RuleSetVersion, snap.Rules)
+			snap.SnapshotVersion, snap.RuleSetVersion, snap.Rules, nullable(snap.Name))
 		if err != nil {
 			return fmt.Errorf("upsert campaign snapshot: %w", err)
 		}
@@ -47,13 +48,21 @@ func (s *Store) ApplyCampaignSnapshot(ctx context.Context, snap voting.CampaignS
 		}
 		rows := make([][]any, 0, len(snap.Candidates))
 		for _, c := range snap.Candidates {
-			rows = append(rows, []any{snap.CampaignID, c.CandidateID, string(c.Status)})
+			rows = append(rows, []any{snap.CampaignID, c.CandidateID, string(c.Status), nullable(c.Name)})
 		}
 		if _, err := tx.CopyFrom(ctx, pgx.Identifier{"voting", "candidate_snapshot"},
-			[]string{"campaign_id", "candidate_id", "status"}, pgx.CopyFromRows(rows)); err != nil {
+			[]string{"campaign_id", "candidate_id", "status", "name"}, pgx.CopyFromRows(rows)); err != nil {
 			return fmt.Errorf("insert candidates: %w", err)
 		}
 		return nil
 	})
 	return applied, err
+}
+
+// nullable stores an unnamed snapshot (one that predates names, or a development seed) as NULL.
+func nullable(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }

@@ -49,6 +49,12 @@ the public API and rely on "network-restricted" with nothing enforcing it.
 - **API documentation (development).** The gateway has a second listener on `:8001`, published as `127.0.0.1:8001`,
   which maps `<service>.localhost` to the documentation paths of that service only (Swagger UI and OpenAPI). Requests for
   `/v1/**` on it go back to the public listener, so "Try it out" meets the same allowlist and limits.
+- **Public read pages.** campaign-service serves `GET /v1/public/campaigns` (keyset-paged listing) and
+  `GET /v1/public/campaigns/{id}` without a token; `DRAFT` and cancelled campaigns do not exist there. They are a
+  separate controller under `/v1/public/**` rather than a relaxed `/v1/campaigns/**` because the authentication filter
+  matches by path, not by method: making the admin path public would open the write endpoints. voting-api adds
+  `GET /v1/campaigns/{id}/me/quota` (the caller's remaining free and paid votes) and names in the rankings, taken from
+  the campaign snapshot and cached for a few seconds in the process.
 - Errors produced by the gateway (413, 429, 503, 504 and the 404 of an unknown route) use the same
   `{ "error": { "code", "message" } }` shape as the services.
 

@@ -123,6 +123,57 @@ class CampaignServiceIntegrationTest {
     }
 
     @Test
+    void publicPagesNeedNoTokenListNewestFirstAndHideDrafts() throws Exception {
+        Instant base = Instant.now().plusSeconds(4000L * 86400); // far ahead: these sort before every other campaign
+        UUID first = createScheduled(base, base.plusSeconds(3600));
+        UUID second = createScheduled(base.plusSeconds(86400), base.plusSeconds(86400 + 3600));
+        UUID third = createScheduled(base.plusSeconds(2 * 86400), base.plusSeconds(2 * 86400 + 3600));
+        Response draft = call("POST", "/v1/campaigns", createRequest(base.plusSeconds(3 * 86400), base.plusSeconds(3 * 86400 + 3600)));
+        UUID draftId = UUID.fromString(draft.body().get("campaign_id").asString());
+
+        // no token, newest start first, the draft is not listed
+        Response page1 = call("GET", "/v1/public/campaigns?limit=2", null, null);
+        assertThat(page1.status()).isEqualTo(200);
+        assertThat(page1.body().get("campaigns").get(0).get("campaign_id").asString()).isEqualTo(third.toString());
+        assertThat(page1.body().get("campaigns").get(1).get("campaign_id").asString()).isEqualTo(second.toString());
+        var summary = page1.body().get("campaigns").get(0);
+        assertThat(summary.get("status").asString()).isEqualTo("SCHEDULED");
+        assertThat(summary.get("candidate_count").asInt()).isEqualTo(2);
+        assertThat(summary.get("paid_voting").asBoolean()).isTrue();
+        assertThat(summary.get("min_identity").asString()).isEqualTo("ACCOUNT");
+
+        // the cursor continues exactly where the page ended
+        String cursor = page1.body().get("next_cursor").asString();
+        Response page2 = call("GET", "/v1/public/campaigns?limit=2&cursor=" + cursor, null, null);
+        assertThat(page2.status()).isEqualTo(200);
+        assertThat(page2.body().get("campaigns").get(0).get("campaign_id").asString()).isEqualTo(first.toString());
+        Response all = call("GET", "/v1/public/campaigns?limit=200", null, null);
+        assertThat(all.body().get("campaigns").valueStream().map(c -> c.get("campaign_id").asString())).doesNotContain(draftId.toString());
+
+        // detail: what a voter needs, nothing an administrator needs
+        Response detail = call("GET", "/v1/public/campaigns/" + first, null, null);
+        assertThat(detail.status()).isEqualTo(200);
+        assertThat(detail.body().get("rules").get("paid_vote_price").asInt()).isEqualTo(100);
+        assertThat(detail.body().get("candidates")).hasSize(2);
+        assertThat(detail.body().propertyNames()).doesNotContain("snapshot_version", "rule_set_version", "final_tally_checksum", "updated_at");
+        assertThat(call("GET", "/v1/public/campaigns/" + draftId, null, null).status()).isEqualTo(404);
+        assertThat(call("GET", "/v1/public/campaigns/" + UUID.randomUUID(), null, null).status()).isEqualTo(404);
+
+        // filters and bad input
+        var scheduled = call("GET", "/v1/public/campaigns?status=SCHEDULED&limit=200", null, null).body().get("campaigns");
+        assertThat(scheduled.valueStream().map(c -> c.get("status").asString())).containsOnly("SCHEDULED");
+        assertThat(scheduled.valueStream().map(c -> c.get("campaign_id").asString())).contains(first.toString(), second.toString(), third.toString());
+        assertThat(call("GET", "/v1/public/campaigns?status=FINALIZED&status=FINALIZING&limit=200", null, null).body().get("campaigns")
+                .valueStream().map(c -> c.get("campaign_id").asString())).doesNotContain(first.toString());
+        for (String bad : new String[] {"limit=0", "limit=201", "status=DRAFT", "status=NOPE", "cursor=***", "cursor=bm90LWpzb24"}) {
+            assertThat(call("GET", "/v1/public/campaigns?" + bad, null, null).status()).as(bad).isEqualTo(400);
+        }
+        // administrator endpoints stay closed
+        assertThat(call("GET", "/v1/campaigns/" + first, null, null).status()).isEqualTo(401);
+        assertThat(call("GET", "/v1/campaigns/" + first, null, TOKENS.account("someone")).status()).isEqualTo(403);
+    }
+
+    @Test
     void lifecycleOverHttpWithAuditAndOutbox() throws Exception {
         Instant now = Instant.now();
         UUID id = createScheduled(now.minusSeconds(1), now.plusSeconds(3600));

@@ -14,11 +14,12 @@ port (development). `GET /healthz` answers `{"status":"ok"}` from the gateway it
 
 | Public path | Service |
 |---|---|
-| `POST /v1/campaigns/{id}/votes`, `GET /v1/campaigns/{id}/ranking`, `GET /v1/me/votes` | voting-api |
+| `POST /v1/campaigns/{id}/votes`, `GET /v1/campaigns/{id}/ranking`, `GET /v1/campaigns/{id}/me/quota`, `GET /v1/me/votes` | voting-api |
 | `POST /v1/accounts`, `GET /v1/accounts/me`, `POST /v1/auth/{login,refresh,logout,guest}` | identity-service |
 | `POST /v1/orders`, `GET /v1/orders/{id}`, `GET /v1/accounts/me/debts`, `POST /v1/debts/{id}/settlement`, `POST /v1/webhooks/{provider}` | payment-service |
 | `GET /v1/campaigns/{id}/packages` (the customer catalog, active packages only) | payment-service |
 | `GET /v1/accounts/{account_id}/campaigns/{campaign_id}[/ledger]` | credit-service |
+| `GET /v1/public/campaigns`, `GET /v1/public/campaigns/{id}` (no token) | campaign-service |
 | `POST /v1/campaigns`, `GET /v1/campaigns/{id}[/transitions]`, `POST /v1/campaigns/{id}/{schedule,pause,resume,end,cancel,candidates,packages}`, `PUT /v1/campaigns/{id}/{window,rules}`, `POST /v1/campaigns/{id}/candidates/{candidate_id}/withdraw`, `PUT /v1/campaigns/{id}/packages/{package_id}` | campaign-service |
 
 Everything else is `404 ROUTE_NOT_FOUND`: every `/internal/**` path, the Swagger UI and OpenAPI endpoints, the actuator
@@ -143,10 +144,34 @@ Eventually consistent (typically < 1 s); ties share a rank; `source` is `redis` 
 before finalization:
 
 ```json
-{ "kind": "FINAL", "campaign_id": "…", "tally_version": 2, "ledger_watermark": 91234, "entry_count": 4120,
+{ "kind": "FINAL", "campaign_id": "…", "campaign_name": "…", "tally_version": 2, "ledger_watermark": 91234, "entry_count": 4120,
   "checksum": "e2bb51a0…", "reason": "correction: vote … invalidated: chargeback", "computed_at": "…",
-  "standings": [ { "rank": 1, "candidate_id": "…", "points": 3, "vote_count": 3 } ] }
+  "standings": [ { "rank": 1, "candidate_id": "…", "name": "…", "points": 3, "vote_count": 3 } ] }
 ```
+
+`campaign_name` and the `name` of each standing come from the campaign snapshot and are absent when the snapshot did not
+carry one (a campaign whose last snapshot predates names). The live ranking has them too. A candidate without any
+accepted vote is not in the live ranking: take the candidate list from `GET /v1/public/campaigns/{id}`.
+
+### Remaining quota
+
+`GET /v1/campaigns/{id}/me/quota` — `Authorization: Bearer <token>`. What the token subject may still vote, free and
+paid, in the current quota period (the period is computed like a vote does it: the campaign timezone's local day, or the
+whole campaign), and when it resets:
+
+```json
+{ "campaign_id": "…", "status": "ACTIVE", "accepting_votes": true, "min_identity": "ACCOUNT", "identity_allowed": true,
+  "quota_period": "DAY", "period_start": "2026-12-01T17:00:00Z", "resets_at": "2026-12-02T17:00:00Z",
+  "max_votes_per_request": 5,
+  "free": { "limit": 10, "used": 4, "remaining": 6, "per_candidate_limit": 3,
+            "candidates": [ { "candidate_id": "…", "used": 3, "remaining": 0 } ] },
+  "paid": { "price": 100, "points_per_vote": 10, "limit": 50, "used": 0, "remaining": 50 } }
+```
+
+`paid` is present only when the campaign sells paid votes (`limit` and `remaining` are `null` without a cap);
+`per_candidate_limit` and `candidates` only when the rules cap free votes per candidate. The numbers are advice, not a
+reservation: a vote can still be rejected with `QUOTA_EXCEEDED`, counters never go down when a vote is invalidated, and
+buying votes does not change the free allowance. `404 CAMPAIGN_NOT_FOUND` for an unknown campaign.
 
 ### Health
 
@@ -172,6 +197,18 @@ development value `dev-internal-token-change-me` unless `VOTEE_INTERNAL_TOKEN` i
 | `GET /metrics` | Prometheus | |
 
 ## campaign-service (`:8081`)
+
+### Public pages (no token)
+
+What anyone may see of a campaign. A campaign still in `DRAFT` and a `CANCELLED` one do not exist here (`404`, and they
+are never listed). Nothing of the administrator view (versions, checksums, audit actors) is exposed.
+
+| Endpoint | Effect |
+|---|---|
+| `GET /v1/public/campaigns?status=&limit=&cursor=` | newest start first, keyset-paged like `GET /v1/me/votes`: `{ "campaigns": [ … ], "next_cursor": "…" \| null }`. `status` may repeat (any of `SCHEDULED`, `ACTIVE`, `PAUSED`, `ENDED`, `FINALIZING`, `FINALIZED`); `limit` 1–200 (default 50). A summary has `campaign_id`, `name`, `status`, `starts_at`, `ends_at`, `timezone`, `candidate_count`, `paid_voting`, `min_identity` |
+| `GET /v1/public/campaigns/{id}` | `campaign_id`, `name`, `status`, window, `timezone`, `rules` (the rule set, `min_identity` included) and `candidates` (`candidate_id`, `name`, `status`, `position`) |
+
+### Administration (token with the ADMIN role)
 
 | Endpoint | Effect |
 |---|---|

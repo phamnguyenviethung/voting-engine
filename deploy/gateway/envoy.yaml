@@ -156,6 +156,8 @@ static_resources:
                           route: { cluster: voting, timeout: 3s, retry_policy: &retry_get { retry_on: "connect-failure,reset", num_retries: 1 } }
                         - match: { safe_regex: { regex: '^/v1/me/votes$' }, headers: *get }
                           route: { cluster: voting, timeout: 5s, retry_policy: *retry_get }
+                        - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/me/quota$' }, headers: *get }
+                          route: { cluster: voting, timeout: 5s, retry_policy: *retry_get }
 
                         # ---- payment-service ----
                         # The customer catalog of packages. campaign-service serves the same GET for administrators
@@ -191,6 +193,11 @@ static_resources:
                           route: { cluster: credit, timeout: 15s, retry_policy: *retry_get }
 
                         # ---- campaign-service ----
+                        # What anyone may see of a campaign: no token, DRAFT and cancelled campaigns do not exist here.
+                        - match: { safe_regex: { regex: '^/v1/public/campaigns$' }, headers: *get }
+                          route: { cluster: campaign, timeout: 15s, retry_policy: *retry_get }
+                        - match: { safe_regex: { regex: '^/v1/public/campaigns/[^/]+$' }, headers: *get }
+                          route: { cluster: campaign, timeout: 15s, retry_policy: *retry_get }
                         - match: { safe_regex: { regex: '^/v1/campaigns$' }, headers: *post }
                           route: { cluster: campaign, timeout: 15s }
                         - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+(/transitions)?$' }, headers: *get }
