@@ -1,5 +1,6 @@
-# The whole system in containers (ADR-0014): only the gateway is published; every other service is reachable only
-# on this network. Use it on top of the infrastructure file:
+# The whole system in containers (ADR-0014): of the Votee services only the gateway is published; every other
+# service is reachable only on this network. PostgreSQL, Kafka and Redis keep the host ports of the infrastructure
+# file. Use it on top of the infrastructure file:
 #   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.stack.yml up -d --build --wait   (make stack-up)
 
 x-token: &token

@@ -425,7 +425,8 @@ Deviations from the initial plan:
   as their public API. It is closed twice ([ADR-0014](adr/0014-api-gateway.md)): the gateway never forwards it, and
   every `/internal/**` request needs the shared `X-Votee-Internal-Token` (the services do not start without
   `votee.internal.token`; voting-api's internal listener checks the same header). In the `stack` deployment
-  (`make stack-up`) only the gateway publishes a port. A caller that holds the token and reaches a service port can
+  (`make stack-up`) only the gateway publishes a port among the Votee services; PostgreSQL, Kafka and Redis keep the host ports that
+  `deploy/docker-compose.yml` publishes (`15432`, `19092`, `16379`). A caller that holds the token and reaches a service port can
   still call `/internal/**`: the token is a shared secret, not a per-caller identity.
 - **No Toxiproxy.** Credit-service failures are injected in Go tests with an in-process fake
   (timeouts, insufficient credit, state changes mid-reservation) and an HTTP test server.

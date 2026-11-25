@@ -117,7 +117,7 @@ const config: Config = {
       items: [
         {type: 'docSidebar', sidebarId: 'study', position: 'left', label: 'Tài liệu'},
         {to: '/docs/business/scope-and-actors', label: 'Nghiệp vụ', position: 'left'},
-        {to: '/docs/architecture/system-context', label: 'Kiến trúc', position: 'left'},
+        {to: '/docs/architecture/overview', label: 'Kiến trúc', position: 'left'},
         {
           type: 'dropdown',
           label: 'Services',
@@ -159,7 +159,7 @@ const config: Config = {
           items: [
             {label: 'Phạm vi & các bên liên quan', to: '/docs/business/scope-and-actors'},
             {label: 'Quy tắc nghiệp vụ', to: '/docs/business/rules'},
-            {label: 'System context', to: '/docs/architecture/system-context'},
+            {label: 'Architecture overview', to: '/docs/architecture/overview'},
             {label: 'End-to-end flows', to: '/docs/architecture/flows'},
           ],
         },

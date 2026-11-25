@@ -37,7 +37,7 @@ the public API and rely on "network-restricted" with nothing enforcing it.
   through untouched; the payment webhook signature is computed over the raw body.
 - **Isolation.** The gateway being the only door is enforced by the network, not by convention. `make stack-up`
   (`deploy/docker-compose.stack.yml`) runs every service and worker in containers of one private network and publishes
-  only the gateway; the gateway resolves services by name (Docker DNS; with the services on the host, `extra_hosts`
+  only the gateway among the Votee services (the infrastructure keeps the host ports of `deploy/docker-compose.yml`); the gateway resolves services by name (Docker DNS; with the services on the host, `extra_hosts`
   points the same names at the host, which is a debugging mode and not isolated). Images: `deploy/docker/spring.Dockerfile`
   (one per module) and `deploy/docker/go.Dockerfile` (voting-api, workers and the migration in one image).
 - **Internal token.** `/internal/**` was open on the Spring services (and credit-service had no filter at all). It now

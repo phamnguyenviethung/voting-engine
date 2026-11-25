@@ -48,10 +48,10 @@ const sidebars: SidebarsConfig = {
       link: {
         type: 'generated-index',
         slug: '/architecture',
-        description: 'Bức tranh tổng thể: context, ownership, consistency, event và các luồng end-to-end.',
+        description: 'Bức tranh tổng thể: overview, ownership, consistency, event và các luồng end-to-end.',
       },
       items: [
-        'architecture/system-context',
+        'architecture/overview',
         'architecture/api-gateway',
         'architecture/bounded-contexts',
         'architecture/consistency',

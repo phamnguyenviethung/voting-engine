@@ -6,7 +6,7 @@ description: Envoy là cổng vào duy nhất của hệ thống, allowlist rout
 
 :::tip[TL;DR]
 - **Làm gì:** một origin công khai (`:8000`) đứng trước 5 service. Gateway chỉ chuyển các route nằm trong allowlist, trả 404 cho phần còn lại (kể cả mọi `/internal/**`), và xử lý CORS, timeout, giới hạn body, rate limit theo địa chỉ.
-- **Invariant chính:** ở chế độ `stack` chỉ gateway publish port; mọi lời gọi `/internal/**` giữa service phải mang `X-Votee-Internal-Token`; gateway **không** xác thực người dùng, mỗi service vẫn tự verify token bằng JWKS.
+- **Invariant chính:** ở chế độ `stack`, trong các service của Votee chỉ gateway publish port; mọi lời gọi `/internal/**` giữa service phải mang `X-Votee-Internal-Token`; gateway **không** xác thực người dùng, mỗi service vẫn tự verify token bằng JWKS.
 - **Giải case:** Không áp dụng: đây là thành phần hạ tầng, không gắn với case nghiệp vụ nào. Quyết định và lý do nằm ở [ADR-0014](/reference/adr/0014-api-gateway).
 - **Code:** `deploy/gateway/envoy.yaml`, `deploy/docker-compose.stack.yml`, `platform-common/src/main/java/io/votee/platform/internal/InternalAuthFilter.java`
 :::
@@ -49,7 +49,7 @@ flowchart LR
 | Chỉ retry `GET` một lần khi `connect-failure,reset` | `POST` an toàn khi gửi lại chỉ nhờ `Idempotency-Key` do client quyết định | Retry |
 | Rate limit theo địa chỉ ở edge, thêm vào limiter theo actor của voting-api | Hai giới hạn khác nhau: một địa chỉ và một người | Chống flood |
 | `/internal/**` cần `X-Votee-Internal-Token` trên cả 4 service Spring và listener nội bộ của voting-api | Cô lập mạng là lớp chính, token là lớp thứ hai nếu một request lọt vào network | Phòng thủ nhiều lớp |
-| `stack`: service chạy trong container, chỉ gateway publish port | Cô lập thật ở tầng mạng thay cho quy ước | Mọi request ngoài đi qua gateway |
+| `stack`: service chạy trong container, trong các service của Votee chỉ gateway publish port | Cô lập thật ở tầng mạng thay cho quy ước | Mọi request ngoài đi qua gateway |
 | Listener docs `:8001` theo host (`<service>.localhost`) | Swagger UI của từng service chạy không cần viết lại path; "Try it out" quay lại listener công khai nên chịu cùng allowlist | API docs |
 
 Route đáng chú ý:
@@ -66,7 +66,7 @@ Phương án đã cân nhắc: Spring Cloud Gateway (thêm JVM và một module 
 |---|---|---|
 | Không `/internal/**` nào được chuyển tiếp từ gateway | Route `prefix: /internal` và default deny trong `deploy/gateway/envoy.yaml`; `TestGateway` | Đóng `/internal/**` |
 | `/internal/**` luôn cần token đúng; service không khởi động khi thiếu token | `InternalAuthProperties` (fail closed), `InternalAuthFilter`; `withInternalToken` trong Go | Phòng thủ nhiều lớp |
-| Chỉ gateway có `ports` trong `stack` | `deploy/docker-compose.stack.yml`, kiểm bằng cách gọi `:8080` đến `:8084` từ host (bị từ chối) | Cô lập |
+| Không service Votee nào ngoài gateway có `ports` trong `stack` | `deploy/docker-compose.stack.yml`, kiểm bằng cách gọi `:8080` đến `:8084` từ host (bị từ chối). PostgreSQL, Kafka, Redis vẫn publish `15432`, `19092`, `16379` từ `deploy/docker-compose.yml` | Cô lập |
 | `POST` không bao giờ bị gateway retry | Chỉ `retry_policy` trên route `GET` | Retry |
 | Body và `Set-Cookie`, `Retry-After`, `Idempotency-Key`, `Idempotent-Replayed` đi qua nguyên vẹn | Gateway không có filter nào sửa chúng | Webhook, guest cookie |
 
@@ -80,7 +80,7 @@ Không áp dụng: gateway không giữ trạng thái và không có schema. Rat
 |---|---|
 | `deploy/gateway/envoy.yaml` | Listener công khai `:8000`, allowlist route, cluster theo tên service, listener docs `:8001` |
 | `deploy/docker-compose.yml` | Service `gateway` ở chế độ service chạy trên host (`extra_hosts` trỏ tên về host) |
-| `deploy/docker-compose.stack.yml` | Toàn bộ service và worker trong container, `migrate`, `kafka-topics`, `smoke`; chỉ gateway publish port |
+| `deploy/docker-compose.stack.yml` | Toàn bộ service và worker trong container, `migrate`, `kafka-topics`, `smoke`; trong các service của Votee chỉ gateway publish port |
 | `deploy/docker/spring.Dockerfile`, `deploy/docker/go.Dockerfile` | Image của từng service Spring và image Go chung cho voting-api, worker, migrate |
 | `platform-common/src/main/java/io/votee/platform/internal/InternalAuthFilter.java` | Kiểm `X-Votee-Internal-Token` (so sánh constant-time, chuẩn hoá path trước khi so prefix) |
 | `voting-service/internal/httpapi/router.go` | `withInternalToken` cho listener nội bộ của voting-api |
@@ -141,6 +141,6 @@ Không. Ở chế độ đó mỗi service vẫn mở port của mình trên má
 ## 10. Tham chiếu
 
 - [ADR-0014](/reference/adr/0014-api-gateway) và [bảng route](/reference/api)
-- [System context & containers](./system-context)
+- [Architecture overview](./overview): hình tổng quan, container và triển khai Docker
 - [Runbook](../operations/runbook)
 - `deploy/gateway/envoy.yaml`

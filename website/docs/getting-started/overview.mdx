@@ -62,9 +62,9 @@ Hai nhánh chạy song song với hành trình trên:
 | Kafka (KRaft) | — | Phân phối domain event, replay | [Event catalog](../architecture/event-catalog) |
 | Redis 7 | — | Cache live ranking, rate limiting | [Ranking](../voting-service/ranking) |
 
-![Tổng quan hệ thống Votee: voter và admin gọi Voting Core (Go) và các Spring Boot service qua gateway; hai bên trao đổi domain event qua Kafka; mọi service ghi vào PostgreSQL, mỗi service một schema; Voting Core dùng Redis cho cache ranking.](/img/diagrams/system-overview.svg)
+![Tổng quan kiến trúc Votee: voter, admin và payment provider đi qua gateway Envoy; gateway chuyển request tới voting-api (Go) và bốn service Spring Boot; voting-worker và các service trao đổi event qua Kafka; mọi service ghi vào PostgreSQL, Voting Core dùng thêm Redis.](/img/diagrams/architecture-overview.svg)
 
-*Hình 1. Tổng quan hệ thống. Nguồn: `website/diagrams/system-overview.drawio`.*
+*Hình 1. Tổng quan hệ thống. Giải thích từng thành phần và đường giao tiếp: [Architecture overview](../architecture/overview). Nguồn: `website/diagrams/architecture-overview.drawio`.*
 
 ## Quyết định thiết kế chính
 
@@ -80,4 +80,4 @@ Hai nhánh chạy song song với hành trình trên:
 1. [Hướng dẫn đọc tài liệu](./how-to-read): cấu trúc mục lục, bố cục trang và thứ tự đọc.
 2. [Bài toán & các case](../business/cases), [Phạm vi & các bên liên quan](../business/scope-and-actors) và [Quy tắc nghiệp vụ](../business/rules).
 2. [Quickstart](./quickstart): chạy toàn bộ hệ thống trên máy.
-3. [Kiến trúc: system context](../architecture/system-context).
+3. [Kiến trúc: overview](../architecture/overview).

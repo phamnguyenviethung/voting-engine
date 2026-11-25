@@ -59,7 +59,7 @@ const topics: Card[] = [
 const path: {title: string; to: string}[] = [
   {title: 'Tổng quan Votee', to: '/docs/getting-started/overview'},
   {title: 'Phạm vi & quy tắc nghiệp vụ', to: '/docs/business/scope-and-actors'},
-  {title: 'Kiến trúc: system context', to: '/docs/architecture/system-context'},
+  {title: 'Kiến trúc: overview', to: '/docs/architecture/overview'},
   {title: 'Vote acceptance, idempotency, quota', to: '/docs/voting-service/vote-acceptance'},
   {title: 'Outbox, Kafka, projection', to: '/docs/voting-service/outbox'},
   {title: 'Campaign lifecycle & snapshot', to: '/docs/campaign-service/lifecycle'},

@@ -17,7 +17,7 @@ description: Cấu trúc mục lục, bố cục chuẩn của trang module và 
 |---|---|---|
 | **Giới thiệu** | Tổng quan, hướng dẫn đọc, quickstart | Làm quen với hệ thống và chạy thử |
 | **Nghiệp vụ** | [Bài toán & các case](../business/cases), [Phạm vi & các bên liên quan](../business/scope-and-actors), [Quy tắc nghiệp vụ](../business/rules) | Biết hệ thống phải giải những tình huống nào và theo quy tắc nào |
-| **Kiến trúc giải pháp** | [System context](../architecture/system-context), bounded context, consistency, event, flow end-to-end | Hiểu các thành phần và cách chúng phối hợp |
+| **Kiến trúc giải pháp** | [Architecture overview](../architecture/overview), bounded context, consistency, event, flow end-to-end | Hiểu các thành phần và cách chúng phối hợp |
 | **Services** | Identity, Campaign, Voting, Payment, Credit, Platform Common | Đi sâu vào thiết kế và code của từng service |
 | **Cơ sở dữ liệu** | Schema, migration, concurrency pattern | Tra cứu mô hình dữ liệu và kỹ thuật xử lý đồng thời |
 | **Kiểm thử** | Chiến lược, fixture, danh mục suite | Biết test nào chứng minh invariant nào |
@@ -69,7 +69,7 @@ flowchart LR
 
 | Chặng | Nội dung | Nắm được |
 |---|---|---|
-| 1 | [Tổng quan](./overview), [Bài toán & các case](../business/cases), [Phạm vi & các bên liên quan](../business/scope-and-actors), [Quy tắc nghiệp vụ](../business/rules), [System context](../architecture/system-context), [Consistency](../architecture/consistency) | Ai sở hữu dữ liệu nào; phần nào strongly consistent, phần nào eventually consistent |
+| 1 | [Tổng quan](./overview), [Bài toán & các case](../business/cases), [Phạm vi & các bên liên quan](../business/scope-and-actors), [Quy tắc nghiệp vụ](../business/rules), [Architecture overview](../architecture/overview), [Consistency](../architecture/consistency) | Ai sở hữu dữ liệu nào; phần nào strongly consistent, phần nào eventually consistent |
 | 2 | [Vote acceptance](../voting-service/vote-acceptance), [Idempotency](../voting-service/idempotency), [Quota](../voting-service/quota), [Concurrency patterns](../database/concurrency-patterns) | Cách một vote được chấp nhận trong một transaction |
 | 3 | [Outbox](../voting-service/outbox), [Ranking](../voting-service/ranking), [Kafka error handling](../platform-common/kafka-errors) | Giao event at-least-once end-to-end và khử trùng |
 | 4 | [Lifecycle](../campaign-service/lifecycle), [Scheduler & snapshot](../campaign-service/scheduler-snapshot), [Campaign snapshot](../voting-service/campaign-snapshot) | Event-carried state transfer và ngữ nghĩa thời gian |

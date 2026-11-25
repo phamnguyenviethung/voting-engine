@@ -53,7 +53,7 @@ Clients call the gateway on `http://localhost:8000` (`VOTEE_GATEWAY_PORT`). It s
 404 for `/internal/**`; every `/internal/**` call between services needs `VOTEE_INTERNAL_TOKEN`
 (development value `dev-internal-token-change-me`).
 
-**Everything in containers, only the gateway published:**
+**Everything in containers, only the gateway published among the Votee services:**
 
 ```bash
 make stack-up      # builds the images and starts the services, workers and gateway (:8000)

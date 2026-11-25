@@ -23,7 +23,7 @@ infra-reset: ## Destroys local data volumes
 infra-ps:
 	$(COMPOSE) ps
 
-stack-up: ## Everything in containers: only the gateway (:8000) is published (ADR-0014)
+stack-up: ## Everything in containers: of the Votee services only the gateway (:8000) is published (ADR-0014)
 	$(STACK) up -d --build --wait
 
 stack-down:
