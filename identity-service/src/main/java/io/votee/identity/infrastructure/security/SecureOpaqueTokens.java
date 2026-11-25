@@ -12,7 +12,10 @@ import org.springframework.stereotype.Component;
 import io.votee.identity.application.port.OpaqueTokens;
 import io.votee.identity.domain.model.GuestId;
 
-/** 256-bit refresh tokens, 128-bit guest ids, SHA-256 for storage (the tokens are high-entropy, so no salt is needed). */
+/**
+ * 256-bit refresh tokens, 128-bit guest ids, six-digit codes, SHA-256 for storage (the tokens are high-entropy, so no
+ * salt is needed; codes are salted with their challenge id by the caller and protected by the attempt limit).
+ */
 @Component
 class SecureOpaqueTokens implements OpaqueTokens {
     private final SecureRandom random = new SecureRandom();
@@ -25,6 +28,11 @@ class SecureOpaqueTokens implements OpaqueTokens {
     @Override
     public String newGuestId() {
         return GuestId.PREFIX + random(16);
+    }
+
+    @Override
+    public String newVerificationCode() {
+        return String.format("%06d", random.nextInt(1_000_000));
     }
 
     @Override

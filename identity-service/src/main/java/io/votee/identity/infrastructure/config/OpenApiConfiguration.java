@@ -14,6 +14,6 @@ class OpenApiConfiguration {
         return new OpenAPI().info(new Info()
                 .title("Votee identity-service API")
                 .version("0.1.0-SNAPSHOT")
-                .description("Registration, login, refresh, guests, the caller's profile and the JWKS."));
+                .description("Registration, email and phone verification, login, refresh, guests, the caller's profile and the JWKS."));
     }
 }

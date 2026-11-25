@@ -63,6 +63,10 @@ Spring service target Java 25. Nếu `java` mặc định là bản khác, đặ
 ADMIN=$(curl -s localhost:8000/v1/auth/login -H 'Content-Type: application/json' \
   -d '{"email":"admin@votee.local","password":"admin-password-change-me"}' | jq -r .access_token)
 curl -s localhost:8000/v1/accounts -H 'Content-Type: application/json' -d '{"email":"fan@example.com","password":"a long password"}'
+# Mã xác minh 6 số nằm trong thư ở Mailpit (http://localhost:18025); chưa xác minh thì login trả 403 EMAIL_NOT_VERIFIED
+CODE=$(curl -s 'localhost:18025/api/v1/search?query=to:fan@example.com' | jq -r '.messages[0].Subject' | awk '{print $NF}')
+curl -s localhost:8000/v1/accounts/email-verification -H 'Content-Type: application/json' \
+  -d "{\"email\":\"fan@example.com\",\"code\":\"$CODE\"}"
 FAN=$(curl -s localhost:8000/v1/auth/login -H 'Content-Type: application/json' \
   -d '{"email":"fan@example.com","password":"a long password"}' | jq -r .access_token)
 

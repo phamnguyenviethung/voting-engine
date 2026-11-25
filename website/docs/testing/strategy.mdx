@@ -8,7 +8,7 @@ description: Các tầng test của Votee, chúng chứng minh điều gì và v
 - Sáu tầng: **unit** (domain thuần) → **integration** (Postgres/Kafka/Redis thật) → **e2e** (HTTP + pipeline) → **smoke** (mọi service đang chạy) → **load** → **chaos**.
 - Test concurrency là trọng tâm: 100 goroutine cùng key, 40 request/actor vượt quota, projector chồng lấn, 50 reserve song song.
 - Mọi integration test kết thúc bằng **kiểm tra invariant** trên dữ liệu (không chỉ kiểm response).
-- Mỗi case C1…C19 có ít nhất một test chứng minh; bảng truy vết ở [Bài toán & các case](../business/cases#bảng-truy-vết).
+- Mỗi case C1…C20 có ít nhất một test chứng minh; bảng truy vết ở [Bài toán & các case](../business/cases#bảng-truy-vết).
 :::
 
 ## Kim tự tháp

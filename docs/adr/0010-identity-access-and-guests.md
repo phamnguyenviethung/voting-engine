@@ -70,8 +70,8 @@ authoritative quota. Today `actor_id` comes from an unverified `X-Actor-Id` head
    from the account's own quota. Reason: merging would let anyone move a guest quota into an account, and a
    guest quota is only a rate limit (see Context). Implemented that way.
 2. **Minimum identity for paid campaigns: `ACCOUNT`** (the default). A campaign may require
-   `VERIFIED_ACCOUNT`; nothing sets that level automatically yet, so it is raised by an operator through
-   `PUT /internal/v1/accounts/{id}/access`.
+   `VERIFIED_ACCOUNT`. An account reaches it by verifying a phone, or an operator raises it through
+   `PUT /internal/v1/accounts/{id}/access` ([ADR-0015](0015-identity-verification-and-abuse-limits.md)).
 3. **Access-token lifetime: 15 minutes**, with rotating refresh tokens (30 days). Both are configuration
    (`votee.identity.*`), not constants. Revocation is bounded by the access-token lifetime.
 4. **Decree 147/2024** (phone or ID authentication) has not been checked against a voting engine. eKYC is

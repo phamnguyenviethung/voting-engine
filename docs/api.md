@@ -15,7 +15,7 @@ port (development). `GET /healthz` answers `{"status":"ok"}` from the gateway it
 | Public path | Service |
 |---|---|
 | `POST /v1/campaigns/{id}/votes`, `GET /v1/campaigns/{id}/ranking`, `GET /v1/campaigns/{id}/me/quota`, `GET /v1/me/votes` | voting-api |
-| `POST /v1/accounts`, `GET /v1/accounts/me`, `POST /v1/auth/{login,refresh,logout,guest}` | identity-service |
+| `POST /v1/accounts`, `POST /v1/accounts/email-verification[/resend]`, `GET /v1/accounts/me`, `POST /v1/accounts/me/phone[/verification]`, `DELETE /v1/accounts/me/phone`, `POST /v1/auth/{login,refresh,logout,guest}` | identity-service |
 | `POST /v1/orders`, `GET /v1/orders/{id}`, `GET /v1/accounts/me/debts`, `POST /v1/debts/{id}/settlement`, `POST /v1/webhooks/{provider}` | payment-service |
 | `GET /v1/campaigns/{id}/packages` (the customer catalog, active packages only) | payment-service |
 | `GET /v1/accounts/{account_id}/campaigns/{campaign_id}[/ledger]` | credit-service |
@@ -32,8 +32,12 @@ Behavior added by the gateway:
   credentials so the guest cookie is sent. `Idempotent-Replayed`, `Retry-After` and `X-Request-Id` are readable by scripts.
 - **`X-Request-Id`** on every response (generated when the request has none) and in the gateway access log.
 - **Limits:** 64 KiB request body (`413 PAYLOAD_TOO_LARGE`; 1 MiB for webhooks), 100 requests per second per client
-  address with a burst of 200 (`429 RATE_LIMITED`, `Retry-After: 1`), and per-route timeouts (`504 UPSTREAM_TIMEOUT`):
-  10 s for a vote, 3 s for a ranking, 15 s otherwise. The vote limit per actor in voting-api is separate.
+  with a burst of 200 (`429 RATE_LIMITED`, `Retry-After: 1`), and per-route timeouts (`504 UPSTREAM_TIMEOUT`):
+  10 s for a vote, 3 s for a ranking, 15 s otherwise. A client is an IPv4 address or an IPv6 /64. Smaller buckets per
+  client on identity routes ([ADR-0015](adr/0015-identity-verification-and-abuse-limits.md)): registration 10 a
+  minute; login, email verification and phone verification 30 a minute each; guest tokens 120 a minute
+  (`Retry-After: 60`, or 30 for guests). The vote limit per actor in voting-api and the limits per account in
+  identity-service are separate.
 - **Retries:** only `GET`, once, on connection failure. The gateway never retries a `POST`; retry a vote with the same
   `Idempotency-Key`.
 - `503 TEMPORARILY_UNAVAILABLE` when a service is not reachable.
@@ -279,23 +283,30 @@ a `GRANT` with reference `payment:<order_id>`. The ledger's unique `(entry_type,
 no-op. An event that cannot be applied (zero credits, or an order id already granted with different credit) goes to
 the dead-letter topic `votee.payment.payment-events.v1.dlq`.
 
-## identity-service (`:8083`) — [ADR-0010](adr/0010-identity-access-and-guests.md)
+## identity-service (`:8083`) — [ADR-0010](adr/0010-identity-access-and-guests.md), [ADR-0015](adr/0015-identity-verification-and-abuse-limits.md)
 
 | Endpoint | Effect |
 |---|---|
-| `POST /v1/accounts` `{ "email", "password" }` | register an account at level `ACCOUNT`; `201 { "id", "email", "identity_level" }`, `409 EMAIL_TAKEN`, `400 INVALID_REQUEST` (password shorter than 10 characters or longer than 72 bytes, malformed email). Emails are case-insensitive |
-| `POST /v1/auth/login` `{ "email", "password" }` | `{ "access_token", "token_type": "Bearer", "expires_in", "refresh_token", "actor_type", "identity_level" }`; `401 INVALID_CREDENTIALS` is the same for a wrong password and an unknown email |
+| `POST /v1/accounts` `{ "email", "password" }` | register an account at level `ACCOUNT` with an unverified email and mail it a six-digit code; `201 { "id", "email", "identity_level", "email_verified": false }`, `409 EMAIL_TAKEN` (also for another spelling of the same mailbox, e.g. Gmail dots and `+tags`), `400 EMAIL_DOMAIN_NOT_ALLOWED` (disposable domain), `400 INVALID_REQUEST` (password shorter than 10 characters or longer than 72 bytes, malformed email). A registration left unverified for 24 h is replaced by a new registration of the same mailbox |
+| `POST /v1/accounts/email-verification` `{ "email", "code" }` | `204`: the email is verified and the account can log in. `400 INVALID_VERIFICATION_CODE` for a wrong, expired or used code, after 5 wrong guesses, and for an unknown email. Only the newest code counts |
+| `POST /v1/accounts/email-verification/resend` `{ "email" }` | always `202 { "expires_in" }`; sends a new code only if an unverified account exists and the limits allow it (60 s cooldown, 5 a day) |
+| `POST /v1/auth/login` `{ "email", "password" }` | `{ "access_token", "token_type": "Bearer", "expires_in", "refresh_token", "actor_type", "identity_level" }`; `401 INVALID_CREDENTIALS` is the same for a wrong password, an unknown email and an account locked after 5 attempts without a success (15 min); `403 EMAIL_NOT_VERIFIED` when the password is right but the email is not verified. Any spelling of the mailbox logs in |
 | `POST /v1/auth/refresh` `{ "refresh_token" }` | a new token pair. Refresh tokens are single-use and rotate within a family; presenting a spent token revokes the family. `401 INVALID_REFRESH_TOKEN` |
 | `POST /v1/auth/logout` `{ "refresh_token" }` | revokes the refresh token's family (`204`) |
 | `POST /v1/auth/guest` | a guest access token (no refresh token) and a `votee_guest` httpOnly, SameSite=Lax cookie. Sending the cookie back returns the same guest; an id that was never issued is ignored |
-| `GET /v1/accounts/me` | the caller's subject, actor type, level, email and roles (needs a token) |
+| `GET /v1/accounts/me` | the caller's subject, actor type, level, email, roles, `email_verified` and `phone` (masked, `+84******678`) (needs a token) |
+| `POST /v1/accounts/me/phone` `{ "phone" }` | accounts only (`403 ACCOUNT_REQUIRED` for a guest): texts a code to a Vietnamese mobile number (`0912345678`, `84…` or `+84…`); `202 { "expires_in" }`. `409 PHONE_UNAVAILABLE` if another account holds it or released it less than 30 days ago; `429 VERIFICATION_RATE_LIMITED` with `Retry-After` (60 s cooldown, 5 a day per account, 5 a day per number, a daily SMS budget) |
+| `POST /v1/accounts/me/phone/verification` `{ "code" }` | binds the number and raises the account to `VERIFIED_ACCOUNT`; returns the profile. Tokens carry the new level from the next refresh. `400 INVALID_VERIFICATION_CODE`, `409 PHONE_UNAVAILABLE` (lost a race for the number) |
+| `DELETE /v1/accounts/me/phone` | unbinds the number (it enters a 30-day quarantine for other accounts) and lowers the account to `ACCOUNT`; returns the profile |
 | `GET /.well-known/jwks.json` | public keys of the active key and of retired keys still inside their overlap window |
 | `POST /internal/v1/keys/rotate` | operators: new active key; the old one stays in the JWKS for `key-overlap` |
 | `PUT /internal/v1/accounts/{id}/access` `{ "identity_level", "roles" }` | operators: set `ACCOUNT` / `VERIFIED_ACCOUNT` and roles (`["ADMIN"]`) |
 
 `/internal/**` needs the internal token (see below). Passwords are
-hashed with bcrypt, refresh tokens are stored only as SHA-256 hashes. `make run-identity` creates the
-development administrator `admin@votee.local`.
+hashed with bcrypt, refresh tokens and verification codes are stored only as SHA-256 hashes. `make run-identity` creates the
+development administrator `admin@votee.local` and sends mail to Mailpit (`http://localhost:18025`); without
+`votee.identity.mail.provider=smtp` codes are written to the log. Text messages always go to the log (fake SMS
+provider). The limits are configuration under `votee.identity.{verification,login,registration}`.
 
 ## payment-service (`:8084`) — [ADR-0011](adr/0011-payment-and-package-purchase.md)
 

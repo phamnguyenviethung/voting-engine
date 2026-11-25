@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import io.votee.identity.application.port.Clock;
 import io.votee.identity.application.port.OpaqueTokens;
 import io.votee.identity.application.port.PasswordHasher;
+import io.votee.identity.domain.exception.EmailNotVerifiedException;
 import io.votee.identity.domain.exception.InvalidCredentialsException;
 import io.votee.identity.domain.exception.InvalidRefreshTokenException;
 import io.votee.identity.domain.model.Account;
@@ -27,25 +28,40 @@ public class AuthenticationService {
     private final PasswordHasher hasher;
     private final OpaqueTokens opaque;
     private final TokenIssuer tokens;
+    private final LoginPolicy policy;
     private final Clock clock;
 
     public AuthenticationService(AccountRepository accounts, RefreshTokenRepository refreshTokens, PasswordHasher hasher,
-                          OpaqueTokens opaque, TokenIssuer tokens, Clock clock) {
+                          OpaqueTokens opaque, TokenIssuer tokens, LoginPolicy policy, Clock clock) {
         this.accounts = accounts;
         this.refreshTokens = refreshTokens;
         this.hasher = hasher;
         this.opaque = opaque;
         this.tokens = tokens;
+        this.policy = policy;
         this.clock = clock;
     }
 
-    @Transactional
+    /**
+     * An attempt is claimed before the password is checked, so parallel guesses cannot exceed the limit; a locked
+     * account answers exactly like a wrong password. The claimed attempt and its reset must survive the
+     * exceptions below, hence no rollback for them.
+     */
+    @Transactional(noRollbackFor = {InvalidCredentialsException.class, EmailNotVerifiedException.class})
     public TokenPair login(String email, String password) {
         Optional<Account> found = parse(email).flatMap(accounts::findByEmail);
-        // Always spend the hashing time, so an unknown email is indistinguishable from a wrong password.
+        Instant now = clock.now();
+        boolean claimed = found.isPresent()
+                && accounts.claimLoginAttempt(found.get().id(), policy.maxAttempts(), now, now.plus(policy.lockDuration()));
+        // Always spend the hashing time, so an unknown email or a locked account is indistinguishable from a wrong password.
         boolean ok = hasher.matches(password == null ? "" : password, found.map(Account::passwordHash).orElse(null));
-        if (!ok || found.isEmpty()) throw new InvalidCredentialsException("the email or password is wrong");
-        return tokens.forAccount(found.get(), Uuid7.next());
+        if (!ok || !claimed) {
+            throw new InvalidCredentialsException("the email or password is wrong, or the account is temporarily locked");
+        }
+        Account account = found.get();
+        accounts.clearLoginAttempts(account.id());
+        if (!account.emailVerified()) throw new EmailNotVerifiedException("verify the email address before logging in");
+        return tokens.forAccount(account, Uuid7.next());
     }
 
     /** The revocation of a replayed token must survive the exception, hence no rollback for it. */

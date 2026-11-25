@@ -51,12 +51,13 @@ provider are out of scope.
 | `voting-worker` | Go | One subcommand per worker: `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `idempotency-cleanup`, plus operations commands (`kafka-topics`, `ranking-rebuild`, `ranking-reconcile`, `ranking-cache-warm`) |
 | `campaign-service` | Java / Spring Boot | Campaign lifecycle, candidates, versioned rule sets, scheduler, finalization orchestration, the access policy (`min_identity`), vote packages |
 | `credit-service` | Java / Spring Boot | Credit accounts, reservations, credit ledger, capture/release, reservation expiry, balances per `(account, campaign)`, refunds of unspent credit; grants only by consuming `PaymentConfirmed` |
-| `identity-service` (`:8083`) | Java / Spring Boot | Accounts, credentials, PII, verification level, JWT and refresh tokens, JWKS, guest identities, admin identities |
+| `identity-service` (`:8083`) | Java / Spring Boot | Accounts, credentials, PII, email and phone verification, verification level, login lockout, JWT and refresh tokens, JWKS, guest identities, admin identities |
 | `payment-service` (`:8084`) | Java / Spring Boot | Orders (price snapshot), provider integration, webhooks, reconciliation, chargeback debt; outbox for `PaymentConfirmed` |
 | `gateway` (`:8000`) | Envoy | The one public origin: allowlisted routes to the five services above, CORS, limits and timeouts; `/internal/**` is never forwarded ([ADR-0014](adr/0014-api-gateway.md)). It does not authenticate; services verify tokens themselves |
 | PostgreSQL | — | Source of truth (one instance, one schema per context) |
 | Kafka | — | Domain event distribution |
 | Redis | — | Live ranking cache and rate limiting |
+| Mailpit | — | Development only: catches identity-service's mail (verification codes); UI on `:18025` |
 
 `voting-api` and `voting-worker` are built from one Go module (`voting-service`) with
 separate `cmd/` entry points so that workers can be scaled and restarted independently.
@@ -73,7 +74,7 @@ Ports `:8083` and `:8084` were proposed in the scope change and are in use; conf
 | Ranking projection | Go worker | `candidate_tally`, `applied_ledger_entry`, Redis sorted sets | `ranking` |
 | Campaign & Rules | campaign-service | `campaign` (with embedded current rules), `candidate`, `rule_set_history`, `campaign_transition`, `outbox_event`; the access policy is part of the rule set, `vote_package` | `campaign` |
 | Credit | credit-service | `credit_account`, `credit_reservation`, `credit_ledger_entry` (append-only, unique per operation); all keyed by `(account_id, campaign_id)` (migration V2) | `credit` |
-| Identity | identity-service | accounts, credentials, PII, verification level, refresh tokens, guest identities, admin identities, signing keys | `identity` |
+| Identity | identity-service | accounts (canonical email, verified phone), credentials, PII, verification level, verification challenges and send counters, phone releases, refresh tokens, guest identities, admin identities, signing keys | `identity` |
 | Payment | payment-service | `payment_order`, `payment_debt`, `webhook_event` (dedupe), `outbox_event` | `payment` |
 
 Rules:
@@ -472,6 +473,7 @@ Each job is idempotent and runnable manually from the CLI.
 | 6 | Done | Credit per campaign: `(account, campaign)` keys, non-negative conditional debit, refund entry type idempotent by order id | Concurrent reservations never overdraw a balance; a refund never exceeds the available balance; spends in campaign A never affect campaign B |
 | 7 | Done | identity-service: accounts, verification levels, JWT and JWKS, guest tokens, admin claims; voting-api verifies locally and enforces `min_identity` | Expired and tampered tokens rejected; guest blocked in a paid campaign; signing-key rotation |
 | 8 | Done | payment-service: orders, fake provider first, webhook endpoint, outbox for `PaymentConfirmed`, reconciliation, chargeback debt | Duplicate webhook grants once; out-of-order webhook converges; chargeback blocks purchase but keeps accepted votes; price snapshot survives a later price change |
+| 9 | Done | Identity hardening ([ADR-0015](adr/0015-identity-verification-and-abuse-limits.md)): email verification, canonical email, disposable domains, login lockout, phone verification to `VERIFIED_ACCOUNT` with SMS limits and quarantine; gateway buckets per IPv6 /64 and per identity route | Unverified accounts cannot log in; Gmail aliases are one account; parallel guesses never exceed the login or code limits; one phone binds to one account, even when two race for it; refused sends claim nothing |
 
 Phases 6–8 follow the scope change of 2026-11-20 and the three ADRs above. Not in scope: CMS, an
 admin UI, eKYC, real settlement with a provider, and any change to the ranking or finalization protocol.

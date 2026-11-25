@@ -1,13 +1,13 @@
 ---
 title: Bài toán & các case
 sidebar_position: 0
-description: Danh mục 19 case nghiệp vụ của Votee theo module, kèm bảng truy vết từ case đến trang kỹ thuật và test chứng minh.
+description: Danh mục 20 case nghiệp vụ của Votee theo module, kèm bảng truy vết từ case đến trang kỹ thuật và test chứng minh.
 ---
 
 :::tip[TL;DR]
 - Votee phải giữ kết quả bình chọn **đúng và kiểm toán được** khi có retry, concurrency, lỗi từng phần, tiền thật và thời gian.
 - Các case được chia thành **6 module nghiệp vụ**; mỗi module có một trang riêng nêu bối cảnh, các tình huống và trang kỹ thuật giải chúng.
-- Mã case (C1…C19) là cố định. Mọi trang kỹ thuật dùng mã này để nói "quyết định này giải case nào". Trang này là mục lục và bảng truy vết.
+- Mã case (C1…C20) là cố định. Mọi trang kỹ thuật dùng mã này để nói "quyết định này giải case nào". Trang này là mục lục và bảng truy vết.
 :::
 
 ## Các module
@@ -16,7 +16,7 @@ description: Danh mục 19 case nghiệp vụ của Votee theo module, kèm bả
 |---|---|---|
 | [Nhận vote](./voting) | C1, C2, C3, C4, C5 | Gửi vote, hạn mức, bấm lại, báo thành công. |
 | [Campaign](./campaign) | C6, C7, C9 | Giờ mở/đóng, chỉnh sửa chương trình, thay đổi đến nơi nhận vote. |
-| [Danh tính & truy cập](./identity) | C8, C19 | Ai được vote, xác thực người dùng. |
+| [Danh tính & truy cập](./identity) | C8, C19, C20 | Ai được vote, xác thực người dùng, chống tài khoản giả. |
 | [Thanh toán](./payment) | C13, C15 | Mua gói, thông báo thanh toán, khiếu nại từ ngân hàng. |
 | [Credit & vote trả phí](./credit) | C10, C11, C12, C14 | Vote bằng credit, số dư, giữ chỗ, hoàn tiền. |
 | [Xếp hạng & kết quả](./results) | C16, C17, C18 | Bảng xếp hạng, chốt kết quả, điều chỉnh sau chốt. |
@@ -44,6 +44,7 @@ description: Danh mục 19 case nghiệp vụ của Votee theo module, kèm bả
 | [C17](./results#c17) | Chốt kết quả cuối cùng | [Xếp hạng & kết quả](./results) |
 | [C18](./results#c18) | Phát hiện phiếu gian lận sau khi kết quả được công bố | [Xếp hạng & kết quả](./results) |
 | [C19](./identity#c19) | Biết ai đang gọi mà không làm chậm việc vote | [Danh tính & truy cập](./identity) |
+| [C20](./identity#c20) | Một người tạo nhiều tài khoản hoặc dò mật khẩu | [Danh tính & truy cập](./identity) |
 
 ## Cách dùng
 
@@ -74,6 +75,7 @@ description: Danh mục 19 case nghiệp vụ của Votee theo module, kèm bả
 | C17 | [Finalization](../voting-service/finalization) | `TestFinalizationWaitsForSnapshotAndBarrier`, `TestFinalTallyFollowsTheLedgerAndIsIdempotent` |
 | C18 | [Finalization](../voting-service/finalization) | `TestInvalidationIsIdempotentAndCorrectsFinalTally` |
 | C19 | [Identity Service](../identity-service/overview) | `keyRotationKeepsOldTokensValidAndPublishesTheNewKey`, `refreshTokensAreSingleUseAndReplayRevokesTheFamily`, `TestVerifyRejectsUntrustedTokens` |
+| C20 | [Identity Service](../identity-service/overview) | `aliasesOfOneMailboxAreOneAccount`, `parallelGuessesCannotExceedTheLoginLimit`, `aPhoneBelongsToOneAccountAndStaysInQuarantineAfterRelease`, `twoAccountsRacingForOnePhoneBindItOnce` |
 
 ## Tham chiếu
 

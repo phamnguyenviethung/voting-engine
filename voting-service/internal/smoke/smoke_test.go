@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -38,6 +39,7 @@ var (
 	identityDirectURL = env("SMOKE_IDENTITY_URL", "http://localhost:8083")
 	paymentDirectURL  = env("SMOKE_PAYMENT_URL", "http://localhost:8084")
 	internalURL       = env("SMOKE_VOTE_INTERNAL_URL", "http://127.0.0.1:8090")
+	mailpitURL        = env("SMOKE_MAILPIT_URL", "http://localhost:18025") // verification codes (make run-identity sends there)
 
 	identityURL = publicURL("SMOKE_IDENTITY_URL", identityDirectURL)
 	campaignURL = publicURL("SMOKE_CAMPAIGN_URL", "http://localhost:8081")
@@ -95,12 +97,38 @@ func newAccount(t *testing.T) account {
 	if r := call(t, "POST", identityURL+"/v1/accounts", map[string]any{"email": email, "password": password}, nil); r.status != 201 {
 		t.Fatalf("register: %d %s", r.status, r.raw)
 	}
+	if r := call(t, "POST", identityURL+"/v1/auth/login", map[string]any{"email": email, "password": password}, nil); r.status != 403 ||
+		str(r.body, "error", "code") != "EMAIL_NOT_VERIFIED" {
+		t.Fatalf("login before verifying the email: %d %s", r.status, r.raw)
+	}
+	code := mailedCode(t, email)
+	if r := call(t, "POST", identityURL+"/v1/accounts/email-verification", map[string]any{"email": email, "code": code}, nil); r.status != 204 {
+		t.Fatalf("verify email: %d %s", r.status, r.raw)
+	}
 	r := call(t, "POST", identityURL+"/v1/auth/login", map[string]any{"email": email, "password": password}, nil)
 	if r.status != 200 {
 		t.Fatalf("login: %d %s", r.status, r.raw)
 	}
 	reg := call(t, "GET", identityURL+"/v1/accounts/me", nil, map[string]string{"Authorization": "Bearer " + str(r.body, "access_token")})
 	return account{id: str(reg.body, "subject"), token: str(r.body, "access_token")}
+}
+
+// mailedCode reads the verification code identity-service mailed to the address, from Mailpit's API. The code is in
+// the subject ("Votee verification code: 123456").
+func mailedCode(t *testing.T, email string) string {
+	t.Helper()
+	var code string
+	eventually(t, "the verification mail for "+email, 15*time.Second, func() bool {
+		r := call(t, "GET", mailpitURL+"/api/v1/search?query="+url.QueryEscape("to:\""+email+"\""), nil, nil)
+		messages, _ := r.body["messages"].([]any)
+		if r.status != 200 || len(messages) == 0 {
+			return false
+		}
+		subject, _ := messages[0].(map[string]any)["Subject"].(string)
+		code = subject[strings.LastIndex(subject, " ")+1:]
+		return len(code) == 6
+	})
+	return code
 }
 
 // adminHeaders logs in the bootstrap administrator (make run-identity creates it).
@@ -161,7 +189,12 @@ func kidOf(t *testing.T, token string) string {
 
 func guestToken(t *testing.T) string {
 	t.Helper()
-	r := call(t, "POST", identityURL+"/v1/auth/guest", nil, nil)
+	return guestTokenFrom(t, identityURL)
+}
+
+func guestTokenFrom(t *testing.T, base string) string {
+	t.Helper()
+	r := call(t, "POST", base+"/v1/auth/guest", nil, nil)
 	if r.status != 200 {
 		t.Fatalf("guest: %d %s", r.status, r.raw)
 	}
@@ -288,7 +321,8 @@ func TestFullFlow(t *testing.T) {
 	}
 	var rotated string
 	eventually(t, "identity-service signing with the rotated key", 60*time.Second, func() bool {
-		rotated = guestToken(t)
+		// Asked of identity-service itself: polling through the gateway would run into its guest rate limit.
+		rotated = guestTokenFrom(t, identityDirectURL)
 		return kidOf(t, rotated) != oldKid
 	})
 	if r := call(t, "GET", voteURL+"/v1/me/votes", nil, map[string]string{"Authorization": "Bearer " + rotated}); r.status != 200 {

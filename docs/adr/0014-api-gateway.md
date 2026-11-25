@@ -25,7 +25,9 @@ the public API and rely on "network-restricted" with nothing enforcing it.
 - **Edge policies only:** CORS for a fixed list of origins (credentials allowed, so the guest cookie
   works), a per-route timeout (vote 10 s, ranking 3 s, others 15 s), a 64 KiB body limit (1 MiB for
   webhooks), `x-request-id` on every request and response, security headers, a JSON access log, and a
-  rate limit per client address (100 req/s, burst 200) plus a ceiling for the instance. The vote
+  rate limit per client address (100 req/s, burst 200) plus a ceiling for the instance. Since
+  [ADR-0015](0015-identity-verification-and-abuse-limits.md) a client is an IPv4 address or an IPv6 /64, and
+  identity routes have smaller buckets of their own. The vote
   limiter per actor in voting-api stays: it limits a person, the gateway limits an address.
 - **Retries:** only `GET`, once, on connection failure or reset. A `POST` (vote, order, login,
   webhook) is never retried by the gateway. A retried vote is safe only because the client holds the

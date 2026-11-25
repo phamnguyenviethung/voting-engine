@@ -92,6 +92,24 @@ func TestGateway(t *testing.T) {
 		}
 	})
 
+	// Routes that check credentials or send codes have a per-client bucket of 30 a minute (ADR-0015). The phone route
+	// is used here because the rest of the smoke test does not need it: each route has its own bucket.
+	t.Run("credential routes have a small per-client bucket", func(t *testing.T) {
+		limited := false
+		for i := 0; i < 31 && !limited; i++ {
+			r := call(t, "POST", gatewayURL+"/v1/accounts/me/phone", map[string]any{"phone": "0912345678"}, nil)
+			switch {
+			case r.status == 429 && str(r.body, "error", "code") == "RATE_LIMITED":
+				limited = true
+			case r.status != 401:
+				t.Fatalf("request %d: %d %s, want 401 from identity-service until the bucket is empty", i+1, r.status, r.raw)
+			}
+		}
+		if !limited {
+			t.Fatal("31 requests in a row were not rate limited")
+		}
+	})
+
 	t.Run("the package catalog is payment-service's", func(t *testing.T) {
 		now := time.Now().UTC()
 		admin := adminHeaders(t)

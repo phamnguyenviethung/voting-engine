@@ -92,9 +92,10 @@ java-build:
 run-campaign: java-build
 	cd $(JAVA_DIR) && $(JAVA) -jar campaign-service/target/campaign-service-0.1.0-SNAPSHOT.jar
 
-run-identity: java-build ## identity-service on :8083; creates the development administrator
+run-identity: java-build ## identity-service on :8083; creates the development administrator; mail goes to Mailpit (:18025)
 	cd $(JAVA_DIR) && $(JAVA) -jar identity-service/target/identity-service-0.1.0-SNAPSHOT.jar \
-		--votee.identity.bootstrap-admin-email=admin@votee.local --votee.identity.bootstrap-admin-password=admin-password-change-me
+		--votee.identity.bootstrap-admin-email=admin@votee.local --votee.identity.bootstrap-admin-password=admin-password-change-me \
+		--votee.identity.mail.provider=smtp --spring.mail.host=localhost --spring.mail.port=11025
 
 run-payment: java-build ## payment-service on :8084; VOTEE_PAYMENT_PROVIDER=sepay selects the SePay sandbox (default: fake)
 	cd $(JAVA_DIR) && $(JAVA) -jar payment-service/target/payment-service-0.1.0-SNAPSHOT.jar

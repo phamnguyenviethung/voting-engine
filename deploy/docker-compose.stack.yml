@@ -89,6 +89,12 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/votee?currentSchema=identity
       VOTEE_IDENTITY_BOOTSTRAP_ADMIN_EMAIL: admin@votee.local
       VOTEE_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD: admin-password-change-me
+      VOTEE_IDENTITY_MAIL_PROVIDER: smtp     # verification codes go to Mailpit
+      SPRING_MAIL_HOST: mailpit
+      SPRING_MAIL_PORT: "1025"
+    depends_on:
+      <<: *spring-deps
+      mailpit: { condition: service_healthy }
     healthcheck: &spring-health
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8083/actuator/health"]
       interval: 5s
@@ -163,6 +169,7 @@ services:
       SMOKE_IDENTITY_URL: http://identity-service:8083   # /internal/** calls cannot: the gateway closes them
       SMOKE_PAYMENT_URL: http://payment-service:8084
       SMOKE_VOTE_INTERNAL_URL: http://voting-api:8090
+      SMOKE_MAILPIT_URL: http://mailpit:8025          # where the smoke test reads verification codes
     command: ["go", "test", "-tags", "smoke", "-count=1", "-v", "./internal/smoke"]
     depends_on:
       gateway: { condition: service_healthy }

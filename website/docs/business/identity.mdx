@@ -5,11 +5,12 @@ description: Các tình huống nghiệp vụ của nhóm danh tính & truy cậ
 ---
 
 :::tip[TL;DR]
-- **Tình huống của nhóm này:** [C8](#c8), [C19](#c19).
+- **Tình huống của nhóm này:** [C8](#c8), [C19](#c19), [C20](#c20).
 - Chương trình có vote mua bằng tiền không dành cho khách ẩn danh.
 - Danh tính được kiểm tra mà không làm chậm việc vote.
 - Đổi khoá bảo mật không làm người đang dùng bị lỗi.
-- Mã tình huống (C1…C19) là cố định; danh mục đầy đủ ở [Bài toán & các case](./cases).
+- Tạo tài khoản giả hay dò mật khẩu phải tốn công, còn người thật thì không bị chặn oan.
+- Mã tình huống (C1…C20) là cố định; danh mục đầy đủ ở [Bài toán & các case](./cases).
 :::
 
 ## Bối cảnh
@@ -32,11 +33,17 @@ Quy tắc nghiệp vụ tương ứng: [Quy tắc nghiệp vụ](./rules#5-ai-đ
 - **Điều cần bảo đảm:** Mỗi dịch vụ tự xác thực người dùng mà không phải hỏi lại dịch vụ danh tính. Đổi khoá không làm người đang dùng bị văng. Mã đăng nhập lại chỉ dùng được một lần; nếu bị dùng lại thì toàn bộ phiên bị thu hồi.
 - **Cách giải (kỹ thuật):** [Identity Service](../identity-service/overview). Xem thêm: [Platform Common](../platform-common/overview).
 
+### C20. Một người tạo nhiều tài khoản hoặc dò mật khẩu \{#c20}
+
+- **Tình huống:** Mỗi tài khoản có hạn mức vote miễn phí riêng, nên tạo thêm tài khoản là cách vote thêm rẻ nhất. Một hộp thư Gmail nhận được thư gửi tới `a.b+1@gmail.com`, `ab+2@gmail.com`… Một số điện thoại có thể được gắn vào tài khoản này, gỡ ra rồi gắn sang tài khoản khác. Kẻ tấn công thử hàng loạt mật khẩu, hoặc gọi liên tục API gửi SMS để đốt tiền SMS (SMS pumping). Trong khi đó rất nhiều người thật dùng chung một địa chỉ IP qua mạng di động (CGNAT).
+- **Điều cần bảo đảm:** Tài khoản chỉ đăng nhập được sau khi chứng minh đọc được hộp thư. Các cách viết khác nhau của cùng một hộp thư là một tài khoản. Một số điện thoại đã xác minh chỉ thuộc một tài khoản, và sau khi gỡ phải chờ một thời gian mới gắn được sang tài khoản khác. Số lần đoán mật khẩu và đoán mã có giới hạn, kể cả khi gửi song song. Việc gửi mã có giới hạn theo tài khoản, theo người nhận và theo ngân sách SMS. Giới hạn ở gateway tính theo client (IPv4, hoặc /64 với IPv6), không theo dải IPv4 lớn.
+- **Cách giải (kỹ thuật):** [Identity Service](../identity-service/overview). Quyết định: ADR-0015.
+
 ## Trang kỹ thuật giải các tình huống
 
 | Trang kỹ thuật | Giải case |
 |---|---|
-| [Identity Service](../identity-service/overview) | [C8](#c8), [C19](#c19) |
+| [Identity Service](../identity-service/overview) | [C8](#c8), [C19](#c19), [C20](#c20) |
 | [Vote acceptance](../voting-service/vote-acceptance) | [C8](#c8) |
 | [Platform Common](../platform-common/overview) | [C19](#c19) |
 

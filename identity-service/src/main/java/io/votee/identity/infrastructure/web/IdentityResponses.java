@@ -12,11 +12,14 @@ import io.votee.platform.auth.Caller;
 final class IdentityResponses {
     private IdentityResponses() {}
 
-    record AccountResponse(UUID id, String email, String identityLevel) {
+    record AccountResponse(UUID id, String email, String identityLevel, boolean emailVerified) {
         static AccountResponse of(Account a) {
-            return new AccountResponse(a.id(), a.email().value(), a.level().name());
+            return new AccountResponse(a.id(), a.email().value(), a.level().name(), a.emailVerified());
         }
     }
+
+    /** A code was sent (or, for the unauthenticated resend, may have been); {@code expiresIn} in seconds. */
+    record CodeSentResponse(long expiresIn) {}
 
     record TokenResponse(String accessToken, String tokenType, long expiresIn, String refreshToken, String actorType,
                          String identityLevel) {
@@ -25,14 +28,17 @@ final class IdentityResponses {
         }
     }
 
-    record MeResponse(String subject, String actorType, String identityLevel, String email, List<String> roles) {
+    /** {@code phone} is masked: only its last three digits are shown. */
+    record MeResponse(String subject, String actorType, String identityLevel, String email, List<String> roles,
+                      Boolean emailVerified, String phone) {
         static MeResponse of(Account a) {
             return new MeResponse(a.subject(), "ACCOUNT", a.level().name(), a.email().value(),
-                    a.roles().stream().map(Role::name).sorted().toList());
+                    a.roles().stream().map(Role::name).sorted().toList(), a.emailVerified(),
+                    a.phone() == null ? null : a.phone().masked());
         }
 
         static MeResponse ofGuest(Caller c) {
-            return new MeResponse(c.subject(), c.actorType(), c.level().name(), null, List.of());
+            return new MeResponse(c.subject(), c.actorType(), c.level().name(), null, List.of(), null, null);
         }
     }
 }

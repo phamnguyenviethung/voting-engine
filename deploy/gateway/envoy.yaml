@@ -81,10 +81,13 @@ static_resources:
                       # Ceiling for this gateway instance; the per-address bucket below is the fairness limit.
                       token_bucket: { max_tokens: 5000, tokens_per_fill: 5000, fill_interval: 1s }
                       max_dynamic_descriptors: 10000
+                      # One bucket per client: an IPv4 address, or the /64 of an IPv6 address (one subscriber gets a
+                      # whole /64, so a per-address IPv6 bucket would be a new bucket per request). IPv4 stays per
+                      # address because carrier-grade NAT already puts many people behind one address.
                       rate_limits:
-                        - actions: [{ remote_address: {} }]
+                        - actions: [{ masked_remote_address: { v4_prefix_mask_len: 32, v6_prefix_mask_len: 64 } }]
                       descriptors:
-                        - entries: [{ key: remote_address }]   # no value: one bucket per client address
+                        - entries: [{ key: masked_remote_address }]   # no value: one bucket per client
                           token_bucket: { max_tokens: 200, tokens_per_fill: 100, fill_interval: 1s }
                       filter_enabled:
                         runtime_key: edge_rate_limit.enabled
@@ -118,7 +121,7 @@ static_resources:
                           allow_origin_string_match:
                             - { exact: "http://localhost:5173" }
                             - { exact: "http://127.0.0.1:5173" }
-                          allow_methods: "GET, POST, PUT, OPTIONS"
+                          allow_methods: "GET, POST, PUT, DELETE, OPTIONS"
                           allow_headers: "authorization, content-type, idempotency-key"
                           expose_headers: "idempotent-replayed, retry-after, x-request-id"
                           max_age: "600"
@@ -181,11 +184,72 @@ static_resources:
                               buffer: { max_request_bytes: 1048576 }
 
                         # ---- identity-service ----
+                        # Endpoints that create identities, check passwords or send codes get their own, much smaller
+                        # per-client buckets (ADR-0015). A per-route config replaces the listener-wide one for that
+                        # route, so each repeats the instance ceiling. The services keep their own limits per account
+                        # (login lockout, code attempts and send limits); these buckets only slow down one client.
                         - match: { safe_regex: { regex: '^/v1/accounts$' }, headers: *post }
                           route: { cluster: identity, timeout: 15s }
+                          typed_per_filter_config:
+                            envoy.filters.http.local_ratelimit:
+                              "@type": type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit
+                              stat_prefix: registration_rate_limit
+                              token_bucket: { max_tokens: 5000, tokens_per_fill: 5000, fill_interval: 1s }
+                              max_dynamic_descriptors: 10000
+                              rate_limits: &per_client
+                                - actions: [{ masked_remote_address: { v4_prefix_mask_len: 32, v6_prefix_mask_len: 64 } }]
+                              descriptors:
+                                - entries: [{ key: masked_remote_address }]
+                                  token_bucket: { max_tokens: 10, tokens_per_fill: 10, fill_interval: 60s }
+                              filter_enabled: &rl_on { runtime_key: edge_rate_limit.enabled, default_value: { numerator: 100, denominator: HUNDRED } }
+                              filter_enforced: &rl_enforced { runtime_key: edge_rate_limit.enforced, default_value: { numerator: 100, denominator: HUNDRED } }
+                              response_headers_to_add: &retry_minute
+                                - append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                                  header: { key: retry-after, value: "60" }
                         - match: { safe_regex: { regex: '^/v1/accounts/me$' }, headers: *get }
                           route: { cluster: identity, timeout: 15s, retry_policy: *retry_get }
-                        - match: { safe_regex: { regex: '^/v1/auth/(login|refresh|logout|guest)$' }, headers: *post }
+                        - match: { safe_regex: { regex: '^/v1/accounts/email-verification(/resend)?$' }, headers: *post }
+                          route: { cluster: identity, timeout: 15s }
+                          typed_per_filter_config: &credential_limit
+                            envoy.filters.http.local_ratelimit:
+                              "@type": type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit
+                              stat_prefix: credential_rate_limit
+                              token_bucket: { max_tokens: 5000, tokens_per_fill: 5000, fill_interval: 1s }
+                              max_dynamic_descriptors: 10000
+                              rate_limits: *per_client
+                              descriptors:
+                                - entries: [{ key: masked_remote_address }]
+                                  token_bucket: { max_tokens: 30, tokens_per_fill: 30, fill_interval: 60s }
+                              filter_enabled: *rl_on
+                              filter_enforced: *rl_enforced
+                              response_headers_to_add: *retry_minute
+                        - match: { safe_regex: { regex: '^/v1/accounts/me/phone(/verification)?$' }, headers: *post }
+                          route: { cluster: identity, timeout: 15s }
+                          typed_per_filter_config: *credential_limit
+                        - match: { safe_regex: { regex: '^/v1/accounts/me/phone$' }, headers: [{ name: ":method", string_match: { exact: DELETE } }] }
+                          route: { cluster: identity, timeout: 15s }
+                        - match: { safe_regex: { regex: '^/v1/auth/login$' }, headers: *post }
+                          route: { cluster: identity, timeout: 15s }
+                          typed_per_filter_config: *credential_limit
+                        # A guest renews its token every access-token lifetime, and many guests can share one address.
+                        - match: { safe_regex: { regex: '^/v1/auth/guest$' }, headers: *post }
+                          route: { cluster: identity, timeout: 15s }
+                          typed_per_filter_config:
+                            envoy.filters.http.local_ratelimit:
+                              "@type": type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit
+                              stat_prefix: guest_rate_limit
+                              token_bucket: { max_tokens: 5000, tokens_per_fill: 5000, fill_interval: 1s }
+                              max_dynamic_descriptors: 10000
+                              rate_limits: *per_client
+                              descriptors:
+                                - entries: [{ key: masked_remote_address }]
+                                  token_bucket: { max_tokens: 60, tokens_per_fill: 60, fill_interval: 30s }
+                              filter_enabled: *rl_on
+                              filter_enforced: *rl_enforced
+                              response_headers_to_add:
+                                - append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                                  header: { key: retry-after, value: "30" }
+                        - match: { safe_regex: { regex: '^/v1/auth/(refresh|logout)$' }, headers: *post }
                           route: { cluster: identity, timeout: 15s }
 
                         # ---- credit-service ----

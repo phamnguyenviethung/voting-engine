@@ -21,11 +21,33 @@ votee:
     issuer: votee-identity
     audience: votee
     # identity-service verifies its own tokens against its own keys; /internal/** is network-restricted.
-    public-paths: "/actuator/**,/internal/**,/v1/auth/**,/.well-known/**,/v1/accounts,/v3/api-docs*,/v3/api-docs/**,/swagger-ui/**,/swagger-ui.html"
+    public-paths: "/actuator/**,/internal/**,/v1/auth/**,/.well-known/**,/v1/accounts,/v1/accounts/email-verification,/v1/accounts/email-verification/resend,/v3/api-docs*,/v3/api-docs/**,/swagger-ui/**,/swagger-ui.html"
   identity:
     access-token-ttl: 15m
     refresh-token-ttl: 30d
     cookie-secure: false      # set true behind TLS
+    # Verification, login and registration limits (ADR-0015). The values below are the defaults.
+    mail:
+      provider: ${VOTEE_IDENTITY_MAIL_PROVIDER:log}   # log (development) | smtp (spring.mail.*; Mailpit in the stack)
+      from: no-reply@votee.local
+    sms:
+      provider: fake                                  # fake: writes the message to the log
+    verification:
+      code-ttl: 10m
+      max-attempts: 5
+      resend-cooldown: 60s
+      per-account-daily: 5
+      per-target-daily: 5
+      sms-daily-budget: 10000
+      phone-quarantine: 30d
+      zone: Asia/Ho_Chi_Minh
+    login:
+      max-attempts: 5
+      lock-duration: 15m
+    registration:
+      unverified-account-ttl: 24h
+      # Disposable-mail domains (subdomains included). A short sample; a deployment loads a maintained list.
+      blocked-email-domains: mailinator.com, guerrillamail.com, 10minutemail.com, temp-mail.org, yopmail.com, trashmail.com, sharklasers.com, dispostable.com
 
 springdoc:
   paths-to-exclude: /internal/**   # network-restricted, not part of the public API
