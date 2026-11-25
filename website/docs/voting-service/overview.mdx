@@ -71,7 +71,7 @@ flowchart TB
 
 | Process | Lệnh | Port / pool |
 |---|---|---|
-| voting-api | `bin/voting-api` | `:8080` public, `127.0.0.1:8090` internal + `/metrics`; pool `transaction_timeout=5s` |
+| voting-api | `bin/voting-api` | `:8080` public (client đi qua [gateway](../architecture/api-gateway)), `127.0.0.1:8090` internal + `/metrics` (mọi route `/internal/**` cần `X-Votee-Internal-Token`, `VOTEE_INTERNAL_TOKEN`); pool `transaction_timeout=5s` |
 | outbox-relay | `voting-worker outbox-relay` | pool riêng 4 conn, `transaction_timeout=30s` |
 | ranking-projector | `voting-worker ranking-projector` | group `votee-ranking-projector` |
 | campaign-sync | `voting-worker campaign-sync` | group `votee-voting-campaign-sync` |

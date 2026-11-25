@@ -5,9 +5,10 @@ description: Các deployable, giao tiếp giữa chúng và vai trò của từn
 ---
 
 :::tip[TL;DR]
-- 2 deployable Go (`voting-api`, `voting-worker`) + 4 Spring Boot (`identity-service`, `campaign-service`, `payment-service`, `credit-service`) + PostgreSQL, Kafka, Redis.
+- 2 deployable Go (`voting-api`, `voting-worker`) + 4 Spring Boot (`identity-service`, `campaign-service`, `payment-service`, `credit-service`) + PostgreSQL, Kafka, Redis, và **gateway Envoy** là cổng vào duy nhất của client ([API gateway](./api-gateway)).
 - Giao tiếp **sync trên đường vote** chỉ ở 2 chỗ: Voting Core → credit-service (reserve) và credit-service → Voting Core (resolution). Token được verify **cục bộ** bằng JWKS, không gọi identity mỗi vote. Credit đến từ **Kafka event** `PaymentConfirmed`.
 - Mỗi service chỉ ghi vào **schema của mình**.
+- Client không gọi service trực tiếp: mọi request ngoài đi qua gateway `:8000`; `/internal/**` không bao giờ được chuyển tiếp và cần `X-Votee-Internal-Token`.
 :::
 
 ## Container diagram
@@ -19,9 +20,10 @@ flowchart LR
     admin([Admin])
     ops([Operator])
   end
+  gw["gateway Envoy :8000<br/>allowlist, CORS, limits"]
 
   subgraph vc[Voting Core - Go]
-    api["voting-api<br/>public :8080<br/>internal 127.0.0.1:8090"]
+    api["voting-api<br/>public :8080<br/>internal :8090 + token"]
     relay[outbox-relay]
     proj[ranking-projector]
     sync[campaign-sync]
@@ -38,17 +40,19 @@ flowchart LR
   kafka{{Kafka}}
   redis[(Redis)]
 
-  voter -->|vote, history, ranking| api
-  admin -->|campaign commands| camp
-  voter -->|register login guest| idsvc
-  voter -->|orders| pay
-  admin -->|packages| camp
+  voter -->|public API| gw
+  admin -->|admin API| gw
+  provider([Payment provider]) -->|webhook| gw
+  gw -->|vote, history, ranking, quota| api
+  gw -->|campaigns, public pages, packages admin| camp
+  gw -->|register login guest| idsvc
+  gw -->|orders, webhook, package catalog| pay
+  gw -->|credit balance| cred
   api -.->|JWKS cache| idsvc
   camp -.->|JWKS| idsvc
   pay -->|package, refund| camp
   pay -->|POST /internal/v1/refunds| cred
-  provider([Payment provider]) -->|webhook| pay
-  ops -->|invalidate vote| api
+  ops -->|invalidate vote, internal + token| api
 
   api -->|vote txn| pg
   api -->|rate limit, ranking read| redis
@@ -79,11 +83,12 @@ flowchart LR
 
 ![Topology môi trường local: các process Go và Spring Boot chạy trên host qua make run-*, còn PostgreSQL, Kafka và Redis chạy trong Docker Compose và được truy cập qua các cổng host đã publish.](/img/diagrams/local-topology.svg)
 
-*Hình 1. Topology môi trường phát triển local. Nguồn: `website/diagrams/local-topology.drawio`.*
+*Hình 1. Topology môi trường phát triển local (chế độ gỡ lỗi: process chạy trên host; gateway Envoy cũng chạy trong Docker Compose). Ở chế độ `make stack-up` mọi service và worker nằm trong container và chỉ gateway publish port. Nguồn: `website/diagrams/local-topology.drawio`.*
 
 | Deployable | Entry point | Scale | Ghi chú | Case |
 |---|---|---|---|---|
-| `voting-api` | `voting-service/cmd/voting-api/main.go` | horizontal | Hai listener: public và internal (loopback) | [C5](../business/voting#c5) |
+| `gateway` | `deploy/gateway/envoy.yaml` | horizontal (stateless) | Cổng vào duy nhất: allowlist route, CORS, limit; không xác thực | — |
+| `voting-api` | `voting-service/cmd/voting-api/main.go` | horizontal | Hai listener: public và internal (cần token nội bộ) | [C5](../business/voting#c5) |
 | `voting-worker <name>` | `voting-service/cmd/voting-worker/main.go` | tuỳ worker | Mỗi worker một subcommand để scale/restart độc lập | [C16](../business/results#c16) |
 | `voting-migrate` | `voting-service/cmd/voting-migrate/main.go` | một lần | goose, migration embedded |  |
 | `voting-load` | `voting-service/cmd/voting-load/main.go` | — | Load generator cho [performance](../operations/performance) |  |
@@ -99,6 +104,7 @@ flowchart LR
 | **PostgreSQL** | Vote, quota, idempotency, credit, campaign, outbox | — | ACID, conditional upsert, unique constraint, `SKIP LOCKED`, `transaction_timeout` (PG17) | [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5), [C11](../business/credit#c11) |
 | **Kafka** | Phân phối event, replay, consumer group | Quyết định vote hợp lệ | Ordering theo partition, replay để rebuild |  |
 | **Redis** | Sorted set cho live ranking, rate limit | Quota, idempotency | Đọc top-N nhanh; mất dữ liệu không ảnh hưởng correctness | [C16](../business/results#c16) |
+| **Envoy** | Gateway: routing theo allowlist, CORS, timeout, rate limit theo địa chỉ | Xác thực người dùng, nghiệp vụ | Không thêm JVM vào hot path; cấu hình khai báo, không code | — |
 | **Go** | Hot path + workers | — | Concurrency, kiểm soát transaction tường minh với `pgx` | [C5](../business/voting#c5) |
 | **Spring Boot** | Lifecycle, scheduler, ledger | Hot path vote | `@Transactional`, JPA optimistic lock, `@Scheduled` | [C9](../business/campaign#c9), [C11](../business/credit#c11) |
 
@@ -111,8 +117,11 @@ flowchart LR
 
 Chi tiết: [Paid vote saga](../voting-service/paid-vote-saga) và [Saga participant](../credit-service/saga-participant).
 
+Mọi lời gọi `/internal/**` dưới đây mang `X-Votee-Internal-Token` (secret dùng chung, service không khởi động khi thiếu).
+
 Ngoài đường vote còn các lời gọi sync ít nóng hơn: payment-service → campaign-service (đọc gói, trạng thái campaign), payment-service → credit-service (refund, idempotent theo order id), và các service lấy JWKS từ identity-service (cache, chỉ khi gặp `kid` lạ). Xem [Identity Service](../identity-service/overview) và [Payment Service](../payment-service/overview).
 
 ## Tham chiếu
 
+- [API gateway & cô lập mạng](./api-gateway)
 - [Architecture §2, §6 (EN)](/reference/architecture)

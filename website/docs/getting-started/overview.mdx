@@ -50,7 +50,8 @@ Hai nhánh chạy song song với hành trình trên:
 
 | Thành phần | Stack | Trách nhiệm | Trang |
 |---|---|---|---|
-| `voting-api` | Go | Public API `:8080` (vote, history, ranking); internal API `127.0.0.1:8090` (resolution, invalidate, metrics) | [Voting Service](../voting-service/overview) |
+| `gateway` | Envoy | Cổng vào duy nhất `:8000`: allowlist route, CORS, limit; `/internal/**` không bao giờ đi qua | [API gateway](../architecture/api-gateway) |
+| `voting-api` | Go | Public API `:8080` (vote, history, ranking, quota còn lại); internal API `127.0.0.1:8090` (resolution, invalidate, metrics) cần token nội bộ | [Voting Service](../voting-service/overview) |
 | `voting-worker` | Go | outbox-relay, ranking-projector, campaign-sync, finalizer, attempt-sweeper, idempotency-cleanup + lệnh vận hành | [Voting Service](../voting-service/overview) |
 | `campaign-service` | Spring Boot | Campaign, candidate, rule set, lifecycle, scheduler | [Campaign Service](../campaign-service/overview) |
 | `identity-service` | Spring Boot | Tài khoản, guest, access token RS256, JWKS, xoay khoá | [Identity Service](../identity-service/overview) |
@@ -61,7 +62,7 @@ Hai nhánh chạy song song với hành trình trên:
 | Kafka (KRaft) | — | Phân phối domain event, replay | [Event catalog](../architecture/event-catalog) |
 | Redis 7 | — | Cache live ranking, rate limiting | [Ranking](../voting-service/ranking) |
 
-![Tổng quan hệ thống Votee: voter và admin gọi Voting Core (Go) và các Spring Boot service; hai bên trao đổi domain event qua Kafka; mọi service ghi vào PostgreSQL, mỗi service một schema; Voting Core dùng Redis cho cache ranking.](/img/diagrams/system-overview.svg)
+![Tổng quan hệ thống Votee: voter và admin gọi Voting Core (Go) và các Spring Boot service qua gateway; hai bên trao đổi domain event qua Kafka; mọi service ghi vào PostgreSQL, mỗi service một schema; Voting Core dùng Redis cho cache ranking.](/img/diagrams/system-overview.svg)
 
 *Hình 1. Tổng quan hệ thống. Nguồn: `website/diagrams/system-overview.drawio`.*
 

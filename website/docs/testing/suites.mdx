@@ -83,9 +83,12 @@ Bảng tra cứu: khi sửa một module, chạy các test trong nhóm tương �
 |---|---|---|
 | `TestHealth`, `TestCastVote*`, `TestListMyVotes*`, `TestRankingKinds`, `TestRateLimitedVotes`, `TestResolveAttemptEndpoint` | Router (fake services) |  |
 | `TestInternalRoutesAreNotOnThePublicListener` | Tách listener | [C19](../business/identity#c19) |
+| `TestInternalAPINeedsTheToken` | Listener nội bộ đòi `X-Votee-Internal-Token`, kể cả khi path viết lại (`//internal`, `..`) | [C19](../business/identity#c19) |
+| `TestMyQuotaIsForTheTokenSubject`, `TestFinalRankingCarriesNamesAndKeepsTheTallyFields`, `TestLiveRankingCarriesNamesWhenKnown`, `TestCachedNamesReadsOncePerTTLAndRemembersUnknownCampaigns` | `me/quota` theo `sub` của token; tên campaign và candidate trong ranking, cache tên | [C16](../business/results#c16) |
 | `TestVoteFlowOverHTTP` | HTTP thật + Postgres thật | [C5](../business/voting#c5) |
 | `TestPipelineSurvivesDuplicatesPoisonAndReplay` | Relay crash, poison, replay, rebuild | [C16](../business/results#c16) |
-| `TestFullFlow` (smoke) | Toàn hệ thống | [C10](../business/credit#c10), [C17](../business/results#c17), [C18](../business/results#c18) |
+| `TestFullFlow` (smoke) | Toàn hệ thống, chạy qua gateway khi đặt `SMOKE_GATEWAY_URL` (`make smoke` trong network của stack) | [C10](../business/credit#c10), [C17](../business/results#c17), [C18](../business/results#c18) |
+| `TestGateway` (smoke) | Gateway: đường dẫn đóng trả 404, `%2F` bị từ chối, preflight CORS, giới hạn body, catalog package của payment-service |  |
 
 ## Java: campaign-service
 

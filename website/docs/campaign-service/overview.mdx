@@ -67,7 +67,8 @@ flowchart LR
 
 | Thành phần | Giá trị |
 |---|---|
-| HTTP | `:8081`; `/actuator/prometheus`, `/actuator/health` |
+| HTTP | `:8081`; `/actuator/prometheus`, `/actuator/health` (không đi qua gateway) |
+| Trang công khai | `GET /v1/public/campaigns` (keyset, lọc `status`) và `GET /v1/public/campaigns/{id}`: không cần token, ẩn `DRAFT` và `CANCELLED`, không lộ version hay checksum; index `campaign_public_idx` (migration `V4`). Controller riêng vì filter xác thực khớp theo path, không theo method |
 | Scheduler | `@Scheduled(fixedDelay = 1s)`, bật/tắt bằng `votee.campaign.scheduler-enabled` |
 | Outbox relay | `platform-common`, poll 200 ms |
 | Kafka consumer | group `votee-campaign-service` trên `votee.voting.tally-events.v1` |

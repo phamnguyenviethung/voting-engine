@@ -100,7 +100,7 @@ Candidate hot **không** tạo hot row trong vote path vì tổng theo candidate
 
 **Case chứng minh:** [C10](../business/credit#c10), [C17](../business/results#c17), [C18](../business/results#c18).
 
-`go test -tags smoke ./internal/smoke` (~16 s): tạo & schedule campaign, sync snapshot, free + paid vote, capture credit, insufficient credit, live ranking, END sớm, closing barrier, FINALIZED với checksum khớp, correction ⇒ tally v2. Hai hành vi eventual của END thủ công đã quan sát được và là đúng thiết kế:
+`make smoke` (~16 s; hoặc `go test -tags smoke ./internal/smoke` khi service chạy trên host): tạo & schedule campaign, sync snapshot, free + paid vote, capture credit, insufficient credit, live ranking, END sớm, closing barrier, FINALIZED với checksum khớp, correction ⇒ tally v2. Hai hành vi eventual của END thủ công đã quan sát được và là đúng thiết kế:
 
 - Một vote gửi ngay sau END vẫn được accept (snapshot ENDED tới Voting Core sau vài trăm ms), và được tính trong final tally.
 - Finalizer nhận `FinalizationRequested` trước khi campaign-sync áp dụng snapshot mới, nên retry một lần (~100 ms) thay vì finalize quá sớm.

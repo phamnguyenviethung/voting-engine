@@ -37,6 +37,15 @@ Thuật ngữ được giữ nguyên tiếng Anh trong toàn bộ tài liệu. B
 
 | Thuật ngữ | Nghĩa | Xem |
 |---|---|---|
+| **Gateway (Envoy)** | Cổng vào duy nhất của client: chuyển các route nằm trong allowlist, trả `404 ROUTE_NOT_FOUND` cho phần còn lại, không xác thực người dùng | [API gateway](../architecture/api-gateway) |
+| **Allowlist route** | Danh sách method và path được công bố; endpoint mới không có route thì không tới được qua gateway | [API gateway](../architecture/api-gateway) |
+| **Internal token** | Secret dùng chung (`X-Votee-Internal-Token`) cho `/internal/**` giữa các service; lớp thứ hai sau việc service không publish port | [API gateway](../architecture/api-gateway) |
+| **Stack** | Chế độ chạy mọi service trong container (`make stack-up`), chỉ gateway publish port | [Quickstart](../getting-started/quickstart) |
+
+Thuật ngữ kỹ thuật khác:
+
+| Thuật ngữ | Nghĩa | Xem |
+|---|---|---|
 | **Source of truth / authoritative** | Dữ liệu quyết định đúng sai (Postgres), khác với bản sao/derived | [Bounded contexts](../architecture/bounded-contexts) |
 | **Bounded context** | Vùng mô hình có owner và ngôn ngữ riêng (Voting, Campaign, Credit, Ranking) | [Bounded contexts](../architecture/bounded-contexts) |
 | **Idempotency / idempotency key** | Thực hiện lại cùng thao tác không đổi kết quả; key xác định một attempt | [Idempotency](../voting-service/idempotency) |

@@ -58,7 +58,8 @@ make test                       # Go: go test -race -count=1 ./...
 make test-unit                  # Go: -short (bỏ qua integration)
 make java-test                  # Java: ./mvnw -B -q install
 cd voting-service && go test -race -count=1 -run TestConcurrent ./internal/voting/pgstore
-cd voting-service && go test -tags smoke -count=1 -v ./internal/smoke   # cần mọi service đang chạy
+make smoke   # trong network của stack: service không publish port nên smoke chạy trong container
+cd voting-service && SMOKE_GATEWAY_URL=http://localhost:8000 go test -tags smoke -count=1 -v ./internal/smoke   # service chạy trên host
 ```
 
 :::warning[JDK]

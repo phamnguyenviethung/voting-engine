@@ -6,7 +6,7 @@ description: Router public/internal, mapping lỗi domain ra HTTP, header idempo
 ---
 
 :::tip[TL;DR]
-- **Làm gì:** `httpapi` dịch HTTP ⇄ command/result của domain; hai router riêng: **public** (`:8080`) và **internal** (`127.0.0.1:8090`).
+- **Làm gì:** `httpapi` dịch HTTP ⇄ command/result của domain; hai router riêng: **public** (`:8080`, client gọi qua [gateway](../architecture/api-gateway)) và **internal** (`127.0.0.1:8090` khi chạy trên host; mọi route cần `X-Votee-Internal-Token`).
 - **Invariant chính:** mọi lỗi mà client có thể retry an toàn đều trả `503` kèm thông điệp "retrying with the same Idempotency-Key is safe"; rejection nghiệp vụ là `409` và được replay.
 - **Code:** `voting-service/internal/httpapi/` (`router.go`, `votes.go`, `ranking.go`), `voting-service/internal/ratelimit/ratelimit.go`.
 - **Giải case:** [C8](../business/identity#c8), [C19](../business/identity#c19), [C1](../business/voting#c1).
@@ -20,7 +20,7 @@ Tầng HTTP là nơi client quyết định có retry hay không, nên cách tr�
 |---|---|---|---|
 | [C1](../business/voting#c1) | Retry sau lỗi tạm thời phải an toàn | Lưu mọi lỗi theo key: retry nhận lại đúng lỗi tạm thời cũ | Chỉ rejection nghiệp vụ (`409`) được lưu cho key; lỗi khác không |
 | [C8](../business/identity#c8) | Actor và mức identity của người gọi | Tin header `X-Actor-Id` do client gửi: ai cũng giả được danh tính | Actor là `sub` của access token đã verify; thiếu verifier thì `401` |
-| [C19](../business/identity#c19) | Endpoint nội bộ (resolution, invalidate, metrics) không được lộ ra ngoài | Cùng một router cho mọi route, dựa vào cấu hình network | Hai listener, internal bind `127.0.0.1` |
+| [C19](../business/identity#c19) | Endpoint nội bộ (resolution, invalidate, metrics) không được lộ ra ngoài | Cùng một router cho mọi route, dựa vào cấu hình network | Hai listener; internal bind `127.0.0.1` (host) hoặc network riêng của stack, thêm `X-Votee-Internal-Token` và không đi qua gateway |
 | [C3](../business/voting#c3) | Một actor spam vote | Dùng Redis để chặn mọi thứ: Redis down thì cả hệ thống ngừng nhận vote | Rate limit theo `sub`, fail open; correctness nằm ở Postgres |
 
 ## 2. Thiết kế
@@ -31,7 +31,7 @@ Tầng HTTP là nơi client quyết định có retry hay không, nên cách tr�
 | Hai listener, internal bind `127.0.0.1` | Endpoint nội bộ không thể truy cập từ ngoài kể cả khi cấu hình nhầm route | [C19](../business/identity#c19) |
 | Route theo Go 1.22+ `ServeMux` pattern (`POST /v1/campaigns/{campaignID}/votes`) | Không cần router lib; `r.Pattern` dùng làm label metric (cardinality có giới hạn) |  |
 | JSON body tối đa 4 KiB, `DisallowUnknownFields` | Fail sớm khi client gửi sai field |  |
-| Rate limit (theo `sub`) trước khi đọc body, **fail open** | Rate limit bảo vệ capacity; correctness nằm ở Postgres | [C3](../business/voting#c3) |
+| Rate limit (theo `sub`) trước khi đọc body, **fail open** | Rate limit bảo vệ capacity; correctness nằm ở Postgres. Gateway có thêm giới hạn theo địa chỉ (100 req/s, burst 200): hai giới hạn khác nhau, một người và một địa chỉ | [C3](../business/voting#c3) |
 | Fixed window `INCR` + `PEXPIRE` trong Lua | Atomic: key không bao giờ bị kẹt không có TTL | [C3](../business/voting#c3) |
 | Middleware `withRecovery`, `withAccessLog` | Panic ⇒ `500` JSON; metric latency theo route |  |
 | Actor = `sub` của **access token đã verify** (`Authorization: Bearer`), không còn `X-Actor-Id` | Client không tự khai danh tính; verify cục bộ bằng JWKS nên không gọi identity mỗi vote (2.560 req/s, p99 12 ms đo live) | [C8](../business/identity#c8), [C19](../business/identity#c19) |
@@ -44,6 +44,7 @@ Tầng HTTP là nơi client quyết định có retry hay không, nên cách tr�
 | Thiếu/sai/hết hạn token, chữ ký không đúng, `kid` lạ | 401 | `UNAUTHENTICATED` | không | [C19](../business/identity#c19) |
 | `AccessDeniedError`: identity thấp hơn `min_identity` của campaign (guest ở campaign trả tiền) | 403 | `ACCOUNT_REQUIRED` / `VERIFICATION_REQUIRED` | không (rollback, không có idempotency record) | [C8](../business/identity#c8) |
 | `ValidationError`, body sai, thiếu `Idempotency-Key` | 400 | `INVALID_REQUEST` | không |  |
+| Gateway: body quá 64 KiB, vượt giới hạn địa chỉ, upstream không trả lời, upstream chết | 413 / 429 / 504 / 503 | `PAYLOAD_TOO_LARGE` / `RATE_LIMITED` / `UPSTREAM_TIMEOUT` / `TEMPORARILY_UNAVAILABLE` | không; gateway không retry `POST`, client gửi lại cùng key |  |
 | `ErrPaidVotingUnavailable` | 400 | `PAID_VOTING_UNAVAILABLE` | không |  |
 | `ErrCampaignNotFound` / `ErrCandidateNotFound` | 404 | `CAMPAIGN_NOT_FOUND` / `CANDIDATE_NOT_FOUND` | không |  |
 | Outcome `REJECTED` | 409 | mã rejection (`QUOTA_EXCEEDED`…) | **có** | [C1](../business/voting#c1) |

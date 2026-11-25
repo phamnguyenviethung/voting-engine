@@ -51,7 +51,7 @@ src/main/resources/
 
 | Thành phần | Giá trị |
 |---|---|
-| HTTP | `:8082`; public `/v1/accounts/{id}/campaigns/{campaignId}` (đọc), internal `/internal/v1/reservations/**` và `/internal/v1/refunds` (cùng port, phải chặn ở network) |
+| HTTP | `:8082`; public `/v1/accounts/{id}/campaigns/{campaignId}` (đọc), internal `/internal/v1/reservations/**` và `/internal/v1/refunds` (cùng port; gateway không chuyển tiếp, và mọi request cần `X-Votee-Internal-Token`: service không khởi động khi thiếu `votee.internal.token`). `/v1/accounts/**` không có auth filter nên chỉ nên được truy cập qua gateway |
 | Kafka consumer | group `votee-credit-service` trên `votee.voting.vote-events.v1`; group `votee-credit-service-payments` trên `votee.payment.payment-events.v1` |
 | Expiry job | `@Scheduled(fixedDelay 5s)`, batch 50, `SKIP LOCKED` |
 | Gọi ra | `GET {voting-internal-url}/internal/v1/vote-attempts/{key}/resolution` (connect 2 s, read 3 s) |
@@ -63,7 +63,8 @@ src/main/resources/
 |---|---|---|
 | `votee.credit.vote-events-topic` | `votee.voting.vote-events.v1` | |
 | `votee.credit.payment-events-topic` | `votee.payment.payment-events.v1` | Nguồn duy nhất của credit |
-| `votee.credit.voting-internal-url` | `http://127.0.0.1:8090` | Internal listener của voting-api |
+| `votee.credit.voting-internal-url` | `http://127.0.0.1:8090` | Internal listener của voting-api (`http://voting-api:8090` trong stack) |
+| `votee.internal.token` | `${VOTEE_INTERNAL_TOKEN}` | Secret cho `/internal/**`, bắt buộc; credit-service cũng gửi nó khi gọi voting-api |
 | `votee.credit.recheck-delay` | `30s` | Hỏi lại reservation còn `PENDING` |
 | `votee.credit.expiry-enabled` / `expiry-interval` | `true` / `5s` | |
 | `votee.outbox.relay-enabled` | `false` | credit-service chỉ consume, không publish event |

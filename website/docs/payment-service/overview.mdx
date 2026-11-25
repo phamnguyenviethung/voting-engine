@@ -161,7 +161,7 @@ Số dư âm phá invariant `available ≥ 0` mà đường reserve dựa vào, 
 | Provider | Hiện chỉ có provider giả (webhook ký HMAC-SHA256). Provider sandbox được tích hợp như một adapter mới sau port `PaymentProvider`, không đổi domain |
 | Trả nợ chargeback | Bằng settlement order đúng số tiền nợ, không cấp credit |
 | Credit đã cấp khi chargeback | Không thu hồi; operator có thể refund phần chưa dùng |
-| Cổng | `:8084` |
+| Cổng | `:8084`, trong stack chỉ truy cập được qua gateway; `POST /v1/webhooks/{provider}` đi qua gateway nguyên vẹn body (giới hạn 1 MiB) vì chữ ký tính trên raw body |
 
 ## Giả định và hạng mục chưa thực hiện
 

@@ -52,6 +52,7 @@ const sidebars: SidebarsConfig = {
       },
       items: [
         'architecture/system-context',
+        'architecture/api-gateway',
         'architecture/bounded-contexts',
         'architecture/consistency',
         'architecture/event-catalog',

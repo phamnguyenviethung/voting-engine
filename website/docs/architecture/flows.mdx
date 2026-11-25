@@ -16,12 +16,14 @@ Sáu luồng nghiệp vụ chính, mỗi luồng một sequence diagram. Đọc 
 sequenceDiagram
   autonumber
   participant C as Client
+  participant GW as gateway
   participant API as voting-api
   participant PG as PostgreSQL (voting)
   participant R as outbox-relay
   participant K as Kafka
   participant P as ranking-projector
-  C->>API: POST /v1/campaigns/{id}/votes<br/>Authorization: Bearer, Idempotency-Key
+  C->>GW: POST /v1/campaigns/{id}/votes<br/>Authorization: Bearer, Idempotency-Key
+  GW->>API: allowlist, giới hạn theo địa chỉ, X-Request-Id; không retry POST
   API->>API: rate limit (Redis, fail open)
   API->>PG: BEGIN (READ COMMITTED)
   API->>PG: SELECT now()

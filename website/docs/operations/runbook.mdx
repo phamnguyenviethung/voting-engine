@@ -15,6 +15,7 @@ description: Process, thứ tự khởi động, job định kỳ và cách xử
 
 | Process | Lệnh | Scale |
 |---|---|---|
+| gateway | `docker compose` service `gateway` (Envoy) | ngang (không giữ trạng thái) |
 | voting-api | `bin/voting-api` | ngang |
 | outbox-relay | `voting-worker outbox-relay` | nhiều (SKIP LOCKED) |
 | ranking-projector | `voting-worker ranking-projector` | ≤ số partition (6) |
@@ -27,7 +28,7 @@ description: Process, thứ tự khởi động, job định kỳ và cách xử
 | identity-service | `java -jar identity-service.jar` | nhiều (khoá ký trong DB) |
 | payment-service | `java -jar payment-service.jar` | nhiều (webhook dedupe bằng primary key) |
 
-Thứ tự khởi động: `make infra-up` → `make migrate` → `make kafka-topics` → Spring services (Flyway) → voting-api + workers.
+Thứ tự khởi động (process chạy trên host): `make infra-up` (gồm gateway, khởi động được khi upstream chưa có) → `make migrate` → `make kafka-topics` → Spring services (Flyway) → voting-api + workers. Chế độ `make stack-up` tự lo thứ tự này (`migrate` và `kafka-topics` là job chạy một lần), và là chế độ duy nhất cô lập: chỉ gateway publish port. Mọi service dùng chung `VOTEE_INTERNAL_TOKEN` cho `/internal/**`.
 
 ## Job định kỳ & reconciliation
 
@@ -47,17 +48,21 @@ Thứ tự khởi động: `make infra-up` → `make migrate` → `make kafka-to
 |---|---|---|---|
 | **Live ranking cũ** | `voting-worker ranking-reconcile -campaign <id>`: *unapplied* = lag, *drift* = projection sai | Lag: kiểm tra relay (`votee_outbox_lag_seconds`) và consumer lag projector. Drift: `voting-worker ranking-rebuild -campaign <id>` (an toàn khi projector đang chạy) | [C16](../business/results#c16) |
 | **Redis mất dữ liệu / down** | `source: postgres` trong response ranking; `votee_rate_limiter_errors_total` tăng | Không cần làm gì cho correctness. Warm toàn bộ: `voting-worker ranking-cache-warm -all` | [C16](../business/results#c16) |
+| **Gateway trả `503` hoặc `504`** | `make gateway-logs`: `flags` `UF`/`UH` là service không chạy hoặc chưa nghe trên mọi interface; `UT` hoặc `504` là service không trả lời trong timeout của route (vote 10 s, ranking 3 s, còn lại 15 s) | Khôi phục service; client gửi lại cùng `Idempotency-Key` | |
+| **Endpoint mới trả `404 ROUTE_NOT_FOUND` qua gateway** | Route chưa nằm trong allowlist | Thêm vào `deploy/gateway/envoy.yaml`, `make gateway-validate`, restart gateway | |
+| **`429 RATE_LIMITED` từ gateway** | Một địa chỉ vượt 100 request mỗi giây (burst 200); khác với limiter theo actor của voting-api | Giảm tốc client; số đếm ở `make gateway-stats` (`edge_rate_limit`) | |
+| **`401 INTERNAL_TOKEN_REQUIRED`** | Lời gọi `/internal/**` thiếu hoặc sai `X-Votee-Internal-Token`; service không khởi động khi thiếu `VOTEE_INTERNAL_TOKEN` | Đặt cùng một giá trị cho mọi service | |
 | **Có message trong `.dlq`** | Header `dlq_error`, `dlq_original_*` (Go) hoặc `kafka_dlt-*` (Spring) | Sửa producer/thêm hỗ trợ version, re-publish về topic gốc (consumer idempotent); với projection có thể rebuild thay vì re-publish |  |
 | **Outbox lag tăng** | Relay down hoặc Kafka không khả dụng | Khởi động lại relay; có thể chạy nhiều relay. Không mất gì |  |
 | **Paid vote trả 503** | credit-service không truy cập được | Attempt giữ pending; client retry cùng key sẽ resume. Sau 2 phút sweeper abandon + release | [C10](../business/credit#c10) |
 | **Reservation kẹt RESERVED** | credit-service không gọi được internal listener của voting-api | Kiểm tra `votee.credit.voting-internal-url`; job hỏi lại mỗi 30 s, không bao giờ tự release | [C12](../business/credit#c12) |
 | **Campaign kẹt FINALIZING** | Snapshot của Voting Core cũ hơn request, hoặc chưa qua barrier | Kiểm tra consumer lag của campaign-sync và log finalizer | [C17](../business/results#c17) |
-| **Xoay khoá ký** | Định kỳ hoặc khi nghi lộ khoá | `POST :8083/internal/v1/keys/rotate`. Token cũ vẫn verify trong thời gian overlap; service khác tự nạp khoá mới khi gặp `kid` lạ. Không cần restart | [C19](../business/identity#c19) |
-| **401 `UNAUTHENTICATED` hàng loạt** | `GET :8083/.well-known/jwks.json` có khoá của `kid` trong token không? identity-service có chạy không? | Voting-api giữ khoá cache khi identity chết; chỉ token ký bằng khoá **mới** mới bị từ chối cho tới khi identity trả lại | [C19](../business/identity#c19) |
+| **Xoay khoá ký** | Định kỳ hoặc khi nghi lộ khoá | `POST :8083/internal/v1/keys/rotate` kèm `X-Votee-Internal-Token` (từ bên trong network, gateway không chuyển tiếp). Token cũ vẫn verify trong thời gian overlap; service khác tự nạp khoá mới khi gặp `kid` lạ. Không cần restart | [C19](../business/identity#c19) |
+| **401 `UNAUTHENTICATED` hàng loạt** | `GET :8083/.well-known/jwks.json` (không công khai qua gateway, chỉ trong network) có khoá của `kid` trong token không? identity-service có chạy không? | Voting-api giữ khoá cache khi identity chết; chỉ token ký bằng khoá **mới** mới bị từ chối cho tới khi identity trả lại | [C19](../business/identity#c19) |
 | **Order `PAID` nhưng buyer chưa thấy credit** | `payment.outbox_event` chưa publish (relay), hoặc `…payment-events.v1.dlq` có event | Kiểm tra relay và consumer group `votee-credit-service-payments`; grant idempotent nên có thể re-publish | [C13](../business/payment#c13) |
 | **Buyer báo không mua được (`PURCHASE_BLOCKED`)** | `GET /v1/accounts/me/debts`: có nợ chargeback mở ở campaign đó | Buyer tạo settlement order (`POST /v1/debts/{id}/settlement`) và thanh toán | [C15](../business/payment#c15) |
 | **Refund trả `GRANT_PENDING`** | credit-service chưa áp grant của order | Chờ consumer bắt kịp rồi gọi lại (idempotent) | [C14](../business/credit#c14) |
-| **Cần huỷ vote gian lận** | — | `POST 127.0.0.1:8090/internal/v1/votes/{vote_id}/invalidate {"reason": "..."}`. Idempotent; campaign đã finalize tự có tally version mới | [C18](../business/results#c18) |
+| **Cần huỷ vote gian lận** | — | `POST 127.0.0.1:8090/internal/v1/votes/{vote_id}/invalidate {"reason": "..."}` kèm `X-Votee-Internal-Token`. Idempotent; campaign đã finalize tự có tally version mới | [C18](../business/results#c18) |
 
 ```bash
 # Consumer lag theo group

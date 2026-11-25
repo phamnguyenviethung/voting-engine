@@ -22,7 +22,7 @@ description: Các tầng test của Votee, chúng chứng minh điều gì và v
 | Unit | `TestDecideRejections`, `CampaignTest.invalidTransitionsAreRejected` | Rules, biên thời gian, state machine | `make test-unit` |
 | Integration | `TestConcurrentVotesNeverExceedQuota`, `concurrentReservationsNeverOverdraw` | SQL + locking đúng dưới concurrency | `make test`, `make java-test` |
 | E2E | `TestVoteFlowOverHTTP`, `TestPipelineSurvivesDuplicatesPoisonAndReplay` | Lắp ráp HTTP / relay → Kafka → projector | `make test` |
-| Smoke | `TestFullFlow` | Hai Spring service + voting-api + mọi worker phối hợp đúng | `go test -tags smoke ./internal/smoke` |
+| Smoke | `TestFullFlow`, `TestGateway` | Gateway, các Spring service, voting-api và mọi worker phối hợp đúng | `make smoke` (trong network của stack); hoặc `SMOKE_GATEWAY_URL=http://localhost:8000 go test -tags smoke ./internal/smoke` khi service chạy trên host |
 | Load | `voting-load` 3 kịch bản | Throughput, latency, invariant dưới tải | [Performance](../operations/performance) |
 | Chaos | `kill -9` projector/relay, dừng Redis | Không mất dữ liệu, hội tụ | [Performance](../operations/performance) |
 
