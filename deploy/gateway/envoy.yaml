@@ -162,7 +162,7 @@ static_resources:
                         - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/me/quota$' }, headers: *get }
                           route: { cluster: voting, timeout: 5s, retry_policy: *retry_get }
                         # Read-only audit data; voting-api requires an AUDITOR or ADMIN token (ADR-0016).
-                        - match: { safe_regex: { regex: '^/v1/audit/campaigns/[^/]+/(tallies|invalidations)$' }, headers: *get }
+                        - match: { safe_regex: { regex: '^/v1/audit/campaigns/[^/]+/(tallies|invalidations|cases)$' }, headers: *get }
                           route: { cluster: voting, timeout: 15s, retry_policy: *retry_get }
 
                         # ---- payment-service ----

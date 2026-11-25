@@ -20,13 +20,14 @@ const (
 	CampaignEnded      CampaignStatus = "ENDED"
 	CampaignFinalizing CampaignStatus = "FINALIZING"
 	CampaignFinalized  CampaignStatus = "FINALIZED"
+	CampaignCertified  CampaignStatus = "CERTIFIED" // the review period has passed: the result is official (ADR-0017)
 	CampaignCancelled  CampaignStatus = "CANCELLED"
 )
 
 func (s CampaignStatus) valid() bool {
 	switch s {
 	case CampaignDraft, CampaignScheduled, CampaignActive, CampaignPaused, CampaignEnded,
-		CampaignFinalizing, CampaignFinalized, CampaignCancelled:
+		CampaignFinalizing, CampaignFinalized, CampaignCertified, CampaignCancelled:
 		return true
 	}
 	return false
@@ -101,12 +102,16 @@ type Rules struct {
 	// RankingFreezeSeconds freezes the public live ranking that long before EndsAt (0: never). Votes are still
 	// accepted and counted; only what the public sees stops changing until the final tally (ADR-0016).
 	RankingFreezeSeconds int `json:"ranking_freeze_seconds,omitempty"`
+	// ReviewPeriodSeconds keeps the final result provisional that long after the first final tally, so fraud can be
+	// reviewed and invalidated before it is official (0: the first final tally is official; ADR-0017).
+	ReviewPeriodSeconds int `json:"review_period_seconds,omitempty"`
 }
 
 // Limits of the ADR-0016 rules, identical in campaign-service.
 const (
 	MaxMinAccountAgeSeconds = 31_536_000 // one year
 	MaxRankingFreezeSeconds = 2_592_000  // thirty days
+	MaxReviewPeriodSeconds  = 2_592_000  // thirty days
 )
 
 // EffectiveMinIdentity is the access policy with the default applied.
@@ -163,6 +168,9 @@ func (r Rules) Validate() error {
 	}
 	if r.RankingFreezeSeconds < 0 || r.RankingFreezeSeconds > MaxRankingFreezeSeconds {
 		errs = append(errs, fmt.Errorf("ranking_freeze_seconds must be between 0 and %d", MaxRankingFreezeSeconds))
+	}
+	if r.ReviewPeriodSeconds < 0 || r.ReviewPeriodSeconds > MaxReviewPeriodSeconds {
+		errs = append(errs, fmt.Errorf("review_period_seconds must be between 0 and %d", MaxReviewPeriodSeconds))
 	}
 	return errors.Join(errs...)
 }
@@ -233,6 +241,12 @@ func (c CampaignSnapshot) Validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// ResultOfficial reports whether the campaign's final result is official: CERTIFIED, or FINALIZED without a review
+// period. Before that the public sees neither the final tally nor, during a freeze, the live ranking.
+func (c CampaignSnapshot) ResultOfficial() bool {
+	return c.Status == CampaignCertified || (c.Status == CampaignFinalized && c.Rules.ReviewPeriodSeconds == 0)
 }
 
 // RankingFreezeAt is when the public live ranking stops changing, and whether the campaign freezes it at all.

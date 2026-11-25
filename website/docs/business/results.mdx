@@ -35,7 +35,7 @@ Quy tắc nghiệp vụ tương ứng: [Quy tắc nghiệp vụ](./rules#7-bản
 ### C18. Phát hiện phiếu gian lận sau khi kết quả được công bố \{#c18}
 
 - **Tình huống:** Người vận hành phát hiện một phiếu gian lận khi kết quả cuối cùng của chương trình đã được công bố.
-- **Điều cần bảo đảm:** Phiếu gốc không bị sửa hay xoá. Hệ thống ghi thêm một bút toán trừ điểm kèm lý do, tạo kết quả phiên bản mới; phiên bản cũ vẫn xem lại được.
+- **Điều cần bảo đảm:** Phiếu gốc không bị sửa hay xoá. Hệ thống ghi thêm một bút toán trừ điểm kèm lý do, tạo kết quả phiên bản mới; phiên bản cũ vẫn xem lại được. Không bao giờ "shadow ban" (báo thành công nhưng âm thầm không tính phiếu). Hệ thống chỉ mở hồ sơ để người xem xét, và chỉ huỷ phiếu khi một người vận hành xác nhận. Chương trình có thể đặt thời gian xem xét (`review_period_seconds`): trong thời gian đó kết quả chỉ là tạm thời và công chúng chưa thấy; sau đó chương trình chuyển sang `CERTIFIED` và kết quả mới chính thức.
 - **Cách giải (kỹ thuật):** [Finalization](../voting-service/finalization). Xem thêm: [Finalization handshake](../campaign-service/finalization-handshake).
 
 ## Trang kỹ thuật giải các tình huống

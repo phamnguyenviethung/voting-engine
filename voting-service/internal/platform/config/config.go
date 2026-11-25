@@ -20,6 +20,13 @@ type Config struct {
 	TopicVoteEvents    string
 	TopicCampaign      string
 	TopicTally         string
+	TopicVoteSignals   string // ADR-0017: pseudonymous request signals of accepted votes
+	// SignalsKey is the secret that hashes client networks into network keys (VOTEE_SIGNALS_KEY). Empty: voting-api
+	// records no signals and integrity review has nothing to work on.
+	SignalsKey string
+	// ClientIPHeader names the header that carries the client address set by the gateway (Envoy:
+	// X-Envoy-External-Address). Empty: the TCP peer address. Never a header a client can set unchecked.
+	ClientIPHeader     string
 	InternalHTTPAddr   string
 	InternalToken      string // secret other services send in X-Votee-Internal-Token (VOTEE_INTERNAL_TOKEN)
 	CreditURL          string
@@ -45,6 +52,9 @@ func Load() (Config, error) {
 		TopicVoteEvents:    getenv("VOTEE_TOPIC_VOTE_EVENTS", "votee.voting.vote-events.v1"),
 		TopicCampaign:      getenv("VOTEE_TOPIC_CAMPAIGN_EVENTS", "votee.campaign.campaign-events.v1"),
 		TopicTally:         getenv("VOTEE_TOPIC_TALLY_EVENTS", "votee.voting.tally-events.v1"),
+		TopicVoteSignals:   getenv("VOTEE_TOPIC_VOTE_SIGNALS", "votee.voting.vote-signals.v1"),
+		SignalsKey:         os.Getenv("VOTEE_SIGNALS_KEY"),
+		ClientIPHeader:     os.Getenv("VOTEE_CLIENT_IP_HEADER"),
 		InternalHTTPAddr:   getenv("VOTEE_INTERNAL_HTTP_ADDR", "127.0.0.1:8090"),
 		InternalToken:      os.Getenv("VOTEE_INTERNAL_TOKEN"),
 		CreditURL:          getenv("VOTEE_CREDIT_URL", "http://localhost:8082"),

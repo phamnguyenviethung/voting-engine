@@ -102,9 +102,11 @@ func TestPipelineSurvivesDuplicatesPoisonAndReplay(t *testing.T) {
 	}
 	defer producer.Close()
 	publisher := kafka.NewPublisher(producer)
-	// Other tests of this package share the database and its outbox (an invalidation, for one), so every vote event
-	// type is routed; the assertions below only look at this test's campaign.
-	routes := map[string]string{events.TypeVoteAccepted: topic, events.TypeVoteInvalidated: topic}
+	// Other tests of this package share the database and its outbox (invalidations, final tallies, signals), so every
+	// event type Voting Core writes is routed; the assertions below only look at this test's campaign.
+	side := testkafka.Topic(t, 1)
+	routes := map[string]string{events.TypeVoteAccepted: topic, events.TypeVoteInvalidated: topic,
+		events.TypeVoteSignalsRecorded: side, events.TypeFinalTallyComputed: side, events.TypeCreditReleaseRequested: side}
 
 	// 1. Relay crashes once after producing → the first batch is published twice.
 	relay := outbox.NewRelay(pool, &crashOnce{inner: publisher}, routes, 50, nil)

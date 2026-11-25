@@ -123,7 +123,7 @@ func (s *Service) castFreeVote(ctx context.Context, tx Tx, cmd voting.CastVoteCo
 	}
 
 	vote := voting.NewVote(s.newID(), cmd, campaign, decision, now)
-	if err := acceptVote(ctx, tx, vote, 0); err != nil {
+	if err := acceptVote(ctx, tx, vote, 0, cmd.Signals); err != nil {
 		return voting.CastResult{}, err
 	}
 	if err := tx.CompleteAccepted(ctx, cmd.IdempotencyScope(), vote.VoteID); err != nil {
@@ -175,12 +175,29 @@ func completeRejected(ctx context.Context, tx Tx, scope voting.IdempotencyScope,
 	return voting.CastResult{Outcome: voting.OutcomeRejected, Rejection: code}, nil
 }
 
-// acceptVote writes the vote, its ledger entry and the VoteAccepted event. creditAmount is
-// the captured amount for paid votes (0 for free votes).
-func acceptVote(ctx context.Context, tx Tx, v voting.Vote, creditAmount int64) error {
+// acceptVote writes the vote, its ledger entry, the VoteAccepted event and, when the request carried signals, the
+// VoteSignalsRecorded event. creditAmount is the captured amount for paid votes (0 for free votes).
+func acceptVote(ctx context.Context, tx Tx, v voting.Vote, creditAmount int64, signals *voting.RequestSignals) error {
 	entryID, err := tx.InsertVote(ctx, v)
 	if err != nil {
 		return err
+	}
+	if signals != nil {
+		payload := events.VoteSignalsRecordedV1{
+			VoteID: v.VoteID, CampaignID: v.CampaignID, CandidateID: v.CandidateID, ActorID: v.ActorID,
+			ActorType: signals.ActorType, VoteType: string(v.VoteType), VoteCount: v.VoteCount, Points: v.Points,
+			AcceptedAt: v.AcceptedAt, NetworkKey: signals.NetworkKey, UserAgentFamily: signals.UserAgentFamily,
+		}
+		if !signals.AccountCreatedAt.IsZero() {
+			created := signals.AccountCreatedAt.UTC()
+			payload.AccountCreatedAt = &created
+		}
+		if err := tx.AppendOutbox(ctx, OutboxEvent{
+			Type: events.TypeVoteSignalsRecorded, AggregateType: "vote", AggregateID: v.VoteID.String(),
+			PartitionKey: v.CampaignID.String(), OccurredAt: v.AcceptedAt, Payload: payload,
+		}); err != nil {
+			return err
+		}
 	}
 	return tx.AppendOutbox(ctx, OutboxEvent{
 		Type: events.TypeVoteAccepted, AggregateType: "vote", AggregateID: v.VoteID.String(),

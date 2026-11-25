@@ -32,6 +32,7 @@
         "ENDED",
         "FINALIZING",
         "FINALIZED",
+        "CERTIFIED",
         "CANCELLED"
       ]
     },
@@ -114,6 +115,12 @@
         },
         "ranking_freeze_seconds": {
           "description": "ADR-0016: the public live ranking is frozen this long before ends_at; 0 or absent means never.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2592000
+        },
+        "review_period_seconds": {
+          "description": "ADR-0017: the final result stays provisional this long after the first final tally, then the campaign becomes CERTIFIED; 0 or absent means the first final tally is official.",
           "type": "integer",
           "minimum": 0,
           "maximum": 2592000

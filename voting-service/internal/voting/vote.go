@@ -82,11 +82,23 @@ type CastVoteCommand struct {
 	// AccountCreatedAt is when the actor's account registered (from the access token); zero for a guest or a
 	// token issued before the claim existed.
 	AccountCreatedAt time.Time
-	CampaignID       uuid.UUID
-	CandidateID      uuid.UUID
-	VoteType         VoteType
-	VoteCount        int
-	IdempotencyKey   string
+	// Signals describe where the request came from, for after-the-fact fraud review (ADR-0017). They never take part
+	// in the decision or in the idempotency fingerprint; nil records none.
+	Signals        *RequestSignals
+	CampaignID     uuid.UUID
+	CandidateID    uuid.UUID
+	VoteType       VoteType
+	VoteCount      int
+	IdempotencyKey string
+}
+
+// RequestSignals is a coarse, pseudonymous description of a vote request (ADR-0017). Voting Core stores no personal
+// data: the client address is reduced to its network (IPv4 /24, IPv6 /64) and hashed with a server secret.
+type RequestSignals struct {
+	ActorType        string    // ACCOUNT or GUEST
+	AccountCreatedAt time.Time // zero for guests and old tokens
+	NetworkKey       string    // keyed hash of the client network; empty if unknown
+	UserAgentFamily  string    // chrome, safari, firefox, edge, curl, script, other or none
 }
 
 // Validate performs structural validation independent of campaign state.

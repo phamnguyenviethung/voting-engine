@@ -14,6 +14,10 @@ x-go-env: &go-env
   VOTEE_CREDIT_URL: http://credit-service:8082
   VOTEE_AUTH_JWKS_URL: http://identity-service:8083/.well-known/jwks.json
   VOTEE_INTERNAL_HTTP_ADDR: 0.0.0.0:8090   # private network only; every /internal/** call needs the token
+  # Request signals for fraud review (ADR-0017): the secret hashes client networks; the gateway appends the client
+  # address to X-Forwarded-For, and voting-api takes the last entry.
+  VOTEE_SIGNALS_KEY: ${VOTEE_SIGNALS_KEY:-dev-signals-key-change-me}
+  VOTEE_CLIENT_IP_HEADER: X-Forwarded-For
 
 x-spring-env: &spring-env
   <<: *token
@@ -78,6 +82,12 @@ services:
   attempt-sweeper:
     <<: *go
     command: ["voting-worker", "attempt-sweeper"]
+  integrity-ingest:
+    <<: *go
+    command: ["voting-worker", "integrity-ingest"]
+  integrity-scan:
+    <<: *go
+    command: ["voting-worker", "integrity-scan", "-interval", "1m"]
 
   # ---- Spring services ----
   identity-service:

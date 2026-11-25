@@ -12,6 +12,8 @@
 | finalizer | `voting-worker finalizer` | idem | ≤ partitions |
 | attempt sweeper | `voting-worker attempt-sweeper` | idem | several (SKIP LOCKED) |
 | idempotency cleanup | `voting-worker idempotency-cleanup` | idem | one is enough |
+| integrity ingest | `voting-worker integrity-ingest` | idem | ≤ partitions (6); idempotent by vote |
+| integrity scan | `voting-worker integrity-scan` (`-interval`, `-lookback`, `-retention`, `-campaign`, `-once`) | idem | one is enough (a scan of a campaign is one transaction; concurrent scans are harmless) |
 | campaign-service | `java -jar campaign-service.jar` | `:8081` (`/actuator/prometheus`) | several (scheduler uses SKIP LOCKED) |
 | credit-service | `java -jar credit-service.jar` | `:8082` | several |
 | identity-service | `java -jar identity-service.jar` | `:8083` | several (signing keys live in the database) |
@@ -24,7 +26,10 @@ starting later. The Spring jars need Java 25.
 Key configuration (Go, environment): `VOTEE_DATABASE_URL`, `VOTEE_KAFKA_BROKERS`,
 `VOTEE_REDIS_ADDR`, `VOTEE_CREDIT_URL` (empty disables paid votes), `VOTEE_RATE_LIMIT_PER_SEC`
 (0 disables), `VOTEE_ATTEMPT_ABANDON_AFTER` (default 2m), `VOTEE_FINALIZATION_GRACE`
-(default 10s, must exceed 5s), `VOTEE_INTERNAL_API_ENABLED` (development snapshot seeding).
+(default 10s, must exceed 5s), `VOTEE_INTERNAL_API_ENABLED` (development snapshot seeding),
+`VOTEE_SIGNALS_KEY` (secret that hashes client networks for fraud review; empty records no signals),
+`VOTEE_CLIENT_IP_HEADER` (header with the client address, last entry used; `X-Forwarded-For` behind the gateway,
+empty uses the TCP peer).
 
 ## Payment provider: SePay sandbox (development)
 
@@ -131,6 +136,22 @@ logs.
 **Correcting a fraudulent vote.** `POST 127.0.0.1:8090/internal/v1/votes/{vote_id}/invalidate
 {"reason": "..."}`. Idempotent. A finalized campaign gets a new tally version automatically;
 earlier versions remain for audit.
+
+**Reviewing fraud cases** ([ADR-0017](adr/0017-integrity-review-and-certification.md)). The detectors open cases;
+nothing is invalidated until a person confirms one.
+1. `GET 127.0.0.1:8090/internal/v1/integrity/campaigns/{id}/cases?status=OPEN` lists the queue, highest score first.
+   `POST …/campaigns/{id}/scan` runs the detectors now instead of waiting for `integrity-scan`.
+2. `GET …/integrity/cases/{case_id}` shows the evidence and the members. A network case on a mobile carrier or an
+   office can be real fans: check the evidence and `member_count` before confirming.
+3. `POST …/integrity/cases/{case_id}/decision {"decision": "CONFIRM" | "DISMISS", "reason": "…", "decided_by": "…"}`.
+   CONFIRM invalidates every vote of the members in that campaign, with one tally version per 500 votes; paid credit
+   is not refunded. If it fails halfway the case stays OPEN: repeat the same call.
+4. Decide within the campaign's `review_period_seconds`: after that the result is CERTIFIED, and a confirmation becomes
+   a public correction.
+
+**Existing development volume and the `integrity` schema.** `deploy/postgres/init` creates it only for a new volume.
+Once, before `make migrate` or `make stack-up`:
+`docker compose -f deploy/docker-compose.yml exec postgres psql -U postgres -d votee -c "CREATE SCHEMA IF NOT EXISTS integrity AUTHORIZATION voting_service; ALTER ROLE voting_service SET search_path = voting, ranking, integrity"`.
 
 ## Recovery drill (verified)
 

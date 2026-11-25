@@ -431,6 +431,18 @@ class CampaignServiceIntegrationTest {
         JsonNode c = call("GET", "/v1/campaigns/" + id, null).body();
         assertThat(c.get("status").asString()).isEqualTo("FINALIZED");
         assertThat(c.get("final_tally_checksum").asString()).isEqualTo("abc123");
+
+        // Without a review period the scheduler leaves FINALIZED alone; with one that has passed it certifies.
+        service.advanceDueCampaigns();
+        assertThat(status(id)).isEqualTo("FINALIZED");
+        jdbc.sql("UPDATE campaign SET review_period_seconds = 1, finalized_at = now() - interval '2 seconds' WHERE campaign_id = :id")
+                .param("id", id).update();
+        service.advanceDueCampaigns();
+        assertThat(status(id)).isEqualTo("CERTIFIED");
+        assertThat(jdbc.sql("""
+                SELECT count(*) FROM outbox_event WHERE aggregate_id = :id AND event_type = 'campaign.CampaignSnapshotPublished'
+                   AND payload ->> 'status' = 'CERTIFIED'
+                """).param("id", id.toString()).query(Long.class).single()).isEqualTo(1);
     }
 
     @Test

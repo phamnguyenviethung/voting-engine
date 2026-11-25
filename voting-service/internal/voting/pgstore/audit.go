@@ -15,7 +15,7 @@ import (
 // FrozenRanking returns the public ranking while the campaign's ranking is frozen (ADR-0016): the ledger as it stood
 // at the freeze instant. It is computed once, by the first read after the closing barrier of that instant, and stored
 // append-only; concurrent first reads serialize on the run's primary key and compute it once. Before the barrier it
-// answers ErrFreezePending; outside the freeze (no freeze rule, before the instant, or once finalized)
+// answers ErrFreezePending; outside the freeze (no freeze rule, before the instant, or once the result is official)
 // ErrRankingNotFrozen. Every decision uses the database clock, like vote acceptance.
 func (s *Store) FrozenRanking(ctx context.Context, campaignID uuid.UUID, limit int) (voting.FrozenRanking, error) {
 	out := voting.FrozenRanking{CampaignID: campaignID}
@@ -34,7 +34,7 @@ func (s *Store) FrozenRanking(ctx context.Context, campaignID uuid.UUID, limit i
 		snap.Status = voting.CampaignStatus(status)
 		frozenAt, freezes := snap.RankingFreezeAt()
 		switch {
-		case !freezes || now.Before(frozenAt) || snap.Status.Finalized():
+		case !freezes || now.Before(frozenAt) || snap.ResultOfficial():
 			return voting.ErrRankingNotFrozen
 		case now.Before(frozenAt.Add(voting.FreezeBarrier)):
 			return voting.ErrFreezePending

@@ -50,6 +50,8 @@ type frozenRankingResponse struct {
 type finalRankingResponse struct {
 	Kind         string `json:"kind"`
 	CampaignName string `json:"campaign_name,omitempty"`
+	// Official is false while the campaign's review period runs (ADR-0017); only auditors see such a result.
+	Official bool `json:"official"`
 	voting.FinalTally
 	Standings []finalStanding `json:"standings"` // shadows FinalTally.Standings: same fields plus the name
 }
@@ -148,11 +150,21 @@ func (h *handlers) finalRanking(w http.ResponseWriter, r *http.Request, campaign
 		h.log.Error("final ranking failed", "error", err)
 		writeError(w, http.StatusServiceUnavailable, "TEMPORARILY_UNAVAILABLE", "try again later")
 	default:
+		official, err := h.deps.Final.ResultOfficial(r.Context(), campaignID)
+		if err != nil {
+			h.log.Error("result status failed", "error", err)
+			writeError(w, http.StatusServiceUnavailable, "TEMPORARILY_UNAVAILABLE", "try again later")
+			return
+		}
+		if !official && !h.canAudit(r) {
+			writeError(w, http.StatusConflict, "RESULT_UNDER_REVIEW", "the final result is under review and not official yet")
+			return
+		}
 		names := h.names(r, campaignID)
 		standings := make([]finalStanding, 0, len(t.Standings))
 		for _, s := range t.Standings {
 			standings = append(standings, finalStanding{FinalStanding: s, Name: names.Candidates[s.CandidateID]})
 		}
-		writeJSON(w, http.StatusOK, finalRankingResponse{Kind: "FINAL", CampaignName: names.Name, FinalTally: t, Standings: standings})
+		writeJSON(w, http.StatusOK, finalRankingResponse{Kind: "FINAL", CampaignName: names.Name, Official: official, FinalTally: t, Standings: standings})
 	}
 }

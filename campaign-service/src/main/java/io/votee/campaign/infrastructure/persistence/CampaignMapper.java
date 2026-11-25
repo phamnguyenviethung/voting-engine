@@ -13,7 +13,7 @@ final class CampaignMapper {
 
     static Campaign toDomain(CampaignJpaEntity e) {
         return Campaign.rehydrate(e.campaignId, e.name, e.status, e.startsAt, e.endsAt, e.timezone, e.snapshotVersion,
-                e.ruleSetVersion, e.rules.toDomain(), e.finalTallyVersion, e.finalTallyChecksum, e.version,
+                e.ruleSetVersion, e.rules.toDomain(), e.finalTallyVersion, e.finalTallyChecksum, e.finalizedAt, e.version,
                 e.createdAt, e.updatedAt,
                 e.candidates.stream().map(c -> Candidate.rehydrate(c.candidateId, c.name, c.status, c.position)).toList());
     }
@@ -34,6 +34,7 @@ final class CampaignMapper {
         e.rules = RulesEmbeddable.of(c.rules());
         e.finalTallyVersion = c.finalTallyVersion();
         e.finalTallyChecksum = c.finalTallyChecksum();
+        e.finalizedAt = c.finalizedAt();
         e.updatedAt = c.updatedAt();
 
         Map<UUID, CandidateJpaEntity> existing = new HashMap<>();

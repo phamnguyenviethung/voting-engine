@@ -12,6 +12,7 @@ CREATE ROLE payment_service  LOGIN PASSWORD 'payment_service';
 
 CREATE SCHEMA voting   AUTHORIZATION voting_service;
 CREATE SCHEMA ranking  AUTHORIZATION voting_service;
+CREATE SCHEMA integrity AUTHORIZATION voting_service;  -- fraud review (ADR-0017)
 CREATE SCHEMA campaign AUTHORIZATION campaign_service;
 CREATE SCHEMA credit   AUTHORIZATION credit_service;
 CREATE SCHEMA identity AUTHORIZATION identity_service;
@@ -19,7 +20,7 @@ CREATE SCHEMA payment  AUTHORIZATION payment_service;
 
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 
-ALTER ROLE voting_service        SET search_path = voting, ranking;
+ALTER ROLE voting_service        SET search_path = voting, ranking, integrity;
 ALTER ROLE campaign_service SET search_path = campaign;
 ALTER ROLE credit_service   SET search_path = credit;
 ALTER ROLE identity_service SET search_path = identity;

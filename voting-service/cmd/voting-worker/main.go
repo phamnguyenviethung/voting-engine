@@ -20,6 +20,9 @@ import (
 	"github.com/votee/voting-service/internal/campaignsync"
 	"github.com/votee/voting-service/internal/events"
 	"github.com/votee/voting-service/internal/finalizer"
+	"github.com/votee/voting-service/internal/integrity"
+	"github.com/votee/voting-service/internal/integrity/ingest"
+	"github.com/votee/voting-service/internal/integrity/integritystore"
 	"github.com/votee/voting-service/internal/outbox"
 	"github.com/votee/voting-service/internal/platform/config"
 	"github.com/votee/voting-service/internal/platform/kafka"
@@ -39,6 +42,8 @@ Long-running workers:
   attempt-sweeper       abandon stale paid vote attempts and release their credit (-interval)
   finalizer             compute final tallies on FinalizationRequested (-group)
   idempotency-cleanup   delete expired idempotency records (-once, -interval, -batch)
+  integrity-ingest      store vote request signals for fraud review (-group)
+  integrity-scan        run fraud detectors, open review cases, purge old signals (-interval, -lookback, -retention, -campaign, -once)
 
 Operations:
   kafka-topics          create Votee topics and their DLQs (-partitions)
@@ -64,6 +69,8 @@ func main() {
 		"kafka-topics":        runKafkaTopics,
 		"ranking-rebuild":     runRankingRebuild,
 		"ranking-reconcile":   runRankingReconcile,
+		"integrity-ingest":    runIntegrityIngest,
+		"integrity-scan":      runIntegrityScan,
 	}
 	run, ok := workers[os.Args[1]]
 	if !ok {
@@ -143,6 +150,7 @@ func outboxRoutes(cfg config.Config) map[string]string {
 		events.TypeVoteInvalidated:        cfg.TopicVoteEvents,
 		events.TypeCreditReleaseRequested: cfg.TopicVoteEvents,
 		events.TypeFinalTallyComputed:     cfg.TopicTally,
+		events.TypeVoteSignalsRecorded:    cfg.TopicVoteSignals,
 	}
 }
 
@@ -213,7 +221,7 @@ func runKafkaTopics(ctx context.Context, log *slog.Logger, cfg config.Config, ar
 	}
 	defer client.Close()
 	var topics []string
-	for _, t := range []string{cfg.TopicVoteEvents, cfg.TopicCampaign, cfg.TopicTally} {
+	for _, t := range []string{cfg.TopicVoteEvents, cfg.TopicCampaign, cfg.TopicTally, cfg.TopicVoteSignals} {
 		topics = append(topics, t, t+kafka.DLQSuffix)
 	}
 	if err := kafka.EnsureTopics(ctx, client, int32(*partitions), int16(*replication), topics...); err != nil {
@@ -377,6 +385,89 @@ func runIdempotencyCleanup(ctx context.Context, log *slog.Logger, cfg config.Con
 		if err := pass(); err != nil {
 			// Transient failures must not kill the worker; the next pass retries.
 			log.Error("idempotency cleanup pass failed", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
+}
+
+// runIntegrityIngest stores the request signals of accepted votes in the integrity schema (ADR-0017).
+func runIntegrityIngest(ctx context.Context, log *slog.Logger, cfg config.Config, args []string) error {
+	fs := flag.NewFlagSet("integrity-ingest", flag.ExitOnError)
+	group := fs.String("group", "votee-voting-integrity-ingest", "consumer group")
+	_ = fs.Parse(args)
+
+	pool, err := openPool(ctx, cfg, "integrity-ingest", 2, postgres.TransactionTimeout)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	client, err := kafka.NewClient(cfg.KafkaBrokers, kafka.ConsumerGroupOpts(*group, cfg.TopicVoteSignals)...)
+	if err != nil {
+		return err
+	}
+	defer client.Close()
+	log.Info("integrity ingest started", "group", *group, "topic", cfg.TopicVoteSignals)
+	return ingest.NewConsumer(client, integritystore.New(pool), kafka.NewPublisher(client), log).Run(ctx)
+}
+
+// runIntegrityScan runs the detectors over every campaign that received votes within -lookback, every -interval, and
+// purges signals older than -retention. Detectors only open cases; operators decide them (ADR-0017).
+func runIntegrityScan(ctx context.Context, log *slog.Logger, cfg config.Config, args []string) error {
+	fs := flag.NewFlagSet("integrity-scan", flag.ExitOnError)
+	interval := fs.Duration("interval", 5*time.Minute, "time between passes")
+	lookback := fs.Duration("lookback", 48*time.Hour, "scan campaigns that received votes within this window")
+	retention := fs.Duration("retention", 90*24*time.Hour, "delete signals recorded longer ago than this")
+	campaign := fs.String("campaign", "", "scan only this campaign")
+	once := fs.Bool("once", false, "run a single pass and exit")
+	_ = fs.Parse(args)
+
+	pool, err := openPool(ctx, cfg, "integrity-scan", 2, "1min") // a scan reads a campaign's signals in one transaction
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	store := integritystore.New(pool)
+	reviewer := integrity.NewReviewer(store, pgstore.New(pool), integrity.DefaultThresholds())
+
+	pass := func() error {
+		var campaigns []uuid.UUID
+		if *campaign != "" {
+			id, err := uuid.Parse(*campaign)
+			if err != nil {
+				return fmt.Errorf("invalid -campaign: %w", err)
+			}
+			campaigns = []uuid.UUID{id}
+		} else if campaigns, err = store.CampaignsWithSignalsSince(ctx, time.Now().Add(-*lookback)); err != nil {
+			return err
+		}
+		for _, id := range campaigns {
+			n, err := reviewer.Scan(ctx, id)
+			if err != nil {
+				return fmt.Errorf("scan %s: %w", id, err)
+			}
+			log.Info("integrity scan", "campaign", id, "open_cases_touched", n)
+		}
+		purged, err := store.PurgeSignals(ctx, time.Now().Add(-*retention), 1000)
+		if err != nil {
+			return err
+		}
+		if purged > 0 {
+			log.Info("integrity signals purged", "deleted", purged)
+		}
+		return nil
+	}
+	if *once {
+		return pass()
+	}
+	ticker := time.NewTicker(*interval)
+	defer ticker.Stop()
+	for {
+		if err := pass(); err != nil {
+			log.Error("integrity scan pass failed", "error", err)
 		}
 		select {
 		case <-ctx.Done():

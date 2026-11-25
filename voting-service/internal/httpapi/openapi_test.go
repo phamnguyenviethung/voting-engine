@@ -51,12 +51,13 @@ func documentedOperations(t *testing.T) []specOperation {
 // The reverse (a route missing from the specification) is a review concern: ServeMux does not expose its patterns.
 func TestEveryDocumentedOperationIsRouted(t *testing.T) {
 	h := NewRouter(Deps{
-		Auth:    testIssuer.Verifier(),
-		Votes:   &fakeVotes{},
-		Ranking: &fakeRanking{},
-		Final:   fakeFinal{},
-		Quota:   &fakeQuota{},
-		Audit:   fakeAudit{},
+		Auth:      testIssuer.Verifier(),
+		Votes:     &fakeVotes{},
+		Ranking:   &fakeRanking{},
+		Final:     fakeFinal{},
+		Quota:     &fakeQuota{},
+		Audit:     fakeAudit{},
+		Integrity: fakeIntegrity{},
 	})
 	for _, op := range documentedOperations(t) {
 		path := pathParam.ReplaceAllStringFunc(op.path, func(string) string { return uuid.NewString() })

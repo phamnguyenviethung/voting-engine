@@ -196,6 +196,10 @@ paths:
         then answers `kind: FROZEN`, the ledger as it stood at `frozen_at`, until the campaign is finalized. For the
         first 10 seconds after `frozen_at` (the closing barrier) it answers `503 RANKING_FREEZING` with `Retry-After`.
         A token with the AUDITOR or ADMIN role still gets the live ranking.
+
+        A campaign with `review_period_seconds` keeps its final result provisional until it is CERTIFIED (ADR-0017):
+        until then `kind=final` answers `409 RESULT_UNDER_REVIEW` to the public, and auditors and administrators get
+        the tally with `official: false`. The freeze lasts until the result is official.
       parameters:
         - $ref: "#/components/parameters/CampaignId"
         - name: kind
@@ -230,6 +234,11 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "404":
           description: The campaign has no final tally yet (`NOT_FINALIZED`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: The final result is under review and not official yet (`RESULT_UNDER_REVIEW`).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -302,6 +311,50 @@ paths:
                   versions:
                     type: array
                     items: { $ref: "#/components/schemas/TallyVersion" }
+        "401":
+          description: No valid access token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403":
+          description: The token has neither the AUDITOR nor the ADMIN role (`AUDITOR_REQUIRED`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/audit/campaigns/{campaign_id}/cases:
+    get:
+      tags: [Audit]
+      operationId: getReviewCases
+      summary: The fraud review queue of a campaign
+      description: |
+        Cases the integrity detectors opened, highest score first, with their evidence and decision (ADR-0017). Members
+        are not listed here. A score orders the queue; it is not a verdict. AUDITOR or ADMIN only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CampaignId"
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [OPEN, CONFIRMED, DISMISSED] }
+      responses:
+        "200":
+          description: The cases.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [campaign_id, cases]
+                properties:
+                  campaign_id: { type: string, format: uuid }
+                  cases:
+                    type: array
+                    items: { $ref: "#/components/schemas/ReviewCase" }
+        "400":
+          description: Invalid `campaign_id` or `status`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "401":
           description: No valid access token.
           content:
@@ -502,6 +555,24 @@ components:
         standings:
           type: array
           items: { $ref: "#/components/schemas/Standing" }
+    ReviewCase:
+      type: object
+      required: [case_id, campaign_id, rule, subject_key, score, evidence, member_count, status, created_at, updated_at]
+      properties:
+        case_id: { type: string, format: uuid }
+        campaign_id: { type: string, format: uuid }
+        rule: { type: string, enum: [NETWORK_CONCENTRATION, REGULAR_INTERVAL, NEW_ACCOUNT_COHORT, CANDIDATE_SHARE_SPIKE] }
+        subject_key: { type: string, example: "NETWORK:3f9a…" }
+        score: { type: integer, minimum: 0, maximum: 100 }
+        evidence: { type: object, additionalProperties: true }
+        member_count: { type: integer, description: Actors whose votes a confirmation invalidates. }
+        status: { type: string, enum: [OPEN, CONFIRMED, DISMISSED] }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        decided_by: { type: string }
+        decision_reason: { type: string }
+        decided_at: { type: string, format: date-time }
+        invalidated_votes: { type: integer }
     TallyVersion:
       type: object
       required: [tally_version, ledger_watermark, entry_count, checksum, reason, computed_at]
@@ -527,6 +598,7 @@ components:
       required: [kind, campaign_id, tally_version, ledger_watermark, entry_count, checksum, reason, computed_at, standings]
       properties:
         kind: { type: string, enum: [FINAL] }
+        official: { type: boolean, description: False while the review period runs; only auditors see such a result. }
         campaign_id: { type: string, format: uuid }
         campaign_name: { type: string, description: Absent when the snapshot did not carry a name. }
         tally_version: { type: integer }

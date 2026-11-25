@@ -41,9 +41,10 @@ type RankingService interface {
 	Live(ctx context.Context, campaignID uuid.UUID, limit int) (ranking.LiveView, error)
 }
 
-// FinalTallyService reads final rankings (versioned, authoritative).
+// FinalTallyService reads final rankings (versioned, authoritative) and whether the result is official yet.
 type FinalTallyService interface {
 	FinalTally(ctx context.Context, campaignID uuid.UUID) (voting.FinalTally, error)
+	ResultOfficial(ctx context.Context, campaignID uuid.UUID) (bool, error)
 }
 
 // FrozenRankingService serves the public ranking while a campaign's ranking is frozen (ADR-0016).
@@ -96,8 +97,12 @@ type Deps struct {
 	Final   FinalTallyService
 	Frozen  FrozenRankingService // nil: rankings are never frozen
 	Audit   AuditReader          // nil disables /v1/audit/**
-	Names   NameDirectory        // optional: without it rankings carry ids only
-	Quota   QuotaReader          // nil disables /me/quota
+	// Integrity serves the read-only review queue to auditors; nil disables /v1/audit/campaigns/{id}/cases.
+	Integrity IntegrityReview
+	// Signals derives pseudonymous request signals for accepted votes (ADR-0017); nil records none.
+	Signals *SignalSource
+	Names   NameDirectory // optional: without it rankings carry ids only
+	Quota   QuotaReader   // nil disables /me/quota
 	Limiter RateLimiter
 	Ready   Pinger
 	Logger  *slog.Logger
@@ -114,6 +119,7 @@ type InternalDeps struct {
 	Attempts     AttemptResolver
 	AbandonAfter time.Duration
 	Corrections  VoteCorrector
+	Integrity    IntegrityReview // nil disables /internal/v1/integrity/**
 	Logger       *slog.Logger
 }
 
@@ -141,6 +147,9 @@ func NewRouter(d Deps) http.Handler {
 		mux.HandleFunc("GET /v1/audit/campaigns/{campaignID}/tallies", h.auditTallies)
 		mux.HandleFunc("GET /v1/audit/campaigns/{campaignID}/invalidations", h.auditInvalidations)
 	}
+	if d.Integrity != nil {
+		mux.HandleFunc("GET /v1/audit/campaigns/{campaignID}/cases", h.auditCases)
+	}
 	registerAPIDocs(mux)
 	return withRecovery(d.Logger, withAccessLog(d.Logger, mux))
 }
@@ -162,6 +171,12 @@ func NewInternalRouter(d InternalDeps) http.Handler {
 	}
 	if d.Corrections != nil {
 		mux.HandleFunc("POST /internal/v1/votes/{voteID}/invalidate", h.invalidateVote)
+	}
+	if d.Integrity != nil {
+		mux.HandleFunc("GET /internal/v1/integrity/campaigns/{campaignID}/cases", h.listCases)
+		mux.HandleFunc("POST /internal/v1/integrity/campaigns/{campaignID}/scan", h.scanCampaign)
+		mux.HandleFunc("GET /internal/v1/integrity/cases/{caseID}", h.getCase)
+		mux.HandleFunc("POST /internal/v1/integrity/cases/{caseID}/decision", h.decideCase)
 	}
 	return withRecovery(d.Logger, withAccessLog(d.Logger, withInternalToken(d.Token, mux)))
 }

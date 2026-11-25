@@ -401,8 +401,18 @@ func TestFullFlow(t *testing.T) {
 		return str(c, "status") == "FINALIZED"
 	})
 	final := call(t, "GET", voteURL+"/v1/campaigns/"+campaignID+"/ranking?kind=final", nil, nil)
-	if final.status != 200 || str(final.body, "checksum") != checksum || num(final.body, "tally_version") != 1 {
+	if final.status != 200 || str(final.body, "checksum") != checksum || num(final.body, "tally_version") != 1 ||
+		final.body["official"] != true {
 		t.Fatalf("final ranking %d %s (campaign-service checksum %s)", final.status, final.raw, checksum)
+	}
+
+	// Integrity review (ADR-0017): the votes' signals reach the integrity schema and the detectors run on them.
+	eventually(t, "integrity scan", 30*time.Second, func() bool {
+		r := call(t, "POST", internalURL+"/internal/v1/integrity/campaigns/"+campaignID+"/scan", nil, nil)
+		return r.status == 200
+	})
+	if r := call(t, "GET", internalURL+"/internal/v1/integrity/campaigns/"+campaignID+"/cases", nil, nil); r.status != 200 {
+		t.Fatalf("review queue: %d %s", r.status, r.raw)
 	}
 
 	// 6. Correction: invalidating the paid vote produces tally v2, recorded by campaign-service.

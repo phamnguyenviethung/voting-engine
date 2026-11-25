@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/votee/voting-service/internal/auth/authtest"
+	"github.com/votee/voting-service/internal/integrity"
 	"github.com/votee/voting-service/internal/ranking"
 	"github.com/votee/voting-service/internal/voting"
 )
@@ -350,6 +351,21 @@ func (f fakeFinal) FinalTally(_ context.Context, id uuid.UUID) (voting.FinalTall
 	return voting.FinalTally{CampaignID: id, TallyVersion: 2, Checksum: "c"}, f.err
 }
 
+func (f fakeFinal) ResultOfficial(context.Context, uuid.UUID) (bool, error) { return true, nil }
+
+type fakeIntegrity struct{}
+
+func (fakeIntegrity) Scan(context.Context, uuid.UUID) (int, error) { return 0, nil }
+func (fakeIntegrity) ListCases(context.Context, uuid.UUID, integrity.CaseStatus) ([]integrity.Case, error) {
+	return nil, nil
+}
+func (fakeIntegrity) GetCase(context.Context, uuid.UUID) (integrity.Case, error) {
+	return integrity.Case{}, nil
+}
+func (fakeIntegrity) Decide(context.Context, uuid.UUID, integrity.Decision) (integrity.Case, error) {
+	return integrity.Case{}, nil
+}
+
 type fakeAudit struct{}
 
 func (fakeAudit) TallyVersions(context.Context, uuid.UUID) ([]voting.TallyVersion, error) {
@@ -582,6 +598,8 @@ type fakeFinalTally struct{ tally voting.FinalTally }
 func (f fakeFinalTally) FinalTally(context.Context, uuid.UUID) (voting.FinalTally, error) {
 	return f.tally, nil
 }
+
+func (f fakeFinalTally) ResultOfficial(context.Context, uuid.UUID) (bool, error) { return true, nil }
 
 func TestFinalRankingCarriesNamesAndKeepsTheTallyFields(t *testing.T) {
 	named := uuid.New()

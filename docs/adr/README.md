@@ -21,3 +21,4 @@ New ADRs copy [`0000-template.md`](0000-template.md).
 | [0014](0014-api-gateway.md) | API gateway: one public origin, allowlist routing, edge policies |
 | [0015](0015-identity-verification-and-abuse-limits.md) | Identity verification (email, phone) and abuse limits |
 | [0016](0016-campaign-integrity-rules-and-auditors.md) | Minimum account age, ranking freeze and auditors |
+| [0017](0017-integrity-review-and-certification.md) | Integrity review (signals, detectors, cases) and certified results |

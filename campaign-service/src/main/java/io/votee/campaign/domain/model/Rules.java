@@ -8,6 +8,8 @@ import java.util.List;
  * Core; the validation here must accept nothing that Voting Core would reject.
  * {@code minAccountAgeSeconds} (0: none) is how old an account must be to vote, against last-minute account
  * farms. {@code rankingFreezeSeconds} (0: never) freezes the public live ranking that long before the end.
+ * {@code reviewPeriodSeconds} (0: none) keeps the final tally provisional that long so fraud can be reviewed before
+ * the result becomes official (CERTIFIED, ADR-0017).
  */
 public record Rules(
         int freeVotesPerPeriod,
@@ -20,13 +22,16 @@ public record Rules(
         Integer paidVotesPerPeriod,
         MinIdentity minIdentity,
         int minAccountAgeSeconds,
-        int rankingFreezeSeconds) {
+        int rankingFreezeSeconds,
+        int reviewPeriodSeconds) {
 
     public static final int MAX_VOTES_PER_REQUEST = 1000;
     /** One year: the longest account age a campaign may require. */
     public static final int MAX_MIN_ACCOUNT_AGE_SECONDS = 31_536_000;
     /** Thirty days: the longest stretch before the end in which the public ranking may be frozen. */
     public static final int MAX_RANKING_FREEZE_SECONDS = 2_592_000;
+    /** Thirty days: the longest review between the final tally and the official result. */
+    public static final int MAX_REVIEW_PERIOD_SECONDS = 2_592_000;
 
     /** An unset access policy defaults to ACCOUNT for a campaign with paid votes and GUEST otherwise. */
     public Rules {
@@ -37,14 +42,14 @@ public record Rules(
                  int maxVotesPerRequest, int freeVotePoints, int paidVotePrice, int paidVotePoints,
                  Integer paidVotesPerPeriod) {
         this(freeVotesPerPeriod, freeVotesPerCandidatePerPeriod, quotaPeriod, maxVotesPerRequest, freeVotePoints,
-                paidVotePrice, paidVotePoints, paidVotesPerPeriod, null, 0, 0);
+                paidVotePrice, paidVotePoints, paidVotesPerPeriod, null, 0, 0, 0);
     }
 
     public Rules(int freeVotesPerPeriod, Integer freeVotesPerCandidatePerPeriod, QuotaPeriod quotaPeriod,
                  int maxVotesPerRequest, int freeVotePoints, int paidVotePrice, int paidVotePoints,
                  Integer paidVotesPerPeriod, MinIdentity minIdentity) {
         this(freeVotesPerPeriod, freeVotesPerCandidatePerPeriod, quotaPeriod, maxVotesPerRequest, freeVotePoints,
-                paidVotePrice, paidVotePoints, paidVotesPerPeriod, minIdentity, 0, 0);
+                paidVotePrice, paidVotePoints, paidVotesPerPeriod, minIdentity, 0, 0, 0);
     }
 
     public List<String> violations() {
@@ -68,6 +73,8 @@ public record Rules(
             v.add("min_identity must be ACCOUNT or VERIFIED_ACCOUNT when min_account_age_seconds is set: a guest has no account age");
         if (rankingFreezeSeconds < 0 || rankingFreezeSeconds > MAX_RANKING_FREEZE_SECONDS)
             v.add("ranking_freeze_seconds must be between 0 and " + MAX_RANKING_FREEZE_SECONDS);
+        if (reviewPeriodSeconds < 0 || reviewPeriodSeconds > MAX_REVIEW_PERIOD_SECONDS)
+            v.add("review_period_seconds must be between 0 and " + MAX_REVIEW_PERIOD_SECONDS);
         return v;
     }
 }

@@ -119,6 +119,7 @@ func (h *handlers) castVote(w http.ResponseWriter, r *http.Request) {
 		ActorID:          actorID,
 		Identity:         who.Level,
 		AccountCreatedAt: who.AccountCreatedAt,
+		Signals:          h.deps.Signals.Signals(r, who),
 		CampaignID:       campaignID,
 		CandidateID:      req.CandidateID,
 		VoteType:         voting.VoteFree,

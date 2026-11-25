@@ -155,7 +155,7 @@ func (s *Service) commitPaidVote(ctx context.Context, tx Tx, cmd voting.CastVote
 
 	vote := voting.NewVote(s.newID(), cmd, campaign, decision, now)
 	vote.AttemptID, vote.CreditReservationID = &att.ID, att.ReservationID
-	if err := acceptVote(ctx, tx, vote, att.Amount); err != nil {
+	if err := acceptVote(ctx, tx, vote, att.Amount, cmd.Signals); err != nil {
 		return voting.CastResult{}, err
 	}
 	if err := tx.MarkAttemptAccepted(ctx, att.ID, vote.VoteID, now); err != nil {

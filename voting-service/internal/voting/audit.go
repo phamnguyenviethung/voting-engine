@@ -46,7 +46,3 @@ type InvalidationRecord struct {
 	Reason        string    `json:"reason,omitempty"`
 	InvalidatedAt time.Time `json:"invalidated_at"`
 }
-
-// Finalized reports whether a final tally has been published for a campaign in this status. From then on the final
-// ranking is the answer and no ranking is frozen.
-func (s CampaignStatus) Finalized() bool { return s == CampaignFinalized }

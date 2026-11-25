@@ -165,7 +165,9 @@ transaction timeout, so every vote accepted before `frozen_at` has committed). U
 Extending `ends_at` moves the freeze; a new frozen ranking is computed for the new instant.
 
 `GET /v1/campaigns/{id}/ranking?kind=final` — latest final tally version, `404 NOT_FINALIZED`
-before finalization:
+before finalization. With a `review_period_seconds` the result is provisional until the campaign is `CERTIFIED`: the
+public then gets `409 RESULT_UNDER_REVIEW`, and auditors and administrators get it with `"official": false`. A ranking
+freeze lasts until the result is official.
 
 ```json
 { "kind": "FINAL", "campaign_id": "…", "campaign_name": "…", "tally_version": 2, "ledger_watermark": 91234, "entry_count": 4120,
@@ -183,6 +185,8 @@ accepted vote is not in the live ranking: take the candidate list from `GET /v1/
 |---|---|
 | `GET /v1/audit/campaigns/{id}/tallies` | `{ "campaign_id", "versions": [ { "tally_version", "ledger_watermark", "entry_count", "checksum", "reason", "computed_at" } ] }`, oldest first: every correction is a version with its reason |
 | `GET /v1/audit/campaigns/{id}/invalidations?after=&limit=` | `{ "campaign_id", "invalidations": [ { "ledger_entry_id", "vote_id", "candidate_id", "points_delta", "reason", "invalidated_at" } ], "next_after" }` in ledger order; `limit` 1–1000 (default 100); `reason` is absent for invalidations recorded before reasons were stored |
+
+| `GET /v1/audit/campaigns/{id}/cases?status=` | the fraud review queue (ADR-0017): `{ "campaign_id", "cases": [ { "case_id", "rule", "subject_key", "score", "evidence", "member_count", "status", "decided_by", "decision_reason", "decided_at", "invalidated_votes", … } ] }`, highest score first; `status` is `OPEN`, `CONFIRMED` or `DISMISSED` |
 
 `401 UNAUTHENTICATED`, `403 AUDITOR_REQUIRED`. Auditors may also `GET` campaigns and their transitions on
 campaign-service; they change nothing.
@@ -227,6 +231,10 @@ development value `dev-internal-token-change-me` unless `VOTEE_INTERNAL_TOKEN` i
 |---|---|---|
 | `GET /internal/v1/vote-attempts/{attempt_id}/resolution` | credit-service | `{ "outcome": "CAPTURE" \| "RELEASE" \| "PENDING", "reason": … }` for an expired reservation |
 | `POST /internal/v1/votes/{vote_id}/invalidate` `{ "reason": … }` | operators | correction; returns the ledger entry and, if finalized, the new tally version |
+| `GET /internal/v1/integrity/campaigns/{campaign_id}/cases?status=` | operators | the review queue ([ADR-0017](adr/0017-integrity-review-and-certification.md)) |
+| `POST /internal/v1/integrity/campaigns/{campaign_id}/scan` | operators | run the detectors now; `{ "open_cases_touched" }` |
+| `GET /internal/v1/integrity/cases/{case_id}` | operators | a case with its evidence and `members` |
+| `POST /internal/v1/integrity/cases/{case_id}/decision` `{ "decision": "CONFIRM" \| "DISMISS", "reason", "decided_by" }` | operators | `CONFIRM` invalidates every vote of the members in the campaign (one tally version per 500 votes; no credit refund) and closes the case; repeat a call that failed halfway; `409 CASE_ALREADY_DECIDED` with the case once decided |
 | `PUT /internal/v1/campaign-snapshots/{campaign_id}` | development only (`VOTEE_INTERNAL_API_ENABLED=true`) | seed a snapshot without campaign-service (used by `voting-load`) |
 | `GET /metrics` | Prometheus | |
 
@@ -239,7 +247,7 @@ are never listed). Nothing of the administrator view (versions, checksums, audit
 
 | Endpoint | Effect |
 |---|---|
-| `GET /v1/public/campaigns?status=&limit=&cursor=` | newest start first, keyset-paged like `GET /v1/me/votes`: `{ "campaigns": [ … ], "next_cursor": "…" \| null }`. `status` may repeat (any of `SCHEDULED`, `ACTIVE`, `PAUSED`, `ENDED`, `FINALIZING`, `FINALIZED`); `limit` 1–200 (default 50). A summary has `campaign_id`, `name`, `status`, `starts_at`, `ends_at`, `timezone`, `candidate_count`, `paid_voting`, `min_identity` |
+| `GET /v1/public/campaigns?status=&limit=&cursor=` | newest start first, keyset-paged like `GET /v1/me/votes`: `{ "campaigns": [ … ], "next_cursor": "…" \| null }`. `status` may repeat (any of `SCHEDULED`, `ACTIVE`, `PAUSED`, `ENDED`, `FINALIZING`, `FINALIZED`, `CERTIFIED`); `limit` 1–200 (default 50). A summary has `campaign_id`, `name`, `status`, `starts_at`, `ends_at`, `timezone`, `candidate_count`, `paid_voting`, `min_identity` |
 | `GET /v1/public/campaigns/{id}` | `campaign_id`, `name`, `status`, window, `timezone`, `rules` (the rule set, `min_identity` included) and `candidates` (`candidate_id`, `name`, `status`, `position`) |
 
 ### Administration (token with the ADMIN role)
@@ -262,7 +270,9 @@ Rules: `free_votes_per_period`, `free_votes_per_candidate_per_period` (optional)
 `paid_vote_price` (0 disables paid votes), `paid_vote_points`, `paid_votes_per_period`
 (optional cap), `min_identity` (optional access policy), `min_account_age_seconds` (optional, 0–31536000: how old
 an account must be to vote; needs `min_identity` above `GUEST`), `ranking_freeze_seconds` (optional, 0–2592000: the
-public ranking freezes that long before `ends_at`). Every endpoint needs an access token with the `ADMIN`
+public ranking freezes that long before `ends_at`), `review_period_seconds` (optional, 0–2592000: the final result
+stays provisional that long after the first final tally, then the scheduler moves the campaign to `CERTIFIED`;
+[ADR-0017](adr/0017-integrity-review-and-certification.md)). Every endpoint needs an access token with the `ADMIN`
 role (`401 UNAUTHENTICATED`, `403 ADMIN_REQUIRED`), except that a token with the `AUDITOR` role may make `GET`
 requests; the token subject is recorded in the audit trail.
 Errors: `400 INVALID_REQUEST`, `409 INVALID_STATE`, `409 CONCURRENT_MODIFICATION`,

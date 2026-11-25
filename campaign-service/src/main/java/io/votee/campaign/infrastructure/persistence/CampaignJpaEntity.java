@@ -38,6 +38,7 @@ class CampaignJpaEntity {
     RulesEmbeddable rules;
     Integer finalTallyVersion;
     String finalTallyChecksum;
+    Instant finalizedAt;
     @Version
     long version;
     Instant createdAt;

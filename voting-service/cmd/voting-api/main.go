@@ -18,6 +18,8 @@ import (
 	"github.com/votee/voting-service/internal/auth"
 	"github.com/votee/voting-service/internal/creditclient"
 	"github.com/votee/voting-service/internal/httpapi"
+	"github.com/votee/voting-service/internal/integrity"
+	"github.com/votee/voting-service/internal/integrity/integritystore"
 	"github.com/votee/voting-service/internal/platform/config"
 	"github.com/votee/voting-service/internal/platform/postgres"
 	"github.com/votee/voting-service/internal/ranking"
@@ -74,16 +76,23 @@ func run(logger *slog.Logger) error {
 		Final:   store,
 		Frozen:  store,
 		Audit:   store,
+		Signals: &httpapi.SignalSource{Secret: []byte(cfg.SignalsKey), ClientIPHeader: cfg.ClientIPHeader},
 		Names:   httpapi.NewCachedNames(store, 10*time.Second),
 		Quota:   store,
 		Ready:   store,
 		Logger:  logger,
 	}
+	if cfg.SignalsKey == "" {
+		logger.Warn("VOTEE_SIGNALS_KEY is not set: no request signals are recorded and integrity review has nothing to scan")
+	}
+	reviewer := integrity.NewReviewer(integritystore.New(pool), store, integrity.DefaultThresholds())
+	deps.Integrity = reviewer
 	if cfg.RateLimitPerSecond > 0 {
 		deps.Limiter = ratelimit.New(rdb, cfg.RedisPrefix, cfg.RateLimitPerSecond, time.Second)
 	}
 	public := httpapi.NewRouter(deps)
-	internalDeps := httpapi.InternalDeps{Token: cfg.InternalToken, Attempts: votes, AbandonAfter: cfg.AbandonAfter, Corrections: store, Logger: logger}
+	internalDeps := httpapi.InternalDeps{Token: cfg.InternalToken, Attempts: votes, AbandonAfter: cfg.AbandonAfter, Corrections: store,
+		Integrity: reviewer, Logger: logger}
 	if cfg.InternalAPIEnabled {
 		internalDeps.Snapshots = store
 		logger.Warn("development snapshot seeding endpoint enabled")

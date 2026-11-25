@@ -70,11 +70,13 @@ func TestUseCasesDependOnlyOnDomainAndContracts(t *testing.T) {
 
 func TestAdaptersDoNotDependOnEachOther(t *testing.T) {
 	forbidden := map[string][]string{
-		"internal/voting/pgstore": {"internal/creditclient", "internal/httpapi", "internal/campaignsync", "internal/finalizer"},
-		"internal/httpapi":        {"internal/voting/pgstore", "internal/creditclient"},
-		"internal/creditclient":   {"internal/voting/pgstore", "internal/httpapi", "internal/voting/app"},
-		"internal/campaignsync":   {"internal/voting/pgstore"},
-		"internal/finalizer":      {"internal/voting/pgstore"},
+		"internal/voting/pgstore":           {"internal/creditclient", "internal/httpapi", "internal/campaignsync", "internal/finalizer"},
+		"internal/httpapi":                  {"internal/voting/pgstore", "internal/creditclient"},
+		"internal/creditclient":             {"internal/voting/pgstore", "internal/httpapi", "internal/voting/app"},
+		"internal/campaignsync":             {"internal/voting/pgstore"},
+		"internal/integrity/integritystore": {"internal/voting/pgstore", "internal/httpapi"},
+		"internal/integrity/ingest":         {"internal/voting/pgstore", "internal/httpapi", "internal/integrity/integritystore"},
+		"internal/finalizer":                {"internal/voting/pgstore"},
 	}
 	for dir, deny := range forbidden {
 		got := imports(t, dir)
@@ -82,6 +84,18 @@ func TestAdaptersDoNotDependOnEachOther(t *testing.T) {
 			if got[module+d] {
 				t.Errorf("%s must not import %s", dir, d)
 			}
+		}
+	}
+}
+
+// The integrity domain (ADR-0017) is plain Go like the voting domain: it may use the voting domain and the event
+// contracts, never an adapter.
+func TestIntegrityDomainIsPure(t *testing.T) {
+	allowed := map[string]bool{module + "internal/voting": true}
+	for path := range imports(t, "internal/integrity") {
+		if (isInternal(path) && !allowed[path]) || strings.Contains(path, "pgx") || strings.Contains(path, "kgo") ||
+			strings.Contains(path, "redis") || path == "net/http" {
+			t.Errorf("internal/integrity must not import %s", path)
 		}
 	}
 }

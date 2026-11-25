@@ -70,7 +70,8 @@ Ports `:8083` and `:8084` were proposed in the scope change and are in use; conf
 
 | Context | Owner | Owns | Schema |
 |---|---|---|---|
-| Voting | Go | `vote`, `vote_attempt`, `vote_ledger_entry`, `vote_quota_usage`, `idempotency_record`, `campaign_snapshot` (read model), `final_tally`, `outbox_event` | `voting` |
+| Voting | Go | `vote`, `vote_attempt`, `vote_ledger_entry`, `vote_quota_usage`, `idempotency_record`, `campaign_snapshot` (read model), `final_tally`, `frozen_ranking`, `outbox_event` | `voting` |
+| Integrity review | Go worker (voting-service) | `vote_signal` (pseudonymous, purged after 90 days), `review_case`, `review_case_member` ([ADR-0017](adr/0017-integrity-review-and-certification.md)) | `integrity` |
 | Ranking projection | Go worker | `candidate_tally`, `applied_ledger_entry`, Redis sorted sets | `ranking` |
 | Campaign & Rules | campaign-service | `campaign` (with embedded current rules), `candidate`, `rule_set_history`, `campaign_transition`, `outbox_event`; the access policy is part of the rule set, `vote_package` | `campaign` |
 | Credit | credit-service | `credit_account`, `credit_reservation`, `credit_ledger_entry` (append-only, unique per operation); all keyed by `(account_id, campaign_id)` (migration V2) | `credit` |
@@ -180,7 +181,7 @@ transactional outbox, idempotent consumers, and reconciliation.
 ### 5.4 Campaign lifecycle and time semantics — [ADR-0005](adr/0005-campaign-snapshot-and-time-semantics.md)
 
 ```
-DRAFT → SCHEDULED → ACTIVE ⇄ PAUSED → ENDED → FINALIZING → FINALIZED
+DRAFT → SCHEDULED → ACTIVE ⇄ PAUSED → ENDED → FINALIZING → FINALIZED [→ CERTIFIED]
 DRAFT | SCHEDULED → CANCELLED
 ```
 
@@ -373,8 +374,10 @@ reservations`. Capture of a released reservation (or the reverse) is refused and
   (snapshots, finalization requests; key `campaign_id`), `votee.voting.tally-events.v1`
   (FinalTallyComputed; key `campaign_id`), `votee.payment.payment-events.v1` (PaymentConfirmed; key `campaign_id`; contract
   `contracts/events/payment.PaymentConfirmed.v1.schema.json`). Go and Java use the same murmur2 key partitioner.
+- `votee.voting.vote-signals.v1` (VoteSignalsRecorded; key `campaign_id`; ADR-0017) carries the pseudonymous request
+  signals of accepted votes, written in the vote's transaction, to `voting-worker integrity-ingest`.
 - Consumer groups: `votee-ranking-projector`, `votee-voting-campaign-sync`,
-  `votee-voting-finalizer`, `votee-credit-service`, `votee-credit-service-payments`, `votee-campaign-service`. The Java services
+  `votee-voting-finalizer`, `votee-voting-integrity-ingest`, `votee-credit-service`, `votee-credit-service-payments`, `votee-campaign-service`. The Java services
   use Spring Kafka's `DefaultErrorHandler` with the same policy: poison → DLQ immediately,
   anything else retried with unbounded exponential backoff.
 - Consumer session timeout is 15 s: the chaos drill showed that a `kill -9`'d member holds its
@@ -485,6 +488,7 @@ Each job is idempotent and runnable manually from the CLI.
 | 8 | Done | payment-service: orders, fake provider first, webhook endpoint, outbox for `PaymentConfirmed`, reconciliation, chargeback debt | Duplicate webhook grants once; out-of-order webhook converges; chargeback blocks purchase but keeps accepted votes; price snapshot survives a later price change |
 | 9 | Done | Identity hardening ([ADR-0015](adr/0015-identity-verification-and-abuse-limits.md)): email verification, canonical email, disposable domains, login lockout, phone verification to `VERIFIED_ACCOUNT` with SMS limits and quarantine; gateway buckets per IPv6 /64 and per identity route | Unverified accounts cannot log in; Gmail aliases are one account; parallel guesses never exceed the login or code limits; one phone binds to one account, even when two race for it; refused sends claim nothing |
 | 10 | Done | Campaign integrity rules ([ADR-0016](adr/0016-campaign-integrity-rules-and-auditors.md)): minimum account age, ranking freeze, AUDITOR role and audit reads | A young account or a token without `acct_created_at` gets `ACCOUNT_TOO_NEW`; the frozen ranking holds only votes before the freeze, is computed once after the barrier, and ends at finalization; auditors read but change nothing |
+| 11 | Done | Integrity review and certified results ([ADR-0017](adr/0017-integrity-review-and-certification.md)): pseudonymous request signals, four detectors, review cases with batch invalidation, `review_period_seconds` and `CERTIFIED` | Signals hold no address; detectors open cases and never invalidate; a confirmation invalidates the members' votes with one tally version per batch and cannot be decided twice; the public sees the final result only once certified |
 
 Phases 6–8 follow the scope change of 2026-11-20 and the three ADRs above. Not in scope: CMS, an
 admin UI, eKYC, real settlement with a provider, and any change to the ranking or finalization protocol.

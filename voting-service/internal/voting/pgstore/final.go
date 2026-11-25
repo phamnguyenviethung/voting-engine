@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -49,7 +50,8 @@ func (s *Store) ComputeFinalTally(ctx context.Context, req events.FinalizationRe
 		switch {
 		case version < req.SnapshotVersion:
 			return voting.ErrNotCaughtUp
-		case status != string(voting.CampaignEnded) && status != string(voting.CampaignFinalizing) && status != string(voting.CampaignFinalized):
+		case status != string(voting.CampaignEnded) && status != string(voting.CampaignFinalizing) &&
+			status != string(voting.CampaignFinalized) && status != string(voting.CampaignCertified):
 			return fmt.Errorf("%w: status %s", voting.ErrCampaignNotClosed, status)
 		case !barrierPassed:
 			return voting.ErrBarrierNotPassed
@@ -139,6 +141,23 @@ func (s *Store) FinalTally(ctx context.Context, campaignID uuid.UUID) (voting.Fi
 	return out, err
 }
 
+// ResultOfficial reports whether the campaign's final result is official (CERTIFIED, or FINALIZED without a review
+// period). An unknown campaign has no official result.
+func (s *Store) ResultOfficial(ctx context.Context, campaignID uuid.UUID) (bool, error) {
+	snap := voting.CampaignSnapshot{CampaignID: campaignID}
+	var status string
+	err := s.pool.QueryRow(ctx, `SELECT status, rules FROM voting.campaign_snapshot WHERE campaign_id = $1`, campaignID).
+		Scan(&status, &snap.Rules)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	snap.Status = voting.CampaignStatus(status)
+	return snap.ResultOfficial(), nil
+}
+
 // loadFinalTally loads version (0 = latest).
 func loadFinalTally(ctx context.Context, tx pgx.Tx, campaignID uuid.UUID, version int) (voting.FinalTally, error) {
 	t := voting.FinalTally{CampaignID: campaignID}
@@ -168,6 +187,17 @@ func loadFinalTally(ctx context.Context, tx pgx.Tx, campaignID uuid.UUID, versio
 	return t, err
 }
 
+// ActorVoteIDs lists the votes the actors cast in a campaign, in acceptance order.
+func (s *Store) ActorVoteIDs(ctx context.Context, campaignID uuid.UUID, actorIDs []string) ([]uuid.UUID, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT vote_id FROM voting.vote WHERE campaign_id = $1 AND actor_id = ANY($2) ORDER BY accepted_at, vote_id`,
+		campaignID, actorIDs)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
+
 // InvalidateVote corrects an accepted vote by appending a compensating ledger entry; the vote
 // row itself is never modified. If the campaign already has a final tally, a new version is
 // computed in the same transaction. Quota is not refunded and paid credit is not returned
@@ -193,38 +223,110 @@ func (s *Store) InvalidateVote(ctx context.Context, voteID uuid.UUID, reason str
 		if err != nil {
 			return err
 		}
-		out = voting.Invalidation{VoteID: voteID, PointsDelta: -v.Points}
-		err = tx.QueryRow(ctx, `
-			INSERT INTO voting.vote_ledger_entry (vote_id, campaign_id, candidate_id, entry_type, points_delta, created_at, reason)
-			VALUES ($1, $2, $3, 'VOTE_INVALIDATED', $4, $5, $6)
-			ON CONFLICT (vote_id, entry_type) DO NOTHING
-			RETURNING entry_id`, voteID, v.CampaignID, v.CandidateID, -v.Points, now, reason).Scan(&out.LedgerEntryID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			out.AlreadyDone = true
-			return tx.QueryRow(ctx, `SELECT entry_id FROM voting.vote_ledger_entry WHERE vote_id = $1 AND entry_type = 'VOTE_INVALIDATED'`,
-				voteID).Scan(&out.LedgerEntryID)
-		}
-		if err != nil {
-			return fmt.Errorf("insert invalidation: %w", err)
-		}
-		if err := insertOutbox(ctx, tx, app.OutboxEvent{
-			Type: events.TypeVoteInvalidated, AggregateType: "vote", AggregateID: voteID.String(),
-			PartitionKey: v.CandidateID.String(), OccurredAt: now,
-			Payload: events.VoteInvalidatedV1{VoteID: voteID, CampaignID: v.CampaignID, CandidateID: v.CandidateID,
-				LedgerEntryID: out.LedgerEntryID, PointsDelta: -v.Points, VoteCount: v.VoteCount, Reason: reason, InvalidatedAt: now},
-		}); err != nil {
+		out, err = appendInvalidation(ctx, tx, v, reason, now)
+		if err != nil || out.AlreadyDone {
 			return err
 		}
-		if _, err := loadFinalTally(ctx, tx, v.CampaignID, 0); err == nil {
-			t, _, err := computeTallyVersion(ctx, tx, v.CampaignID, "correction: vote "+voteID.String()+" invalidated: "+reason)
+		out.NewTally, err = correctFinalTally(ctx, tx, v.CampaignID, "correction: vote "+voteID.String()+" invalidated: "+reason)
+		return err
+	})
+	return out, err
+}
+
+// invalidationBatch bounds one transaction of InvalidateVotes, which runs under the 5 s vote transaction timeout.
+const invalidationBatch = 500
+
+// InvalidateVotes invalidates votes of one campaign with one reason, as a review decision does (ADR-0017). Each batch
+// of up to 500 votes is one transaction with one corrected final tally version, instead of one version per vote.
+// Votes of other campaigns are refused; already invalidated votes are skipped. Returns how many were newly
+// invalidated. A failure leaves earlier batches committed; repeating the call completes the rest.
+func (s *Store) InvalidateVotes(ctx context.Context, campaignID uuid.UUID, voteIDs []uuid.UUID, reason string) (int, error) {
+	if reason == "" {
+		return 0, &voting.ValidationError{Reason: "reason is required"}
+	}
+	newly := 0
+	for batch := range slices.Chunk(voteIDs, invalidationBatch) {
+		n := 0
+		err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+			n = 0
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, hashtext($2::text))`, finalizeLockNamespace, campaignID); err != nil {
+				return err
+			}
+			now, err := txNow(ctx, tx)
 			if err != nil {
 				return err
 			}
-			out.NewTally = &t
-		} else if !errors.Is(err, voting.ErrNoFinalTally) {
+			rows, err := tx.Query(ctx, `SELECT `+voteColumns+` FROM voting.vote WHERE vote_id = ANY($1) ORDER BY vote_id`, batch)
+			if err != nil {
+				return err
+			}
+			votes, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (voting.Vote, error) { return scanVote(r) })
+			if err != nil {
+				return err
+			}
+			if len(votes) != len(batch) {
+				return voting.ErrVoteNotFound
+			}
+			for _, v := range votes {
+				if v.CampaignID != campaignID {
+					return &voting.ValidationError{Reason: fmt.Sprintf("vote %s belongs to another campaign", v.VoteID)}
+				}
+				inv, err := appendInvalidation(ctx, tx, v, reason, now)
+				if err != nil {
+					return err
+				}
+				if !inv.AlreadyDone {
+					n++
+				}
+			}
+			if n == 0 {
+				return nil
+			}
+			_, err = correctFinalTally(ctx, tx, campaignID, fmt.Sprintf("correction: %d votes invalidated: %s", n, reason))
 			return err
+		})
+		if err != nil {
+			return newly, err
 		}
-		return nil
+		newly += n
+	}
+	return newly, nil
+}
+
+// appendInvalidation appends the VOTE_INVALIDATED ledger entry and event of a vote, or reports it as already done.
+func appendInvalidation(ctx context.Context, tx pgx.Tx, v voting.Vote, reason string, now time.Time) (voting.Invalidation, error) {
+	out := voting.Invalidation{VoteID: v.VoteID, PointsDelta: -v.Points}
+	err := tx.QueryRow(ctx, `
+		INSERT INTO voting.vote_ledger_entry (vote_id, campaign_id, candidate_id, entry_type, points_delta, created_at, reason)
+		VALUES ($1, $2, $3, 'VOTE_INVALIDATED', $4, $5, $6)
+		ON CONFLICT (vote_id, entry_type) DO NOTHING
+		RETURNING entry_id`, v.VoteID, v.CampaignID, v.CandidateID, -v.Points, now, reason).Scan(&out.LedgerEntryID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		out.AlreadyDone = true
+		return out, tx.QueryRow(ctx, `SELECT entry_id FROM voting.vote_ledger_entry WHERE vote_id = $1 AND entry_type = 'VOTE_INVALIDATED'`,
+			v.VoteID).Scan(&out.LedgerEntryID)
+	}
+	if err != nil {
+		return out, fmt.Errorf("insert invalidation: %w", err)
+	}
+	return out, insertOutbox(ctx, tx, app.OutboxEvent{
+		Type: events.TypeVoteInvalidated, AggregateType: "vote", AggregateID: v.VoteID.String(),
+		PartitionKey: v.CandidateID.String(), OccurredAt: now,
+		Payload: events.VoteInvalidatedV1{VoteID: v.VoteID, CampaignID: v.CampaignID, CandidateID: v.CandidateID,
+			LedgerEntryID: out.LedgerEntryID, PointsDelta: -v.Points, VoteCount: v.VoteCount, Reason: reason, InvalidatedAt: now},
 	})
-	return out, err
+}
+
+// correctFinalTally computes a new final tally version if the campaign already has one; nil otherwise.
+func correctFinalTally(ctx context.Context, tx pgx.Tx, campaignID uuid.UUID, reason string) (*voting.FinalTally, error) {
+	if _, err := loadFinalTally(ctx, tx, campaignID, 0); errors.Is(err, voting.ErrNoFinalTally) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	t, _, err := computeTallyVersion(ctx, tx, campaignID, reason)
+	if err != nil {
+		return nil, err
+	}
+	return &t, nil
 }

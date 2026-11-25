@@ -15,6 +15,7 @@ const (
 	TypeCreditReleaseRequested = "voting.CreditReleaseRequested"
 	TypeVoteInvalidated        = "voting.VoteInvalidated"
 	TypeFinalTallyComputed     = "voting.FinalTallyComputed"
+	TypeVoteSignalsRecorded    = "voting.VoteSignalsRecorded"
 
 	TypeCampaignSnapshotPublished = "campaign.CampaignSnapshotPublished"
 	TypeFinalizationRequested     = "campaign.FinalizationRequested"
@@ -105,4 +106,22 @@ type FinalTallyComputedV1 struct {
 	Reason          string          `json:"reason"`
 	ComputedAt      time.Time       `json:"computed_at"`
 	Standings       []FinalStanding `json:"standings"`
+}
+
+// VoteSignalsRecordedV1 is the payload of voting.VoteSignalsRecorded, schema version 1 (ADR-0017): where an accepted
+// vote came from, coarsely and pseudonymously, for fraud review. Written in the vote's transaction; topic
+// votee.voting.vote-signals.v1, partition key campaign_id. Consumers deduplicate on VoteID.
+type VoteSignalsRecordedV1 struct {
+	VoteID           uuid.UUID  `json:"vote_id"`
+	CampaignID       uuid.UUID  `json:"campaign_id"`
+	CandidateID      uuid.UUID  `json:"candidate_id"`
+	ActorID          string     `json:"actor_id"`
+	ActorType        string     `json:"actor_type"`
+	AccountCreatedAt *time.Time `json:"account_created_at,omitempty"`
+	VoteType         string     `json:"vote_type"`
+	VoteCount        int        `json:"vote_count"`
+	Points           int        `json:"points"`
+	AcceptedAt       time.Time  `json:"accepted_at"`
+	NetworkKey       string     `json:"network_key,omitempty"`
+	UserAgentFamily  string     `json:"user_agent_family"`
 }

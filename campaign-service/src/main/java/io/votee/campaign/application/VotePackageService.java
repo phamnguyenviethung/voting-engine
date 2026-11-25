@@ -73,7 +73,8 @@ public class VotePackageService {
     }
 
     private static void requireOpenForChanges(Campaign campaign) {
-        if (campaign.status() == CampaignStatus.CANCELLED || campaign.status() == CampaignStatus.FINALIZED) {
+        if (campaign.status() == CampaignStatus.CANCELLED || campaign.status() == CampaignStatus.FINALIZED
+                || campaign.status() == CampaignStatus.CERTIFIED) {
             throw new LifecycleException("packages of a " + campaign.status() + " campaign cannot be changed");
         }
     }

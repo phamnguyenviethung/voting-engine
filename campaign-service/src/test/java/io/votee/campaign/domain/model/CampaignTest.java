@@ -152,6 +152,42 @@ class CampaignTest {
     }
 
     @Test
+    void aReviewPeriodKeepsTheResultProvisionalUntilItPasses() {
+        var reviewed = new Rules(10, null, QuotaPeriod.DAY, 5, 1, 0, 0, null, MinIdentity.GUEST, 0, 0, 3600);
+        Campaign c = Campaign.draft("Reviewed", START, END, "UTC", reviewed, List.of("A"), T0);
+        c.schedule(T0);
+        c.advance(END.plus(GRACE), GRACE);
+        Instant finalized = END.plus(GRACE).plusSeconds(5);
+        c.recordFinalTally(1, "v1", finalized);
+        assertThat(c.finalizedAt()).isEqualTo(finalized);
+        c.pullEvents();
+
+        c.advance(finalized.plusSeconds(3599), GRACE);
+        assertThat(c.status()).isEqualTo(CampaignStatus.FINALIZED);
+        c.recordFinalTally(2, "v2", finalized.plusSeconds(100)); // a correction during the review
+        assertThat(c.finalizedAt()).as("corrections do not restart the review").isEqualTo(finalized);
+        c.pullEvents();
+        c.advance(finalized.plusSeconds(3600), GRACE);
+        assertThat(transitions(c)).containsExactly(CampaignStatus.CERTIFIED);
+        assertThat(c.status().closed()).isTrue();
+
+        c.recordFinalTally(3, "v3", finalized.plusSeconds(4000)); // a later correction keeps CERTIFIED
+        assertThat(transitions(c)).containsExactly(CampaignStatus.CERTIFIED);
+        assertThat(c.finalTallyVersion()).isEqualTo(3);
+
+        Campaign plain = draft(); // no review period: FINALIZED is final
+        plain.schedule(T0);
+        plain.advance(END.plus(GRACE), GRACE);
+        plain.recordFinalTally(1, "v1", END.plus(GRACE));
+        plain.advance(END.plus(Duration.ofDays(60)), GRACE);
+        assertThat(plain.status()).isEqualTo(CampaignStatus.FINALIZED);
+
+        var tooLong = new Rules(10, null, QuotaPeriod.DAY, 5, 1, 0, 0, null, MinIdentity.GUEST, 0, 0, Rules.MAX_REVIEW_PERIOD_SECONDS + 1);
+        assertThatThrownBy(() -> Campaign.draft("x", START, END, "UTC", tooLong, List.of(), T0))
+                .isInstanceOf(InvalidInputException.class).hasMessageContaining("review_period_seconds");
+    }
+
+    @Test
     void rulesAreValidatedLikeVotingCore() {
         var paidWithoutPoints = new Rules(10, null, QuotaPeriod.DAY, 5, 1, 100, 0, null);
         assertThatThrownBy(() -> Campaign.draft("x", START, END, "UTC", paidWithoutPoints, List.of(), T0))

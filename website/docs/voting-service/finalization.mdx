@@ -22,6 +22,8 @@ Kết quả cuối cùng phải đúng, chứng minh được và vẫn sửa đ
 | [C17](../business/results#c17) | Kết thúc thủ công là eventual: campaign-service đã `ENDED` nhưng Voting Core có thể vẫn đang nhận vote | Tin trạng thái từ campaign-service | Chờ snapshot của chính Voting Core |
 | [C17](../business/results#c17) | Phải chứng minh tally khớp dữ liệu | Tính từ projection: lag hoặc drift làm kết quả sai mà không phát hiện được | Tính từ ledger trong một statement, kèm watermark và checksum |
 | [C18](../business/results#c18) | Vote gian lận được phát hiện sau khi campaign `FINALIZED` | `UPDATE`/`DELETE` vote: mất lịch sử, kết quả đã công bố bị đổi âm thầm | Correction là ledger entry âm và tally version mới |
+| [C18](../business/results#c18) | Huỷ hàng trăm phiếu của một vụ gian lận | Gọi invalidate từng phiếu: mỗi phiếu một tally version, auditor phải đọc hàng trăm phiên bản | `InvalidateVotes`: mỗi lô 500 phiếu một transaction, một tally version (ADR-0017) |
+| [C18](../business/results#c18) | Gian lận lộ ra ngay sau khi chốt kết quả | Công bố ngay khi `FINALIZED`: mọi phát hiện sau đó thành đính chính công khai | `review_period_seconds`: kết quả tạm thời (`409 RESULT_UNDER_REVIEW` với công chúng) cho tới `CERTIFIED` |
 
 ## 2. Thiết kế
 

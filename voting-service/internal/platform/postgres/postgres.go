@@ -59,7 +59,7 @@ func Migrate(ctx context.Context, databaseURL string, logger goose.Logger) error
 	db := stdlib.OpenDB(*connCfg)
 	defer db.Close()
 
-	for _, schema := range []string{"voting", "ranking"} {
+	for _, schema := range []string{"voting", "ranking", "integrity"} {
 		if err := ensureSchema(ctx, db, schema); err != nil {
 			return err
 		}

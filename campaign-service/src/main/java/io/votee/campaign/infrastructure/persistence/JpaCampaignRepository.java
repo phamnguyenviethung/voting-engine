@@ -56,6 +56,8 @@ class JpaCampaignRepository implements CampaignRepository {
                  WHERE (status = 'SCHEDULED' AND starts_at <= now())
                     OR (status IN ('SCHEDULED', 'ACTIVE', 'PAUSED') AND ends_at <= now())
                     OR (status = 'ENDED' AND ends_at + make_interval(secs => :grace) <= now())
+                    OR (status = 'FINALIZED' AND review_period_seconds > 0
+                        AND finalized_at + make_interval(secs => review_period_seconds) <= now())
                  ORDER BY campaign_id
                  LIMIT :limit
                    FOR UPDATE SKIP LOCKED

@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://votee.local/contracts/events/voting.VoteSignalsRecorded.v1.schema.json",
+  "title": "voting.VoteSignalsRecorded v1 payload",
+  "description": "ADR-0017: where an accepted vote came from, coarsely and pseudonymously, for fraud review. Written in the vote's transaction. Topic votee.voting.vote-signals.v1, partition key: campaign_id. Consumers deduplicate on vote_id. Holds no client address: network_key is a keyed hash of the client's IPv4 /24 or IPv6 /64.",
+  "type": "object",
+  "required": [
+    "vote_id",
+    "campaign_id",
+    "candidate_id",
+    "actor_id",
+    "actor_type",
+    "vote_type",
+    "vote_count",
+    "points",
+    "accepted_at",
+    "user_agent_family"
+  ],
+  "properties": {
+    "vote_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "campaign_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "candidate_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "actor_id": {
+      "type": "string"
+    },
+    "actor_type": {
+      "enum": [
+        "ACCOUNT",
+        "GUEST"
+      ]
+    },
+    "account_created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the account registered; absent for guests and older tokens."
+    },
+    "vote_type": {
+      "enum": [
+        "FREE",
+        "PAID"
+      ]
+    },
+    "vote_count": {
+      "type": "integer"
+    },
+    "points": {
+      "type": "integer"
+    },
+    "accepted_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "network_key": {
+      "type": "string",
+      "description": "Keyed hash of the client network; absent when unknown."
+    },
+    "user_agent_family": {
+      "enum": [
+        "chrome",
+        "safari",
+        "firefox",
+        "edge",
+        "curl",
+        "script",
+        "other",
+        "none"
+      ]
+    }
+  },
+  "additionalProperties": false
+}
