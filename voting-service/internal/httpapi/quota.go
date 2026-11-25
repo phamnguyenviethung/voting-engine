@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -29,9 +30,12 @@ func (h *handlers) myQuota(w http.ResponseWriter, r *http.Request) {
 		h.log.Error("quota view failed", "error", err, "campaign_id", campaignID)
 		writeError(w, http.StatusServiceUnavailable, "TEMPORARILY_UNAVAILABLE", "try again later")
 	default:
+		// Advice only, like the rest of the view: the vote decides with the database clock.
+		oldEnough := view.MinAccountAge == 0 ||
+			(!who.AccountCreatedAt.IsZero() && time.Since(who.AccountCreatedAt) >= time.Duration(view.MinAccountAge)*time.Second)
 		writeJSON(w, http.StatusOK, struct {
 			voting.QuotaView
 			IdentityAllowed bool `json:"identity_allowed"`
-		}{view, who.Level.AtLeast(view.MinIdentity)})
+		}{view, who.Level.AtLeast(view.MinIdentity) && oldEnough})
 	}
 }

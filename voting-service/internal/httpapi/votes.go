@@ -116,13 +116,14 @@ func (h *handlers) castVote(w http.ResponseWriter, r *http.Request) {
 	}
 
 	cmd := voting.CastVoteCommand{
-		ActorID:        actorID,
-		Identity:       who.Level,
-		CampaignID:     campaignID,
-		CandidateID:    req.CandidateID,
-		VoteType:       voting.VoteFree,
-		VoteCount:      1,
-		IdempotencyKey: key,
+		ActorID:          actorID,
+		Identity:         who.Level,
+		AccountCreatedAt: who.AccountCreatedAt,
+		CampaignID:       campaignID,
+		CandidateID:      req.CandidateID,
+		VoteType:         voting.VoteFree,
+		VoteCount:        1,
+		IdempotencyKey:   key,
 	}
 	if req.VoteCount != nil {
 		cmd.VoteCount = *req.VoteCount

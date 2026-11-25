@@ -172,6 +172,13 @@ class IdentityServiceIntegrationTest {
         assertThat(caller.level()).isEqualTo(IdentityLevel.ACCOUNT);
         assertThat(caller.roles()).isEmpty();
 
+        // other services can check a minimum account age from the token alone (ADR-0016)
+        JsonNode claims = payload(login.body().get("access_token").asString());
+        long createdAt = jdbc.sql("SELECT extract(epoch FROM created_at)::bigint FROM account WHERE email = :e").param("e", email)
+                .query(Long.class).single();
+        assertThat(claims.get("acct_created_at").asLong()).isEqualTo(createdAt);
+        assertThat(payload(call("POST", "/v1/auth/guest", null).body().get("access_token").asString()).has("acct_created_at")).isFalse();
+
         Response me = call("GET", "/v1/accounts/me", null, "Authorization", "Bearer " + login.body().get("access_token").asString());
         assertThat(me.status()).isEqualTo(200);
         assertThat(me.body().get("email").asString()).isEqualTo(email);
@@ -628,6 +635,19 @@ class IdentityServiceIntegrationTest {
         Integer sends = jdbc.sql("SELECT used FROM verification_send_usage WHERE scope_key = :k").param("k", "ACCOUNT:" + account + ":PHONE")
                 .query(Integer.class).single();
         assertThat(sends).as("a refused send claims nothing").isEqualTo(5);
+    }
+
+    @Test
+    void operatorsCanGrantTheAuditorRole() throws Exception {
+        String email = email();
+        String id = registerVerified(email).body().get("id").asString();
+        assertThat(call("PUT", "/internal/v1/accounts/" + id + "/access", "{\"identity_level\":\"ACCOUNT\",\"roles\":[\"AUDITOR\"]}").status())
+                .isEqualTo(200);
+        assertThat(remoteVerifier().verify(login(email, PASSWORD).body().get("access_token").asString()).roles()).containsExactly("AUDITOR");
+    }
+
+    private JsonNode payload(String jwt) throws Exception {
+        return mapper.readTree(java.util.Base64.getUrlDecoder().decode(jwt.split("\\.")[1]));
     }
 
     private String kid(String jwt) throws Exception {

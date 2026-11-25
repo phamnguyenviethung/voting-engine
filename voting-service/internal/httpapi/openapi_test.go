@@ -56,6 +56,7 @@ func TestEveryDocumentedOperationIsRouted(t *testing.T) {
 		Ranking: &fakeRanking{},
 		Final:   fakeFinal{},
 		Quota:   &fakeQuota{},
+		Audit:   fakeAudit{},
 	})
 	for _, op := range documentedOperations(t) {
 		path := pathParam.ReplaceAllStringFunc(op.path, func(string) string { return uuid.NewString() })

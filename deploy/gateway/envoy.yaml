@@ -161,6 +161,9 @@ static_resources:
                           route: { cluster: voting, timeout: 5s, retry_policy: *retry_get }
                         - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/me/quota$' }, headers: *get }
                           route: { cluster: voting, timeout: 5s, retry_policy: *retry_get }
+                        # Read-only audit data; voting-api requires an AUDITOR or ADMIN token (ADR-0016).
+                        - match: { safe_regex: { regex: '^/v1/audit/campaigns/[^/]+/(tallies|invalidations)$' }, headers: *get }
+                          route: { cluster: voting, timeout: 15s, retry_policy: *retry_get }
 
                         # ---- payment-service ----
                         # The customer catalog of packages. campaign-service serves the same GET for administrators

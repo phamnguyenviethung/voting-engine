@@ -79,6 +79,8 @@ Chi tiết: [Lifecycle & Rules](../campaign-service/lifecycle), [Campaign snapsh
 | Chương trình có vote trả phí | Không dành cho khách; vote trả phí luôn gắn với một tài khoản |
 | Thứ tự kiểm tra | Mức xác minh được kiểm tra trước hạn mức vote và trước credit |
 | Khách đăng nhập | Phiếu và hạn mức của khách không được chuyển sang tài khoản khi đăng nhập |
+| Tuổi tài khoản tối thiểu | Chương trình có thể yêu cầu tài khoản đã tồn tại đủ lâu (`min_account_age_seconds`) để chặn tài khoản tạo hàng loạt sát giờ đóng; khách không có tuổi tài khoản nên không đi cùng mức khách |
+| Kiểm toán viên | Vai trò `AUDITOR` chỉ đọc: xem chương trình, lịch sử chuyển trạng thái, các phiên bản kết quả và danh sách phiếu bị huỷ kèm lý do; không thay đổi được gì |
 
 Chi tiết: [Identity Service](../identity-service/overview).
 
@@ -105,6 +107,7 @@ Chi tiết: [Payment Service](../payment-service/overview), [Credit Service](../
 | Quy tắc | Mô tả |
 |---|---|
 | Bảng xếp hạng trực tiếp | Cập nhật chậm vài giây so với phiếu mới và không ảnh hưởng việc chấp nhận phiếu |
+| Đóng băng bảng xếp hạng | Chương trình có thể đóng băng bảng công khai trong `ranking_freeze_seconds` cuối: bảng giữ nguyên như tại thời điểm đóng băng cho tới khi có kết quả cuối cùng; phiếu vẫn được nhận và tính |
 | Kết quả cuối cùng | Được tính trực tiếp từ sổ ghi phiếu, sau giờ kết thúc cộng một khoảng chờ an toàn; có số phiên bản và mã kiểm tra để đối chiếu |
 | Phiếu không bị sửa | Phiếu và các bút toán điểm không bao giờ bị sửa hoặc xoá |
 | Huỷ một phiếu | Ghi thêm một bút toán trừ điểm, mỗi phiếu chỉ huỷ được một lần. Nếu kết quả cuối cùng đã công bố, hệ thống tính một phiên bản kết quả mới kèm lý do |

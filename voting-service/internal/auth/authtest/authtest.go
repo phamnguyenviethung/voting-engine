@@ -44,15 +44,24 @@ func (i *Issuer) Verifier() *auth.Verifier {
 
 // Mint signs a token. Zero ttl means ten minutes; negative ttl mints an already expired token.
 func (i *Issuer) Mint(subject, actorType, level string, ttl time.Duration) string {
+	return i.MintWith(subject, actorType, level, ttl, nil)
+}
+
+// MintWith signs a token with extra claims (roles, acct_created_at, ...) that override the defaults.
+func (i *Issuer) MintWith(subject, actorType, level string, ttl time.Duration, extra map[string]any) string {
 	if ttl == 0 {
 		ttl = 10 * time.Minute
 	}
 	now := time.Now()
-	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+	claims := jwt.MapClaims{
 		"iss": "votee-identity", "aud": []string{"votee"}, "sub": subject, "jti": uuid.NewString(),
 		"iat": now.Unix(), "exp": now.Add(ttl).Unix(),
 		"actor_type": actorType, "identity_level": level, "roles": []string{},
-	})
+	}
+	for k, v := range extra {
+		claims[k] = v
+	}
+	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
 	tok.Header["kid"] = i.KID
 	s, err := tok.SignedString(i.Key)
 	if err != nil {
@@ -67,6 +76,16 @@ func (i *Issuer) Account(subject string) string { return i.Mint(subject, "ACCOUN
 // Verified mints a token for an account at level VERIFIED_ACCOUNT.
 func (i *Issuer) Verified(subject string) string {
 	return i.Mint(subject, "ACCOUNT", "VERIFIED_ACCOUNT", 0)
+}
+
+// AccountCreated mints an account token whose account registered at createdAt.
+func (i *Issuer) AccountCreated(subject string, createdAt time.Time) string {
+	return i.MintWith(subject, "ACCOUNT", "ACCOUNT", 0, map[string]any{"acct_created_at": createdAt.Unix()})
+}
+
+// WithRoles mints an account token carrying roles (ADMIN, AUDITOR).
+func (i *Issuer) WithRoles(subject string, roles ...string) string {
+	return i.MintWith(subject, "ACCOUNT", "ACCOUNT", 0, map[string]any{"roles": roles})
 }
 
 // Guest mints a guest token.

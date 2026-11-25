@@ -376,3 +376,51 @@ func TestIdentityLevelsAreOrdered(t *testing.T) {
 		t.Fatal("an unset level is the least privilege")
 	}
 }
+
+func TestDecideRequiresAMinimumAccountAge(t *testing.T) {
+	now := testStart.Add(time.Hour)
+	c := testCampaign()
+	c.Rules.MinIdentity = IdentityAccount
+	c.Rules.MinAccountAgeSeconds = 3600
+	cmd := testCommand(c)
+	cmd.Identity = IdentityAccount
+	cand := activeCandidate(cmd)
+
+	cmd.AccountCreatedAt = now.Add(-10 * time.Minute)
+	_, err := Decide(c, cand, cmd, now)
+	var denied *AccessDeniedError
+	if !errors.As(err, &denied) || denied.Code() != "ACCOUNT_TOO_NEW" || !denied.EligibleAt.Equal(now.Add(50*time.Minute)) {
+		t.Fatalf("young account: %v", err)
+	}
+
+	cmd.AccountCreatedAt = time.Time{} // a token without the claim fails closed
+	if _, err := Decide(c, cand, cmd, now); !errors.As(err, &denied) || denied.Code() != "ACCOUNT_TOO_NEW" || !denied.EligibleAt.IsZero() {
+		t.Fatalf("unknown age: %v", err)
+	}
+
+	cmd.AccountCreatedAt = now.Add(-time.Hour) // exactly old enough
+	if d, err := Decide(c, cand, cmd, now); err != nil || d.Rejection != "" {
+		t.Fatalf("old enough: %+v %v", d, err)
+	}
+}
+
+func TestAccountAgeAndFreezeRulesAreValidated(t *testing.T) {
+	r := testCampaign().Rules
+	r.MinAccountAgeSeconds = 60 // a free campaign defaults to GUEST, which has no account age
+	if err := r.Validate(); err == nil {
+		t.Fatal("min_account_age_seconds with min_identity GUEST must be refused")
+	}
+	r.MinIdentity = IdentityAccount
+	if err := r.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	r.RankingFreezeSeconds = MaxRankingFreezeSeconds + 1
+	if err := r.Validate(); err == nil {
+		t.Fatal("a freeze above the maximum must be refused")
+	}
+	c := testCampaign()
+	c.Rules.RankingFreezeSeconds = 600
+	if at, ok := c.RankingFreezeAt(); !ok || !at.Equal(c.EndsAt.Add(-10*time.Minute)) {
+		t.Fatalf("freeze at %v %v", at, ok)
+	}
+}

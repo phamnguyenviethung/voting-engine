@@ -38,20 +38,32 @@ var (
 	ErrIdempotencyKeyReused = errors.New("idempotency key reused with a different request")
 )
 
-// AccessDeniedError means the actor's identity is below the campaign's access policy (HTTP 403).
-// It is not stored for idempotency: signing in or verifying changes the actor, and the retry
-// carries a different token.
+// AccessDeniedError means the actor does not meet the campaign's access policy (HTTP 403): its identity is below
+// Required, or its account is younger than the campaign's minimum age (EligibleAt is then when it will be old enough;
+// zero if the token does not say when the account was created). It is not stored for idempotency: signing in,
+// verifying or waiting changes the outcome, and the retry carries a different token or happens later.
 type AccessDeniedError struct {
-	Required IdentityLevel
+	Required   IdentityLevel
+	TooNew     bool
+	EligibleAt time.Time
 }
 
 func (e *AccessDeniedError) Error() string {
+	switch {
+	case e.TooNew && e.EligibleAt.IsZero():
+		return "this campaign requires an older account; refresh the access token and try again"
+	case e.TooNew:
+		return "this campaign requires an older account; it can vote from " + e.EligibleAt.UTC().Format(time.RFC3339)
+	}
 	return "this campaign requires an identity of at least " + string(e.Required)
 }
 
-// Code is the API error code: ACCOUNT_REQUIRED or VERIFICATION_REQUIRED.
+// Code is the API error code: ACCOUNT_REQUIRED, VERIFICATION_REQUIRED or ACCOUNT_TOO_NEW.
 func (e *AccessDeniedError) Code() string {
-	if e.Required == IdentityVerifiedAccount {
+	switch {
+	case e.TooNew:
+		return "ACCOUNT_TOO_NEW"
+	case e.Required == IdentityVerifiedAccount:
 		return "VERIFICATION_REQUIRED"
 	}
 	return "ACCOUNT_REQUIRED"
@@ -66,12 +78,15 @@ func (e *ValidationError) Error() string { return "invalid request: " + e.Reason
 type CastVoteCommand struct {
 	ActorID string
 	// Identity is the verified identity level of the actor (from the access token).
-	Identity       IdentityLevel
-	CampaignID     uuid.UUID
-	CandidateID    uuid.UUID
-	VoteType       VoteType
-	VoteCount      int
-	IdempotencyKey string
+	Identity IdentityLevel
+	// AccountCreatedAt is when the actor's account registered (from the access token); zero for a guest or a
+	// token issued before the claim existed.
+	AccountCreatedAt time.Time
+	CampaignID       uuid.UUID
+	CandidateID      uuid.UUID
+	VoteType         VoteType
+	VoteCount        int
+	IdempotencyKey   string
 }
 
 // Validate performs structural validation independent of campaign state.

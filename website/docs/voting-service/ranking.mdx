@@ -22,6 +22,7 @@ Bảng xếp hạng trực tiếp là dữ liệu đọc nhiều và có thể t
 | [C16](../business/results#c16) | Candidate hot nhận 90 % vote | Update tally từng vote: mọi request tranh một hot row | Gom delta theo candidate mỗi batch |
 | [C16](../business/results#c16) | Phải rebuild được bất cứ lúc nào, kể cả khi projector đang chạy | Xoá rồi đếm lại ngoài lock: apply xen kẽ làm tally lệch | Advisory lock shared cho apply, exclusive cho rebuild; rebuild bằng một statement |
 | [C16](../business/results#c16) | Redis mất dữ liệu hoặc down | Coi Redis là nguồn sự thật: mất Redis thì xếp hạng sai vĩnh viễn | Redis chỉ là cache; đọc fallback Postgres |
+| [C16](../business/results#c16) | Đóng băng bảng công khai trước giờ đóng (`ranking_freeze_seconds`) | Chụp projection đúng lúc đóng băng: còn transaction vote chưa commit và projection còn trễ, nên bảng đóng băng thiếu phiếu | Tính từ ledger (`created_at <` thời điểm đóng băng) **một lần** sau closing barrier (+10 s > timeout 5 s), lưu append-only trong `voting.frozen_ranking[_run]`; trước barrier trả `503 RANKING_FREEZING` |
 
 ## 2. Thiết kế
 
@@ -148,6 +149,7 @@ end
 | `TestReaderUsesCacheAndFallsBackToPostgres` | `source` = redis/postgres, warm lại cache |
 | `TestInvalidationEntriesLowerTheTally` | `VoteInvalidated` trừ điểm |
 | `TestPipelineSurvivesDuplicatesPoisonAndReplay` (`e2e`) | Toàn pipeline qua Kafka thật |
+| `TestAccountAgeFreezeAndAuditOverHTTP` (`e2e`) | Trong barrier trả `503`; sau barrier `FROZEN` chỉ có phiếu trước thời điểm đóng băng, tính đúng một lần; auditor vẫn thấy `LIVE`; `FINALIZED` thì hết đóng băng |
 
 Chaos drill: `kill -9` projector và relay, dừng Redis giữa load ⇒ projection và Redis hội tụ đúng 91,801 điểm = ledger ([Performance](../operations/performance)).
 

@@ -36,7 +36,7 @@ public class TokenIssuer {
     public TokenPair forAccount(Account account, UUID family) {
         Instant now = clock.now();
         String access = signer.sign(new AccessClaims(account.subject(), ACCOUNT, account.level(), account.roles(), now,
-                now.plus(policy.accessTokenTtl())));
+                now.plus(policy.accessTokenTtl()), account.createdAt()));
         String refresh = opaque.newRefreshToken();
         refreshTokens.insert(new RefreshToken(opaque.hash(refresh), family, account.id(), now.plus(policy.refreshTokenTtl())), now);
         return new TokenPair(access, now.plus(policy.accessTokenTtl()), refresh, ACCOUNT, account.level().name());
@@ -45,7 +45,7 @@ public class TokenIssuer {
     public TokenPair forGuest(GuestId guest) {
         Instant now = clock.now();
         String access = signer.sign(new AccessClaims(guest.value(), GUEST, IdentityLevel.GUEST, Set.of(), now,
-                now.plus(policy.accessTokenTtl())));
+                now.plus(policy.accessTokenTtl()), null));
         return new TokenPair(access, now.plus(policy.accessTokenTtl()), null, GUEST, IdentityLevel.GUEST.name());
     }
 }

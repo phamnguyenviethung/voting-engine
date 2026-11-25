@@ -19,15 +19,19 @@ record RulesEmbeddable(
         int paidVotePrice,
         int paidVotePoints,
         Integer paidVotesPerPeriod,
-        @Enumerated(EnumType.STRING) MinIdentity minIdentity) {
+        @Enumerated(EnumType.STRING) MinIdentity minIdentity,
+        int minAccountAgeSeconds,
+        int rankingFreezeSeconds) {
 
     static RulesEmbeddable of(Rules r) {
         return new RulesEmbeddable(r.freeVotesPerPeriod(), r.freeVotesPerCandidatePerPeriod(), r.quotaPeriod(),
-                r.maxVotesPerRequest(), r.freeVotePoints(), r.paidVotePrice(), r.paidVotePoints(), r.paidVotesPerPeriod(), r.minIdentity());
+                r.maxVotesPerRequest(), r.freeVotePoints(), r.paidVotePrice(), r.paidVotePoints(), r.paidVotesPerPeriod(), r.minIdentity(),
+                r.minAccountAgeSeconds(), r.rankingFreezeSeconds());
     }
 
     Rules toDomain() {
         return new Rules(freeVotesPerPeriod, freeVotesPerCandidatePerPeriod, quotaPeriod, maxVotesPerRequest,
-                freeVotePoints, paidVotePrice, paidVotePoints, paidVotesPerPeriod, minIdentity);
+                freeVotePoints, paidVotePrice, paidVotePoints, paidVotesPerPeriod, minIdentity, minAccountAgeSeconds,
+                rankingFreezeSeconds);
     }
 }

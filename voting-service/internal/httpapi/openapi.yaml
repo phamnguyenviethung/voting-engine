@@ -99,7 +99,10 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "403":
-          description: The campaign requires an account (`ACCOUNT_REQUIRED`) or a verified account (`VERIFICATION_REQUIRED`).
+          description: |
+            The campaign requires an account (`ACCOUNT_REQUIRED`), a verified account (`VERIFICATION_REQUIRED`), or an
+            account older than its `min_account_age_seconds` (`ACCOUNT_TOO_NEW`; the message says from when). None of
+            these is stored under the idempotency key.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -188,6 +191,11 @@ paths:
       description: |
         `kind=live` (default) is eventually consistent and served from Redis when available. `kind=final` is the
         latest immutable final tally and exists only after the campaign is finalized.
+
+        A campaign with `ranking_freeze_seconds` freezes the public live ranking that long before it ends: `kind=live`
+        then answers `kind: FROZEN`, the ledger as it stood at `frozen_at`, until the campaign is finalized. For the
+        first 10 seconds after `frozen_at` (the closing barrier) it answers `503 RANKING_FREEZING` with `Retry-After`.
+        A token with the AUDITOR or ADMIN role still gets the live ranking.
       parameters:
         - $ref: "#/components/parameters/CampaignId"
         - name: kind
@@ -207,11 +215,13 @@ paths:
               schema:
                 oneOf:
                   - $ref: "#/components/schemas/LiveRanking"
+                  - $ref: "#/components/schemas/FrozenRanking"
                   - $ref: "#/components/schemas/FinalRanking"
                 discriminator:
                   propertyName: kind
                   mapping:
                     LIVE: "#/components/schemas/LiveRanking"
+                    FROZEN: "#/components/schemas/FrozenRanking"
                     FINAL: "#/components/schemas/FinalRanking"
         "400":
           description: Invalid `campaign_id`, `kind` or `limit`.
@@ -224,7 +234,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "503":
-          description: The ranking is temporarily unavailable.
+          description: The ranking is temporarily unavailable, or freezing (`RANKING_FREEZING`, with `Retry-After`).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -237,7 +247,8 @@ paths:
         The free and the paid allowance of the caller (the token subject) in the current quota period, how much is used,
         and when the period resets. It is advice, not a reservation: a vote can still be rejected with `QUOTA_EXCEEDED`,
         and counters never go down when a vote is invalidated. `identity_allowed` is false when the campaign needs a
-        higher identity level than the token has (guests in a paid campaign, for one).
+        higher identity level than the token has (guests in a paid campaign, for one), or an older account than the
+        token's `acct_created_at`.
       security:
         - bearerAuth: []
       parameters:
@@ -265,6 +276,88 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "503":
           description: The quota is temporarily unavailable.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/audit/campaigns/{campaign_id}/tallies:
+    get:
+      tags: [Audit]
+      operationId: getTallyVersions
+      summary: Every final tally version of a campaign
+      description: Watermark, entry count, checksum and reason of each version, oldest first. AUDITOR or ADMIN only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CampaignId"
+      responses:
+        "200":
+          description: The versions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [campaign_id, versions]
+                properties:
+                  campaign_id: { type: string, format: uuid }
+                  versions:
+                    type: array
+                    items: { $ref: "#/components/schemas/TallyVersion" }
+        "401":
+          description: No valid access token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403":
+          description: The token has neither the AUDITOR nor the ADMIN role (`AUDITOR_REQUIRED`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/audit/campaigns/{campaign_id}/invalidations:
+    get:
+      tags: [Audit]
+      operationId: getInvalidations
+      summary: Invalidated votes of a campaign, in ledger order
+      description: |
+        Each invalidation with its ledger entry, points and reason. Page with `after` (the last `ledger_entry_id` seen);
+        `next_after` is present when the page is full. AUDITOR or ADMIN only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CampaignId"
+        - name: after
+          in: query
+          required: false
+          schema: { type: integer, format: int64, minimum: 0, default: 0 }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 1000, default: 100 }
+      responses:
+        "200":
+          description: A page of invalidations.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [campaign_id, invalidations]
+                properties:
+                  campaign_id: { type: string, format: uuid }
+                  next_after: { type: integer, format: int64 }
+                  invalidations:
+                    type: array
+                    items: { $ref: "#/components/schemas/Invalidation" }
+        "400":
+          description: Invalid `campaign_id`, `after` or `limit`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401":
+          description: No valid access token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403":
+          description: The token has neither the AUDITOR nor the ADMIN role (`AUDITOR_REQUIRED`).
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -397,6 +490,38 @@ components:
         standings:
           type: array
           items: { $ref: "#/components/schemas/Standing" }
+    FrozenRanking:
+      type: object
+      required: [kind, campaign_id, frozen_at, computed_at, standings]
+      properties:
+        kind: { type: string, enum: [FROZEN] }
+        campaign_id: { type: string, format: uuid }
+        campaign_name: { type: string, description: Absent when the snapshot did not carry a name. }
+        frozen_at: { type: string, format: date-time, description: The ranking holds the votes accepted before this instant. }
+        computed_at: { type: string, format: date-time }
+        standings:
+          type: array
+          items: { $ref: "#/components/schemas/Standing" }
+    TallyVersion:
+      type: object
+      required: [tally_version, ledger_watermark, entry_count, checksum, reason, computed_at]
+      properties:
+        tally_version: { type: integer }
+        ledger_watermark: { type: integer, format: int64 }
+        entry_count: { type: integer, format: int64 }
+        checksum: { type: string }
+        reason: { type: string }
+        computed_at: { type: string, format: date-time }
+    Invalidation:
+      type: object
+      required: [ledger_entry_id, vote_id, candidate_id, points_delta, invalidated_at]
+      properties:
+        ledger_entry_id: { type: integer, format: int64 }
+        vote_id: { type: string, format: uuid }
+        candidate_id: { type: string, format: uuid }
+        points_delta: { type: integer }
+        reason: { type: string, description: Absent for invalidations recorded before reasons were kept. }
+        invalidated_at: { type: string, format: date-time }
     FinalRanking:
       type: object
       required: [kind, campaign_id, tally_version, ledger_watermark, entry_count, checksum, reason, computed_at, standings]

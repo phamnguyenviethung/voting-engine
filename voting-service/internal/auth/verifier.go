@@ -23,16 +23,23 @@ type Principal struct {
 	ActorType string // ACCOUNT or GUEST
 	Level     voting.IdentityLevel
 	Roles     []string
+	// AccountCreatedAt is when the account registered (claim acct_created_at); zero for a guest or an older token.
+	AccountCreatedAt time.Time
 }
 
 // IsAdmin reports whether the principal carries the ADMIN role.
 func (p Principal) IsAdmin() bool { return slices.Contains(p.Roles, "ADMIN") }
+
+// CanAudit reports whether the principal may read audit data: an AUDITOR, or an ADMIN.
+func (p Principal) CanAudit() bool { return p.IsAdmin() || slices.Contains(p.Roles, "AUDITOR") }
 
 type claims struct {
 	jwt.RegisteredClaims
 	ActorType string   `json:"actor_type"`
 	Level     string   `json:"identity_level"`
 	Roles     []string `json:"roles"`
+	// AccountCreatedAt is seconds since the epoch, like iat and exp.
+	AccountCreatedAt *jwt.NumericDate `json:"acct_created_at,omitempty"`
 }
 
 // Verifier checks RS256 access tokens: algorithm, key id, signature, issuer, audience and the
@@ -87,5 +94,9 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Principal, error) 
 	if !level.Valid() || c.ActorType == "" {
 		return Principal{}, fmt.Errorf("%w: token has no identity claims", ErrUnauthenticated)
 	}
-	return Principal{Subject: c.Subject, ActorType: c.ActorType, Level: level, Roles: c.Roles}, nil
+	p := Principal{Subject: c.Subject, ActorType: c.ActorType, Level: level, Roles: c.Roles}
+	if c.AccountCreatedAt != nil {
+		p.AccountCreatedAt = c.AccountCreatedAt.UTC()
+	}
+	return p, nil
 }

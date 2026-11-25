@@ -23,7 +23,7 @@ Quy tắc nghiệp vụ tương ứng: [Quy tắc nghiệp vụ](./rules#7-bản
 ### C16. Bảng xếp hạng cập nhật trực tiếp \{#c16}
 
 - **Tình huống:** Hàng nghìn người xem bảng xếp hạng cùng lúc; một thí sinh nhận phần lớn số phiếu; bộ nhớ tạm của bảng xếp hạng có thể mất dữ liệu.
-- **Điều cần bảo đảm:** Bảng xếp hạng có thể chậm vài giây nhưng không làm chậm hay ngừng việc nhận vote, và luôn dựng lại chính xác được từ dữ liệu gốc. Các thí sinh cùng điểm có cùng thứ hạng.
+- **Điều cần bảo đảm:** Bảng xếp hạng có thể chậm vài giây nhưng không làm chậm hay ngừng việc nhận vote, và luôn dựng lại chính xác được từ dữ liệu gốc. Các thí sinh cùng điểm có cùng thứ hạng. Nếu chương trình đóng băng bảng xếp hạng trước giờ đóng, bảng công khai chỉ chứa phiếu trước thời điểm đóng băng, không sót phiếu nào đã được chấp nhận trước thời điểm đó.
 - **Cách giải (kỹ thuật):** [Ranking](../voting-service/ranking).
 
 ### C17. Chốt kết quả cuối cùng \{#c17}

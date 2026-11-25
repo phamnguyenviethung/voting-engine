@@ -95,7 +95,19 @@ type Rules struct {
 	// MinIdentity is the weakest identity allowed to vote (the campaign access policy). Unset means
 	// ACCOUNT for a campaign with paid votes and GUEST otherwise; guests never vote in a paid campaign.
 	MinIdentity IdentityLevel `json:"min_identity,omitempty"`
+	// MinAccountAgeSeconds is how old an account must be to vote (0: no minimum), against accounts created in bulk
+	// just before the end. It needs MinIdentity above GUEST: a guest has no account age (ADR-0016).
+	MinAccountAgeSeconds int `json:"min_account_age_seconds,omitempty"`
+	// RankingFreezeSeconds freezes the public live ranking that long before EndsAt (0: never). Votes are still
+	// accepted and counted; only what the public sees stops changing until the final tally (ADR-0016).
+	RankingFreezeSeconds int `json:"ranking_freeze_seconds,omitempty"`
 }
+
+// Limits of the ADR-0016 rules, identical in campaign-service.
+const (
+	MaxMinAccountAgeSeconds = 31_536_000 // one year
+	MaxRankingFreezeSeconds = 2_592_000  // thirty days
+)
 
 // EffectiveMinIdentity is the access policy with the default applied.
 func (r Rules) EffectiveMinIdentity() IdentityLevel {
@@ -143,6 +155,14 @@ func (r Rules) Validate() error {
 		errs = append(errs, fmt.Errorf("min_identity must be %q, %q or %q", IdentityGuest, IdentityAccount, IdentityVerifiedAccount))
 	} else if r.PaidVotingEnabled() && r.EffectiveMinIdentity() == IdentityGuest {
 		errs = append(errs, errors.New("min_identity must be ACCOUNT or VERIFIED_ACCOUNT when paid voting is enabled: guests cannot vote in a paid campaign"))
+	}
+	if r.MinAccountAgeSeconds < 0 || r.MinAccountAgeSeconds > MaxMinAccountAgeSeconds {
+		errs = append(errs, fmt.Errorf("min_account_age_seconds must be between 0 and %d", MaxMinAccountAgeSeconds))
+	} else if r.MinAccountAgeSeconds > 0 && r.EffectiveMinIdentity() == IdentityGuest {
+		errs = append(errs, errors.New("min_identity must be ACCOUNT or VERIFIED_ACCOUNT when min_account_age_seconds is set: a guest has no account age"))
+	}
+	if r.RankingFreezeSeconds < 0 || r.RankingFreezeSeconds > MaxRankingFreezeSeconds {
+		errs = append(errs, fmt.Errorf("ranking_freeze_seconds must be between 0 and %d", MaxRankingFreezeSeconds))
 	}
 	return errors.Join(errs...)
 }
@@ -213,6 +233,14 @@ func (c CampaignSnapshot) Validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// RankingFreezeAt is when the public live ranking stops changing, and whether the campaign freezes it at all.
+func (c CampaignSnapshot) RankingFreezeAt() (time.Time, bool) {
+	if c.Rules.RankingFreezeSeconds <= 0 {
+		return time.Time{}, false
+	}
+	return c.EndsAt.Add(-time.Duration(c.Rules.RankingFreezeSeconds) * time.Second), true
 }
 
 // AcceptsVotesAt reports whether the campaign accepts votes at instant now.

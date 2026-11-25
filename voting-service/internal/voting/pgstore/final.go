@@ -195,10 +195,10 @@ func (s *Store) InvalidateVote(ctx context.Context, voteID uuid.UUID, reason str
 		}
 		out = voting.Invalidation{VoteID: voteID, PointsDelta: -v.Points}
 		err = tx.QueryRow(ctx, `
-			INSERT INTO voting.vote_ledger_entry (vote_id, campaign_id, candidate_id, entry_type, points_delta, created_at)
-			VALUES ($1, $2, $3, 'VOTE_INVALIDATED', $4, $5)
+			INSERT INTO voting.vote_ledger_entry (vote_id, campaign_id, candidate_id, entry_type, points_delta, created_at, reason)
+			VALUES ($1, $2, $3, 'VOTE_INVALIDATED', $4, $5, $6)
 			ON CONFLICT (vote_id, entry_type) DO NOTHING
-			RETURNING entry_id`, voteID, v.CampaignID, v.CandidateID, -v.Points, now).Scan(&out.LedgerEntryID)
+			RETURNING entry_id`, voteID, v.CampaignID, v.CandidateID, -v.Points, now, reason).Scan(&out.LedgerEntryID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			out.AlreadyDone = true
 			return tx.QueryRow(ctx, `SELECT entry_id FROM voting.vote_ledger_entry WHERE vote_id = $1 AND entry_type = 'VOTE_INVALIDATED'`,

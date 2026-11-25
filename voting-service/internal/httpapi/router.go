@@ -46,6 +46,17 @@ type FinalTallyService interface {
 	FinalTally(ctx context.Context, campaignID uuid.UUID) (voting.FinalTally, error)
 }
 
+// FrozenRankingService serves the public ranking while a campaign's ranking is frozen (ADR-0016).
+type FrozenRankingService interface {
+	FrozenRanking(ctx context.Context, campaignID uuid.UUID, limit int) (voting.FrozenRanking, error)
+}
+
+// AuditReader serves read-only audit data to auditors and administrators.
+type AuditReader interface {
+	TallyVersions(ctx context.Context, campaignID uuid.UUID) ([]voting.TallyVersion, error)
+	Invalidations(ctx context.Context, campaignID uuid.UUID, afterEntryID int64, limit int) ([]voting.InvalidationRecord, error)
+}
+
 // RateLimiter limits vote requests per actor. Errors fail open.
 type RateLimiter interface {
 	Allow(ctx context.Context, key string) (bool, time.Duration, error)
@@ -83,8 +94,10 @@ type Deps struct {
 	Votes   VoteService
 	Ranking RankingService
 	Final   FinalTallyService
-	Names   NameDirectory // optional: without it rankings carry ids only
-	Quota   QuotaReader   // nil disables /me/quota
+	Frozen  FrozenRankingService // nil: rankings are never frozen
+	Audit   AuditReader          // nil disables /v1/audit/**
+	Names   NameDirectory        // optional: without it rankings carry ids only
+	Quota   QuotaReader          // nil disables /me/quota
 	Limiter RateLimiter
 	Ready   Pinger
 	Logger  *slog.Logger
@@ -123,6 +136,10 @@ func NewRouter(d Deps) http.Handler {
 	}
 	if d.Ranking != nil || d.Final != nil {
 		mux.HandleFunc("GET /v1/campaigns/{campaignID}/ranking", h.ranking)
+	}
+	if d.Audit != nil {
+		mux.HandleFunc("GET /v1/audit/campaigns/{campaignID}/tallies", h.auditTallies)
+		mux.HandleFunc("GET /v1/audit/campaigns/{campaignID}/invalidations", h.auditInvalidations)
 	}
 	registerAPIDocs(mux)
 	return withRecovery(d.Logger, withAccessLog(d.Logger, mux))

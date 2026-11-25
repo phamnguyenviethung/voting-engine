@@ -42,6 +42,17 @@ func Decide(campaign CampaignSnapshot, candidate CandidateSnapshot, cmd CastVote
 	if required := campaign.Rules.EffectiveMinIdentity(); !cmd.Identity.AtLeast(required) {
 		return Decision{}, &AccessDeniedError{Required: required}
 	}
+	if minAge := campaign.Rules.MinAccountAgeSeconds; minAge > 0 {
+		// Unknown age (an old token without the claim) fails closed; a refreshed token carries it.
+		eligibleAt := cmd.AccountCreatedAt.Add(time.Duration(minAge) * time.Second)
+		if cmd.AccountCreatedAt.IsZero() || now.Before(eligibleAt) {
+			e := &AccessDeniedError{Required: campaign.Rules.EffectiveMinIdentity(), TooNew: true}
+			if !cmd.AccountCreatedAt.IsZero() {
+				e.EligibleAt = eligibleAt
+			}
+			return Decision{}, e
+		}
+	}
 	if !campaign.AcceptsVotesAt(now) {
 		return Decision{Rejection: RejectCampaignNotAccepting}, nil
 	}

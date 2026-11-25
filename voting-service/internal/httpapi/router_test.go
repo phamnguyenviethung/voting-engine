@@ -350,6 +350,16 @@ func (f fakeFinal) FinalTally(_ context.Context, id uuid.UUID) (voting.FinalTall
 	return voting.FinalTally{CampaignID: id, TallyVersion: 2, Checksum: "c"}, f.err
 }
 
+type fakeAudit struct{}
+
+func (fakeAudit) TallyVersions(context.Context, uuid.UUID) ([]voting.TallyVersion, error) {
+	return nil, nil
+}
+
+func (fakeAudit) Invalidations(context.Context, uuid.UUID, int64, int) ([]voting.InvalidationRecord, error) {
+	return nil, nil
+}
+
 type fakeLimiter struct {
 	allow bool
 	err   error

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -34,6 +35,16 @@ type rankingResponse struct {
 	Kind         string         `json:"kind"`
 	Source       string         `json:"source"`
 	Standings    []liveStanding `json:"standings"`
+}
+
+// frozenRankingResponse is the public ranking during a freeze: kind FROZEN, as the ledger stood at frozen_at.
+type frozenRankingResponse struct {
+	CampaignID   uuid.UUID       `json:"campaign_id"`
+	CampaignName string          `json:"campaign_name,omitempty"`
+	Kind         string          `json:"kind"`
+	FrozenAt     time.Time       `json:"frozen_at"`
+	ComputedAt   time.Time       `json:"computed_at"`
+	Standings    []finalStanding `json:"standings"`
 }
 
 type finalRankingResponse struct {
@@ -87,6 +98,28 @@ func (h *handlers) liveRanking(w http.ResponseWriter, r *http.Request, campaignI
 			return
 		}
 		limit = n
+	}
+	if h.deps.Frozen != nil && !h.canAudit(r) {
+		frozen, err := h.deps.Frozen.FrozenRanking(r.Context(), campaignID, limit)
+		switch {
+		case err == nil:
+			names := h.names(r, campaignID)
+			standings := make([]finalStanding, 0, len(frozen.Standings))
+			for _, s := range frozen.Standings {
+				standings = append(standings, finalStanding{FinalStanding: s, Name: names.Candidates[s.CandidateID]})
+			}
+			writeJSON(w, http.StatusOK, frozenRankingResponse{CampaignID: campaignID, CampaignName: names.Name, Kind: "FROZEN",
+				FrozenAt: frozen.FrozenAt, ComputedAt: frozen.ComputedAt, Standings: standings})
+			return
+		case errors.Is(err, voting.ErrFreezePending):
+			w.Header().Set("Retry-After", strconv.Itoa(int(voting.FreezeBarrier/time.Second)))
+			writeError(w, http.StatusServiceUnavailable, "RANKING_FREEZING", err.Error())
+			return
+		case !errors.Is(err, voting.ErrRankingNotFrozen):
+			h.log.Error("frozen ranking failed", "error", err)
+			writeError(w, http.StatusServiceUnavailable, "TEMPORARILY_UNAVAILABLE", "try again later")
+			return
+		}
 	}
 	view, err := h.deps.Ranking.Live(r.Context(), campaignID, limit)
 	if err != nil {

@@ -14,7 +14,7 @@ port (development). `GET /healthz` answers `{"status":"ok"}` from the gateway it
 
 | Public path | Service |
 |---|---|
-| `POST /v1/campaigns/{id}/votes`, `GET /v1/campaigns/{id}/ranking`, `GET /v1/campaigns/{id}/me/quota`, `GET /v1/me/votes` | voting-api |
+| `POST /v1/campaigns/{id}/votes`, `GET /v1/campaigns/{id}/ranking`, `GET /v1/campaigns/{id}/me/quota`, `GET /v1/me/votes`, `GET /v1/audit/campaigns/{id}/{tallies,invalidations}` | voting-api |
 | `POST /v1/accounts`, `POST /v1/accounts/email-verification[/resend]`, `GET /v1/accounts/me`, `POST /v1/accounts/me/phone[/verification]`, `DELETE /v1/accounts/me/phone`, `POST /v1/auth/{login,refresh,logout,guest}` | identity-service |
 | `POST /v1/orders`, `GET /v1/orders/{id}`, `GET /v1/accounts/me/debts`, `POST /v1/debts/{id}/settlement`, `POST /v1/webhooks/{provider}` | payment-service |
 | `GET /v1/campaigns/{id}/packages` (the customer catalog, active packages only) | payment-service |
@@ -71,20 +71,26 @@ unknown key id), so there is no call to identity per request. The verified `sub`
 `X-Actor-Id` or `X-Admin-Id` headers any more.
 
 Token claims: `iss` (`votee-identity`), `aud` (`votee`), `sub`, `exp`, `iat`, `jti`, `actor_type` (`ACCOUNT` or
-`GUEST`), `identity_level` (`GUEST`, `ACCOUNT` or `VERIFIED_ACCOUNT`), `roles` (`["ADMIN"]` for administrators).
+`GUEST`), `identity_level` (`GUEST`, `ACCOUNT` or `VERIFIED_ACCOUNT`), `roles` (`ADMIN` for administrators,
+`AUDITOR` for read-only auditors), and for accounts `acct_created_at` (seconds since the epoch, when the account
+registered; [ADR-0016](adr/0016-campaign-integrity-rules-and-auditors.md)).
 A guest is an anonymous actor issued by identity (`sub` = `g_…`, opaque id kept in an httpOnly cookie). Guests
 vote free only where the campaign allows it; never in a campaign with `paid_vote_price > 0`.
 
 Access policy: the campaign rule `min_identity` is `GUEST | ACCOUNT | VERIFIED_ACCOUNT`; unset it defaults to
 `ACCOUNT` for a campaign with paid votes and `GUEST` otherwise, and `GUEST` is refused when
-`paid_vote_price > 0`. The policy is checked before quota and credit.
+`paid_vote_price > 0`. A campaign may also require a minimum account age (`min_account_age_seconds`, never with
+`min_identity = GUEST`); voting-api compares it with `acct_created_at`, and a token without that claim (issued before
+it existed) counts as too new until it is refreshed. The policy is checked before quota and credit.
 
 | Status | Code | When |
 |---|---|---|
 | 401 | `UNAUTHENTICATED` | no token, or a token that is malformed, expired, tampered with, or signed by an unknown key |
 | 403 | `ACCOUNT_REQUIRED` | the campaign needs an account and the actor is a guest |
 | 403 | `VERIFICATION_REQUIRED` | the campaign needs a verified account |
-| 403 | `ADMIN_REQUIRED` | an administrator endpoint was called without the ADMIN role |
+| 403 | `ACCOUNT_TOO_NEW` | the account is younger than the campaign's `min_account_age_seconds`; the message says from when it may vote |
+| 403 | `ADMIN_REQUIRED` | an administrator endpoint was called without the ADMIN role (an AUDITOR may make GET requests to campaign-service) |
+| 403 | `AUDITOR_REQUIRED` | an audit endpoint was called without the AUDITOR or ADMIN role |
 
 The access-token lifetime is 15 minutes by default (`votee.identity.access-token-ttl`); the final value and the
 revocation approach are still open in ADR-0010. A change of level or role reaches existing tokens when they are
@@ -119,7 +125,7 @@ campaign**). The access policy is checked before quota and credit.
 |---|---|---|---|
 | 400 | `INVALID_REQUEST`, `PAID_VOTING_UNAVAILABLE` | no | after fixing the request |
 | 401 | `UNAUTHENTICATED` (missing, expired or invalid token) | no | with a valid token |
-| 403 | `ACCOUNT_REQUIRED`, `VERIFICATION_REQUIRED` (identity below the campaign's `min_identity`; guests in a paid campaign) | no | after signing in or verifying |
+| 403 | `ACCOUNT_REQUIRED`, `VERIFICATION_REQUIRED` (identity below the campaign's `min_identity`; guests in a paid campaign), `ACCOUNT_TOO_NEW` (account younger than `min_account_age_seconds`) | no | after signing in, verifying or waiting |
 | 404 | `CAMPAIGN_NOT_FOUND`, `CANDIDATE_NOT_FOUND` | no | yes (the snapshot may not have arrived) |
 | 409 | `CAMPAIGN_NOT_ACCEPTING_VOTES`, `CANDIDATE_NOT_ELIGIBLE`, `VOTE_COUNT_EXCEEDS_LIMIT`, `QUOTA_EXCEEDED`, `PAID_VOTING_DISABLED`, `INSUFFICIENT_CREDIT`, `ATTEMPT_ABANDONED` | **yes** | replays the same rejection; use a new key |
 | 422 | `IDEMPOTENCY_KEY_REUSED` | — | no: same key, different payload |
@@ -144,6 +150,20 @@ pagination: `{ "votes": [...], "next_cursor": "…" | null }`.
 
 Eventually consistent (typically < 1 s); ties share a rank; `source` is `redis` or `postgres`.
 
+**Freeze** ([ADR-0016](adr/0016-campaign-integrity-rules-and-auditors.md)). A campaign with `ranking_freeze_seconds`
+stops showing changes that long before `ends_at`. From the freeze instant until the campaign is finalized, `kind=live`
+answers the ledger as it stood at `frozen_at`; votes are still accepted and counted:
+
+```json
+{ "campaign_id": "…", "kind": "FROZEN", "frozen_at": "…", "computed_at": "…",
+  "standings": [ { "rank": 1, "candidate_id": "…", "name": "…", "points": 120, "vote_count": 118 } ] }
+```
+
+It is computed once, by the first read after the closing barrier (`frozen_at` + 10 s, longer than the 5 s vote
+transaction timeout, so every vote accepted before `frozen_at` has committed). Until then the answer is
+`503 RANKING_FREEZING` with `Retry-After: 10`. A token with the `AUDITOR` or `ADMIN` role still gets the live ranking.
+Extending `ends_at` moves the freeze; a new frozen ranking is computed for the new instant.
+
 `GET /v1/campaigns/{id}/ranking?kind=final` — latest final tally version, `404 NOT_FINALIZED`
 before finalization:
 
@@ -156,6 +176,16 @@ before finalization:
 `campaign_name` and the `name` of each standing come from the campaign snapshot and are absent when the snapshot did not
 carry one (a campaign whose last snapshot predates names). The live ranking has them too. A candidate without any
 accepted vote is not in the live ranking: take the candidate list from `GET /v1/public/campaigns/{id}`.
+
+### Audit (AUDITOR or ADMIN)
+
+| Endpoint | Returns |
+|---|---|
+| `GET /v1/audit/campaigns/{id}/tallies` | `{ "campaign_id", "versions": [ { "tally_version", "ledger_watermark", "entry_count", "checksum", "reason", "computed_at" } ] }`, oldest first: every correction is a version with its reason |
+| `GET /v1/audit/campaigns/{id}/invalidations?after=&limit=` | `{ "campaign_id", "invalidations": [ { "ledger_entry_id", "vote_id", "candidate_id", "points_delta", "reason", "invalidated_at" } ], "next_after" }` in ledger order; `limit` 1–1000 (default 100); `reason` is absent for invalidations recorded before reasons were stored |
+
+`401 UNAUTHENTICATED`, `403 AUDITOR_REQUIRED`. Auditors may also `GET` campaigns and their transitions on
+campaign-service; they change nothing.
 
 ### Remaining quota
 
@@ -230,8 +260,11 @@ are never listed). Nothing of the administrator view (versions, checksums, audit
 Rules: `free_votes_per_period`, `free_votes_per_candidate_per_period` (optional), `quota_period`
 (`DAY` in the campaign timezone or `CAMPAIGN`), `max_votes_per_request`, `free_vote_points`,
 `paid_vote_price` (0 disables paid votes), `paid_vote_points`, `paid_votes_per_period`
-(optional cap), `min_identity` (optional access policy). Every endpoint needs an access token with the `ADMIN`
-role (`401 UNAUTHENTICATED`, `403 ADMIN_REQUIRED`); the token subject is recorded in the audit trail.
+(optional cap), `min_identity` (optional access policy), `min_account_age_seconds` (optional, 0–31536000: how old
+an account must be to vote; needs `min_identity` above `GUEST`), `ranking_freeze_seconds` (optional, 0–2592000: the
+public ranking freezes that long before `ends_at`). Every endpoint needs an access token with the `ADMIN`
+role (`401 UNAUTHENTICATED`, `403 ADMIN_REQUIRED`), except that a token with the `AUDITOR` role may make `GET`
+requests; the token subject is recorded in the audit trail.
 Errors: `400 INVALID_REQUEST`, `409 INVALID_STATE`, `409 CONCURRENT_MODIFICATION`,
 `404 NOT_FOUND`. ACTIVE/ENDED/FINALIZING transitions are driven by the scheduler.
 
@@ -300,7 +333,7 @@ the dead-letter topic `votee.payment.payment-events.v1.dlq`.
 | `DELETE /v1/accounts/me/phone` | unbinds the number (it enters a 30-day quarantine for other accounts) and lowers the account to `ACCOUNT`; returns the profile |
 | `GET /.well-known/jwks.json` | public keys of the active key and of retired keys still inside their overlap window |
 | `POST /internal/v1/keys/rotate` | operators: new active key; the old one stays in the JWKS for `key-overlap` |
-| `PUT /internal/v1/accounts/{id}/access` `{ "identity_level", "roles" }` | operators: set `ACCOUNT` / `VERIFIED_ACCOUNT` and roles (`["ADMIN"]`) |
+| `PUT /internal/v1/accounts/{id}/access` `{ "identity_level", "roles" }` | operators: set `ACCOUNT` / `VERIFIED_ACCOUNT` and roles (`["ADMIN"]`, `["AUDITOR"]`) |
 
 `/internal/**` needs the internal token (see below). Passwords are
 hashed with bcrypt, refresh tokens and verification codes are stored only as SHA-256 hashes. `make run-identity` creates the

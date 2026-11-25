@@ -222,6 +222,50 @@ class CampaignServiceIntegrationTest {
     }
 
     @Test
+    void auditorsReadButChangeNothing() throws Exception {
+        Instant now = Instant.now();
+        UUID id = UUID.fromString(call("POST", "/v1/campaigns", createRequest(now.plusSeconds(60), now.plusSeconds(3600)))
+                .body().get("campaign_id").asString());
+        String auditor = TOKENS.auditor("auditor-1");
+        assertThat(call("GET", "/v1/campaigns/" + id, null, auditor).status()).isEqualTo(200);
+        assertThat(call("GET", "/v1/campaigns/" + id + "/transitions", null, auditor).status()).isEqualTo(200);
+        Response change = call("POST", "/v1/campaigns/" + id + "/schedule", null, auditor);
+        assertThat(change.status()).isEqualTo(403);
+        assertThat(change.body().at("/error/code").asString()).isEqualTo("ADMIN_REQUIRED");
+    }
+
+    @Test
+    void accountAgeAndRankingFreezeAreRulesLikeTheOthers() throws Exception {
+        Instant now = Instant.now();
+        Response created = call("POST", "/v1/campaigns", mapper.readTree("""
+                {"name":"Age %s","starts_at":"%s","ends_at":"%s","timezone":"Asia/Ho_Chi_Minh",
+                 "rules":{"free_votes_per_period":3,"quota_period":"DAY","max_votes_per_request":1,"free_vote_points":1,"paid_vote_price":0,"paid_vote_points":0,
+                          "min_identity":"ACCOUNT","min_account_age_seconds":86400,"ranking_freeze_seconds":600},
+                 "candidates":["A","B"]}
+                """.formatted(UUID.randomUUID(), now.plusSeconds(60), now.plusSeconds(3600))));
+        assertThat(created.status()).isEqualTo(201);
+        assertThat(created.body().at("/rules/min_account_age_seconds").asInt()).isEqualTo(86400);
+        assertThat(created.body().at("/rules/ranking_freeze_seconds").asInt()).isEqualTo(600);
+
+        Response guests = call("POST", "/v1/campaigns", mapper.readTree("""
+                {"name":"Guests %s","starts_at":"%s","ends_at":"%s","timezone":"Asia/Ho_Chi_Minh",
+                 "rules":{"free_votes_per_period":3,"quota_period":"DAY","max_votes_per_request":1,"free_vote_points":1,"paid_vote_price":0,"paid_vote_points":0,
+                          "min_account_age_seconds":60},
+                 "candidates":["A"]}
+                """.formatted(UUID.randomUUID(), now.plusSeconds(60), now.plusSeconds(3600))));
+        assertThat(guests.status()).as("a guest has no account age").isEqualTo(400);
+        assertThat(guests.body().at("/error/message").asString()).contains("min_account_age_seconds");
+
+        Response tooLong = call("POST", "/v1/campaigns", mapper.readTree("""
+                {"name":"Freeze %s","starts_at":"%s","ends_at":"%s","timezone":"Asia/Ho_Chi_Minh",
+                 "rules":{"free_votes_per_period":3,"quota_period":"DAY","max_votes_per_request":1,"free_vote_points":1,"paid_vote_price":0,"paid_vote_points":0,
+                          "ranking_freeze_seconds":2592001},
+                 "candidates":["A"]}
+                """.formatted(UUID.randomUUID(), now.plusSeconds(60), now.plusSeconds(3600))));
+        assertThat(tooLong.status()).isEqualTo(400);
+    }
+
+    @Test
     void accessPolicyDefaultsAndBlocksGuestsInPaidCampaigns() throws Exception {
         Instant now = Instant.now();
         // paid rules without min_identity default to ACCOUNT

@@ -54,7 +54,9 @@ public class BearerAuthFilter extends OncePerRequestFilter {
             reject(response, HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED", e.getMessage());
             return;
         }
-        if (props.requiredRole() != null && !caller.roles().contains(props.requiredRole())) {
+        boolean readsWithReadRole = ("GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod()))
+                && props.readRoles().stream().anyMatch(caller.roles()::contains);
+        if (props.requiredRole() != null && !caller.roles().contains(props.requiredRole()) && !readsWithReadRole) {
             reject(response, HttpStatus.FORBIDDEN, props.requiredRole() + "_REQUIRED", "the " + props.requiredRole() + " role is required");
             return;
         }

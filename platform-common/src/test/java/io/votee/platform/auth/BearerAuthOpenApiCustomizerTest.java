@@ -14,7 +14,7 @@ import io.swagger.v3.oas.models.Paths;
 class BearerAuthOpenApiCustomizerTest {
 
     private static final AuthProperties PROPS = new AuthProperties(null, null, null, null, null, null,
-            List.of("/actuator/**", "/v1/auth/**", "/v1/accounts", "/v3/api-docs*", "/swagger-ui/**"), null, null);
+            List.of("/actuator/**", "/v1/auth/**", "/v1/accounts", "/v3/api-docs*", "/swagger-ui/**"), null, null, null);
 
     @Test
     void marksGuardedOperationsAndLeavesPublicPathsUnmarked() {

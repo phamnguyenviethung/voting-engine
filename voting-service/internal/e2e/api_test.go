@@ -21,6 +21,8 @@ import (
 	"github.com/votee/voting-service/internal/httpapi"
 	"github.com/votee/voting-service/internal/platform/postgres"
 	"github.com/votee/voting-service/internal/platform/testdb"
+	"github.com/votee/voting-service/internal/ranking"
+	"github.com/votee/voting-service/internal/voting"
 	"github.com/votee/voting-service/internal/voting/app"
 	"github.com/votee/voting-service/internal/voting/pgstore"
 )
@@ -245,4 +247,131 @@ func TestAccessPolicyOverHTTP(t *testing.T) {
 	if r := vote(strict, strictCandidate, issuer.Verified(account), "k"); r.status != http.StatusCreated {
 		t.Fatalf("verified account: %d %v", r.status, r.body)
 	}
+}
+
+// TestAccountAgeFreezeAndAuditOverHTTP covers the ADR-0016 rules: a minimum account age, a ranking that freezes before
+// the end (with its closing barrier), and the read-only audit endpoints.
+func TestAccountAgeFreezeAndAuditOverHTTP(t *testing.T) {
+	store := pgstore.New(pool)
+	srv := httptest.NewServer(httpapi.NewRouter(httpapi.Deps{Auth: issuer.Verifier(), Votes: app.New(store, store), Ready: store,
+		Ranking: ranking.NewReader(ranking.NewProjector(pool), nil), Final: store, Frozen: store, Audit: store}))
+	defer srv.Close()
+	internal := httptest.NewServer(httpapi.NewInternalRouter(httpapi.InternalDeps{Snapshots: store, Corrections: store, Token: internalToken}))
+	defer internal.Close()
+	c := client{t: t, base: srv.URL}
+	ic := client{t: t, base: internal.URL, token: internalToken}
+
+	put := func(campaign, a, b uuid.UUID, version int, status string, endsAt time.Time, rules string) {
+		t.Helper()
+		snapshot := fmt.Sprintf(`{"status":%q,"starts_at":%q,"ends_at":%q,"timezone":"UTC","snapshot_version":%d,"rule_set_version":1,
+			"rules":%s,"candidates":[{"candidate_id":%q,"status":"ACTIVE"},{"candidate_id":%q,"status":"ACTIVE"}]}`,
+			status, time.Now().Add(-time.Hour).UTC().Format(time.RFC3339Nano), endsAt.UTC().Format(time.RFC3339Nano), version, rules, a, b)
+		if r := ic.do(http.MethodPut, "/internal/v1/campaign-snapshots/"+campaign.String(), snapshot, nil); r.status != 200 {
+			t.Fatalf("seed: %d %v", r.status, r.body)
+		}
+	}
+	vote := func(campaign, candidate uuid.UUID, token string) response {
+		return c.do(http.MethodPost, "/v1/campaigns/"+campaign.String()+"/votes", fmt.Sprintf(`{"candidate_id":%q}`, candidate),
+			map[string]string{"Authorization": bearer(token), "Idempotency-Key": uuid.NewString()})
+	}
+	free := `"free_votes_per_period":10,"quota_period":"DAY","max_votes_per_request":1,"free_vote_points":1`
+
+	t.Run("minimum account age", func(t *testing.T) {
+		campaign, a, b := uuid.New(), uuid.New(), uuid.New()
+		put(campaign, a, b, 1, "ACTIVE", time.Now().Add(time.Hour), `{`+free+`,"min_identity":"ACCOUNT","min_account_age_seconds":3600}`)
+		young := vote(campaign, a, issuer.AccountCreated("young-"+uuid.NewString()[:8], time.Now().Add(-10*time.Minute)))
+		if young.status != http.StatusForbidden || errCode(young) != "ACCOUNT_TOO_NEW" {
+			t.Fatalf("young account: %d %v", young.status, young.body)
+		}
+		if r := vote(campaign, a, issuer.Account("noclaim-"+uuid.NewString()[:8])); errCode(r) != "ACCOUNT_TOO_NEW" {
+			t.Fatalf("token without acct_created_at: %d %v", r.status, r.body)
+		}
+		if r := vote(campaign, a, issuer.AccountCreated("old-"+uuid.NewString()[:8], time.Now().Add(-2*time.Hour))); r.status != http.StatusCreated {
+			t.Fatalf("old account: %d %v", r.status, r.body)
+		}
+		bad := uuid.New()
+		snapshot := fmt.Sprintf(`{"status":"ACTIVE","starts_at":%q,"ends_at":%q,"timezone":"UTC","snapshot_version":1,"rule_set_version":1,
+			"rules":{`+free+`,"min_account_age_seconds":60},"candidates":[]}`,
+			time.Now().Add(-time.Hour).UTC().Format(time.RFC3339), time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
+		if r := ic.do(http.MethodPut, "/internal/v1/campaign-snapshots/"+bad.String(), snapshot, nil); r.status != http.StatusBadRequest {
+			t.Fatalf("a minimum age for guests must be refused: %d %v", r.status, r.body)
+		}
+	})
+
+	t.Run("ranking freeze", func(t *testing.T) {
+		campaign, a, b := uuid.New(), uuid.New(), uuid.New()
+		endsAt := time.Now().Add(time.Hour)
+		put(campaign, a, b, 1, "ACTIVE", endsAt, `{`+free+`}`)
+		for range 2 {
+			if r := vote(campaign, a, issuer.Account("fan-"+uuid.NewString()[:8])); r.status != http.StatusCreated {
+				t.Fatalf("vote before the freeze: %d %v", r.status, r.body)
+			}
+		}
+		// Freeze from now on: the freeze instant is ends_at - ranking_freeze_seconds.
+		freeze := int(endsAt.Sub(time.Now().Add(300 * time.Millisecond)).Seconds()) // whole seconds: rounds the instant up
+		frozenAt := endsAt.Add(-time.Duration(freeze) * time.Second)
+		frozenRules := fmt.Sprintf(`{`+free+`,"ranking_freeze_seconds":%d}`, freeze)
+		put(campaign, a, b, 2, "ACTIVE", endsAt, frozenRules)
+		time.Sleep(time.Until(frozenAt) + time.Second)
+		if r := vote(campaign, b, issuer.Account("late-"+uuid.NewString()[:8])); r.status != http.StatusCreated {
+			t.Fatalf("votes are still accepted during the freeze: %d %v", r.status, r.body)
+		}
+
+		path := "/v1/campaigns/" + campaign.String() + "/ranking"
+		if r := c.do(http.MethodGet, path, "", nil); r.status != http.StatusServiceUnavailable || errCode(r) != "RANKING_FREEZING" ||
+			r.header.Get("Retry-After") == "" {
+			t.Fatalf("inside the closing barrier: %d %v", r.status, r.body)
+		}
+		auditor := map[string]string{"Authorization": bearer(issuer.WithRoles("auditor-1", "AUDITOR"))}
+		if r := c.do(http.MethodGet, path, "", auditor); r.status != http.StatusOK || r.body["kind"] != "LIVE" {
+			t.Fatalf("an auditor sees the live ranking: %d %v", r.status, r.body)
+		}
+
+		time.Sleep(time.Until(frozenAt.Add(voting.FreezeBarrier)) + 200*time.Millisecond)
+		frozen := c.do(http.MethodGet, path, "", nil)
+		standings, _ := frozen.body["standings"].([]any)
+		if frozen.status != http.StatusOK || frozen.body["kind"] != "FROZEN" || len(standings) != 1 {
+			t.Fatalf("frozen ranking: %d %v", frozen.status, frozen.body)
+		}
+		top := standings[0].(map[string]any)
+		if top["candidate_id"] != a.String() || top["points"] != float64(2) {
+			t.Fatalf("the frozen ranking must hold only the votes before the freeze: %v", standings)
+		}
+		// Concurrent first reads compute it once; later reads return the stored one.
+		var runs int
+		if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM voting.frozen_ranking_run WHERE campaign_id = $1`, campaign).Scan(&runs); err != nil || runs != 1 {
+			t.Fatalf("runs = %d (%v)", runs, err)
+		}
+
+		put(campaign, a, b, 3, "FINALIZED", endsAt, frozenRules)
+		if r := c.do(http.MethodGet, path, "", nil); r.body["kind"] != "LIVE" {
+			t.Fatalf("a finalized campaign is not frozen: %d %v", r.status, r.body)
+		}
+	})
+
+	t.Run("audit endpoints", func(t *testing.T) {
+		campaign, a, b := uuid.New(), uuid.New(), uuid.New()
+		put(campaign, a, b, 1, "ACTIVE", time.Now().Add(time.Hour), `{`+free+`}`)
+		voted := vote(campaign, a, issuer.Account("fraud-"+uuid.NewString()[:8]))
+		voteID, _ := voted.body["vote_id"].(string)
+		if r := ic.do(http.MethodPost, "/internal/v1/votes/"+voteID+"/invalidate", `{"reason":"review: bot cluster"}`, nil); r.status != 200 {
+			t.Fatalf("invalidate: %d %v", r.status, r.body)
+		}
+		base := "/v1/audit/campaigns/" + campaign.String()
+		if r := c.do(http.MethodGet, base+"/invalidations", "", map[string]string{"Authorization": bearer(issuer.Account("someone"))}); r.status != http.StatusForbidden || errCode(r) != "AUDITOR_REQUIRED" {
+			t.Fatalf("a plain account: %d %v", r.status, r.body)
+		}
+		for _, role := range []string{"AUDITOR", "ADMIN"} {
+			h := map[string]string{"Authorization": bearer(issuer.WithRoles("staff", role))}
+			r := c.do(http.MethodGet, base+"/invalidations", "", h)
+			items, _ := r.body["invalidations"].([]any)
+			if r.status != 200 || len(items) != 1 || items[0].(map[string]any)["reason"] != "review: bot cluster" ||
+				items[0].(map[string]any)["vote_id"] != voteID {
+				t.Fatalf("%s invalidations: %d %v", role, r.status, r.body)
+			}
+			if r := c.do(http.MethodGet, base+"/tallies", "", h); r.status != 200 {
+				t.Fatalf("%s tallies: %d %v", role, r.status, r.body)
+			}
+		}
+	})
 }

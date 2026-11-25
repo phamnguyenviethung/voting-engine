@@ -56,6 +56,7 @@ sequenceDiagram
 | Guest = id ngẫu nhiên 128 bit trong cookie `httpOnly`; id chưa từng cấp bị bỏ qua | Không thể "chọn" subject của người khác | [C8](../business/identity#c8) |
 | Khoá ký lưu DB (dev), đúng một khoá `ACTIVE` (partial unique index) | Nhiều instance cùng khởi động: một bên thắng. Production dùng KMS/HSM | [C19](../business/identity#c19) |
 | Admin = account có role `ADMIN` trong claim `roles` | campaign-service chỉ cần verify token, không có `X-Admin-Id` tự khai | [C8](../business/identity#c8), [C9](../business/campaign#c9) |
+| Role `AUDITOR` chỉ đọc; token tài khoản mang `acct_created_at` | Kiểm toán không cần quyền quản trị; voting-api kiểm tuổi tài khoản tối thiểu mà không gọi identity (ADR-0016) | [C8](../business/identity#c8), [C20](../business/identity#c20) |
 | bcrypt cost 12; so sánh với hash "mồi" khi email không tồn tại | Email lạ và mật khẩu sai không phân biệt được (cả thời gian) | [C19](../business/identity#c19) |
 | Email chưa xác minh ⇒ login `403 EMAIL_NOT_VERIFIED`, **chỉ sau khi** mật khẩu đúng | Không lộ trạng thái tài khoản cho người không biết mật khẩu | [C20](../business/identity#c20) |
 | Quy tắc canonical nằm ở `Email.canonical()`; backfill dữ liệu cũ là Java migration gọi cùng hàm | Một quy tắc, một chỗ; không chép logic sang SQL | [C20](../business/identity#c20) |

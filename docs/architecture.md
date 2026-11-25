@@ -232,6 +232,16 @@ DRAFT | SCHEDULED → CANCELLED
   entirely. campaign-service rejects such a rule set on write and voting-api re-checks it from the
   snapshot; both implementations must change together. The policy is enforced **before** quota and
   credit checks. See [ADR-0010](adr/0010-identity-access-and-guests.md).
+- Two more rules ([ADR-0016](adr/0016-campaign-integrity-rules-and-auditors.md)):
+  - `min_account_age_seconds`: the account must be that old. voting-api compares it with the token claim
+    `acct_created_at`, so there is still no call to identity per vote. A missing claim fails closed.
+  - `ranking_freeze_seconds`: the public live ranking freezes that long before `ends_at`. The frozen ranking is the
+    ledger before the freeze instant. It is computed once, after the same closing barrier finalization uses (instant
+    + 10 s > 5 s transaction timeout), and stored append-only in `voting.frozen_ranking[_run]`. Votes keep being
+    accepted, and auditors and administrators still see the live ranking.
+- **Auditors** hold the `AUDITOR` role: `GET` on campaign-service (`votee.auth.read-roles`) and
+  `/v1/audit/campaigns/{id}/{tallies,invalidations}` on voting-api. Invalidations now store their reason on the ledger
+  entry.
 - Evaluation in Go is split into stateless rules (pure functions) and quota rules (mapped to
   counter scopes). A rule engine/DSL is deliberately not used yet.
 
@@ -474,6 +484,7 @@ Each job is idempotent and runnable manually from the CLI.
 | 7 | Done | identity-service: accounts, verification levels, JWT and JWKS, guest tokens, admin claims; voting-api verifies locally and enforces `min_identity` | Expired and tampered tokens rejected; guest blocked in a paid campaign; signing-key rotation |
 | 8 | Done | payment-service: orders, fake provider first, webhook endpoint, outbox for `PaymentConfirmed`, reconciliation, chargeback debt | Duplicate webhook grants once; out-of-order webhook converges; chargeback blocks purchase but keeps accepted votes; price snapshot survives a later price change |
 | 9 | Done | Identity hardening ([ADR-0015](adr/0015-identity-verification-and-abuse-limits.md)): email verification, canonical email, disposable domains, login lockout, phone verification to `VERIFIED_ACCOUNT` with SMS limits and quarantine; gateway buckets per IPv6 /64 and per identity route | Unverified accounts cannot log in; Gmail aliases are one account; parallel guesses never exceed the login or code limits; one phone binds to one account, even when two race for it; refused sends claim nothing |
+| 10 | Done | Campaign integrity rules ([ADR-0016](adr/0016-campaign-integrity-rules-and-auditors.md)): minimum account age, ranking freeze, AUDITOR role and audit reads | A young account or a token without `acct_created_at` gets `ACCOUNT_TOO_NEW`; the frozen ranking holds only votes before the freeze, is computed once after the barrier, and ends at finalization; auditors read but change nothing |
 
 Phases 6–8 follow the scope change of 2026-11-20 and the three ADRs above. Not in scope: CMS, an
 admin UI, eKYC, real settlement with a provider, and any change to the ranking or finalization protocol.

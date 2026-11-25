@@ -72,6 +72,8 @@ func run(logger *slog.Logger) error {
 		Votes:   votes,
 		Ranking: ranking.NewReader(ranking.NewProjector(pool, ranking.WithCache(cache, logger)), cache),
 		Final:   store,
+		Frozen:  store,
+		Audit:   store,
 		Names:   httpapi.NewCachedNames(store, 10*time.Second),
 		Quota:   store,
 		Ready:   store,
