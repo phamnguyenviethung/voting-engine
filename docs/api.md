@@ -6,10 +6,45 @@ All services use snake_case JSON and the same error format:
 { "error": { "code": "QUOTA_EXCEEDED", "message": "the voting quota for this period is exhausted" } }
 ```
 
+## Gateway (`:8000`) — [ADR-0014](adr/0014-api-gateway.md)
+
+Clients, browsers and payment providers call one origin, `http://localhost:8000` locally; the gateway forwards to
+the service that owns the path. The paths and bodies below are the same through the gateway and on each service's own
+port (development). `GET /healthz` answers `{"status":"ok"}` from the gateway itself.
+
+| Public path | Service |
+|---|---|
+| `POST /v1/campaigns/{id}/votes`, `GET /v1/campaigns/{id}/ranking`, `GET /v1/me/votes` | voting-api |
+| `POST /v1/accounts`, `GET /v1/accounts/me`, `POST /v1/auth/{login,refresh,logout,guest}` | identity-service |
+| `POST /v1/orders`, `GET /v1/orders/{id}`, `GET /v1/accounts/me/debts`, `POST /v1/debts/{id}/settlement`, `POST /v1/webhooks/{provider}` | payment-service |
+| `GET /v1/campaigns/{id}/packages` (the customer catalog, active packages only) | payment-service |
+| `GET /v1/accounts/{account_id}/campaigns/{campaign_id}[/ledger]` | credit-service |
+| `POST /v1/campaigns`, `GET /v1/campaigns/{id}[/transitions]`, `POST /v1/campaigns/{id}/{schedule,pause,resume,end,cancel,candidates,packages}`, `PUT /v1/campaigns/{id}/{window,rules}`, `POST /v1/campaigns/{id}/candidates/{candidate_id}/withdraw`, `PUT /v1/campaigns/{id}/packages/{package_id}` | campaign-service |
+
+Everything else is `404 ROUTE_NOT_FOUND`: every `/internal/**` path, the Swagger UI and OpenAPI endpoints, the actuator
+and the JWKS. The administrator list of a campaign's packages (`GET /v1/campaigns/{id}/packages` on campaign-service)
+is not reachable through the gateway, since the same path is the customer catalog there.
+
+Behavior added by the gateway:
+
+- **CORS** for the configured origins (`deploy/gateway/envoy.yaml`; `http://localhost:5173` locally), with
+  credentials so the guest cookie is sent. `Idempotent-Replayed`, `Retry-After` and `X-Request-Id` are readable by scripts.
+- **`X-Request-Id`** on every response (generated when the request has none) and in the gateway access log.
+- **Limits:** 64 KiB request body (`413 PAYLOAD_TOO_LARGE`; 1 MiB for webhooks), 100 requests per second per client
+  address with a burst of 200 (`429 RATE_LIMITED`, `Retry-After: 1`), and per-route timeouts (`504 UPSTREAM_TIMEOUT`):
+  10 s for a vote, 3 s for a ranking, 15 s otherwise. The vote limit per actor in voting-api is separate.
+- **Retries:** only `GET`, once, on connection failure. The gateway never retries a `POST`; retry a vote with the same
+  `Idempotency-Key`.
+- `503 TEMPORARILY_UNAVAILABLE` when a service is not reachable.
+- Tokens, cookies and bodies pass through unchanged; services still verify the token themselves.
+
 ## API documentation
 
 Every service serves its public API as OpenAPI with Swagger UI. Internal endpoints (`/internal/**`, or the
-internal listener of voting-api) are not documented.
+internal listener of voting-api) are not documented. The gateway never forwards these paths. Under `make stack-up`
+the service ports are not published at all; the documentation is served by the gateway's second listener,
+`http://<service>.localhost:8001/swagger-ui/index.html` with `<service>` one of `voting`, `campaign`, `credit`,
+`identity`, `payment` (bound to `127.0.0.1`, development only; "Try it out" goes back through the public gateway).
 
 | Service | Base URL (local) | Swagger UI | OpenAPI description |
 |---|---|---|---|
@@ -117,7 +152,17 @@ before finalization:
 
 `GET /healthz` (process), `GET /readyz` (database).
 
-## Voting Core internal API (`127.0.0.1:8090`)
+## Internal APIs and the internal token
+
+Every `/internal/**` endpoint, on the Spring services and on voting-api's internal listener, requires the header
+`X-Votee-Internal-Token` with the value of `VOTEE_INTERNAL_TOKEN` (`votee.internal.token`). A missing or wrong value is
+`401 INTERNAL_TOKEN_REQUIRED`. A Spring service and voting-api refuse to start without the token. `/healthz` and
+`/metrics` of voting-api's internal listener stay open for probes and scrapers; `/actuator/**` of the Spring services
+is not behind the token. The gateway does not forward `/internal/**` and cannot add the header, so these calls come
+from other services or from operators on the private network. `make run-*`, `make stack-up` and the smoke test use the
+development value `dev-internal-token-change-me` unless `VOTEE_INTERNAL_TOKEN` is set; change it outside development.
+
+## Voting Core internal API (`127.0.0.1:8090`; `0.0.0.0:8090` on the private network of `make stack-up`)
 
 | Endpoint | Caller | Purpose |
 |---|---|---|
@@ -211,7 +256,7 @@ the dead-letter topic `votee.payment.payment-events.v1.dlq`.
 | `POST /internal/v1/keys/rotate` | operators: new active key; the old one stays in the JWKS for `key-overlap` |
 | `PUT /internal/v1/accounts/{id}/access` `{ "identity_level", "roles" }` | operators: set `ACCOUNT` / `VERIFIED_ACCOUNT` and roles (`["ADMIN"]`) |
 
-`/internal/**` carries no authentication and must be reachable only from the deployment network. Passwords are
+`/internal/**` needs the internal token (see below). Passwords are
 hashed with bcrypt, refresh tokens are stored only as SHA-256 hashes. `make run-identity` creates the
 development administrator `admin@votee.local`.
 

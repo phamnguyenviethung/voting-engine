@@ -312,7 +312,7 @@ func TestInternalRoutesAreNotOnThePublicListener(t *testing.T) {
 			t.Fatalf("%s: status = %d, want 404 on public router", path, rec.Code)
 		}
 	}
-	rec := do(t, NewInternalRouter(InternalDeps{}), http.MethodPut, "/internal/v1/campaign-snapshots/"+uuid.NewString(), `{}`, nil)
+	rec := do(t, NewInternalRouter(InternalDeps{Token: testInternalToken}), http.MethodPut, "/internal/v1/campaign-snapshots/"+uuid.NewString(), `{}`, internalAuth)
 	if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("snapshot seeding must be off unless configured, got %d", rec.Code)
 	}
@@ -327,8 +327,8 @@ func (f *fakeResolver) ResolveAttempt(_ context.Context, id uuid.UUID, abandonAf
 
 func TestResolveAttemptEndpoint(t *testing.T) {
 	f := &fakeResolver{}
-	h := NewInternalRouter(InternalDeps{Attempts: f, AbandonAfter: 2 * time.Minute})
-	rec := do(t, h, http.MethodGet, "/internal/v1/vote-attempts/"+uuid.NewString()+"/resolution", "", nil)
+	h := NewInternalRouter(InternalDeps{Token: testInternalToken, Attempts: f, AbandonAfter: 2 * time.Minute})
+	rec := do(t, h, http.MethodGet, "/internal/v1/vote-attempts/"+uuid.NewString()+"/resolution", "", internalAuth)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"outcome":"PENDING"`) || f.abandonAfter != 2*time.Minute {
 		t.Fatalf("got %d %s (abandonAfter=%s)", rec.Code, rec.Body, f.abandonAfter)
 	}
@@ -399,5 +399,34 @@ func TestRateLimitedVotes(t *testing.T) {
 	rec = do(t, NewRouter(Deps{Auth: testIssuer.Verifier(), Votes: &fakeVotes{result: accepted}, Limiter: fakeLimiter{err: errors.New("down")}}), http.MethodPost, path, body, headers)
 	if rec.Code != 201 {
 		t.Fatalf("fail open: %d", rec.Code)
+	}
+}
+
+const testInternalToken = "internal-secret"
+
+var internalAuth = map[string]string{InternalTokenHeader: testInternalToken}
+
+func TestInternalAPINeedsTheToken(t *testing.T) {
+	f := &fakeResolver{}
+	h := NewInternalRouter(InternalDeps{Token: testInternalToken, Attempts: f, AbandonAfter: time.Minute})
+	closed := NewInternalRouter(InternalDeps{Attempts: f, AbandonAfter: time.Minute}) // no token configured
+	id := uuid.NewString()
+	for _, path := range []string{"/internal/v1/vote-attempts/" + id + "/resolution", "//internal/v1/vote-attempts/" + id + "/resolution",
+		"/v1/../internal/v1/vote-attempts/" + id + "/resolution"} {
+		for name, headers := range map[string]map[string]string{"none": nil, "wrong": {InternalTokenHeader: "nope"}} {
+			rec := do(t, h, http.MethodGet, path, "", headers)
+			if rec.Code != http.StatusUnauthorized || errorCode(t, rec) != "INTERNAL_TOKEN_REQUIRED" {
+				t.Errorf("%s with %s token: %d %s", path, name, rec.Code, rec.Body)
+			}
+		}
+		if rec := do(t, closed, http.MethodGet, path, "", internalAuth); rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s without a configured token: %d, want 401", path, rec.Code)
+		}
+	}
+	if rec := do(t, h, http.MethodGet, "/healthz", "", nil); rec.Code != http.StatusOK {
+		t.Errorf("healthz must stay open for probes, got %d", rec.Code)
+	}
+	if rec := do(t, h, http.MethodGet, "/metrics", "", nil); rec.Code != http.StatusOK {
+		t.Errorf("metrics must stay open for scrapers, got %d", rec.Code)
 	}
 }

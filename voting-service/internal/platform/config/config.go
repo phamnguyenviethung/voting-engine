@@ -21,6 +21,7 @@ type Config struct {
 	TopicCampaign      string
 	TopicTally         string
 	InternalHTTPAddr   string
+	InternalToken      string // secret other services send in X-Votee-Internal-Token (VOTEE_INTERNAL_TOKEN)
 	CreditURL          string
 	AuthJWKSURL        string
 	AuthIssuer         string
@@ -45,6 +46,7 @@ func Load() (Config, error) {
 		TopicCampaign:      getenv("VOTEE_TOPIC_CAMPAIGN_EVENTS", "votee.campaign.campaign-events.v1"),
 		TopicTally:         getenv("VOTEE_TOPIC_TALLY_EVENTS", "votee.voting.tally-events.v1"),
 		InternalHTTPAddr:   getenv("VOTEE_INTERNAL_HTTP_ADDR", "127.0.0.1:8090"),
+		InternalToken:      os.Getenv("VOTEE_INTERNAL_TOKEN"),
 		CreditURL:          getenv("VOTEE_CREDIT_URL", "http://localhost:8082"),
 		AuthJWKSURL:        getenv("VOTEE_AUTH_JWKS_URL", "http://localhost:8083/.well-known/jwks.json"),
 		AuthIssuer:         getenv("VOTEE_AUTH_ISSUER", "votee-identity"),

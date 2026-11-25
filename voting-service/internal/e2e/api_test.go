@@ -27,6 +27,8 @@ import (
 
 var pool *pgxpool.Pool
 
+const internalToken = "e2e-internal-token"
+
 func TestMain(m *testing.M) {
 	flag.Parse()
 	if testing.Short() {
@@ -55,8 +57,9 @@ func run(m *testing.M) int {
 }
 
 type client struct {
-	t    *testing.T
-	base string
+	t     *testing.T
+	base  string
+	token string // internal token, sent on every request when set
 }
 
 type response struct {
@@ -70,6 +73,9 @@ func (c client) do(method, path, body string, headers map[string]string) respons
 	req, err := http.NewRequest(method, c.base+path, strings.NewReader(body))
 	if err != nil {
 		c.t.Fatal(err)
+	}
+	if c.token != "" {
+		req.Header.Set(httpapi.InternalTokenHeader, c.token)
 	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
@@ -101,10 +107,10 @@ func TestVoteFlowOverHTTP(t *testing.T) {
 	store := pgstore.New(pool)
 	srv := httptest.NewServer(httpapi.NewRouter(httpapi.Deps{Auth: issuer.Verifier(), Votes: app.New(store, store), Ready: store}))
 	defer srv.Close()
-	internal := httptest.NewServer(httpapi.NewInternalRouter(httpapi.InternalDeps{Snapshots: store}))
+	internal := httptest.NewServer(httpapi.NewInternalRouter(httpapi.InternalDeps{Snapshots: store, Token: internalToken}))
 	defer internal.Close()
 	c := client{t: t, base: srv.URL}
-	ic := client{t: t, base: internal.URL}
+	ic := client{t: t, base: internal.URL, token: internalToken}
 
 	if r := c.do(http.MethodGet, "/readyz", "", nil); r.status != http.StatusOK {
 		t.Fatalf("readyz = %d", r.status)
@@ -174,10 +180,10 @@ func TestAccessPolicyOverHTTP(t *testing.T) {
 	store := pgstore.New(pool)
 	srv := httptest.NewServer(httpapi.NewRouter(httpapi.Deps{Auth: issuer.Verifier(), Votes: app.New(store, store), Ready: store}))
 	defer srv.Close()
-	internal := httptest.NewServer(httpapi.NewInternalRouter(httpapi.InternalDeps{Snapshots: store}))
+	internal := httptest.NewServer(httpapi.NewInternalRouter(httpapi.InternalDeps{Snapshots: store, Token: internalToken}))
 	defer internal.Close()
 	c := client{t: t, base: srv.URL}
-	ic := client{t: t, base: internal.URL}
+	ic := client{t: t, base: internal.URL, token: internalToken}
 
 	now := time.Now().UTC()
 	seed := func(rules string) (campaign, candidate uuid.UUID) {

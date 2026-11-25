@@ -41,7 +41,7 @@ func TestReserve(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	c := New(srv.URL, 50*time.Millisecond, 3)
+	c := New(srv.URL, "t0ken", 50*time.Millisecond, 3)
 	ctx := context.Background()
 
 	if r, err := c.Reserve(ctx, voting.ReservationRequest{ReservationKey: uuid.New(), AccountID: "a", CampaignID: campaign, Amount: 10}); err != nil || r.ReservationID != id {

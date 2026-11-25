@@ -11,8 +11,8 @@ info:
     use one shape: `{ "error": { "code": "...", "message": "..." } }`. Authentication is described in
     docs/api.md; tokens are issued by identity-service and verified locally.
 servers:
-  - url: http://localhost:8080
-    description: Local development
+  - url: /
+    description: The host that serves this document (the gateway, or voting-api itself in development)
 tags:
   - name: Operations
   - name: Votes

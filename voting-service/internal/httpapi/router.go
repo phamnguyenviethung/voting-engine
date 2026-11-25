@@ -3,10 +3,13 @@ package httpapi
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"path"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -75,9 +78,13 @@ type Deps struct {
 	Logger  *slog.Logger
 }
 
+// InternalTokenHeader carries the secret that other Votee services send to the internal API.
+const InternalTokenHeader = "X-Votee-Internal-Token"
+
 // InternalDeps are the collaborators of the internal API, served on a separate listener that
 // is reachable only by other Votee services.
 type InternalDeps struct {
+	Token        string          // required on /internal/**; an empty token closes them all
 	Snapshots    SnapshotService // nil unless development seeding is enabled
 	Attempts     AttemptResolver
 	AbandonAfter time.Duration
@@ -124,7 +131,7 @@ func NewInternalRouter(d InternalDeps) http.Handler {
 	if d.Corrections != nil {
 		mux.HandleFunc("POST /internal/v1/votes/{voteID}/invalidate", h.invalidateVote)
 	}
-	return withRecovery(d.Logger, withAccessLog(d.Logger, mux))
+	return withRecovery(d.Logger, withAccessLog(d.Logger, withInternalToken(d.Token, mux)))
 }
 
 type handlers struct {
@@ -216,6 +223,24 @@ func withRecovery(log *slog.Logger, next http.Handler) http.Handler {
 				writeError(w, http.StatusInternalServerError, "INTERNAL", "internal error")
 			}
 		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// withInternalToken requires the shared secret on every /internal/** request. /healthz and /metrics stay open for
+// probes and scrapers on the private network. The path is cleaned before it is compared, so //internal/... cannot
+// skip the check.
+func withInternalToken(token string, next http.Handler) http.Handler {
+	want := []byte(token)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := path.Clean("/" + r.URL.Path)
+		if p == "/internal" || strings.HasPrefix(p, "/internal/") {
+			got := []byte(r.Header.Get(InternalTokenHeader))
+			if len(want) == 0 || subtle.ConstantTimeCompare(got, want) != 1 {
+				writeError(w, http.StatusUnauthorized, "INTERNAL_TOKEN_REQUIRED", "this endpoint is for other Votee services")
+				return
+			}
+		}
 		next.ServeHTTP(w, r)
 	})
 }

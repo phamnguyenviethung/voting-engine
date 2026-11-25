@@ -63,6 +63,31 @@ services:
       timeout: 3s
       retries: 20
 
+  # API gateway (ADR-0014). Here the Votee services run on the host (go run, java -jar), so their names point at the
+  # host. docker-compose.stack.yml runs them in containers instead and drops these entries.
+  gateway:
+    image: envoyproxy/envoy:v1.40.2
+    command: ["-c", "/etc/envoy/envoy.yaml"]
+    ports:
+      - "${VOTEE_GATEWAY_PORT:-8000}:8000"
+    extra_hosts:
+      - "voting-api:host-gateway"
+      - "campaign-service:host-gateway"
+      - "credit-service:host-gateway"
+      - "identity-service:host-gateway"
+      - "payment-service:host-gateway"
+    volumes:
+      - ./gateway/envoy.yaml:/etc/envoy/envoy.yaml:ro
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - "exec 3<>/dev/tcp/127.0.0.1/9901 && printf 'GET /ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q LIVE <&3"
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
 volumes:
   postgres-data:
   kafka-data:

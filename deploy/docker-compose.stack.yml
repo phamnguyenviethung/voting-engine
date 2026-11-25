@@ -1,0 +1,166 @@
+# The whole system in containers (ADR-0014): only the gateway is published; every other service is reachable only
+# on this network. Use it on top of the infrastructure file:
+#   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.stack.yml up -d --build --wait   (make stack-up)
+
+x-token: &token
+  VOTEE_INTERNAL_TOKEN: ${VOTEE_INTERNAL_TOKEN:-dev-internal-token-change-me}
+
+x-go-env: &go-env
+  <<: *token
+  VOTEE_DATABASE_URL: postgres://voting_service:voting_service@postgres:5432/votee?sslmode=disable
+  VOTEE_KAFKA_BROKERS: kafka:29092
+  VOTEE_REDIS_ADDR: redis:6379
+  VOTEE_CREDIT_URL: http://credit-service:8082
+  VOTEE_AUTH_JWKS_URL: http://identity-service:8083/.well-known/jwks.json
+  VOTEE_INTERNAL_HTTP_ADDR: 0.0.0.0:8090   # private network only; every /internal/** call needs the token
+
+x-spring-env: &spring-env
+  <<: *token
+  SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+  VOTEE_AUTH_JWKS_URL: http://identity-service:8083/.well-known/jwks.json
+
+x-spring: &spring
+  restart: unless-stopped
+  depends_on: &spring-deps
+    postgres: { condition: service_healthy }
+    kafka: { condition: service_healthy }
+
+# One image for voting-api and every worker; `migrate` builds it and runs first, the rest only use it.
+x-go: &go
+  image: votee/voting-service:dev
+  pull_policy: never
+  restart: unless-stopped
+  environment: *go-env
+  depends_on: &go-deps
+    migrate: { condition: service_completed_successfully }
+    kafka-topics: { condition: service_completed_successfully }
+    redis: { condition: service_healthy }
+
+services:
+  # ---- one-shot jobs ----
+  migrate:
+    <<: *go
+    build: { context: .., dockerfile: deploy/docker/go.Dockerfile }
+    pull_policy: build
+    command: ["voting-migrate"]
+    restart: "no"
+    depends_on: { postgres: { condition: service_healthy } }
+
+  kafka-topics:
+    <<: *go
+    command: ["voting-worker", "kafka-topics"]
+    restart: "no"
+    depends_on: { kafka: { condition: service_healthy } }
+
+  # ---- Voting Core ----
+  voting-api:
+    <<: *go
+    command: ["voting-api"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  outbox-relay:
+    <<: *go
+    command: ["voting-worker", "outbox-relay"]
+  ranking-projector:
+    <<: *go
+    command: ["voting-worker", "ranking-projector"]
+  campaign-sync:
+    <<: *go
+    command: ["voting-worker", "campaign-sync"]
+  finalizer:
+    <<: *go
+    command: ["voting-worker", "finalizer"]
+  attempt-sweeper:
+    <<: *go
+    command: ["voting-worker", "attempt-sweeper"]
+
+  # ---- Spring services ----
+  identity-service:
+    <<: *spring
+    build: { context: .., dockerfile: deploy/docker/spring.Dockerfile, args: { MODULE: identity-service } }
+    image: votee/identity-service:dev
+    environment:
+      <<: *spring-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/votee?currentSchema=identity
+      VOTEE_IDENTITY_BOOTSTRAP_ADMIN_EMAIL: admin@votee.local
+      VOTEE_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD: admin-password-change-me
+    healthcheck: &spring-health
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8083/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+
+  campaign-service:
+    <<: *spring
+    build: { context: .., dockerfile: deploy/docker/spring.Dockerfile, args: { MODULE: campaign-service } }
+    image: votee/campaign-service:dev
+    environment:
+      <<: *spring-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/votee?currentSchema=campaign
+    healthcheck:
+      <<: *spring-health
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/actuator/health"]
+
+  credit-service:
+    <<: *spring
+    build: { context: .., dockerfile: deploy/docker/spring.Dockerfile, args: { MODULE: credit-service } }
+    image: votee/credit-service:dev
+    environment:
+      <<: *spring-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/votee?currentSchema=credit
+      VOTEE_CREDIT_VOTING_INTERNAL_URL: http://voting-api:8090
+    healthcheck:
+      <<: *spring-health
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8082/actuator/health"]
+
+  payment-service:
+    <<: *spring
+    build: { context: .., dockerfile: deploy/docker/spring.Dockerfile, args: { MODULE: payment-service } }
+    image: votee/payment-service:dev
+    environment:
+      <<: *spring-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/votee?currentSchema=payment
+      VOTEE_PAYMENT_CAMPAIGN_URL: http://campaign-service:8081
+      VOTEE_PAYMENT_CREDIT_URL: http://credit-service:8082
+    healthcheck:
+      <<: *spring-health
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8084/actuator/health"]
+
+  # ---- the only way in ----
+  gateway:
+    extra_hosts: !reset []        # service names resolve through Docker DNS here
+    ports:
+      - "127.0.0.1:8001:8001"     # API documentation (Swagger UI) per service, on the loopback only
+    depends_on:
+      voting-api: { condition: service_healthy }
+      campaign-service: { condition: service_healthy }
+      credit-service: { condition: service_healthy }
+      identity-service: { condition: service_healthy }
+      payment-service: { condition: service_healthy }
+
+  # ---- smoke test from inside the network (make smoke): the services publish no ports, so it runs here ----
+  smoke:
+    profiles: ["smoke"]
+    image: golang:1.27-trixie
+    working_dir: /src/voting-service
+    volumes:
+      - ..:/src:ro
+      - go-mod-cache:/go/pkg/mod
+    environment:
+      <<: *token
+      GOFLAGS: -buildvcs=false
+      GOCACHE: /tmp/go-build
+      SMOKE_GATEWAY_URL: http://gateway:8000       # public calls go through the gateway
+      SMOKE_IDENTITY_URL: http://identity-service:8083   # /internal/** calls cannot: the gateway closes them
+      SMOKE_PAYMENT_URL: http://payment-service:8084
+      SMOKE_VOTE_INTERNAL_URL: http://voting-api:8090
+    command: ["go", "test", "-tags", "smoke", "-count=1", "-v", "./internal/smoke"]
+    depends_on:
+      gateway: { condition: service_healthy }
+
+volumes:
+  go-mod-cache:

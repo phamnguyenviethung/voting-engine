@@ -53,6 +53,7 @@ provider are out of scope.
 | `credit-service` | Java / Spring Boot | Credit accounts, reservations, credit ledger, capture/release, reservation expiry, balances per `(account, campaign)`, refunds of unspent credit; grants only by consuming `PaymentConfirmed` |
 | `identity-service` (`:8083`) | Java / Spring Boot | Accounts, credentials, PII, verification level, JWT and refresh tokens, JWKS, guest identities, admin identities |
 | `payment-service` (`:8084`) | Java / Spring Boot | Orders (price snapshot), provider integration, webhooks, reconciliation, chargeback debt; outbox for `PaymentConfirmed` |
+| `gateway` (`:8000`) | Envoy | The one public origin: allowlisted routes to the five services above, CORS, limits and timeouts; `/internal/**` is never forwarded ([ADR-0014](adr/0014-api-gateway.md)). It does not authenticate; services verify tokens themselves |
 | PostgreSQL | — | Source of truth (one instance, one schema per context) |
 | Kafka | — | Domain event distribution |
 | Redis | — | Live ranking cache and rate limiting |
@@ -420,8 +421,12 @@ Deviations from the initial plan:
   (`votee.outbox.relay-enabled: false`) and its schema has no outbox table. *(Planned)* payment-service
   does need one: it reuses `OutboxWriter` / `OutboxRelay` from `platform-common` to publish
   `payment.PaymentConfirmed.v1`, and credit-service gains a consumer for it (not a producer).
-- **Java internal endpoints share the public port.** `/internal/**` on credit-service must be
-  restricted at the network level; voting-api uses a separate loopback listener instead.
+- **Java internal endpoints share the public port.** `/internal/**` of the Spring services is served on the same port
+  as their public API. It is closed twice ([ADR-0014](adr/0014-api-gateway.md)): the gateway never forwards it, and
+  every `/internal/**` request needs the shared `X-Votee-Internal-Token` (the services do not start without
+  `votee.internal.token`; voting-api's internal listener checks the same header). In the `stack` deployment
+  (`make stack-up`) only the gateway publishes a port. A caller that holds the token and reaches a service port can
+  still call `/internal/**`: the token is a shared secret, not a per-caller identity.
 - **No Toxiproxy.** Credit-service failures are injected in Go tests with an in-process fake
   (timeouts, insufficient credit, state changes mid-reservation) and an HTTP test server.
 - **No OpenTelemetry tracing.** Metrics and structured logs only; tracing is the next step.

@@ -1,0 +1,356 @@
+# Votee API gateway (ADR-0014): one public origin in front of voting-api and the four Spring services.
+#
+# - Routes are an allowlist of method + path. Anything else, including every /internal/** path, is a 404.
+# - Authentication stays in the services (ADR-0010). The gateway does not look at tokens.
+# - Only GET is retried. A POST (vote, order, login) is never retried by the gateway: the client owns
+#   the Idempotency-Key and decides when to resend (ADR-0003).
+# - Upstreams are reached by service name: Docker DNS in the stack (deploy/docker-compose.stack.yml), or
+#   extra_hosts that point the names at the host when the services run there (go run, java -jar).
+#
+# Validate: envoy --mode validate -c deploy/gateway/envoy.yaml  (make gateway-validate)
+
+admin:
+  address:
+    socket_address: { address: 127.0.0.1, port_value: 9901 }   # not published; use `make gateway-stats`
+
+static_resources:
+  listeners:
+    - name: public
+      address:
+        socket_address: { address: 0.0.0.0, port_value: 8000 }
+      per_connection_buffer_limit_bytes: 1048576
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: public
+                codec_type: AUTO
+                use_remote_address: true            # the client address is the peer, never a forwarded header
+                xff_num_trusted_hops: 0
+                generate_request_id: true
+                always_set_request_id_in_response: true
+                normalize_path: true
+                merge_slashes: true
+                path_with_escaped_slashes_action: REJECT_REQUEST   # no /internal bypass through %2F
+                request_headers_timeout: 10s
+                stream_idle_timeout: 60s
+                server_header_transformation: OVERWRITE
+                server_name: votee-gateway
+                access_log:
+                  - name: envoy.access_loggers.stdout
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
+                      log_format:
+                        json_format:
+                          time: "%START_TIME%"
+                          request_id: "%REQ(X-REQUEST-ID)%"
+                          method: "%REQ(:METHOD)%"
+                          path: "%REQ(X-ENVOY-ORIGINAL-PATH?:PATH)%"
+                          status: "%RESPONSE_CODE%"
+                          flags: "%RESPONSE_FLAGS%"
+                          duration_ms: "%DURATION%"
+                          upstream_ms: "%RESP(X-ENVOY-UPSTREAM-SERVICE-TIME)%"
+                          upstream: "%UPSTREAM_CLUSTER%"
+                          bytes_in: "%BYTES_RECEIVED%"
+                          bytes_out: "%BYTES_SENT%"
+                          client: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+                # Errors the gateway produces itself (not the 200/404 direct responses) use the services' error shape.
+                local_reply_config:
+                  mappers:
+                    - filter: { status_code_filter: { comparison: { op: EQ, value: { default_value: 413, runtime_key: local_reply.413 } } } }
+                      body_format_override:
+                        json_format: { error: { code: PAYLOAD_TOO_LARGE, message: the request body is too large } }
+                    - filter: { status_code_filter: { comparison: { op: EQ, value: { default_value: 429, runtime_key: local_reply.429 } } } }
+                      body_format_override:
+                        json_format: { error: { code: RATE_LIMITED, message: too many requests from this address } }
+                    - filter: { status_code_filter: { comparison: { op: EQ, value: { default_value: 503, runtime_key: local_reply.503 } } } }
+                      body_format_override:
+                        json_format: { error: { code: TEMPORARILY_UNAVAILABLE, message: the service is temporarily unavailable } }
+                    - filter: { status_code_filter: { comparison: { op: EQ, value: { default_value: 504, runtime_key: local_reply.504 } } } }
+                      body_format_override:
+                        json_format: { error: { code: UPSTREAM_TIMEOUT, message: the service did not answer in time } }
+                http_filters:
+                  - name: envoy.filters.http.cors
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.cors.v3.Cors
+                  - name: envoy.filters.http.local_ratelimit
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit
+                      stat_prefix: edge_rate_limit
+                      # Ceiling for this gateway instance; the per-address bucket below is the fairness limit.
+                      token_bucket: { max_tokens: 5000, tokens_per_fill: 5000, fill_interval: 1s }
+                      max_dynamic_descriptors: 10000
+                      rate_limits:
+                        - actions: [{ remote_address: {} }]
+                      descriptors:
+                        - entries: [{ key: remote_address }]   # no value: one bucket per client address
+                          token_bucket: { max_tokens: 200, tokens_per_fill: 100, fill_interval: 1s }
+                      filter_enabled:
+                        runtime_key: edge_rate_limit.enabled
+                        default_value: { numerator: 100, denominator: HUNDRED }
+                      filter_enforced:
+                        runtime_key: edge_rate_limit.enforced
+                        default_value: { numerator: 100, denominator: HUNDRED }
+                      response_headers_to_add:
+                        - append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                          header: { key: retry-after, value: "1" }
+                  - name: envoy.filters.http.buffer   # rejects oversized bodies with 413; limit per route below
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.buffer.v3.Buffer
+                      max_request_bytes: 65536
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+                route_config:
+                  name: public
+                  response_headers_to_add:
+                    - { append_action: ADD_IF_ABSENT, header: { key: x-content-type-options, value: nosniff } }
+                    - { append_action: ADD_IF_ABSENT, header: { key: referrer-policy, value: no-referrer } }
+                  virtual_hosts:
+                    - name: votee
+                      domains: ["*"]
+                      # Browsers on these origins may call the API. Edit this list per environment; credentials
+                      # are allowed so the httpOnly guest cookie (identity-service) can be sent.
+                      typed_per_filter_config:
+                        envoy.filters.http.cors:
+                          "@type": type.googleapis.com/envoy.extensions.filters.http.cors.v3.CorsPolicy
+                          allow_origin_string_match:
+                            - { exact: "http://localhost:5173" }
+                            - { exact: "http://127.0.0.1:5173" }
+                          allow_methods: "GET, POST, PUT, OPTIONS"
+                          allow_headers: "authorization, content-type, idempotency-key"
+                          expose_headers: "idempotent-replayed, retry-after, x-request-id"
+                          max_age: "600"
+                          allow_credentials: true
+                      routes:
+                        # ---- gateway ----
+                        - match: { path: /healthz, headers: [{ name: ":method", string_match: { exact: GET } }] }
+                          direct_response: { status: 200, body: { inline_string: '{"status":"ok"}' } }
+                          response_headers_to_add:
+                            - { header: { key: content-type, value: application/json } }
+
+                        # ---- CORS preflight ----
+                        # The cors filter answers a preflight from an allowed origin itself, but only on a route that
+                        # has an upstream. Any other origin falls through to the empty cluster below: a 503 without
+                        # CORS headers (the browser blocks the call) and no request ever reaches a service.
+                        - match:
+                            prefix: /v1/
+                            headers:
+                              - { name: ":method", string_match: { exact: OPTIONS } }
+                              - { name: access-control-request-method, present_match: true }
+                          route: { cluster: cors_rejected }
+
+                        # ---- never public ----
+                        - match: { prefix: /internal }
+                          direct_response: &not_found
+                            status: 404
+                            body: { inline_string: '{"error":{"code":"ROUTE_NOT_FOUND","message":"no such endpoint"}}' }
+                          response_headers_to_add: &json
+                            - { header: { key: content-type, value: application/json } }
+
+                        # ---- voting-service (voting-api) ----
+                        - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/votes$' }, headers: &post [{ name: ":method", string_match: { exact: POST } }] }
+                          route: { cluster: voting, timeout: 10s }
+                        - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/ranking$' }, headers: &get [{ name: ":method", string_match: { exact: GET } }] }
+                          route: { cluster: voting, timeout: 3s, retry_policy: &retry_get { retry_on: "connect-failure,reset", num_retries: 1 } }
+                        - match: { safe_regex: { regex: '^/v1/me/votes$' }, headers: *get }
+                          route: { cluster: voting, timeout: 5s, retry_policy: *retry_get }
+
+                        # ---- payment-service ----
+                        # The customer catalog of packages. campaign-service serves the same GET for administrators
+                        # on the same path; the gateway publishes the payment one (ADR-0014).
+                        - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/packages$' }, headers: *get }
+                          route: { cluster: payment, timeout: 15s, retry_policy: *retry_get }
+                        - match: { safe_regex: { regex: '^/v1/orders$' }, headers: *post }
+                          route: { cluster: payment, timeout: 15s }
+                        - match: { safe_regex: { regex: '^/v1/orders/[^/]+$' }, headers: *get }
+                          route: { cluster: payment, timeout: 15s, retry_policy: *retry_get }
+                        - match: { safe_regex: { regex: '^/v1/accounts/me/debts$' }, headers: *get }
+                          route: { cluster: payment, timeout: 15s, retry_policy: *retry_get }
+                        - match: { safe_regex: { regex: '^/v1/debts/[^/]+/settlement$' }, headers: *post }
+                          route: { cluster: payment, timeout: 15s }
+                        # Provider callbacks: signed over the raw body, so nothing here may touch the body.
+                        - match: { safe_regex: { regex: '^/v1/webhooks/[^/]+$' }, headers: *post }
+                          route: { cluster: payment, timeout: 15s }
+                          typed_per_filter_config:
+                            envoy.filters.http.buffer:
+                              "@type": type.googleapis.com/envoy.extensions.filters.http.buffer.v3.BufferPerRoute
+                              buffer: { max_request_bytes: 1048576 }
+
+                        # ---- identity-service ----
+                        - match: { safe_regex: { regex: '^/v1/accounts$' }, headers: *post }
+                          route: { cluster: identity, timeout: 15s }
+                        - match: { safe_regex: { regex: '^/v1/accounts/me$' }, headers: *get }
+                          route: { cluster: identity, timeout: 15s, retry_policy: *retry_get }
+                        - match: { safe_regex: { regex: '^/v1/auth/(login|refresh|logout|guest)$' }, headers: *post }
+                          route: { cluster: identity, timeout: 15s }
+
+                        # ---- credit-service ----
+                        - match: { safe_regex: { regex: '^/v1/accounts/[^/]+/campaigns/[^/]+(/ledger)?$' }, headers: *get }
+                          route: { cluster: credit, timeout: 15s, retry_policy: *retry_get }
+
+                        # ---- campaign-service ----
+                        - match: { safe_regex: { regex: '^/v1/campaigns$' }, headers: *post }
+                          route: { cluster: campaign, timeout: 15s }
+                        - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+(/transitions)?$' }, headers: *get }
+                          route: { cluster: campaign, timeout: 15s, retry_policy: *retry_get }
+                        - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/(schedule|pause|resume|end|cancel|candidates|packages)$' }, headers: *post }
+                          route: { cluster: campaign, timeout: 15s }
+                        - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/candidates/[^/]+/withdraw$' }, headers: *post }
+                          route: { cluster: campaign, timeout: 15s }
+                        - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/(window|rules)$' }, headers: &put [{ name: ":method", string_match: { exact: PUT } }] }
+                          route: { cluster: campaign, timeout: 15s }
+                        - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/packages/[^/]+$' }, headers: *put }
+                          route: { cluster: campaign, timeout: 15s }
+
+                        # ---- default deny ----
+                        - match: { prefix: / }
+                          direct_response: *not_found
+                          response_headers_to_add: *json
+
+    # API documentation (dev). Published by docker-compose.stack.yml on 127.0.0.1:8001 only. Each service answers on
+    # <service>.localhost:8001 (browsers resolve *.localhost to the loopback), and only its documentation paths are
+    # routed. Swagger UI's "Try it out" calls /v1/** on the same host; that goes back through the public listener, so
+    # it meets the same allowlist and limits as any client.
+    - name: docs
+      address:
+        socket_address: { address: 0.0.0.0, port_value: 8001 }
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: docs
+                codec_type: AUTO
+                use_remote_address: true
+                normalize_path: true
+                merge_slashes: true
+                path_with_escaped_slashes_action: REJECT_REQUEST
+                http_filters:
+                  - name: envoy.filters.http.router
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
+                route_config:
+                  name: docs
+                  virtual_hosts:
+                    - name: voting
+                      domains: ["voting.localhost", "voting.localhost:*"]
+                      routes:
+                        - { match: { prefix: /swagger-ui }, route: { cluster: voting, timeout: 15s } }
+                        - { match: { prefix: /v3/api-docs }, route: { cluster: voting, timeout: 15s } }
+                        - { match: { prefix: /v1/ }, route: { cluster: public_listener, timeout: 15s } }
+                    - name: campaign
+                      domains: ["campaign.localhost", "campaign.localhost:*"]
+                      routes:
+                        - { match: { prefix: /swagger-ui }, route: { cluster: campaign, timeout: 15s } }
+                        - { match: { prefix: /v3/api-docs }, route: { cluster: campaign, timeout: 15s } }
+                        - { match: { prefix: /v1/ }, route: { cluster: public_listener, timeout: 15s } }
+                    - name: credit
+                      domains: ["credit.localhost", "credit.localhost:*"]
+                      routes:
+                        - { match: { prefix: /swagger-ui }, route: { cluster: credit, timeout: 15s } }
+                        - { match: { prefix: /v3/api-docs }, route: { cluster: credit, timeout: 15s } }
+                        - { match: { prefix: /v1/ }, route: { cluster: public_listener, timeout: 15s } }
+                    - name: identity
+                      domains: ["identity.localhost", "identity.localhost:*"]
+                      routes:
+                        - { match: { prefix: /swagger-ui }, route: { cluster: identity, timeout: 15s } }
+                        - { match: { prefix: /v3/api-docs }, route: { cluster: identity, timeout: 15s } }
+                        - { match: { prefix: /v1/ }, route: { cluster: public_listener, timeout: 15s } }
+                    - name: payment
+                      domains: ["payment.localhost", "payment.localhost:*"]
+                      routes:
+                        - { match: { prefix: /swagger-ui }, route: { cluster: payment, timeout: 15s } }
+                        - { match: { prefix: /v3/api-docs }, route: { cluster: payment, timeout: 15s } }
+                        - { match: { prefix: /v1/ }, route: { cluster: public_listener, timeout: 15s } }
+                    - name: deny
+                      domains: ["*"]
+                      routes:
+                        - match: { prefix: / }
+                          direct_response: { status: 404, body: { inline_string: '{"error":{"code":"ROUTE_NOT_FOUND","message":"no such endpoint"}}' } }
+
+  clusters:
+    - name: public_listener   # the gateway's own public listener, for the docs listener's "Try it out" calls
+      type: STATIC
+      connect_timeout: 1s
+      load_assignment:
+        cluster_name: public_listener
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address: { address: 127.0.0.1, port_value: 8000 }
+    - name: cors_rejected   # no endpoints on purpose
+      type: STATIC
+      load_assignment: { cluster_name: cors_rejected, endpoints: [] }
+    - name: voting
+      type: STRICT_DNS
+      connect_timeout: 1s
+      dns_lookup_family: V4_ONLY
+      circuit_breakers:
+        thresholds:
+          - { max_connections: 1024, max_pending_requests: 1024, max_requests: 4096, max_retries: 16 }
+      load_assignment:
+        cluster_name: voting
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address: { address: voting-api, port_value: 8080 }
+    - name: campaign
+      type: STRICT_DNS
+      connect_timeout: 1s
+      dns_lookup_family: V4_ONLY
+      circuit_breakers:
+        thresholds:
+          - { max_connections: 1024, max_pending_requests: 1024, max_requests: 4096, max_retries: 16 }
+      load_assignment:
+        cluster_name: campaign
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address: { address: campaign-service, port_value: 8081 }
+    - name: credit
+      type: STRICT_DNS
+      connect_timeout: 1s
+      dns_lookup_family: V4_ONLY
+      circuit_breakers:
+        thresholds:
+          - { max_connections: 1024, max_pending_requests: 1024, max_requests: 4096, max_retries: 16 }
+      load_assignment:
+        cluster_name: credit
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address: { address: credit-service, port_value: 8082 }
+    - name: identity
+      type: STRICT_DNS
+      connect_timeout: 1s
+      dns_lookup_family: V4_ONLY
+      circuit_breakers:
+        thresholds:
+          - { max_connections: 1024, max_pending_requests: 1024, max_requests: 4096, max_retries: 16 }
+      load_assignment:
+        cluster_name: identity
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address: { address: identity-service, port_value: 8083 }
+    - name: payment
+      type: STRICT_DNS
+      connect_timeout: 1s
+      dns_lookup_family: V4_ONLY
+      circuit_breakers:
+        thresholds:
+          - { max_connections: 1024, max_pending_requests: 1024, max_requests: 4096, max_retries: 16 }
+      load_assignment:
+        cluster_name: payment
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address: { address: payment-service, port_value: 8084 }

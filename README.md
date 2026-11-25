@@ -9,6 +9,7 @@ recoverable live rankings and auditable final rankings.
 | `voting-service` | Go | Voting Core: vote API, idempotency, quota, ledger, paid vote saga, outbox relay, ranking projector, finalizer, campaign sync |
 | `campaign-service` | Spring Boot | Campaigns, candidates, rules, lifecycle scheduler |
 | `credit-service` | Spring Boot | Credit accounts, reservations, credit ledger |
+| `gateway` | Envoy | one public origin (`:8000`): allowlist routing, CORS, edge rate limit ([ADR-0014](docs/adr/0014-api-gateway.md)) |
 | PostgreSQL · Kafka · Redis | Docker Compose | source of truth · events · live ranking cache and rate limiting |
 
 Documentation:
@@ -28,7 +29,7 @@ Docker, Go 1.27+, Java 25 (`JAVA_HOME` must point to a JDK 25; the Maven wrapper
 ## Run locally
 
 ```bash
-make infra-up       # PostgreSQL 17, Kafka, Redis
+make infra-up       # PostgreSQL 17, Kafka, Redis, API gateway (:8000)
 make migrate        # Voting Core schema
 make kafka-topics   # topics and dead-letter topics
 make run-identity   # identity-service on :8083 (separate terminal); admin@votee.local for development
@@ -48,6 +49,22 @@ database volume created before that file had them, run `make infra-reset` (it de
 create them by hand. Flyway migration V2 of credit-service also refuses to run while the credit tables
 hold rows (see ADR-0012).
 
+Clients call the gateway on `http://localhost:8000` (`VOTEE_GATEWAY_PORT`). It serves only the public API and answers
+404 for `/internal/**`; every `/internal/**` call between services needs `VOTEE_INTERNAL_TOKEN`
+(development value `dev-internal-token-change-me`).
+
+**Everything in containers, only the gateway published:**
+
+```bash
+make stack-up      # builds the images and starts the services, workers and gateway (:8000)
+make smoke         # full-flow smoke test from inside the stack network
+make stack-down
+```
+
+API documentation of each service, in development: `http://voting.localhost:8001/swagger-ui/index.html` (also
+`campaign`, `credit`, `identity`, `payment`). With the services on the host as above, they also keep their own ports
+(`:8080`–`:8084`); that mode is for debugging and does not isolate them.
+
 Host ports avoid clashing with other local services: PostgreSQL `15432` (`VOTEE_PG_PORT`),
 Kafka `19092`, Redis `16379` (`VOTEE_REDIS_PORT`).
 
@@ -57,6 +74,8 @@ Kafka `19092`, Redis `16379` (`VOTEE_REDIS_PORT`).
 make test        # Go unit + PostgreSQL/Kafka/Redis integration tests
 make java-test   # Spring services unit + integration tests
 cd voting-service && go test -tags smoke -count=1 ./internal/smoke   # full flow against running services
+SMOKE_GATEWAY_URL=http://localhost:8000 go test -tags smoke -count=1 ./internal/smoke   # same, through the gateway
+make gateway-validate   # check deploy/gateway/envoy.yaml
 ```
 
 Load test: see [performance.md](docs/performance.md).

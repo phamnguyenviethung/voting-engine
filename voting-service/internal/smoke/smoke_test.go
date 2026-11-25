@@ -29,14 +29,29 @@ func env(k, d string) string {
 	return d
 }
 
+// Public API calls go through the gateway when SMOKE_GATEWAY_URL is set, otherwise straight to each service.
+// Internal endpoints (/internal/**) are never public, so they are always called on the service itself.
 var (
-	identityURL = env("SMOKE_IDENTITY_URL", "http://localhost:8083")
-	campaignURL = env("SMOKE_CAMPAIGN_URL", "http://localhost:8081")
-	creditURL   = env("SMOKE_CREDIT_URL", "http://localhost:8082")
-	paymentURL  = env("SMOKE_PAYMENT_URL", "http://localhost:8084")
-	voteURL     = env("SMOKE_VOTE_URL", "http://127.0.0.1:8080")
-	internalURL = env("SMOKE_VOTE_INTERNAL_URL", "http://127.0.0.1:8090")
+	gatewayURL    = env("SMOKE_GATEWAY_URL", "")
+	internalToken = env("VOTEE_INTERNAL_TOKEN", "dev-internal-token-change-me") // sent on /internal/** calls
+
+	identityDirectURL = env("SMOKE_IDENTITY_URL", "http://localhost:8083")
+	paymentDirectURL  = env("SMOKE_PAYMENT_URL", "http://localhost:8084")
+	internalURL       = env("SMOKE_VOTE_INTERNAL_URL", "http://127.0.0.1:8090")
+
+	identityURL = publicURL("SMOKE_IDENTITY_URL", identityDirectURL)
+	campaignURL = publicURL("SMOKE_CAMPAIGN_URL", "http://localhost:8081")
+	creditURL   = publicURL("SMOKE_CREDIT_URL", "http://localhost:8082")
+	paymentURL  = publicURL("SMOKE_PAYMENT_URL", paymentDirectURL)
+	voteURL     = publicURL("SMOKE_VOTE_URL", "http://127.0.0.1:8080")
 )
+
+func publicURL(k, direct string) string {
+	if gatewayURL != "" {
+		return gatewayURL
+	}
+	return env(k, direct)
+}
 
 type resp struct {
 	status int
@@ -53,6 +68,9 @@ func call(t *testing.T, method, url string, body any, headers map[string]string)
 	}
 	req, _ := http.NewRequest(method, url, r)
 	req.Header.Set("Content-Type", "application/json")
+	if strings.Contains(url, "/internal/") {
+		req.Header.Set("X-Votee-Internal-Token", internalToken)
+	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -116,7 +134,7 @@ func buyCredit(t *testing.T, admin map[string]string, campaignID string, buyer a
 		t.Fatalf("create order: %d %s", order.status, order.raw)
 	}
 	orderID := str(order.body, "order_id")
-	if r := call(t, "POST", paymentURL+"/internal/v1/fake-provider/orders/"+orderID+"/succeed", nil, nil); r.status != 200 {
+	if r := call(t, "POST", paymentDirectURL+"/internal/v1/fake-provider/orders/"+orderID+"/succeed", nil, nil); r.status != 200 {
 		t.Fatalf("provider confirms payment: %d %s", r.status, r.raw)
 	}
 	eventually(t, "credit granted from PaymentConfirmed", 30*time.Second, func() bool {
@@ -240,7 +258,7 @@ func TestFullFlow(t *testing.T) {
 	// A chargeback blocks further purchases in this campaign only; the credit it paid for stays.
 	chargeback := newAccount(t)
 	disputed := buyCredit(t, admin, campaignID, chargeback, 300)
-	if r := call(t, "POST", paymentURL+"/internal/v1/fake-provider/orders/"+disputed.orderID+"/dispute", nil, nil); r.status != 200 {
+	if r := call(t, "POST", paymentDirectURL+"/internal/v1/fake-provider/orders/"+disputed.orderID+"/dispute", nil, nil); r.status != 200 {
 		t.Fatalf("dispute: %d %s", r.status, r.raw)
 	}
 	auth := map[string]string{"Authorization": "Bearer " + chargeback.token}
@@ -255,7 +273,7 @@ func TestFullFlow(t *testing.T) {
 	// An operator refunds the unspent credit of a paid purchase; credit-service decides the amount.
 	refundee := newAccount(t)
 	refunded := buyCredit(t, admin, campaignID, refundee, 200)
-	if r := call(t, "POST", paymentURL+"/internal/v1/orders/"+refunded.orderID+"/refund", nil, nil); r.status != 200 || num(r.body, "refunded_credits") != 200 || str(r.body, "state") != "REFUNDED" {
+	if r := call(t, "POST", paymentDirectURL+"/internal/v1/orders/"+refunded.orderID+"/refund", nil, nil); r.status != 200 || num(r.body, "refunded_credits") != 200 || str(r.body, "state") != "REFUNDED" {
 		t.Fatalf("refund: %d %s", r.status, r.raw)
 	}
 	if a := call(t, "GET", creditURL+"/v1/accounts/"+refundee.id+"/campaigns/"+campaignID, nil, nil); num(a.body, "available") != 0 {
@@ -265,7 +283,7 @@ func TestFullFlow(t *testing.T) {
 	// Signing keys rotate without a restart: voting-api learns the new key from the JWKS the first time it
 	// sees its key id. (identity-service signs with the old key for up to 30 s after a rotation.)
 	oldKid := kidOf(t, guestToken(t))
-	if r := call(t, "POST", identityURL+"/internal/v1/keys/rotate", nil, nil); r.status != 200 {
+	if r := call(t, "POST", identityDirectURL+"/internal/v1/keys/rotate", nil, nil); r.status != 200 {
 		t.Fatalf("rotate: %d %s", r.status, r.raw)
 	}
 	var rotated string

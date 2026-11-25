@@ -39,6 +39,9 @@ func run(logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	if cfg.InternalToken == "" {
+		return errors.New("VOTEE_INTERNAL_TOKEN must be set: /internal/** is closed without it")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -52,7 +55,7 @@ func run(logger *slog.Logger) error {
 	var opts []app.Option
 	if cfg.CreditURL != "" {
 		// 2 tries × 3 s stays far below the attempt abandon threshold.
-		opts = append(opts, app.WithCredit(creditclient.New(cfg.CreditURL, 3*time.Second, 2), app.DefaultReservationTTL))
+		opts = append(opts, app.WithCredit(creditclient.New(cfg.CreditURL, cfg.InternalToken, 3*time.Second, 2), app.DefaultReservationTTL))
 	}
 	votes := app.New(store, store, opts...)
 
@@ -76,7 +79,7 @@ func run(logger *slog.Logger) error {
 		deps.Limiter = ratelimit.New(rdb, cfg.RedisPrefix, cfg.RateLimitPerSecond, time.Second)
 	}
 	public := httpapi.NewRouter(deps)
-	internalDeps := httpapi.InternalDeps{Attempts: votes, AbandonAfter: cfg.AbandonAfter, Corrections: store, Logger: logger}
+	internalDeps := httpapi.InternalDeps{Token: cfg.InternalToken, Attempts: votes, AbandonAfter: cfg.AbandonAfter, Corrections: store, Logger: logger}
 	if cfg.InternalAPIEnabled {
 		internalDeps.Snapshots = store
 		logger.Warn("development snapshot seeding endpoint enabled")

@@ -17,6 +17,9 @@ import com.nimbusds.jwt.SignedJWT;
 
 /** Mints access tokens signed by a throwaway key, and publishes the matching JWKS, for tests. */
 public final class TestTokens {
+    /** The value of {@code votee.internal.token} in service tests. */
+    public static final String INTERNAL_TOKEN = "test-internal-token";
+
     private final RSAKey key;
 
     public TestTokens() {

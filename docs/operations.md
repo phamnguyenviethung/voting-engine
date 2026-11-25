@@ -4,6 +4,7 @@
 
 | Process | Command | Port | Scales |
 |---|---|---|---|
+| gateway | Envoy, `docker compose` service `gateway` | `:8000` public (`VOTEE_GATEWAY_PORT`), admin `127.0.0.1:9901` inside the container only | horizontally (stateless) |
 | voting-api | `bin/voting-api` | `:8080` public, `127.0.0.1:8090` internal + `/metrics` | horizontally |
 | outbox relay | `voting-worker outbox-relay` | `VOTEE_METRICS_ADDR` | several (SKIP LOCKED) |
 | ranking projector | `voting-worker ranking-projector` | idem | ≤ partitions (6) |
@@ -16,7 +17,7 @@
 | identity-service | `java -jar identity-service.jar` | `:8083` | several (signing keys live in the database) |
 | payment-service | `java -jar payment-service.jar` | `:8084` | several (webhooks dedupe in the database; reconciliation is idempotent) |
 
-Start order: `make infra-up`, `make migrate`, `make kafka-topics`, the Spring services (Flyway
+Start order (services on the host): `make infra-up` (includes the gateway, which starts without its upstreams), `make migrate`, `make kafka-topics`, the Spring services (Flyway
 migrates their schemas), then voting-api and workers. Every process tolerates its dependencies
 starting later. The Spring jars need Java 25.
 
@@ -24,6 +25,38 @@ Key configuration (Go, environment): `VOTEE_DATABASE_URL`, `VOTEE_KAFKA_BROKERS`
 `VOTEE_REDIS_ADDR`, `VOTEE_CREDIT_URL` (empty disables paid votes), `VOTEE_RATE_LIMIT_PER_SEC`
 (0 disables), `VOTEE_ATTEMPT_ABANDON_AFTER` (default 2m), `VOTEE_FINALIZATION_GRACE`
 (default 10s, must exceed 5s), `VOTEE_INTERNAL_API_ENABLED` (development snapshot seeding).
+
+## Deployment modes
+
+| Mode | Command | What is reachable |
+|---|---|---|
+| Stack (everything in containers) | `make stack-up`, `make stack-down`, `make stack-ps`, `make stack-logs` | the gateway on `:8000` and the documentation listener on `127.0.0.1:8001`; the services publish nothing. PostgreSQL, Kafka and Redis keep their host ports for tooling |
+| Services on the host | `make infra-up` and `make run-*` | the gateway on `:8000` plus every service on its own port (`:8080`–`:8084`): convenient for debugging, **not isolated** |
+
+`make smoke` runs the full-flow smoke test from a container inside the stack network (the services have no host port to
+call). All services share one secret for `/internal/**`, `VOTEE_INTERNAL_TOKEN` (default for development
+`dev-internal-token-change-me`); see [api.md](api.md#internal-apis-and-the-internal-token). The Go image runs
+`voting-api`, `voting-worker <subcommand>` and `voting-migrate`; the `migrate` and `kafka-topics` one-shot services run
+before the others.
+
+## Gateway
+
+Envoy forwards the public API of the five services on one port and closes everything else ([ADR-0014](adr/0014-api-gateway.md)).
+The routes, CORS origins, limits and timeouts are in `deploy/gateway/envoy.yaml`; after editing it run
+`make gateway-validate`, then `docker compose -f deploy/docker-compose.yml restart gateway` (a restart drops open connections).
+
+| Task | Command |
+|---|---|
+| Access log (one JSON line per request: `request_id`, `status`, `flags`, `upstream`, `duration_ms`) | `make gateway-logs` |
+| Counters (`cluster.<service>.upstream_rq_*`, `http.public.downstream_rq_*`, `edge_rate_limit.*`) | `make gateway-stats` |
+| Trace a request across the gateway and a service | the `request_id` of the gateway log is the `X-Request-Id` the client received |
+
+The gateway reaches each service by its name (`voting-api`, `campaign-service`, `credit-service`, `identity-service`,
+`payment-service`). With `make stack-up` Docker DNS resolves them to the containers; with the services on the host
+(`make infra-up`, `make run-*`) `extra_hosts` points the names at the host. A `503` with response flag
+`UF` or `UH` means that service is down or not listening on all interfaces; `UT` or a `504` means it did not answer
+within the route timeout. A new public endpoint answers `404 ROUTE_NOT_FOUND` through the gateway until its route is
+added to `envoy.yaml`. The address rate limit is kept per gateway instance.
 
 ## Metrics
 

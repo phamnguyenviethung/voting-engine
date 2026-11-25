@@ -74,6 +74,7 @@ class PaymentServiceIntegrationTest {
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
+        r.add("votee.internal.token", () -> io.votee.platform.testing.TestTokens.INTERNAL_TOKEN);
         r.add("spring.datasource.url", () -> DatabaseFixture.create("payment_test") + "?currentSchema=payment");
         r.add("spring.datasource.username", DatabaseFixture::user);
         r.add("spring.datasource.password", DatabaseFixture::password);
@@ -104,6 +105,18 @@ class PaymentServiceIntegrationTest {
         assertThat(paths.path("/v1/orders").path("post").path("security").get(0).has("bearerAuth")).isTrue();
     }
 
+
+    @org.junit.jupiter.api.Test
+    void internalEndpointsAreClosedWithoutTheServiceToken() throws Exception {
+        for (String token : new String[] {null, "wrong"}) {
+            var req = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/internal/v1/orders/00000000-0000-0000-0000-000000000000/refund")).method("POST", HttpRequest.BodyPublishers.noBody());
+            if (token != null) req.header("X-Votee-Internal-Token", token);
+            HttpResponse<String> res = http.send(req.build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(res.statusCode()).isEqualTo(401);
+            assertThat(res.body()).contains("INTERNAL_TOKEN_REQUIRED");
+        }
+    }
+
     record Response(int status, JsonNode body) {
         String code() {
             return body.at("/error/code").asString();
@@ -115,6 +128,7 @@ class PaymentServiceIntegrationTest {
                 .method(method, json == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json));
         if (token != null) req.header("Authorization", "Bearer " + token);
         for (int i = 0; i < headers.length; i += 2) req.header(headers[i], headers[i + 1]);
+        if (path.startsWith("/internal/")) req.header("X-Votee-Internal-Token", io.votee.platform.testing.TestTokens.INTERNAL_TOKEN);
         HttpResponse<String> res = http.send(req.build(), HttpResponse.BodyHandlers.ofString());
         return new Response(res.statusCode(), res.body().isEmpty() ? null : mapper.readTree(res.body()));
     }

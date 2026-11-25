@@ -27,6 +27,8 @@ spring:
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
 
 votee:
+  internal:
+    token: ${VOTEE_INTERNAL_TOKEN:}   # secret for /internal/**; the service does not start without it
   credit:
     vote-events-topic: votee.voting.vote-events.v1
     payment-events-topic: votee.payment.payment-events.v1

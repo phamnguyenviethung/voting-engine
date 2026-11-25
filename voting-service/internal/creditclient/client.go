@@ -19,14 +19,15 @@ import (
 // Client implements voting.CreditReserver over HTTP.
 type Client struct {
 	baseURL  string
+	token    string // internal token credit-service requires on /internal/**
 	http     *http.Client
 	attempts int
 }
 
 // New returns a client for credit-service at baseURL. Each call is bounded by perTry and
 // retried up to attempts times; retries are safe because reservations are idempotent by key.
-func New(baseURL string, perTry time.Duration, attempts int) *Client {
-	return &Client{baseURL: baseURL, http: &http.Client{Timeout: perTry}, attempts: max(attempts, 1)}
+func New(baseURL, internalToken string, perTry time.Duration, attempts int) *Client {
+	return &Client{baseURL: baseURL, token: internalToken, http: &http.Client{Timeout: perTry}, attempts: max(attempts, 1)}
 }
 
 type reserveRequest struct {
@@ -78,6 +79,7 @@ func (c *Client) reserveOnce(ctx context.Context, body []byte) (voting.Reservati
 		return voting.Reservation{}, false, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("X-Votee-Internal-Token", c.token)
 	resp, err := c.http.Do(httpReq)
 	if err != nil {
 		return voting.Reservation{}, true, fmt.Errorf("credit-service unreachable: %w", err)

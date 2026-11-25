@@ -9,6 +9,8 @@ import org.springframework.web.client.RestClient;
 
 import io.votee.credit.application.port.AttemptResolutionPort;
 import io.votee.credit.infrastructure.config.CreditProperties;
+import io.votee.platform.internal.InternalAuthFilter;
+import io.votee.platform.internal.InternalAuthProperties;
 
 /** Voting Core's internal resolution endpoint. Any unknown outcome is treated as PENDING. */
 @Component
@@ -18,11 +20,12 @@ class VotingResolutionClient implements AttemptResolutionPort {
 
     private final RestClient http;
 
-    VotingResolutionClient(CreditProperties props) {
+    VotingResolutionClient(CreditProperties props, InternalAuthProperties internal) {
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(2));
         factory.setReadTimeout(Duration.ofSeconds(3));
-        this.http = RestClient.builder().baseUrl(props.votingInternalUrl()).requestFactory(factory).build();
+        this.http = RestClient.builder().baseUrl(props.votingInternalUrl())
+                .defaultHeader(InternalAuthFilter.HEADER, internal.token()).requestFactory(factory).build();
     }
 
     @Override

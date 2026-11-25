@@ -23,6 +23,8 @@ spring:
         enable.idempotence: true
 
 votee:
+  internal:
+    token: ${VOTEE_INTERNAL_TOKEN:}   # secret for /internal/**; the service does not start without it
   auth:
     jwks-url: http://localhost:8083/.well-known/jwks.json
     min-identity: ACCOUNT          # paying needs an account; guests get 403 ACCOUNT_REQUIRED

@@ -1,10 +1,15 @@
 COMPOSE  := docker compose -f deploy/docker-compose.yml
+STACK    := $(COMPOSE) -f deploy/docker-compose.stack.yml
 GO_DIR   := voting-service
 JAVA_DIR := .
 DOCS_DIR := website
 JAVA     ?= $(if $(JAVA_HOME),$(JAVA_HOME)/bin/java,java)
 
-.PHONY: run-identity run-payment docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
+# Secret for /internal/** (ADR-0014); every service started from here gets it. Change it outside development.
+VOTEE_INTERNAL_TOKEN ?= dev-internal-token-change-me
+export VOTEE_INTERNAL_TOKEN
+
+.PHONY: stack-up stack-down stack-logs stack-ps smoke gateway-validate gateway-logs gateway-stats run-identity run-payment docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
 
 infra-up:
 	$(COMPOSE) up -d --wait
@@ -17,6 +22,30 @@ infra-reset: ## Destroys local data volumes
 
 infra-ps:
 	$(COMPOSE) ps
+
+stack-up: ## Everything in containers: only the gateway (:8000) is published (ADR-0014)
+	$(STACK) up -d --build --wait
+
+stack-down:
+	$(STACK) down
+
+stack-ps:
+	$(STACK) ps
+
+stack-logs:
+	$(STACK) logs -f --tail 100
+
+smoke: ## Full-flow smoke test from inside the stack network (needs make stack-up)
+	$(STACK) run --rm smoke
+
+gateway-validate: ## Check deploy/gateway/envoy.yaml with the Envoy image of the compose file
+	$(STACK) run --rm --no-deps gateway --mode validate -c /etc/envoy/envoy.yaml
+
+gateway-logs:
+	$(COMPOSE) logs -f gateway
+
+gateway-stats: ## Envoy counters (admin interface is not published)
+	$(COMPOSE) exec gateway bash -c "exec 3<>/dev/tcp/127.0.0.1/9901; printf 'GET /stats HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3; cat <&3"
 
 migrate:
 	cd $(GO_DIR) && go run ./cmd/voting-migrate

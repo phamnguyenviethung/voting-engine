@@ -42,6 +42,7 @@ class CampaignServiceIntegrationTest {
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
+        r.add("votee.internal.token", () -> io.votee.platform.testing.TestTokens.INTERNAL_TOKEN);
         r.add("spring.datasource.url", () -> DatabaseFixture.create("campaign_test") + "?currentSchema=campaign");
         r.add("spring.datasource.username", DatabaseFixture::user);
         r.add("spring.datasource.password", DatabaseFixture::password);
@@ -75,6 +76,18 @@ class CampaignServiceIntegrationTest {
                 .as("the verified Caller is not a request parameter").doesNotContain("caller");
     }
 
+
+    @org.junit.jupiter.api.Test
+    void internalEndpointsAreClosedWithoutTheServiceToken() throws Exception {
+        for (String token : new String[] {null, "wrong"}) {
+            var req = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/internal/v1/campaigns/00000000-0000-0000-0000-000000000000/packages")).method("GET", HttpRequest.BodyPublishers.noBody());
+            if (token != null) req.header("X-Votee-Internal-Token", token);
+            HttpResponse<String> res = http.send(req.build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(res.statusCode()).isEqualTo(401);
+            assertThat(res.body()).contains("INTERNAL_TOKEN_REQUIRED");
+        }
+    }
+
     record Response(int status, JsonNode body) {}
 
     Response call(String method, String path, Object body) throws Exception {
@@ -87,6 +100,7 @@ class CampaignServiceIntegrationTest {
                 .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
                         : HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)));
         if (token != null) builder.header("Authorization", "Bearer " + token);
+        if (path.startsWith("/internal/")) builder.header("X-Votee-Internal-Token", io.votee.platform.testing.TestTokens.INTERNAL_TOKEN);
         HttpResponse<String> res = http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
         return new Response(res.statusCode(), res.body().isEmpty() ? null : mapper.readTree(res.body()));
     }

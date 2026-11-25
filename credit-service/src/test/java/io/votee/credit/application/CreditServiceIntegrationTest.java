@@ -58,6 +58,11 @@ class CreditServiceIntegrationTest {
         try {
             HttpServer s = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             s.createContext("/internal/v1/vote-attempts/", ex -> {
+                if (!io.votee.platform.testing.TestTokens.INTERNAL_TOKEN.equals(ex.getRequestHeaders().getFirst("X-Votee-Internal-Token"))) {
+                    ex.sendResponseHeaders(401, -1);
+                    ex.close();
+                    return;
+                }
                 String[] parts = ex.getRequestURI().getPath().split("/");
                 UUID key = UUID.fromString(parts[4]);
                 String outcome = RESOLUTIONS.getOrDefault(key, "DOWN");
@@ -87,6 +92,7 @@ class CreditServiceIntegrationTest {
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
+        r.add("votee.internal.token", () -> io.votee.platform.testing.TestTokens.INTERNAL_TOKEN);
         r.add("spring.datasource.url", () -> DatabaseFixture.create("credit_test") + "?currentSchema=credit");
         r.add("spring.datasource.username", DatabaseFixture::user);
         r.add("spring.datasource.password", DatabaseFixture::password);
@@ -124,12 +130,25 @@ class CreditServiceIntegrationTest {
         assertThat(paths.has("/v1/accounts/{accountId}/campaigns/{campaignId}")).isTrue();
     }
 
+
+    @org.junit.jupiter.api.Test
+    void internalEndpointsAreClosedWithoutTheServiceToken() throws Exception {
+        for (String token : new String[] {null, "wrong"}) {
+            var req = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/internal/v1/reservations/00000000-0000-0000-0000-000000000000")).method("GET", HttpRequest.BodyPublishers.noBody());
+            if (token != null) req.header("X-Votee-Internal-Token", token);
+            HttpResponse<String> res = http.send(req.build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(res.statusCode()).isEqualTo(401);
+            assertThat(res.body()).contains("INTERNAL_TOKEN_REQUIRED");
+        }
+    }
+
     record Response(int status, JsonNode body) {}
 
     Response call(String method, String path, String json) throws Exception {
         var req = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path))
                 .header("Content-Type", "application/json")
                 .method(method, json == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json));
+        if (path.startsWith("/internal/")) req.header("X-Votee-Internal-Token", io.votee.platform.testing.TestTokens.INTERNAL_TOKEN);
         HttpResponse<String> res = http.send(req.build(), HttpResponse.BodyHandlers.ofString());
         return new Response(res.statusCode(), res.body().isEmpty() ? null : mapper.readTree(res.body()));
     }

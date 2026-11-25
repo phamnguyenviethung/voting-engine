@@ -38,6 +38,7 @@ class IdentityServiceIntegrationTest {
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
+        r.add("votee.internal.token", () -> io.votee.platform.testing.TestTokens.INTERNAL_TOKEN);
         r.add("spring.datasource.url", () -> DatabaseFixture.create("identity_test") + "?currentSchema=identity");
         r.add("spring.datasource.username", DatabaseFixture::user);
         r.add("spring.datasource.password", DatabaseFixture::password);
@@ -64,6 +65,18 @@ class IdentityServiceIntegrationTest {
                 .as("the verified Caller is not a request parameter").doesNotContain("caller");
     }
 
+
+    @org.junit.jupiter.api.Test
+    void internalEndpointsAreClosedWithoutTheServiceToken() throws Exception {
+        for (String token : new String[] {null, "wrong"}) {
+            var req = HttpRequest.newBuilder(URI.create("http://localhost:" + port + "/internal/v1/keys/rotate")).method("POST", HttpRequest.BodyPublishers.noBody());
+            if (token != null) req.header("X-Votee-Internal-Token", token);
+            HttpResponse<String> res = http.send(req.build(), HttpResponse.BodyHandlers.ofString());
+            assertThat(res.statusCode()).isEqualTo(401);
+            assertThat(res.body()).contains("INTERNAL_TOKEN_REQUIRED");
+        }
+    }
+
     record Response(int status, JsonNode body, HttpResponse<String> raw) {
         String code() {
             return body.at("/error/code").asString();
@@ -74,6 +87,7 @@ class IdentityServiceIntegrationTest {
         var req = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path)).header("Content-Type", "application/json")
                 .method(method, json == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json));
         for (int i = 0; i < headers.length; i += 2) req.header(headers[i], headers[i + 1]);
+        if (path.startsWith("/internal/")) req.header("X-Votee-Internal-Token", io.votee.platform.testing.TestTokens.INTERNAL_TOKEN);
         HttpResponse<String> res = http.send(req.build(), HttpResponse.BodyHandlers.ofString());
         return new Response(res.statusCode(), res.body().isEmpty() ? null : mapper.readTree(res.body()), res);
     }

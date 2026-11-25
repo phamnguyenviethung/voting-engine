@@ -14,6 +14,8 @@ import org.springframework.web.client.RestClient;
 import io.votee.payment.application.port.PackageCatalog;
 import io.votee.payment.domain.model.PackageOffer;
 import io.votee.payment.infrastructure.config.PaymentProperties;
+import io.votee.platform.internal.InternalAuthFilter;
+import io.votee.platform.internal.InternalAuthProperties;
 
 /** campaign-service's internal package API. A campaign still sells packages until it ends or is cancelled. */
 @Component
@@ -31,11 +33,11 @@ class HttpPackageCatalog implements PackageCatalog {
 
     private final RestClient http;
 
-    HttpPackageCatalog(PaymentProperties props, RestClient.Builder builder) {
+    HttpPackageCatalog(PaymentProperties props, InternalAuthProperties internal, RestClient.Builder builder) {
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(2));
         factory.setReadTimeout(Duration.ofSeconds(3));
-        this.http = builder.baseUrl(props.campaignUrl()).requestFactory(factory).build();
+        this.http = builder.baseUrl(props.campaignUrl()).defaultHeader(InternalAuthFilter.HEADER, internal.token()).requestFactory(factory).build();
     }
 
     @Override

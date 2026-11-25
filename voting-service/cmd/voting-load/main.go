@@ -148,6 +148,7 @@ func seed(client *http.Client, internal string, n, quota int) (uuid.UUID, []uuid
 		"candidates": cands,
 	})
 	req, _ := http.NewRequest(http.MethodPut, internal+"/internal/v1/campaign-snapshots/"+id.String(), bytes.NewReader(body))
+	req.Header.Set("X-Votee-Internal-Token", os.Getenv("VOTEE_INTERNAL_TOKEN"))
 	res, err := client.Do(req)
 	if err != nil {
 		return id, nil, err

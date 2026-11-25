@@ -36,6 +36,10 @@ class HttpClientsContractTest {
     static final AtomicReference<String> CAMPAIGN_STATUS = new AtomicReference<>("ACTIVE");
     static final AtomicReference<String> REFUND_BODY_SEEN = new AtomicReference<>();
     static final HttpServer CAMPAIGN_SERVICE = server(ex -> {
+        if (!TestTokens.INTERNAL_TOKEN.equals(ex.getRequestHeaders().getFirst("X-Votee-Internal-Token"))) {
+            reply(ex, 401, "{\"error\":{\"code\":\"INTERNAL_TOKEN_REQUIRED\",\"message\":\"x\"}}");
+            return;
+        }
         String path = ex.getRequestURI().getPath();
         if (path.equals("/internal/v1/campaigns/" + CAMPAIGN + "/packages/" + PACKAGE)) {
             reply(ex, 200, "{\"package_id\":\"" + PACKAGE + "\",\"campaign_id\":\"" + CAMPAIGN + "\",\"name\":\"Starter\",\"price\":99000,"
@@ -49,6 +53,10 @@ class HttpClientsContractTest {
         }
     });
     static final HttpServer CREDIT_SERVICE = server(ex -> {
+        if (!TestTokens.INTERNAL_TOKEN.equals(ex.getRequestHeaders().getFirst("X-Votee-Internal-Token"))) {
+            reply(ex, 401, "{\"error\":{\"code\":\"INTERNAL_TOKEN_REQUIRED\",\"message\":\"x\"}}");
+            return;
+        }
         String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         REFUND_BODY_SEEN.set(body);
         if (body.contains("\"order_id\":\"" + PACKAGE + "\"")) {
@@ -92,6 +100,7 @@ class HttpClientsContractTest {
         r.add("votee.payment.payment-events-topic", () -> KafkaFixture.topic("payment-events"));
         r.add("votee.payment.campaign-url", () -> "http://127.0.0.1:" + CAMPAIGN_SERVICE.getAddress().getPort());
         r.add("votee.payment.credit-url", () -> "http://127.0.0.1:" + CREDIT_SERVICE.getAddress().getPort());
+        r.add("votee.internal.token", () -> TestTokens.INTERNAL_TOKEN);
         r.add("votee.outbox.relay-enabled", () -> "false");
         r.add("votee.payment.reconciliation-enabled", () -> "false");
         r.add("votee.auth.jwks", TOKENS::jwks);
