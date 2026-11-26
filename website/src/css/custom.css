@@ -113,8 +113,11 @@
 }
 
 /* Light accent surfaces keep white text; on dark the pale indigo primary needs dark text. */
-[data-theme='dark'] .button--primary {
+[data-theme='dark'] .button--primary:not(.button--outline) {
   --ifm-button-color: #0f1020;
+}
+[data-theme='dark'] {
+  --search-local-hit-active-color: #0f1020;
 }
 
 /* Reading font choices. Sans options style headings too, so their weights replace the serif ones. */
@@ -144,7 +147,8 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 body {
-  overflow-x: hidden; /* a single wide element must never create page-level horizontal scroll */
+  overflow-x: hidden; /* fallback for browsers without overflow-x: clip */
+  overflow-x: clip; /* prevents horizontal scroll without creating a scroll container that breaks sticky/fixed */
 }
 
 .markdown h1,
@@ -156,18 +160,43 @@ h1.hero__title {
 
 /* ------------------------------------------------------------------- shell */
 
-/* Navbar: translucent, hairline border, tab-style links with an underline for the active one. */
+/* Navbar: translucent, hairline border, tab-style links with an underline for the active one.
+   Put the backdrop blur on ::before instead of .navbar itself: backdrop-filter on an ancestor
+   creates a containing block for position: fixed descendants, trapping .navbar-sidebar inside
+   the navbar's height in WebKit/iOS Safari (and any browser applying backdrop-filter). */
 .navbar {
+  background-color: transparent;
   border-bottom: 1px solid var(--votee-card-border);
-  backdrop-filter: saturate(1.4) blur(10px);
+  height: calc(var(--ifm-navbar-height) + env(safe-area-inset-top, 0px));
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.navbar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-color: var(--ifm-navbar-background-color);
   -webkit-backdrop-filter: saturate(1.4) blur(10px);
-  padding-top: env(safe-area-inset-top, 0);
+  backdrop-filter: saturate(1.4) blur(10px);
+}
+.navbar__inner {
+  align-items: center;
+  height: 100%;
+}
+.navbar__items {
+  height: 100%;
+}
+.navbar__logo {
+  display: flex;
+  align-items: center;
 }
 .navbar__title {
   font-family: var(--ifm-heading-font-family);
   font-weight: 600;
   font-size: 1.15rem;
   letter-spacing: -0.01em;
+  line-height: 1.2;
 }
 .navbar__link {
   font-size: 0.9rem;
@@ -185,20 +214,37 @@ h1.hero__title {
   background-color: var(--votee-surface);
   color: var(--votee-text);
   font-size: 0.875rem;
+  padding-right: 3.5rem;
+}
+.navbar-sidebar__backdrop {
+  z-index: var(--ifm-z-index-overlay);
 }
 .navbar-sidebar {
+  z-index: calc(var(--ifm-z-index-overlay) + 1);
   background-color: var(--votee-bg);
 }
 .navbar-sidebar__brand {
   box-shadow: none;
   border-bottom: 1px solid var(--votee-card-border);
+  height: calc(var(--ifm-navbar-height) + env(safe-area-inset-top, 0px));
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+}
+.navbar-sidebar__items {
+  height: calc(100% - var(--ifm-navbar-height) - env(safe-area-inset-top, 0px));
+}
+.navbar-sidebar .menu {
+  overscroll-behavior: contain;
+}
+.navbar-sidebar__close {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: center;
+  margin-right: -0.65rem;
 }
 
 @media (min-width: 997px) {
-  .navbar__inner,
-  .navbar__items {
-    height: 100%;
-  }
   .navbar__items .navbar__item {
     display: flex;
     align-items: center;
@@ -236,7 +282,7 @@ h1.hero__title {
     display: none;
   }
   .navbar__search-input {
-    width: 8.5rem;
+    width: 10.5rem;
   }
 }
 
@@ -646,12 +692,47 @@ div[class*='codeBlockTitle'] {
 
 /* Tablet portrait and phones: drawer navigation, collapsible TOC, 44px touch targets. */
 @media (max-width: 996px) {
+  .navbar {
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
+  }
   .navbar__items--right > .navbar__item:not(.navbar__search) {
     display: none; /* Reference link lives in the drawer */
   }
-  .navbar__toggle,
+  .navbar__toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    margin-left: -0.45rem;
+    margin-right: 0.25rem;
+  }
+  .navbar__brand {
+    margin-right: 0.75rem;
+  }
+  /* Keep search in flex flow inside .navbar__items--right so it aligns vertically and honors
+     safe-area padding instead of floating via position: absolute without top. */
+  .navbar__items--right .navbar__search {
+    position: relative;
+    right: auto;
+    margin-left: 0;
+  }
   .navbar__items--right .navbar__search-input {
     min-height: 2.75rem;
+    font-size: 1rem; /* >= 16px prevents iOS Safari auto-zoom on input focus */
+    padding: 0 2.25rem 0 2.5rem;
+  }
+  .navbar__items--right .navbar__search [class*='searchIcon'] {
+    left: 0.875rem;
+  }
+  .navbar__items--right .navbar__search [class*='searchBarLoadingRing'] {
+    top: 50%;
+    left: 0.75rem;
+    transform: translateY(-50%);
+  }
+  .navbar__items--right .navbar__search [class*='searchHintContainer'] {
+    display: none;
   }
   .navbar-sidebar .menu__link,
   .navbar-sidebar .menu__list-item-collapsible,
@@ -698,6 +779,22 @@ div[class*='codeBlockTitle'] {
   }
 }
 
+@media (max-width: 576px) {
+  .navbar__items--right .navbar__search-input:not(:focus) {
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0 0 0 calc(2.75rem - 2px);
+    color: transparent;
+    cursor: pointer;
+  }
+  .navbar__items--right .navbar__search-input:not(:focus)::placeholder {
+    color: transparent;
+  }
+  .navbar__items--right .navbar__search-input:focus {
+    width: min(11rem, calc(100vw - 11.25rem));
+  }
+}
+
 @media (max-width: 600px) {
   .pagination-nav {
     grid-template-columns: 1fr;
@@ -723,10 +820,9 @@ div[class*='codeBlockTitle'] {
   .docusaurus-mermaid-container {
     padding: 0.6rem;
   }
-  main .container,
-  .navbar {
-    padding-left: max(1rem, env(safe-area-inset-left, 0));
-    padding-right: max(1rem, env(safe-area-inset-right, 0));
+  main .container {
+    padding-left: max(1rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1rem, env(safe-area-inset-right, 0px));
   }
 }
 
