@@ -22,23 +22,9 @@ Live ranking phải đọc nhanh và có thể trễ, nhưng không bao giờ l�
 
 ## 2. Sơ đồ tổng quan
 
-```mermaid
-erDiagram
-  vote_ledger_entry ||--o| applied_ledger_entry : "counted once"
-  applied_ledger_entry }o--|| candidate_tally : "contributes to"
-  candidate_tally {
-    uuid campaign_id PK
-    uuid candidate_id PK
-    bigint points
-    bigint vote_count
-    bigint entries_applied
-  }
-  applied_ledger_entry {
-    bigint entry_id PK
-    uuid campaign_id
-    timestamptz applied_at
-  }
-```
+![Mô hình thực thể quan hệ của schema ranking: bảng tham chiếu ngoài schema vote_ledger_entry từ voting nối logic 1 đến 0 hoặc 1 tới applied_ledger_entry (entry_id PK, campaign_id, applied_at), và nhiều dòng applied_ledger_entry cộng dồn vào projection candidate_tally (campaign_id PK, candidate_id PK, points, vote_count, entries_applied).](/img/diagrams/schema-ranking.svg)
+
+*Hình 1. Mô hình thực thể quan hệ của schema `ranking`. Nguồn: `website/diagrams/schema-ranking.html`.*
 
 **Cách đọc.** Mỗi ledger entry của schema `voting` được cộng vào `candidate_tally` và đồng thời đánh dấu ở `applied_ledger_entry`, trong cùng một transaction. Mũi tên "counted once" là quan hệ logic (không có khoá ngoại xuyên schema, xem [Nguyên tắc](../principles)).
 

@@ -32,23 +32,9 @@ Vote là dữ liệu durable và auditable: client chỉ được biết "thành
 
 *Hình 1. Đường ghi vote trong một transaction. Nguồn: `website/diagrams/vote-write-path.drawio`.*
 
-```mermaid
-flowchart TD
-  A[Validate command<br/>no DB needed] --> B[BEGIN READ COMMITTED]
-  B --> C["now := SELECT now()"]
-  C --> D{"claim idempotency key<br/>INSERT … ON CONFLICT DO NOTHING"}
-  D -- "0 row" --> R[read the record, replay]
-  D -- "1 row" --> E["load campaign + candidate<br/>(1 statement)"]
-  E --> F{"Decide(campaign, candidate, cmd, now)"}
-  F -- rejection --> G[store REJECTED]
-  F -- claims --> H{"claimQuotas<br/>SAVEPOINT"}
-  H -- exceeded --> G
-  H -- ok --> I[INSERT vote + ledger + outbox]
-  I --> J[idempotency COMPLETED/ACCEPTED]
-  G --> K[COMMIT]
-  J --> K
-  R --> K
-```
+![Lưu đồ quyết định của transaction nhận free vote: kiểm tra command ngoài DB, mở transaction READ COMMITTED, lấy giờ từ SELECT now(), claim idempotency key bằng INSERT ON CONFLICT DO NOTHING (0 row thì replay, 1 row thì nạp snapshot), chạy hàm thuần Decide(), claim quota trong SAVEPOINT, ghi vote cùng ledger và outbox, cập nhật idempotency rồi COMMIT.](/img/diagrams/voting-vote-acceptance.svg)
+
+*Hình 2. Luồng rẽ nhánh trong transaction nhận free vote. Nguồn: `website/diagrams/voting-vote-acceptance.html`.*
 
 Quyết định chính:
 

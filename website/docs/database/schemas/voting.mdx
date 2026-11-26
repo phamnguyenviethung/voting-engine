@@ -26,55 +26,9 @@ Schema `voting` là nơi quyết định "vote này có hợp lệ không" đư�
 
 ## 2. Sơ đồ tổng quan
 
-```mermaid
-erDiagram
-  campaign_snapshot ||--o{ candidate_snapshot : has
-  vote ||--|{ vote_ledger_entry : "ACCEPTED (+ INVALIDATED)"
-  vote ||--o| idempotency_record : "outcome ACCEPTED"
-  vote_attempt |o--o| vote : "paid: ACCEPTED"
-  final_tally_run ||--|{ final_tally : rows
-  frozen_ranking_run ||--|{ frozen_ranking : rows
+![Mô hình thực thể quan hệ của schema voting gồm 10 bảng trong ba nhóm: nhóm authoritative có vote làm gốc (vote_id PK và 12 cột chi tiết) liên kết 1 đến 1..N với vote_ledger_entry, 1 đến 0..1 với idempotency_record và 0..1 đến 0..1 với vote_attempt; nhóm replica có campaign_snapshot và candidate_snapshot; nhóm kết quả có phiên bản gồm cặp final_tally_run với final_tally và cặp frozen_ranking_run với frozen_ranking.](/img/diagrams/schema-voting.svg)
 
-  vote {
-    uuid vote_id PK
-    uuid campaign_id
-    uuid candidate_id
-    text actor_id
-    text vote_type "FREE or PAID"
-    int vote_count
-    int points
-    timestamptz accepted_at
-    text idempotency_key
-    bigint campaign_snapshot_version
-    int rule_set_version
-    uuid attempt_id
-    uuid credit_reservation_id
-  }
-  vote_ledger_entry {
-    bigint entry_id PK
-    uuid vote_id FK
-    text entry_type "VOTE_ACCEPTED or VOTE_INVALIDATED"
-    int points_delta
-    text reason
-  }
-  idempotency_record {
-    text actor_id PK
-    uuid campaign_id PK
-    text operation PK
-    text idempotency_key PK
-    bytea request_fingerprint
-    text status "IN_PROGRESS, PENDING, COMPLETED"
-    text outcome
-    uuid vote_id FK
-  }
-  vote_attempt {
-    uuid attempt_id PK
-    text state
-    bigint credit_amount
-    uuid reservation_id
-    uuid vote_id FK
-  }
-```
+*Hình 1. Mô hình thực thể quan hệ của schema `voting`. Nguồn: `website/diagrams/schema-voting.html`.*
 
 **Cách đọc.** `vote` ở giữa. Mỗi vote có một ledger entry `VOTE_ACCEPTED` và, nếu bị huỷ, thêm một entry `VOTE_INVALIDATED` với điểm âm; vote gốc không đổi. `idempotency_record` trỏ tới vote đã được chấp nhận (hoặc giữ mã từ chối). `vote_attempt` chỉ có với paid vote và nối với `vote` khi lần thử được chấp nhận. Final tally và frozen ranking mỗi loại gồm một bảng "lần tính" và một bảng "các dòng kết quả".
 

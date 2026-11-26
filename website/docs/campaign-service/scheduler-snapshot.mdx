@@ -29,17 +29,9 @@ Trạng thái campaign thay đổi theo thời gian mà không cần ai thao tá
 
 ## 2. Thiết kế
 
-```mermaid
-sequenceDiagram
-  participant S1 as Instance 1 scheduler
-  participant S2 as Instance 2 scheduler
-  participant PG as campaign schema
-  S1->>PG: SELECT campaign_id … due … LIMIT 50 FOR UPDATE SKIP LOCKED
-  S2->>PG: (same query) skips the row S1 has locked
-  S1->>S1: c.advance(now, grace) → domain events
-  S1->>PG: save + campaign_transition + outbox snapshot (+ FinalizationRequested)
-  S1->>PG: COMMIT
-```
+![Tuần tự chạy scheduler trên nhiều instance của campaign-service: Instance 1 scheduler truy vấn các campaign đến hạn bằng LIMIT 50 FOR UPDATE SKIP LOCKED trên schema campaign; Instance 2 scheduler chạy cùng truy vấn và bỏ qua dòng đang bị khoá; Instance 1 gọi c.advance(now, grace) tạo domain event, lưu campaign_transition cùng outbox snapshot và FinalizationRequested, rồi COMMIT.](/img/diagrams/campaign-scheduler-snapshot.svg)
+
+*Hình 1. Phối hợp nhiều instance scheduler bằng `FOR UPDATE SKIP LOCKED` và ghi outbox snapshot trong cùng transaction. Nguồn: `website/diagrams/campaign-scheduler-snapshot.html`.*
 
 ```sql title="JpaCampaignRepository.lockDueCampaignIds"
 SELECT campaign_id FROM campaign

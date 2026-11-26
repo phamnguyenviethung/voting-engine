@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1280 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="schema-payment-title schema-payment-desc" id="schema-payment-root">
+        <title id="schema-payment-title">Payment schema entity-relationship model</title>
+        <desc id="schema-payment-desc">Entity-relationship model showing payment_order as the root entity with bidirectional zero-or-one relationships to payment_debt, alongside standalone webhook_event.</desc>
+        <defs>
+      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
+      #schema-payment-root { --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      #schema-payment-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #schema-payment-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#schema-payment-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="schema-payment-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+        </defs>
+
+        <!-- Clean paper background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- Bidirectional relationship lines (72px vertical offset) -->
+        <!-- 1. payment_order (528,116) — payment_debt (832,116): disputed order opens -->
+        <line x1="528" y1="116" x2="832" y2="116" stroke="#4f5d75" stroke-width="1.2"/>
+        <!-- 2. payment_debt (832,188) — payment_order (528,188): settled by -->
+        <line x1="832" y1="188" x2="528" y2="188" stroke="#4f5d75" stroke-width="1.2"/>
+
+        <!-- Cardinality labels (8px clear above strokes) -->
+        <!-- Line 1: payment_order to payment_debt (1 to 0..1) -->
+        <rect x="536" y="96" width="16" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="544" y="105" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle">1</text>
+        <rect x="792" y="96" width="32" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="808" y="105" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle">0..1</text>
+
+        <!-- Line 2: payment_debt to payment_order (1 to 0..1) -->
+        <rect x="808" y="168" width="16" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="816" y="177" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle">1</text>
+        <rect x="536" y="168" width="32" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="552" y="177" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle">0..1</text>
+
+        <!-- Relationship verb labels (8px above strokes) -->
+        <rect x="604" y="96" width="152" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="680" y="105" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">DISPUTED ORDER OPENS →</text>
+
+        <rect x="632" y="168" width="96" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="680" y="177" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">← SETTLED BY</text>
+
+        <!-- Entity: payment_order (focal aggregate root, 12 fields) -->
+        <rect x="56" y="64" width="472" height="336" rx="6" fill="#f5f5f5"/>
+        <rect x="56" y="64" width="472" height="336" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.04"/>
+        <rect x="56" y="64" width="472" height="44" rx="6" fill="#bf4520" stroke="none" fill-opacity="0.10"/>
+        <rect x="56" y="100" width="472" height="8" fill="#bf4520" fill-opacity="0.10"/>
+        <line x1="56" y1="108" x2="528" y2="108" stroke="#bf4520" stroke-width="1" stroke-opacity="0.40"/>
+        <text x="72" y="82" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ENTITY · AGGREGATE ROOT</text>
+        <text x="72" y="100" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">payment_order</text>
+
+        <text x="72" y="132" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># order_id</text>
+        <text x="512" y="132" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
+        <text x="72" y="154" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">account_id</text>
+        <text x="512" y="154" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+        <text x="72" y="176" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">campaign_id</text>
+        <text x="512" y="176" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
+        <text x="72" y="198" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">package_id</text>
+        <text x="512" y="198" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
+        <text x="72" y="220" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">kind</text>
+        <text x="512" y="220" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text · PURCHASE or DEBT_SETTLEMENT</text>
+        <text x="72" y="242" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">amount</text>
+        <text x="512" y="242" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+        <text x="72" y="264" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">currency</text>
+        <text x="512" y="264" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+        <text x="72" y="286" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">credits</text>
+        <text x="512" y="286" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+        <text x="72" y="308" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">state</text>
+        <text x="512" y="308" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text · PENDING, PAID, FAILED, REFUNDED, DISPUTED</text>
+        <text x="72" y="330" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">debt_id</text>
+        <text x="512" y="330" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
+        <text x="72" y="352" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">refunded_credits</text>
+        <text x="512" y="352" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+        <text x="72" y="374" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">checkout_fields</text>
+        <text x="512" y="374" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">json</text>
+
+        <!-- Entity: payment_debt (5 fields) -->
+        <rect x="832" y="64" width="392" height="172" rx="6" fill="#f5f5f5"/>
+        <rect x="832" y="64" width="392" height="172" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="832" y="64" width="392" height="44" rx="6" fill="#2d3142" stroke="none" fill-opacity="0.04"/>
+        <rect x="832" y="100" width="392" height="8" fill="#2d3142" fill-opacity="0.04"/>
+        <line x1="832" y1="108" x2="1224" y2="108" stroke="#2d3142" stroke-width="1" stroke-opacity="0.22"/>
+        <text x="848" y="82" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ENTITY</text>
+        <text x="848" y="100" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">payment_debt</text>
+
+        <text x="848" y="132" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># debt_id</text>
+        <text x="1208" y="132" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
+        <text x="848" y="154" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">order_id</text>
+        <text x="1208" y="154" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid · UK</text>
+        <text x="848" y="176" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">state</text>
+        <text x="1208" y="176" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text · OPEN or SETTLED</text>
+        <text x="848" y="198" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">settled_by_order_id</text>
+        <text x="1208" y="198" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
+        <text x="848" y="220" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">amount</text>
+        <text x="1208" y="220" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
+
+        <!-- Entity: webhook_event (standalone, 4 fields) -->
+        <rect x="832" y="280" width="392" height="148" rx="6" fill="#f5f5f5"/>
+        <rect x="832" y="280" width="392" height="148" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="832" y="280" width="392" height="44" rx="6" fill="#2d3142" stroke="none" fill-opacity="0.04"/>
+        <rect x="832" y="316" width="392" height="8" fill="#2d3142" fill-opacity="0.04"/>
+        <line x1="832" y1="324" x2="1224" y2="324" stroke="#2d3142" stroke-width="1" stroke-opacity="0.22"/>
+        <text x="848" y="298" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ENTITY · DEDUP</text>
+        <text x="848" y="316" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">webhook_event</text>
+
+        <text x="848" y="348" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># provider</text>
+        <text x="1208" y="348" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+        <text x="848" y="370" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># event_id</text>
+        <text x="1208" y="370" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+        <text x="848" y="392" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">order_id</text>
+        <text x="1208" y="392" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
+        <text x="848" y="414" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">event_type</text>
+        <text x="1208" y="414" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+
+        <!-- Legend strip -->
+        <line x1="40" y1="488" x2="1240" y2="488" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.10"/>
+        <text x="40" y="508" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="40" y="524" width="16" height="12" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.04"/>
+        <text x="64" y="533" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Order aggregate root</text>
+
+        <rect x="208" y="524" width="16" height="12" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="232" y="533" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Debt / webhook entity</text>
+
+        <text x="380" y="533" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace" font-weight="600">#</text>
+        <text x="396" y="533" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Primary key</text>
+
+        <text x="492" y="533" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600">UK</text>
+        <text x="512" y="533" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Unique key</text>
+
+        <text x="604" y="533" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" font-weight="600">1 / 0..1</text>
+        <text x="660" y="533" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Cardinality (||--o|)</text>
+      </svg>

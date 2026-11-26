@@ -32,24 +32,9 @@ campaign-service không tự tính tally (dữ liệu vote nằm ở Voting Core
 
 *Hình 1. Trao đổi giữa campaign-service và Voting Core khi chốt kết quả. Nguồn: `website/diagrams/finalization-handshake.drawio`.*
 
-```mermaid
-sequenceDiagram
-  participant Sch as Scheduler
-  participant O as outbox
-  participant VC as Voting Core finalizer
-  participant L as TallyListener
-  Sch->>O: FINALIZING + FinalizationRequested{snapshot_version}
-  O-->>VC: (Kafka) request
-  VC-->>L: FinalTallyComputed{tally_version, checksum}
-  L->>L: recordFinalTally(version, checksum, now)
-  alt FINALIZING
-    L->>O: FINALIZED + snapshot + audit
-  else FINALIZED, newer version
-    L->>O: audit "final tally corrected to vN" + snapshot
-  else older or duplicate version
-    L->>L: no-op
-  end
-```
+![Tuần tự finalization handshake và xử lý FinalTallyComputed: Scheduler ghi trạng thái FINALIZING cùng FinalizationRequested vào outbox; outbox gửi request qua Kafka tới Voting Core finalizer; finalizer gửi FinalTallyComputed mang tally_version và checksum tới TallyListener; TallyListener gọi recordFinalTally với ba nhánh ALT: khi đang FINALIZING thì ghi FINALIZED kèm snapshot và audit, khi đã FINALIZED với version mới hơn thì ghi audit chỉnh sửa và snapshot, còn version cũ hơn hoặc trùng thì no-op.](/img/diagrams/campaign-finalization-sequence.svg)
+
+*Hình 2. Tuần tự xử lý `FinalizationRequested` và ba nhánh idempotent khi `TallyListener` nhận `FinalTallyComputed`. Nguồn: `website/diagrams/campaign-finalization-sequence.html`.*
 
 | Quyết định | Vì sao | Case |
 |---|---|---|

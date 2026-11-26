@@ -19,21 +19,9 @@ Chi tạm dừng campaign "Giọng ca của năm". Từ giây đó, vote của A
 
 ## 2. Luồng
 
-```mermaid
-sequenceDiagram
-  participant A as Admin
-  participant CS as campaign-service
-  participant PG as PostgreSQL (campaign)
-  participant K as Kafka
-  participant S as campaign-sync
-  participant V as PostgreSQL (voting)
-  A->>CS: POST /v1/campaigns/{id}/pause
-  CS->>PG: 1 txn: campaign (@Version, snapshot_version+1)<br/>+ campaign_transition + outbox snapshot
-  CS->>K: relay: CampaignSnapshotPublished (key campaign_id)
-  K->>S: snapshot
-  S->>V: upsert WHERE stored.snapshot_version < new
-  Note over V: The next vote reads status PAUSED and is rejected
-```
+![Luồng tuần tự đồng bộ thay đổi campaign qua snapshot có phiên bản: Admin gọi POST /v1/campaigns/{id}/pause tới campaign-service, transaction ghi thay đổi cùng @Version và snapshot_version+1 vào PostgreSQL (campaign) và outbox, relay đẩy CampaignSnapshotPublished qua Kafka, campaign-sync upsert có điều kiện phiên bản vào PostgreSQL (voting) để vote tiếp theo đọc trạng thái PAUSED và từ chối.](/img/diagrams/flow-campaign-sync.svg)
+
+*Hình 1. Luồng đồng bộ thay đổi campaign tới Voting Core qua snapshot có phiên bản. Nguồn: `website/diagrams/flow-campaign-sync.html`.*
 
 **Cách đọc.** Lệnh tạm dừng đổi campaign trong **một** transaction của `campaign-service`: dòng campaign (với khoá lạc quan `@Version`), bản ghi chuyển trạng thái và sự kiện snapshot kèm số phiên bản tăng thêm một. Relay đẩy snapshot ra Kafka với khoá `campaign_id` (mọi snapshot của một campaign đi cùng partition, giữ thứ tự). `campaign-sync` ghi vào bản sao của Voting Core chỉ khi phiên bản mới lớn hơn bản đang lưu. Vote tiếp theo đọc `status = PAUSED` và bị từ chối.
 

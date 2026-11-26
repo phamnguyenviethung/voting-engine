@@ -21,21 +21,9 @@ Sự kiện là cách các thành phần báo cho nhau "điều này đã xảy 
 
 ### 2.1 Từ producer tới consumer
 
-```mermaid
-flowchart LR
-  V["Voting Core"] -->|"VoteAccepted, VoteInvalidated,<br/>CreditReleaseRequested"| T1(["vote-events"])
-  C["campaign-service"] -->|"CampaignSnapshotPublished,<br/>FinalizationRequested"| T2(["campaign-events"])
-  V -->|"FinalTallyComputed"| T3(["tally-events"])
-  P["payment-service"] -->|"PaymentConfirmed"| T4(["payment-events"])
-  V -->|"VoteSignalsRecorded"| T5(["vote-signals"])
-  T5 --> IG["integrity-ingest"]
-  T1 --> PR["ranking-projector"]
-  T1 --> CR["credit-service"]
-  T2 --> SY["campaign-sync"]
-  T2 --> FI["finalizer"]
-  T3 --> C
-  T4 --> CR
-```
+![Luồng event qua năm Kafka topic: Voting Core phát VoteSignalsRecorded vào vote-signals tới integrity-ingest; phát VoteAccepted, VoteInvalidated và CreditReleaseRequested vào vote-events tới ranking-projector và credit-service; phát FinalTallyComputed vào tally-events quay lại campaign-service; payment-service phát PaymentConfirmed vào payment-events tới credit-service; campaign-service phát CampaignSnapshotPublished và FinalizationRequested vào campaign-events tới campaign-sync và finalizer.](/img/diagrams/arch-event-catalog.svg)
+
+*Hình 1. Luồng event từ ba producer qua năm Kafka topic tới các consumer (kèm nhánh `tally-events` quay về `campaign-service`). Nguồn: `website/diagrams/arch-event-catalog.html`.*
 
 **Cách đọc.** Mỗi topic gom các sự kiện cùng một producer và cùng một nhóm consumer. `vote-events` là topic nặng nhất: nuôi ranking và việc capture hoặc trả lại credit. `campaign-events` đi từ campaign sang Voting Core (bản sao cấu hình và lệnh chốt kết quả). `tally-events` đi ngược lại để campaign biết kết quả đã tính. `payment-events` chỉ có một việc: cấp credit. `vote-signals` mang tín hiệu ẩn danh của từng vote (mạng đã băm, loại trình duyệt, tuổi tài khoản) tới bộ hậu kiểm gian lận.
 

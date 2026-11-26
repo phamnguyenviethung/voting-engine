@@ -19,21 +19,9 @@ Kết quả "Giọng ca của năm" đã được chốt. Dũng phát hiện m�
 
 ## 2. Luồng
 
-```mermaid
-sequenceDiagram
-  participant O as Operator
-  participant API as voting-api (internal)
-  participant V as PostgreSQL (voting)
-  participant K as Kafka
-  O->>API: POST /internal/v1/votes/{id}/invalidate {reason}
-  API->>V: advisory lock (the same lock as the finalizer)
-  API->>V: INSERT ledger VOTE_INVALIDATED (negative) ON CONFLICT DO NOTHING
-  API->>V: outbox VoteInvalidated
-  opt campaign already has a final tally
-    API->>V: new tally version (reason = correction) + outbox FinalTallyComputed
-  end
-  K-->>K: projector subtracts points, campaign-service records the correction
-```
+![Luồng tuần tự huỷ vote và hiệu chỉnh kết quả: Operator gọi POST /internal/v1/votes/{id}/invalidate tới voting-api (internal), lấy advisory lock dùng chung với finalizer, ghi thêm dòng VOTE_INVALIDATED âm vào ledger với ON CONFLICT DO NOTHING và outbox VoteInvalidated; trong nhánh OPT khi campaign đã có final tally, ghi phiên bản tally mới kèm outbox FinalTallyComputed; Kafka đưa sự kiện tới projector trừ điểm và campaign-service ghi nhận hiệu chỉnh.](/img/diagrams/flow-correction.svg)
+
+*Hình 1. Luồng huỷ vote bằng ledger entry âm và cập nhật phiên bản kết quả qua Kafka. Nguồn: `website/diagrams/flow-correction.html`.*
 
 **Cách đọc.** Operator gọi cổng nội bộ của `voting-api` (không đi qua gateway). Hệ thống lấy cùng advisory lock mà finalizer dùng, ghi **thêm** một ledger entry âm vào ledger (`ON CONFLICT DO NOTHING` làm mỗi vote chỉ huỷ được một lần) và một sự kiện `VoteInvalidated`. Nếu campaign đã có final tally, hệ thống tính ngay một phiên bản kết quả mới với lý do. Cuối cùng, ranking trừ điểm và `campaign-service` ghi nhận điều chỉnh.
 

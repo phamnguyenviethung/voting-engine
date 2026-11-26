@@ -22,38 +22,9 @@ payment-service là cửa vào duy nhất của credit: tiền đã thu phải k
 
 ## 2. Sơ đồ tổng quan
 
-```mermaid
-erDiagram
-  payment_order ||--o| payment_debt : "disputed order opens"
-  payment_debt ||--o| payment_order : "settled by"
-  payment_order {
-    uuid order_id PK
-    text account_id
-    uuid campaign_id
-    uuid package_id
-    text kind "PURCHASE or DEBT_SETTLEMENT"
-    bigint amount
-    text currency
-    bigint credits
-    text state "PENDING, PAID, FAILED, REFUNDED, DISPUTED"
-    uuid debt_id
-    bigint refunded_credits
-    json checkout_fields
-  }
-  payment_debt {
-    uuid debt_id PK
-    uuid order_id UK
-    text state "OPEN or SETTLED"
-    uuid settled_by_order_id
-    bigint amount
-  }
-  webhook_event {
-    text provider PK
-    text event_id PK
-    uuid order_id
-    text event_type
-  }
-```
+![Mô hình thực thể quan hệ của schema payment: bảng gốc payment_order (order_id PK, account_id, campaign_id, package_id, kind, amount, currency, credits, state, debt_id, refunded_credits, checkout_fields) có quan hệ hai chiều 1 đến 0 hoặc 1 với payment_debt (debt_id PK, order_id UK, state, settled_by_order_id, amount) cho order bị khiếu nại và order tất toán nợ; cùng bảng đứng riêng webhook_event (provider PK, event_id PK, order_id, event_type).](/img/diagrams/schema-payment.svg)
+
+*Hình 1. Mô hình thực thể quan hệ của schema `payment`. Nguồn: `website/diagrams/schema-payment.html`.*
 
 **Cách đọc.** `payment_order` là gốc. Một order bị khiếu nại (`DISPUTED`) mở một `payment_debt` (một nợ cho mỗi order, ép bằng `order_id UNIQUE`). Nợ được tất toán bằng một order khác loại `DEBT_SETTLEMENT`, nên hai bảng trỏ vào nhau. `webhook_event` đứng riêng: nó chỉ để chống trùng.
 

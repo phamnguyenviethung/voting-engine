@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-stack-startup-title arch-stack-startup-desc" id="arch-stack-startup-root">
+        <title id="arch-stack-startup-title">Stack startup dependency graph</title>
+        <desc id="arch-stack-startup-desc">Left-to-right dependency graph showing PostgreSQL, Kafka, and Redis healthchecks gating one-shot migrate and kafka-topics jobs, Go and Spring services, and finally the Envoy gateway accepting requests.</desc>
+        <defs>
+      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
+      #arch-stack-startup-root { --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      #arch-stack-startup-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #arch-stack-startup-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#arch-stack-startup-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="arch-stack-startup-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="arch-stack-startup-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+        </defs>
+
+        <!-- Clean paper background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- Rank column eyebrow headers -->
+        <text x="40" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">1 · INFRASTRUCTURE</text>
+        <text x="352" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">2 · ONE-SHOT INIT</text>
+        <text x="688" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">3 · SERVICES</text>
+        <text x="1036" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">4 · INGRESS</text>
+
+        <!-- Dependency edges (drawn before nodes) -->
+        <!-- 1. PostgreSQL healthy -> Spring services -->
+        <line x1="248" y1="100" x2="688" y2="100" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-stack-startup-arrow)"/>
+
+        <!-- 2. PostgreSQL healthy -> migrate runs once -->
+        <path d="M 248,128 H 292 Q 300,128 300,136 V 222 Q 300,230 308,230 H 352" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-stack-startup-arrow)"/>
+
+        <!-- 3. Kafka healthy -> Spring services (runs through corridor y=284 between mig and topics, turns up at x=604) -->
+        <path d="M 248,284 H 596 Q 604,284 604,276 V 144 Q 604,136 612,136 H 688" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-stack-startup-arrow)"/>
+
+        <!-- 4. Kafka healthy -> kafka-topics runs once -->
+        <path d="M 248,312 H 292 Q 300,312 300,320 V 354 Q 300,362 308,362 H 352" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-stack-startup-arrow)"/>
+
+        <!-- 5. Redis healthy -> Go services and workers -->
+        <path d="M 248,514 H 632 Q 640,514 640,506 V 440 Q 640,432 648,432 H 688" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-stack-startup-arrow)"/>
+
+        <!-- 6. migrate runs once -> Go services and workers (bridges over Kafka->Spring at x=604, y=230) -->
+        <path d="M 560,230 H 596 a 8,8 0 0,1 16,0 H 632 Q 640,230 640,238 V 388 Q 640,396 648,396 H 688" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-stack-startup-arrow)"/>
+
+        <!-- 7. kafka-topics runs once -> Go services and workers -->
+        <path d="M 560,362 H 596 Q 604,362 604,370 V 406 Q 604,414 612,414 H 688" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-stack-startup-arrow)"/>
+
+        <!-- 8. Spring services -> gateway accepts requests -->
+        <path d="M 912,118 H 968 Q 976,118 976,126 V 244 Q 976,252 984,252 H 1036" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-stack-startup-arrow)"/>
+
+        <!-- 9. Go services and workers -> gateway accepts requests -->
+        <path d="M 912,414 H 968 Q 976,414 976,406 V 288 Q 976,280 984,280 H 1036" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-stack-startup-arrow)"/>
+
+        <!-- Nodes (drawn last) -->
+        <!-- Rank 1: Infrastructure (store/infra) -->
+        <!-- PostgreSQL healthy -->
+        <rect x="40" y="80" width="208" height="68" rx="6" fill="#f5f5f5"/>
+        <rect x="40" y="80" width="208" height="68" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.05"/>
+        <rect x="48" y="88" width="40" height="12" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="68" y="97" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">INFRA</text>
+        <text x="144" y="122" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PostgreSQL healthy</text>
+
+        <!-- Kafka healthy -->
+        <rect x="40" y="264" width="208" height="68" rx="6" fill="#f5f5f5"/>
+        <rect x="40" y="264" width="208" height="68" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.05"/>
+        <rect x="48" y="272" width="40" height="12" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="68" y="281" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">INFRA</text>
+        <text x="144" y="306" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Kafka healthy</text>
+
+        <!-- Redis healthy -->
+        <rect x="40" y="480" width="208" height="68" rx="6" fill="#f5f5f5"/>
+        <rect x="40" y="480" width="208" height="68" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.05"/>
+        <rect x="48" y="488" width="40" height="12" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="68" y="497" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">INFRA</text>
+        <text x="144" y="522" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Redis healthy</text>
+
+        <!-- Rank 2: One-shot init -->
+        <!-- migrate runs once -->
+        <rect x="352" y="196" width="208" height="68" rx="6" fill="#f5f5f5"/>
+        <rect x="352" y="196" width="208" height="68" rx="6" fill="#4f5d75" stroke="#5a6580" stroke-width="1" fill-opacity="0.10"/>
+        <rect x="360" y="204" width="32" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="376" y="213" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">INIT</text>
+        <text x="456" y="238" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">migrate runs once</text>
+
+        <!-- kafka-topics runs once -->
+        <rect x="352" y="328" width="208" height="68" rx="6" fill="#f5f5f5"/>
+        <rect x="352" y="328" width="208" height="68" rx="6" fill="#4f5d75" stroke="#5a6580" stroke-width="1" fill-opacity="0.10"/>
+        <rect x="360" y="336" width="32" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="376" y="345" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">INIT</text>
+        <text x="456" y="370" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">kafka-topics runs once</text>
+
+        <!-- Rank 3: Services -->
+        <!-- Spring services -->
+        <rect x="688" y="80" width="224" height="76" rx="6" fill="#f5f5f5"/>
+        <rect x="688" y="80" width="224" height="76" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="696" y="88" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="710" y="97" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">JVM</text>
+        <text x="800" y="124" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Spring services</text>
+
+        <!-- Go services and workers -->
+        <rect x="688" y="376" width="224" height="76" rx="6" fill="#f5f5f5"/>
+        <rect x="688" y="376" width="224" height="76" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="696" y="384" width="24" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="708" y="393" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">GO</text>
+        <text x="800" y="420" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Go services and workers</text>
+
+        <!-- Rank 4: Gateway (focal coral) -->
+        <rect x="1036" y="228" width="204" height="76" rx="6" fill="#f5f5f5"/>
+        <rect x="1036" y="228" width="204" height="76" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.08"/>
+        <rect x="1044" y="236" width="32" height="12" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="1060" y="245" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EDGE</text>
+        <text x="1138" y="272" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">gateway accepts requests</text>
+
+        <!-- Legend strip -->
+        <line x1="40" y1="632" x2="1240" y2="632" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.10"/>
+        <text x="40" y="652" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="40" y="672" width="20" height="12" rx="2" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.05"/>
+        <text x="68" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Infrastructure healthy</text>
+
+        <rect x="220" y="672" width="20" height="12" rx="2" fill="#4f5d75" stroke="#5a6580" stroke-width="1" fill-opacity="0.10"/>
+        <text x="248" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">One-shot init container</text>
+
+        <rect x="400" y="672" width="20" height="12" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="428" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Application services</text>
+
+        <rect x="564" y="672" width="20" height="12" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.08"/>
+        <text x="592" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Public gateway ready</text>
+
+        <line x1="744" y1="678" x2="772" y2="678" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-stack-startup-arrow)"/>
+        <text x="780" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">depends_on wait condition</text>
+      </svg>

@@ -55,23 +55,9 @@ voting-service/
     └── smoke/           # full flow với mọi service (build tag smoke)
 ```
 
-```mermaid
-flowchart TB
-  httpapi --> pgstore
-  httpapi --> ranking
-  httpapi --> voting
-  pgstore --> voting
-  pgstore --> events
-  campaignsync --> voting
-  finalizer --> voting
-  finalizer --> events
-  ranking --> events
-  outbox --> events
-  creditclient --> voting
-  campaignsync --> pkafka[platform/kafka]
-  finalizer --> pkafka
-  ranking --> pkafka
-```
+![Sơ đồ phụ thuộc giữa 10 package Go của Voting Core: httpapi, creditclient, outbox, finalizer và campaignsync ở tầng đầu vào; pgstore và ranking ở tầng giữa; tất cả hội tụ về pure domain voting (không import package nội bộ nào), contract events và platform/kafka.](/img/diagrams/voting-package-deps.svg)
+
+*Hình 1. Phụ thuộc giữa các package Go của Voting Core. Nguồn: `website/diagrams/voting-package-deps.html`.*
 
 `voting` không import package nào khác trong repo: domain rules test được không cần DB.
 

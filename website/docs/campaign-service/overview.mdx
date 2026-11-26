@@ -52,18 +52,9 @@ src/main/resources/
 └── db/migration/V1__campaign.sql
 ```
 
-```mermaid
-flowchart LR
-  web[infrastructure.web] --> application
-  messaging[infrastructure.messaging] --> application
-  scheduling[infrastructure.scheduling] --> application
-  application --> domain
-  persistence[infrastructure.persistence] -. implements .-> domain
-  persistence -. implements .-> application
-  messaging -. implements .-> application
-  messaging --> platform["platform-common<br/>OutboxWriter, EventReader"]
-  web --> platform
-```
+![Kiến trúc phụ thuộc của campaign-service: các adapter infrastructure.web, infrastructure.messaging và infrastructure.scheduling gọi vào application; application phụ thuộc vào domain; infrastructure.persistence hiện thực cổng của domain và application; infrastructure.messaging hiện thực cổng của application và cùng infrastructure.web dùng OutboxWriter, EventReader từ platform-common.](/img/diagrams/campaign-architecture.svg)
+
+*Hình 1. Kiến trúc phân lớp và chiều phụ thuộc giữa các package trong `campaign-service`. Nguồn: `website/diagrams/campaign-architecture.html`.*
 
 `domain` là Java thuần (không Spring, không JPA): entity JPA nằm ở `infrastructure/persistence` và được map qua `CampaignMapper` ⇒ `CampaignTest` chạy như unit test thuần. Luật phụ thuộc được kiểm tra bằng ArchUnit (`campaign-service/src/test/java/io/votee/campaign/ArchitectureTest.java`).
 

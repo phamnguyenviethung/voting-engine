@@ -30,18 +30,9 @@ Live ranking là dữ liệu đọc nhiều và có thể trễ vài giây, như
 
 ## 2. Thiết kế
 
-```mermaid
-flowchart LR
-  K{{vote-events}} --> D[Decode<br/>poison → DLQ]
-  D --> A["Apply(batch)"]
-  subgraph txn["1 transaction"]
-    L["advisory lock SHARED<br/>per campaign"] --> M["INSERT applied_ledger_entry<br/>ORDER BY entry_id<br/>ON CONFLICT DO NOTHING<br/>RETURNING entry_id"]
-    M --> T["gom delta theo candidate<br/>UPSERT candidate_tally<br/>(sorted)"]
-  end
-  A --> txn
-  txn --> C["Redis Lua: ZADD if version >= cached"]
-  R["ranking-rebuild"] -- "advisory lock EXCLUSIVE" --> txn2["1 statement CTE:<br/>mark + tally from the ledger"]
-```
+![Kiến trúc projection live ranking và rebuild: topic vote-events qua Decode (poison đưa vào DLQ) tới Apply(batch); trong một transaction gồm advisory lock SHARED theo campaign, INSERT applied_ledger_entry theo thứ tự entry_id với ON CONFLICT DO NOTHING RETURNING, rồi gộp delta theo candidate để UPSERT candidate_tally theo thứ tự cố định; sau commit cập nhật Redis Lua bằng ZADD nếu version lớn hơn hoặc bằng cache; song song đó ranking-rebuild giữ advisory lock EXCLUSIVE để chạy một câu CTE đánh dấu và tính tally trực tiếp từ ledger.](/img/diagrams/voting-ranking-projector.svg)
+
+*Hình 1. Pipeline cập nhật `ranking projection`, cache Redis và luồng `ranking-rebuild` bằng một câu CTE. Nguồn: `website/diagrams/voting-ranking-projector.html`.*
 
 | Quyết định | Vì sao | Case |
 |---|---|---|

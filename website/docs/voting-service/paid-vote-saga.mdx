@@ -34,19 +34,9 @@ Số dư credit nằm ở **credit-service** (schema khác, process khác) còn 
 
 *Hình 1. Các bước của paid vote saga giữa Voting Core và credit-service. Nguồn: `website/diagrams/paid-vote-saga.drawio`.*
 
-```mermaid
-stateDiagram-v2
-  [*] --> PENDING_RESERVATION: Txn A
-  PENDING_RESERVATION --> RESERVED: Txn B (reservation ok)
-  PENDING_RESERVATION --> REJECTED: INSUFFICIENT_CREDIT
-  RESERVED --> ACCEPTED: rules + quota ok → VoteAccepted
-  RESERVED --> REJECTED: rules/quota fail → CreditReleaseRequested
-  PENDING_RESERVATION --> ABANDONED: sweeper / resolution (after 2 minutes)
-  RESERVED --> ABANDONED: sweeper / resolution (after 2 minutes)
-  ACCEPTED --> [*]
-  REJECTED --> [*]
-  ABANDONED --> [*]
-```
+![Vòng đời trạng thái của vote_attempt trong paid vote saga: bắt đầu ở PENDING_RESERVATION sau Txn A, chuyển sang RESERVED sau Txn B khi reserve thành công hoặc REJECTED khi INSUFFICIENT_CREDIT, từ RESERVED chuyển sang ACCEPTED (phát VoteAccepted) hoặc REJECTED (phát CreditReleaseRequested) khi rules/quota không đạt, hoặc chuyển sang trạng thái kết thúc ABANDONED từ cả hai trạng thái chờ sau 2 phút qua sweeper/resolution.](/img/diagrams/voting-attempt-states.svg)
+
+*Hình 2. Máy trạng thái của `vote_attempt` trong paid vote saga. Nguồn: `website/diagrams/voting-attempt-states.html`.*
 
 | Bước | Nội dung |
 |---|---|

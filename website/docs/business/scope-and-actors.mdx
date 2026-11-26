@@ -29,16 +29,9 @@ Trang này trả lời bốn câu hỏi trước khi đi vào từng nhóm tình
 | **Auditor** | Người kiểm tra độc lập | Chỉ đọc: xem campaign, lịch sử chuyển trạng thái, các phiên bản kết quả và danh sách vote bị huỷ kèm lý do |
 | **Cổng thanh toán** | Hệ thống bên ngoài | Báo kết quả thanh toán, hoàn tiền và khiếu nại từ ngân hàng |
 
-```mermaid
-flowchart LR
-  An([An, voter]) --> V[Vote and view ranking]
-  An --> M[Buy a vote package]
-  Binh([Binh, guest]) --> V
-  Chi([Chi, campaign admin]) --> K[Manage campaigns]
-  Dung([Dung, operator]) --> D[Invalidate votes, refund credit]
-  KT([Auditor]) --> R[View results and audit trail]
-  GW([Payment provider]) --> M
-```
+![Sơ đồ tổng quan các vai trò và hệ thống bên ngoài gắn với năm nhóm năng lực chính của Votee: Binh (guest) và An (voter) thực hiện vote và xem ranking; An và Payment provider liên quan đến mua vote package; Chi (campaign admin) quản lý campaign; Dung (operator) huỷ vote gian lận và hoàn credit; Auditor xem kết quả và lịch sử kiểm tra.](/img/diagrams/biz-scope-actors.svg)
+
+*Hình 1. Quan hệ giữa các vai trò, hệ thống bên ngoài và các nhóm năng lực chính của Votee. Nguồn: `website/diagrams/biz-scope-actors.html`.*
 
 **Cách đọc.** Mỗi vai trò chạm vào một nhóm việc riêng: voter vote và mua vote, admin quản lý campaign, operator xử lý các tình huống bất thường, auditor chỉ đọc. Cổng thanh toán tác động lên hệ thống qua thông báo, không qua giao diện. **Sơ đồ không cho thấy** quyền chi tiết của từng vai trò và thứ tự các việc.
 

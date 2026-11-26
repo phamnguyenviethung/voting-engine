@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Votee actors &amp; core capabilities · Architecture</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1280px; width: 100%; min-width: 0; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · Imported from Mermaid · doc-wide · faithful</p>
+    <h1>Votee actors &amp; core capabilities</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 624" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="biz-scope-actors-title biz-scope-actors-desc">
+        <title id="biz-scope-actors-title">Votee actors and system capabilities</title>
+        <desc id="biz-scope-actors-desc">Overview mapping six actors and external systems (Binh guest, An voter, Payment provider, Chi campaign admin, Dung operator, and Auditor) to the five Votee capabilities they trigger.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+          </marker>
+        </defs>
+
+        <!-- Clean paper background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- Zones (drawn first) -->
+        <rect x="40" y="28" width="420" height="512" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <text x="56" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ACTORS &amp; EXTERNAL</text>
+
+        <rect x="720" y="28" width="520" height="512" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <text x="736" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">SYSTEM CAPABILITIES</text>
+
+        <!-- Connectors (drawn before nodes) -->
+        <!-- Binh, guest -> Vote and view ranking -->
+        <line x1="436" y1="92" x2="752" y2="92" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- An, voter -> Vote and view ranking (coral focal path) -->
+        <path d="M 436,160 H 552 Q 560,160 560,152 V 120 Q 560,112 568,112 H 752" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <!-- An, voter -> Buy a vote package -->
+        <path d="M 436,184 H 552 Q 560,184 560,192 V 200 Q 560,208 568,208 H 752" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Payment provider -> Buy a vote package (webhook HTTP) -->
+        <path d="M 436,252 H 612 Q 620,252 620,244 V 240 Q 620,232 628,232 H 752" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <!-- Chi, campaign admin -> Manage campaigns -->
+        <line x1="436" y1="332" x2="752" y2="332" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Dung, operator -> Invalidate votes, refund credit -->
+        <line x1="436" y1="412" x2="752" y2="412" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- Auditor -> View results and audit trail -->
+        <line x1="436" y1="492" x2="752" y2="492" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- Left nodes: Actors & external system -->
+        <!-- Binh, guest -->
+        <rect x="64" y="60" width="372" height="64" rx="20" fill="#f5f5f5"/>
+        <rect x="64" y="60" width="372" height="64" rx="20" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="80" y="70" width="44" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="102" y="79" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">GUEST</text>
+        <text x="250" y="96" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Binh, guest</text>
+        <text x="250" y="112" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">temporary browser ID</text>
+
+        <!-- An, voter -->
+        <rect x="64" y="140" width="372" height="64" rx="20" fill="#f5f5f5"/>
+        <rect x="64" y="140" width="372" height="64" rx="20" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="80" y="150" width="44" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="102" y="159" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">VOTER</text>
+        <text x="250" y="176" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">An, voter</text>
+        <text x="250" y="192" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">registered account</text>
+
+        <!-- Payment provider -->
+        <rect x="64" y="220" width="372" height="64" rx="20" fill="#f5f5f5"/>
+        <rect x="64" y="220" width="372" height="64" rx="20" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1" stroke-dasharray="4,3"/>
+        <rect x="80" y="230" width="36" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.30)" stroke-width="0.8"/>
+        <text x="98" y="239" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+        <text x="250" y="256" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Payment provider</text>
+        <text x="250" y="272" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">webhooks · refunds · chargebacks</text>
+
+        <!-- Chi, campaign admin -->
+        <rect x="64" y="300" width="372" height="64" rx="20" fill="#f5f5f5"/>
+        <rect x="64" y="300" width="372" height="64" rx="20" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="80" y="310" width="44" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="102" y="319" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">ADMIN</text>
+        <text x="250" y="336" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Chi, campaign admin</text>
+        <text x="250" y="352" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">campaign configuration</text>
+
+        <!-- Dung, operator -->
+        <rect x="64" y="380" width="372" height="64" rx="20" fill="#f5f5f5"/>
+        <rect x="64" y="380" width="372" height="64" rx="20" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="80" y="390" width="36" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="98" y="399" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">OPS</text>
+        <text x="250" y="416" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Dung, operator</text>
+        <text x="250" y="432" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">system operations</text>
+
+        <!-- Auditor -->
+        <rect x="64" y="460" width="372" height="64" rx="20" fill="#f5f5f5"/>
+        <rect x="64" y="460" width="372" height="64" rx="20" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="80" y="470" width="44" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="102" y="479" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">AUDIT</text>
+        <text x="250" y="496" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Auditor</text>
+        <text x="250" y="512" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">read-only reviewer</text>
+
+        <!-- Right nodes: System capabilities -->
+        <!-- Vote and view ranking (focal coral) -->
+        <rect x="752" y="68" width="464" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="752" y="68" width="464" height="64" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <rect x="764" y="76" width="36" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+        <text x="782" y="85" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CORE</text>
+        <text x="984" y="102" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Vote and view ranking</text>
+        <text x="984" y="118" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">free quota · paid credit · live ranking</text>
+
+        <!-- Buy a vote package -->
+        <rect x="752" y="188" width="464" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="752" y="188" width="464" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="764" y="196" width="36" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+        <text x="782" y="205" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PAID</text>
+        <text x="984" y="222" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Buy a vote package</text>
+        <text x="984" y="238" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">orders · webhook confirmation · credit grant</text>
+
+        <!-- Manage campaigns -->
+        <rect x="752" y="300" width="464" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="752" y="300" width="464" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="764" y="308" width="44" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+        <text x="786" y="317" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">ADMIN</text>
+        <text x="984" y="334" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Manage campaigns</text>
+        <text x="984" y="350" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">candidates · rule sets · packages · lifecycle</text>
+
+        <!-- Invalidate votes, refund credit -->
+        <rect x="752" y="380" width="464" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="752" y="380" width="464" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="764" y="388" width="36" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+        <text x="782" y="397" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">OPS</text>
+        <text x="984" y="414" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Invalidate votes, refund credit</text>
+        <text x="984" y="430" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">fraud corrections · unused balance · identity level</text>
+
+        <!-- View results and audit trail -->
+        <rect x="752" y="460" width="464" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="752" y="460" width="464" height="64" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="764" y="468" width="44" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.40)" stroke-width="0.8"/>
+        <text x="786" y="477" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">AUDIT</text>
+        <text x="984" y="494" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">View results and audit trail</text>
+        <text x="984" y="510" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">tallies · state history · invalidated votes</text>
+
+        <!-- Legend strip -->
+        <line x1="40" y1="556" x2="1240" y2="556" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <text x="40" y="574" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="40" y="588" width="20" height="12" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <text x="68" y="598" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Votee actor / role</text>
+
+        <rect x="216" y="588" width="20" height="12" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1" stroke-dasharray="4,3"/>
+        <text x="244" y="598" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">External system</text>
+
+        <rect x="384" y="588" width="20" height="12" rx="3" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="412" y="598" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Core voting capability</text>
+
+        <rect x="576" y="588" width="20" height="12" rx="3" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="604" y="598" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">System action</text>
+
+        <rect x="732" y="588" width="20" height="12" rx="3" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="760" y="598" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Read-only inspection</text>
+
+        <line x1="920" y1="594" x2="948" y2="594" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="956" y="598" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">External webhook</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

@@ -55,21 +55,9 @@ Rule set là các quy tắc của campaign: quota free vote, giá paid vote, ide
 
 ## 4. Luồng chính (happy path)
 
-```mermaid
-stateDiagram-v2
-  [*] --> DRAFT: create
-  DRAFT --> SCHEDULED: schedule
-  DRAFT --> CANCELLED: cancel
-  SCHEDULED --> CANCELLED: cancel before opening
-  SCHEDULED --> ACTIVE: opening time reached
-  ACTIVE --> PAUSED: pause
-  PAUSED --> ACTIVE: resume
-  ACTIVE --> ENDED: closing time reached or end early
-  PAUSED --> ENDED: closing time reached or end early
-  ENDED --> FINALIZING: after closing time plus grace
-  FINALIZING --> FINALIZED: final tally computed
-  FINALIZED --> CERTIFIED: review period over
-```
+![State machine vòng đời campaign gồm 9 trạng thái và 12 chuyển đổi: khởi tạo vào DRAFT; lên lịch sang SCHEDULED hoặc huỷ sang CANCELLED; SCHEDULED chuyển ACTIVE khi đến giờ mở hoặc CANCELLED trước giờ mở; ACTIVE chuyển qua lại với PAUSED bằng pause và resume; ACTIVE và PAUSED chuyển ENDED khi đến giờ đóng hoặc kết thúc sớm; ENDED chuyển FINALIZING sau khoảng chờ grace, FINALIZING chuyển FINALIZED khi tính xong final tally, và FINALIZED chuyển CERTIFIED khi hết thời gian xem xét.](/img/diagrams/biz-campaign-lifecycle.svg)
+
+*Hình 1. State machine vòng đời của campaign từ lúc tạo đến khi kết quả được chứng thực (`CERTIFIED`). Nguồn: `website/diagrams/biz-campaign-lifecycle.html`.*
 
 **Cách đọc.** Đường chính là `DRAFT`, `SCHEDULED`, `ACTIVE`, `ENDED`, `FINALIZING`, `FINALIZED`. Chi tạo nháp, thêm candidate, đặt rule set rồi lên lịch. Bộ hẹn giờ tự chuyển sang `ACTIVE` khi đến giờ mở và sang `ENDED` khi đến giờ đóng. Sau một khoảng chờ an toàn, hệ thống chuyển sang `FINALIZING` rồi `FINALIZED` khi final tally được tính. `CERTIFIED` chỉ có ở campaign đặt thời gian xem xét: kết quả chỉ chính thức sau khi thời gian đó trôi qua. `PAUSED` và `CANCELLED` là các nhánh quản trị.
 

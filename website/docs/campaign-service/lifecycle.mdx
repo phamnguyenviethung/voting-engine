@@ -30,22 +30,9 @@ Campaign là dữ liệu cấu hình mà cả admin lẫn scheduler cùng thay �
 
 ## 2. Thiết kế
 
-```mermaid
-stateDiagram-v2
-  [*] --> DRAFT: create
-  DRAFT --> SCHEDULED: schedule (at least 1 active candidate, ends_at in the future)
-  DRAFT --> CANCELLED: cancel
-  SCHEDULED --> CANCELLED: cancel (before starts_at)
-  SCHEDULED --> ACTIVE: scheduler (starts_at)
-  ACTIVE --> PAUSED: pause
-  PAUSED --> ACTIVE: resume (before ends_at)
-  SCHEDULED --> ENDED: scheduler (ends_at)
-  ACTIVE --> ENDED: scheduler (ends_at) / end (early)
-  PAUSED --> ENDED: scheduler (ends_at) / end (early)
-  ENDED --> FINALIZING: scheduler (ends_at + grace)
-  FINALIZING --> FINALIZED: FinalTallyComputed
-  FINALIZED --> FINALIZED: new tally version (correction)
-```
+![State machine vòng đời campaign: khởi tạo vào DRAFT, chuyển SCHEDULED khi có ít nhất 1 active candidate và ends_at ở tương lai hoặc CANCELLED; SCHEDULED chuyển ACTIVE theo starts_at, CANCELLED trước starts_at hoặc ENDED khi quá ends_at; ACTIVE chuyển qua lại với PAUSED bằng pause và resume trước ends_at; SCHEDULED, ACTIVE và PAUSED chuyển ENDED khi hết hạn hoặc kết thúc sớm; ENDED chuyển FINALIZING sau grace period, FINALIZING chuyển FINALIZED khi nhận FinalTallyComputed, và FINALIZED có tự chuyển khi tính phiên bản final tally hiệu chỉnh.](/img/diagrams/campaign-lifecycle.svg)
+
+*Hình 1. State machine vòng đời của `Campaign` từ `DRAFT` đến `FINALIZED`. Nguồn: `website/diagrams/campaign-lifecycle.html`.*
 
 | Lệnh | Điều kiện | Ghi chú | Case |
 |---|---|---|---|

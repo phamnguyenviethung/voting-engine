@@ -23,17 +23,9 @@ description: "Hạ tầng dùng chung của voting-service: BatchConsumer at-lea
 
 ## 2. Thiết kế
 
-```mermaid
-flowchart TD
-  P["PollRecords (≤1000)"] --> D{"decode(record)"}
-  D -- "err (poison)" --> DLQ["DeadLetter → topic.dlq<br/>Retry until it is published"]
-  D -- "ok" --> H["handle(batch)<br/>Retry with backoff 100ms to 10s, unbounded"]
-  D -- "skip" --> S[skip]
-  DLQ --> C["CommitRecords(all)"]
-  H --> C
-  S --> C
-  C --> A["AllowRebalance()"]
-```
+![Lưu đồ vòng lặp poll của BatchConsumer: PollRecords (tối đa 1000 bản ghi) đi qua decode(record) và rẽ ba nhánh gồm err (poison) gửi DeadLetter tới topic.dlq kèm retry tới khi publish thành công, ok chạy handle(batch) với backoff từ 100 ms tới 10 s vô hạn, và skip bỏ qua; cả ba nhánh hội tụ về CommitRecords(all) rồi gọi AllowRebalance().](/img/diagrams/voting-kafka-consumer.svg)
+
+*Hình 1. Vòng lặp xử lý theo batch và chính sách lỗi at-least-once của `BatchConsumer`. Nguồn: `website/diagrams/voting-kafka-consumer.html`.*
 
 | Quyết định | Vì sao |
 |---|---|

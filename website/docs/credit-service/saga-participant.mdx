@@ -28,21 +28,9 @@ credit-service là participant của paid vote saga: nó thực hiện reserve, 
 
 ## 2. Thiết kế
 
-```mermaid
-flowchart TD
-  E[Vote event] --> T{event_type}
-  T -- "VoteAccepted, PAID" --> CAP["capture(reservation_id)"]
-  T -- CreditReleaseRequested --> REL["releaseByKey(reservation_key)"]
-  T -- other --> SKIP[skip]
-  CAP -- NOT_FOUND --> P1[PoisonEventException → DLQ]
-  REL -- NOT_FOUND --> OK[normal: the reservation does not exist yet]
+![Hai luồng của credit-service: consumer Kafka VoteEventsListener rẽ nhánh theo event_type (VoteAccepted PAID gọi capture và ném PoisonEventException vào DLQ khi NOT_FOUND; CreditReleaseRequested gọi releaseByKey và coi NOT_FOUND là bình thường; event khác được bỏ qua); và ReservationExpiryJob chạy mỗi 5 giây gọi claimDue đẩy next_check_at rồi GET resolution (CAPTURE, RELEASE, hoặc giữ RESERVED khi PENDING/lỗi/timeout).](/img/diagrams/credit-saga-participant.svg)
 
-  J["ReservationExpiryJob every 5s"] --> C["claimDue(50): UPDATE next_check_at = now + 30s<br/>WHERE … FOR UPDATE SKIP LOCKED"]
-  C --> Q["GET resolution"]
-  Q -- CAPTURE --> CAP2[capture]
-  Q -- RELEASE --> REL2[release]
-  Q -- "PENDING / error / timeout" --> KEEP[keep RESERVED, ask again in 30s]
-```
+*Hình 1. Hai luồng xử lý của `credit-service`: nhận vote event từ Kafka và kiểm tra reservation quá hạn qua resolution endpoint. Nguồn: `website/diagrams/credit-saga-participant.html`.*
 
 | Quyết định | Vì sao | Case |
 |---|---|---|

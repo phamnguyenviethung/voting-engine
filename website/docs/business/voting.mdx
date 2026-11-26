@@ -68,20 +68,9 @@ Chi tiết kỹ thuật ở [Idempotency](../voting-service/idempotency).
 
 An còn lượt miễn phí và gửi 2 vote cho Mai.
 
-```mermaid
-sequenceDiagram
-  actor An
-  participant App
-  participant V as Votee
-  An->>App: Tap Vote (Mai, 2 votes)
-  App->>V: Send request with the unique key of this tap
-  V->>V: 1. Recognize this as a new tap
-  V->>V: 2. Check access, opening hours, candidate
-  V->>V: 3. Spend 2 of An's quota
-  V->>V: 4. Record vote, points and event together
-  V-->>App: Success (201)
-  App-->>An: Show the result
-```
+![Sơ đồ tuần tự nhận free vote giữa An, App và Votee: An bấm Vote (Mai, 2 votes) trên App; App gửi yêu cầu kèm mã riêng của lần bấm tới Votee; Votee thực hiện tuần tự 4 bước trong một khối không thể tách (nhận diện lần bấm mới, kiểm tra quyền truy cập và giờ mở cùng candidate, trừ 2 quota của An, ghi nhận vote cùng điểm và sự kiện), rồi trả Success (201) về App để hiển thị kết quả cho An.](/img/diagrams/biz-voting.svg)
+
+*Hình 1. Luồng tuần tự nhận free vote và khối xử lý bốn bước không thể tách bên trong Votee. Nguồn: `website/diagrams/biz-voting.html`.*
 
 **Cách đọc.** Các bước 1 đến 4 diễn ra bên trong Votee và là một khối không thể tách. Chỉ sau khi bước 4 hoàn tất, Votee mới trả "thành công". Ranking được cập nhật sau đó, không nằm trong khối này.
 

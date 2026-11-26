@@ -56,18 +56,9 @@ Ba cổng hạ tầng `15432`, `19092`, `16379` được chọn để tránh đ�
 
 ### 2.3 Thứ tự khởi động của `stack`
 
-```mermaid
-flowchart LR
-  pg[PostgreSQL healthy] --> mig[migrate runs once]
-  kf[Kafka healthy] --> topics[kafka-topics runs once]
-  rd[Redis healthy] --> go[Go services and workers]
-  mig --> go
-  topics --> go
-  pg --> sp[Spring services]
-  kf --> sp
-  go --> gw[gateway accepts requests]
-  sp --> gw
-```
+![Đồ thị phụ thuộc khởi động của chế độ stack từ trái sang phải: PostgreSQL healthy mở khoá migrate chạy một lần và Spring services; Kafka healthy mở khoá kafka-topics chạy một lần và Spring services; Redis healthy cùng migrate và kafka-topics mở khoá Go services and workers; cuối cùng cả Go services và Spring services đều sẵn sàng thì gateway mới nhận yêu cầu.](/img/diagrams/arch-stack-startup.svg)
+
+*Hình 2. Thứ tự phụ thuộc khởi động giữa hạ tầng, tác vụ một lần, các service và gateway trong chế độ `stack`. Nguồn: `website/diagrams/arch-stack-startup.html`.*
 
 **Cách đọc.** Mỗi mũi tên là một điều kiện chờ. `migrate` và `kafka-topics` chạy một lần để tạo schema và topic (Kafka tắt tự tạo topic nên phải tạo tường minh). Service Go chỉ chạy khi cả hai xong và Redis sẵn sàng. Service Spring chờ PostgreSQL và Kafka. Gateway chờ cả năm service healthy rồi mới nhận yêu cầu, nên không có yêu cầu nào chạm vào một service chưa sẵn sàng.
 

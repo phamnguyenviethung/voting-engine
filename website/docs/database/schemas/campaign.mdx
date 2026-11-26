@@ -22,46 +22,9 @@ campaign-service sở hữu campaign và rule set. Schema này vừa là nơi c�
 
 ## 2. Sơ đồ tổng quan
 
-```mermaid
-erDiagram
-  campaign ||--o{ candidate : has
-  campaign ||--o{ campaign_transition : audited
-  campaign ||--o{ rule_set_history : versions
-  campaign ||--o{ vote_package : sells
-  campaign {
-    uuid campaign_id PK
-    text status
-    timestamptz starts_at
-    timestamptz ends_at
-    text timezone
-    bigint snapshot_version
-    int rule_set_version
-    text min_identity
-    bigint version "optimistic lock"
-    int final_tally_version
-    text final_tally_checksum
-  }
-  candidate {
-    uuid candidate_id PK
-    uuid campaign_id FK
-    text name "UNIQUE per campaign"
-    text status
-    int position
-  }
-  rule_set_history {
-    uuid campaign_id PK
-    int rule_set_version PK
-    jsonb rules
-  }
-  vote_package {
-    uuid package_id PK
-    uuid campaign_id FK
-    bigint price
-    text currency
-    bigint credits
-    boolean active
-  }
-```
+![Mô hình thực thể quan hệ của schema campaign: bảng gốc campaign (campaign_id PK, status, starts_at, ends_at, timezone, snapshot_version, rule_set_version, min_identity, version, final_tally_version, final_tally_checksum) có quan hệ 1 đến nhiều với candidate (candidate_id PK, campaign_id FK, name, status, position), campaign_transition, rule_set_history (campaign_id PK, rule_set_version PK, rules jsonb) và vote_package (package_id PK, campaign_id FK, price, currency, credits, active).](/img/diagrams/schema-campaign.svg)
+
+*Hình 1. Mô hình thực thể quan hệ của schema `campaign`. Nguồn: `website/diagrams/schema-campaign.html`.*
 
 **Cách đọc.** `campaign` là gốc: mọi bảng khác trỏ về nó bằng khoá ngoại vì cùng một service sở hữu. Rule set hiện hành nằm **ngay trong** `campaign` (dạng cột), còn mọi phiên bản từng có được ghi vào `rule_set_history` (dạng `jsonb`) để kiểm toán.
 

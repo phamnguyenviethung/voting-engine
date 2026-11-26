@@ -38,18 +38,9 @@ Mọi service cần biết ai đang gọi, campaign có paid vote cần chủ s�
 
 *Hình 1. Cấp token và xác thực cục bộ bằng JWKS. Nguồn: `website/diagrams/auth-jwks.drawio`.*
 
-```mermaid
-sequenceDiagram
-  participant C as Client
-  participant I as identity-service
-  participant V as voting-api
-  C->>I: POST /v1/auth/login
-  I-->>C: access token (RS256, kid) + refresh token
-  C->>V: POST /votes  Authorization: Bearer …
-  V->>V: verify the signature with the cached JWKS
-  Note over V,I: Only on an unknown kid: GET /.well-known/jwks.json (at most once per 10 s)
-  V-->>C: 201 / 403 ACCOUNT_REQUIRED / 401
-```
+![Tuần tự cấp và kiểm tra access token: Client gửi POST /v1/auth/login tới identity-service và nhận access token RS256 kèm kid cùng refresh token; Client gửi POST /votes với Authorization Bearer tới voting-api; voting-api tự kiểm tra chữ ký bằng JWKS đã cache (chỉ gọi GET /.well-known/jwks.json tối đa mỗi 10 giây khi gặp kid lạ) rồi trả về 201, 403 ACCOUNT_REQUIRED hoặc 401.](/img/diagrams/identity-jwks-sequence.svg)
+
+*Hình 2. Luồng đăng nhập và xác thực chữ ký RS256 cục bộ bằng JWKS giữa Client, `identity-service` và `voting-api`. Nguồn: `website/diagrams/identity-jwks-sequence.html`.*
 
 | Quyết định | Vì sao | Case |
 |---|---|---|

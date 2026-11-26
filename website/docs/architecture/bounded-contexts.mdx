@@ -27,21 +27,9 @@ Khi nhiều service dùng chung dữ liệu, câu hỏi "ai được sửa dòng
 
 ### 2.1 Context map
 
-```mermaid
-flowchart LR
-  campaign["Campaign & Rules<br/>(upstream)"] -- "CampaignSnapshotPublished<br/>FinalizationRequested" --> voting["Voting<br/>(core)"]
-  voting -- "FinalTallyComputed" --> campaign
-  voting -- "reserve (sync, idempotent)" --> credit["Credit"]
-  voting -- "VoteAccepted: capture<br/>CreditReleaseRequested: release" --> credit
-  credit -- "resolution? (sync)" --> voting
-  voting -- "VoteAccepted / VoteInvalidated" --> ranking["Ranking projection<br/>(downstream, derived)"]
-  identity["Identity<br/>(upstream)"] -. "JWKS: local token verification" .-> voting
-  identity -. "JWKS" .-> campaign
-  identity -. "JWKS" .-> payment
-  campaign -- "vote packages (sync, read)" --> payment["Payment"]
-  payment -- "PaymentConfirmed: GRANT" --> credit
-  payment -- "refund (sync, idempotent)" --> credit
-```
+![Context map giữa sáu bounded context: Identity (upstream) cấp JWKS cho Campaign & Rules, Voting (core) và Payment; Campaign & Rules (upstream) gửi CampaignSnapshotPublished và FinalizationRequested tới Voting và nhận FinalTallyComputed, đồng thời cung cấp vote packages (sync, read) cho Payment; Voting gọi reserve (sync, idempotent) và gửi VoteAccepted: capture hoặc CreditReleaseRequested: release tới Credit trong khi Credit hỏi resolution? (sync) lại Voting; Voting phát VoteAccepted / VoteInvalidated nuôi Ranking projection (downstream, derived); Payment gửi PaymentConfirmed: GRANT và gọi refund (sync, idempotent) tới Credit.](/img/diagrams/arch-bounded-contexts.svg)
+
+*Hình 1. Context map giữa sáu bounded context và các luồng đồng bộ, sự kiện và JWKS. Nguồn: `website/diagrams/arch-bounded-contexts.html`.*
 
 **Cách đọc.** "Upstream" là bên định nghĩa điều người khác dùng: Campaign định nghĩa campaign, Identity định nghĩa token. "Downstream" là bên dùng lại: Ranking chỉ dẫn xuất từ vote. Mũi tên nét liền là dữ liệu hoặc yêu cầu đi từ bên này sang bên kia; nét đứt là khoá công khai để kiểm tra token. Voting đứng giữa: nhận cấu hình từ Campaign, điều phối Credit, nuôi Ranking.
 

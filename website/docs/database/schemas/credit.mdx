@@ -22,35 +22,9 @@ Số dư credit có bất biến "không âm" và bị tranh chấp bởi nhiề
 
 ## 2. Sơ đồ tổng quan
 
-```mermaid
-erDiagram
-  credit_account ||--o{ credit_ledger_entry : "every balance change"
-  credit_account ||--o{ credit_reservation : "holds"
-  credit_account {
-    text account_id PK
-    uuid campaign_id PK
-    bigint available "CHECK >= 0"
-    bigint reserved "CHECK >= 0"
-  }
-  credit_reservation {
-    uuid reservation_id PK
-    uuid reservation_key UK "= attempt_id"
-    text account_id
-    uuid campaign_id
-    bigint amount
-    text state "RESERVED, CAPTURED, RELEASED"
-    timestamptz next_check_at
-  }
-  credit_ledger_entry {
-    bigint entry_id PK
-    text account_id
-    uuid campaign_id
-    text entry_type
-    bigint available_delta
-    bigint reserved_delta
-    text reference "UNIQUE with entry_type"
-  }
-```
+![Mô hình thực thể quan hệ của schema credit: bảng gốc credit_account (account_id PK, campaign_id PK, available CHECK >= 0, reserved CHECK >= 0) có quan hệ logic 1 đến nhiều với credit_ledger_entry (entry_id PK, account_id, campaign_id, entry_type, available_delta, reserved_delta, reference UNIQUE với entry_type) và credit_reservation (reservation_id PK, reservation_key UK = attempt_id, account_id, campaign_id, amount, state, next_check_at).](/img/diagrams/schema-credit.svg)
+
+*Hình 1. Mô hình thực thể quan hệ của schema `credit`. Nguồn: `website/diagrams/schema-credit.html`.*
 
 **Cách đọc.** Số dư nằm ở `credit_account`, khoá theo (account, campaign). Mỗi thay đổi số dư ghi một dòng `credit_ledger_entry` mô tả `available_delta` và `reserved_delta`. `credit_reservation` là trạng thái của từng lần giữ chỗ. Các đường nối là quan hệ logic: ở bảng reservation và ledger không có khoá ngoại tới tài khoản (xem dưới).
 

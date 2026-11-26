@@ -1,0 +1,153 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1280 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="payment-order-states-title payment-order-states-desc" id="payment-order-states-root">
+        <title id="payment-order-states-title">Payment order state machine</title>
+        <desc id="payment-order-states-desc">State machine showing payment_order created in PENDING with a price snapshot, moving to PAID, FAILED, REFUNDED, or DISPUTED across seven transitions including early dispute and recovery from FAILED to PAID.</desc>
+        <defs>
+      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
+      #payment-order-states-root { --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      #payment-order-states-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #payment-order-states-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#payment-order-states-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="payment-order-states-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="payment-order-states-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+        </defs>
+
+        <!-- Clean paper background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- Transitions (drawn first, behind state nodes, zero crossings) -->
+        <!-- 1. [start] -> PENDING -->
+        <line x1="54" y1="264" x2="240" y2="264" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#payment-order-states-arrow)"/>
+
+        <!-- 2. PENDING -> PAID (focal happy completion) -->
+        <line x1="400" y1="264" x2="680" y2="264" stroke="#bf4520" stroke-width="1.4" marker-end="url(#payment-order-states-arrow-accent)"/>
+
+        <!-- 3. PENDING -> FAILED -->
+        <path d="M 320,228 V 116 Q 320,108 328,108 H 480" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#payment-order-states-arrow)"/>
+
+        <!-- 4. FAILED -> PAID (recovery) -->
+        <path d="M 640,108 H 752 Q 760,108 760,116 V 228" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#payment-order-states-arrow)"/>
+
+        <!-- 5. PAID -> REFUNDED -->
+        <line x1="840" y1="264" x2="1040" y2="264" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#payment-order-states-arrow)"/>
+
+        <!-- 6. PENDING -> DISPUTED (out-of-order early dispute) -->
+        <path d="M 320,300 V 448 Q 320,456 328,456 H 480" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#payment-order-states-arrow)"/>
+
+        <!-- 7. PAID -> DISPUTED -->
+        <path d="M 760,300 V 448 Q 760,456 752,456 H 640" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#payment-order-states-arrow)"/>
+
+        <!-- Transition labels (6–10px clear of stroke) -->
+        <!-- 1. POST /v1/orders (price snapshot) -->
+        <rect x="80" y="232" width="136" height="24" rx="2" fill="#f5f5f5"/>
+        <text x="148" y="242" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">POST /V1/ORDERS</text>
+        <text x="148" y="253" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">(price snapshot)</text>
+
+        <!-- 2. succeeded (+ PaymentConfirmed) -->
+        <rect x="472" y="232" width="136" height="24" rx="2" fill="#f5f5f5"/>
+        <text x="540" y="242" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SUCCEEDED</text>
+        <text x="540" y="253" fill="#bf4520" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">(+ PaymentConfirmed)</text>
+
+        <!-- 3. failed -->
+        <rect x="376" y="88" width="56" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="404" y="97" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">FAILED</text>
+
+        <!-- 4. succeeded (fixes the earlier failure) -->
+        <rect x="772" y="156" width="164" height="24" rx="2" fill="#f5f5f5"/>
+        <text x="854" y="166" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SUCCEEDED</text>
+        <text x="854" y="177" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">(fixes the earlier failure)</text>
+
+        <!-- 5. operator refund unspent credit -->
+        <rect x="876" y="232" width="128" height="24" rx="2" fill="#f5f5f5"/>
+        <text x="940" y="242" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">OPERATOR REFUND</text>
+        <text x="940" y="253" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">unspent credit</text>
+
+        <!-- 6. disputed arrives before succeeded (confirm, then open a debt) -->
+        <rect x="128" y="356" width="180" height="36" rx="2" fill="#f5f5f5"/>
+        <text x="218" y="366" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">DISPUTED</text>
+        <text x="218" y="377" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">arrives before succeeded</text>
+        <text x="218" y="388" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">(confirm, then open a debt)</text>
+
+        <!-- 7. disputed (+ open a debt) -->
+        <rect x="772" y="364" width="120" height="24" rx="2" fill="#f5f5f5"/>
+        <text x="832" y="374" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">DISPUTED</text>
+        <text x="832" y="385" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">(+ open a debt)</text>
+
+        <!-- Start dot -->
+        <circle cx="48" cy="264" r="6" fill="#2d3142"/>
+
+        <!-- State boxes (drawn last) -->
+        <!-- PENDING -->
+        <rect x="240" y="228" width="160" height="72" rx="8" fill="#f5f5f5"/>
+        <rect x="240" y="228" width="160" height="72" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="248" y="236" width="40" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="268" y="245" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">STATE</text>
+        <text x="320" y="270" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PENDING</text>
+        <text x="320" y="286" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">awaiting webhook</text>
+
+        <!-- FAILED -->
+        <rect x="480" y="72" width="160" height="72" rx="8" fill="#f5f5f5"/>
+        <rect x="480" y="72" width="160" height="72" rx="8" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.05"/>
+        <rect x="488" y="80" width="40" height="12" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="508" y="89" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">STATE</text>
+        <text x="560" y="114" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">FAILED</text>
+        <text x="560" y="130" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">retriable</text>
+
+        <!-- PAID (focal coral) -->
+        <rect x="680" y="228" width="160" height="72" rx="8" fill="#f5f5f5"/>
+        <rect x="680" y="228" width="160" height="72" rx="8" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.08"/>
+        <rect x="688" y="236" width="40" height="12" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="708" y="245" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">STATE</text>
+        <text x="760" y="270" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PAID</text>
+        <text x="760" y="286" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">confirmed · outbox</text>
+
+        <!-- DISPUTED -->
+        <rect x="480" y="420" width="160" height="72" rx="8" fill="#f5f5f5"/>
+        <rect x="480" y="420" width="160" height="72" rx="8" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.05"/>
+        <rect x="488" y="428" width="36" height="12" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="506" y="437" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TERM</text>
+        <text x="560" y="462" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">DISPUTED</text>
+        <text x="560" y="478" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">debt opened</text>
+
+        <!-- REFUNDED -->
+        <rect x="1040" y="228" width="160" height="72" rx="8" fill="#f5f5f5"/>
+        <rect x="1040" y="228" width="160" height="72" rx="8" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.05"/>
+        <rect x="1048" y="236" width="36" height="12" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="1066" y="245" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TERM</text>
+        <text x="1120" y="270" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">REFUNDED</text>
+        <text x="1120" y="286" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">unspent returned</text>
+
+        <!-- Legend strip -->
+        <line x1="44" y1="528" x2="1236" y2="528" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.10"/>
+        <text x="44" y="544" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <circle cx="52" cy="568" r="5" fill="#2d3142"/>
+        <text x="66" y="572" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Start</text>
+
+        <rect x="124" y="562" width="20" height="12" rx="3" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="152" y="572" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Initial state</text>
+
+        <rect x="252" y="562" width="20" height="12" rx="3" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.08"/>
+        <text x="280" y="572" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Confirmed payment state</text>
+
+        <rect x="448" y="562" width="20" height="12" rx="3" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.05"/>
+        <text x="476" y="572" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Failed / terminal state</text>
+
+        <line x1="632" y1="568" x2="660" y2="568" stroke="#bf4520" stroke-width="1.4" marker-end="url(#payment-order-states-arrow-accent)"/>
+        <text x="668" y="572" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Primary settlement</text>
+
+        <line x1="808" y1="568" x2="836" y2="568" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#payment-order-states-arrow)"/>
+        <text x="844" y="572" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Failure recovery</text>
+      </svg>

@@ -32,22 +32,9 @@ Campaign đặt `min_account_age_seconds` (0 là không giới hạn, tối đa 
 
 ### 2.2 Đóng băng ranking
 
-```mermaid
-sequenceDiagram
-  participant U as Public reader
-  participant API as voting-api
-  participant PG as PostgreSQL (voting)
-  U->>API: GET ranking kind=live (inside the last ranking_freeze_seconds)
-  alt before frozen_at + 10 s
-    API-->>U: 503 RANKING_FREEZING + Retry-After
-  else barrier passed, first read
-    API->>PG: compute ledger as of frozen_at, store append-only
-    API-->>U: 200 kind FROZEN
-  else later reads
-    API->>PG: read the stored frozen ranking
-    API-->>U: 200 kind FROZEN
-  end
-```
+![Biểu đồ tuần tự đọc live ranking trong khoảng đóng băng: Public reader gửi GET ranking kind=live tới voting-api; nếu trước mốc frozen_at + 10 s thì trả 503 RANKING_FREEZING kèm Retry-After; ở lần đọc đầu tiên sau closing barrier, voting-api tính ranking từ ledger tại thời điểm frozen_at, lưu append-only vào PostgreSQL rồi trả 200 kind FROZEN; các lần đọc sau đọc thẳng bản đã lưu và trả 200 kind FROZEN.](/img/diagrams/voting-ranking-freeze.svg)
+
+*Hình 1. Luồng đọc `live ranking` trong cửa sổ đóng băng trước và sau closing barrier. Nguồn: `website/diagrams/voting-ranking-freeze.html`.*
 
 **Cách đọc.** Từ `ends_at - ranking_freeze_seconds` cho tới khi có final tally chính thức, `GET ranking?kind=live` của công chúng trả `kind: FROZEN`: ledger như tại thời điểm đóng băng. Vote vẫn được nhận và tính. Trước closing barrier (thời điểm đóng băng cộng 10 giây, lớn hơn timeout 5 giây của transaction vote), mọi vote nhận trước thời điểm đóng băng chưa chắc đã commit, nên câu trả lời là `503 RANKING_FREEZING` kèm `Retry-After`. Lần đọc đầu tiên sau barrier tính ranking từ ledger và lưu vào `voting.frozen_ranking_run` và `voting.frozen_ranking`, khoá theo thời điểm đóng băng; các lần đọc đồng thời xếp hàng ở khoá chính của lần tính nên chỉ tính một lần. Auditor và admin vẫn thấy live ranking.
 

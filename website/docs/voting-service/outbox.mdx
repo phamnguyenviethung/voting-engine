@@ -30,20 +30,9 @@ description: Ghi event cùng transaction nghiệp vụ, relay publish lên Kafka
 
 *Hình 1. Hai pipeline event chính: vote đến live ranking, campaign đến snapshot. Nguồn: `website/diagrams/event-pipeline.drawio`.*
 
-```mermaid
-sequenceDiagram
-  participant Tx as Business txn
-  participant PG as outbox_event
-  participant R as outbox-relay
-  participant K as Kafka
-  Tx->>PG: INSERT event (same txn as the vote), COMMIT
-  loop per batch
-    R->>PG: BEGIN, SELECT … WHERE published_at IS NULL<br/>ORDER BY id LIMIT 500 FOR UPDATE SKIP LOCKED
-    R->>K: ProduceSync(records) idempotent, acks=all
-    K-->>R: ack all
-    R->>PG: UPDATE published_at = now(), COMMIT
-  end
-```
+![Biểu đồ tuần tự transactional outbox và outbox-relay: Business txn ghi event vào outbox_event trong cùng transaction rồi COMMIT; trong vòng lặp mỗi batch, outbox-relay mở transaction SELECT các dòng chưa publish với LIMIT 500 FOR UPDATE SKIP LOCKED, gọi ProduceSync idempotent với acks=all tới Kafka, chờ ack rồi cập nhật published_at và COMMIT.](/img/diagrams/voting-outbox-relay.svg)
+
+*Hình 2. Cơ chế ghi `outbox_event` trong business transaction và vòng lặp polling của `outbox-relay`. Nguồn: `website/diagrams/voting-outbox-relay.html`.*
 
 | Quyết định | Vì sao |
 |---|---|

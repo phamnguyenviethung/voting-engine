@@ -19,26 +19,9 @@ An chọn gói 20 vote, thanh toán qua cổng thanh toán và chờ credit. Ti�
 
 ## 2. Luồng
 
-```mermaid
-sequenceDiagram
-  autonumber
-  participant B as Buyer
-  participant PAY as payment-service
-  participant CS as campaign-service
-  participant PRV as Provider
-  participant K as Kafka
-  participant CR as credit-service
-  B->>PAY: POST /v1/orders {campaign_id, package_id}
-  PAY->>CS: GET /internal/v1/campaigns/{c}/packages/{p}
-  PAY->>PAY: snapshot the price into a PENDING order (blocked if a chargeback debt exists)
-  PAY-->>B: 201 + checkout_url (+ checkout_fields for a signed form)
-  PRV->>PAY: HMAC-signed webhook (succeeded)
-  PAY->>PAY: record (provider, event_id) + lock the order + OrderPlan
-  PAY->>PAY: order PAID + outbox PaymentConfirmed (same txn)
-  PAY->>K: outbox relay
-  K->>CR: PaymentConfirmed
-  CR->>CR: GRANT (account, campaign), reference payment:order_id
-```
+![Luồng tuần tự 10 bước mua credit: bước 1-4 Buyer tạo order ở payment-service, service hỏi giá từ campaign-service, chụp giá vào order PENDING và trả checkout_url; bước 5-7 Provider gửi webhook ký HMAC, payment-service chống trùng theo (provider, event_id), khoá order, tính OrderPlan và chuyển order sang PAID cùng outbox PaymentConfirmed trong một transaction; bước 8-10 relay đẩy qua Kafka để credit-service thực hiện GRANT idempotent theo payment:order_id.](/img/diagrams/flow-credit-purchase.svg)
+
+*Hình 1. Luồng tuần tự 10 bước tạo order, xử lý webhook thanh toán và cấp credit idempotent. Nguồn: `website/diagrams/flow-credit-purchase.html`.*
 
 **Cách đọc.** Bước 1 đến 4 là tạo order: payment-service hỏi campaign-service giá của gói và **chụp** giá cùng số credit vào order, rồi trả địa chỉ thanh toán cho người mua. Bước 5 đến 7 là xử lý thông báo: payment-service ghi nhận thông báo, khoá order, tính trạng thái mới bằng một hàm thuần (`OrderPlan`), chuyển order sang `PAID` và ghi sự kiện `PaymentConfirmed` trong **cùng một transaction**. Bước 8 đến 10 là cấp credit: relay đẩy sự kiện ra Kafka, `credit-service` nhận và cộng credit cho đúng cặp (người dùng, campaign).
 

@@ -28,18 +28,9 @@ Client retry khi timeout, gateway có thể gửi trùng, người dùng bấm h
 
 ## 2. Thiết kế
 
-```mermaid
-sequenceDiagram
-  participant A as Request A (key k)
-  participant B as Request B (key k)
-  participant PG as PostgreSQL
-  A->>PG: INSERT idempotency (IN_PROGRESS) → 1 row
-  B->>PG: INSERT idempotency … ON CONFLICT DO NOTHING
-  Note over B,PG: B WAITS on the unique index<br/>until A commits or aborts
-  A->>PG: … vote … UPDATE → COMPLETED/ACCEPTED, COMMIT
-  PG-->>B: 0 row (conflict)
-  B->>PG: SELECT record, fingerprint matches, replay A's vote
-```
+![Biểu đồ sequence minh hoạ hai request A và B cùng gửi idempotency key k vào PostgreSQL: A chèn bản ghi IN_PROGRESS và thực hiện vote; B chèn với ON CONFLICT DO NOTHING và phải chờ trên unique index cho tới khi A COMMIT với trạng thái COMPLETED/ACCEPTED, lúc đó B nhận 0 row và đọc lại bản ghi để replay vote của A.](/img/diagrams/voting-idempotency-race.svg)
+
+*Hình 1. Tranh chấp song song trên cùng idempotency key và cơ chế replay. Nguồn: `website/diagrams/voting-idempotency-race.html`.*
 
 | Quyết định | Vì sao | Case |
 |---|---|---|

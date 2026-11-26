@@ -19,26 +19,9 @@ Campaign "Giọng ca của năm" đóng lúc 20:00:00. An bấm vote lúc 19:59:
 
 ## 2. Luồng
 
-```mermaid
-sequenceDiagram
-  participant Sch as campaign scheduler
-  participant K as Kafka
-  participant F as finalizer
-  participant V as PostgreSQL (voting)
-  participant CS as campaign-service
-  Note over Sch: now >= ends_at: ENDED
-  Note over Sch: now >= ends_at + 10s: FINALIZING
-  Sch->>K: CampaignSnapshotPublished(ENDED/FINALIZING)<br/>FinalizationRequested{snapshot_version}
-  K->>F: FinalizationRequested
-  F->>V: advisory lock, read the local snapshot
-  alt local snapshot older than the version, or barrier not passed
-    V-->>F: ErrNotCaughtUp / ErrBarrierNotPassed, retry
-  else conditions met
-    F->>V: 1 statement: final_tally_run + final_tally + outbox
-  end
-  K->>CS: FinalTallyComputed
-  CS->>CS: FINALIZING to FINALIZED (record version + checksum)
-```
+![Luồng tuần tự chốt kết quả campaign: campaign scheduler chuyển ENDED ở now >= ends_at và FINALIZING ở now >= ends_at + 10s rồi phát CampaignSnapshotPublished và FinalizationRequested qua Kafka; finalizer nhận lệnh, lấy advisory lock và kiểm tra snapshot cục bộ cùng closing barrier trong khối ALT, retry với ErrNotCaughtUp hoặc ErrBarrierNotPassed cho tới khi đủ điều kiện để tính final_tally_run, final_tally và outbox trong một câu lệnh; campaign-service nhận FinalTallyComputed và chuyển FINALIZING sang FINALIZED.](/img/diagrams/flow-finalization.svg)
+
+*Hình 1. Luồng chốt kết quả và closing barrier giữa `campaign-service`, Kafka và finalizer của Voting Core. Nguồn: `website/diagrams/flow-finalization.html`.*
 
 **Cách đọc.** Bộ hẹn giờ của `campaign-service` chuyển campaign sang `ENDED` khi qua giờ đóng, rồi sang `FINALIZING` sau thêm 10 giây, và phát `FinalizationRequested`. Finalizer nhận lệnh, khoá campaign bằng advisory lock và kiểm tra ba điều kiện. Nếu chưa đủ, nó thử lại sau. Nếu đủ, nó tính kết quả trong **một câu lệnh** từ ledger, lưu thành một phiên bản mới kèm mã kiểm tra. `campaign-service` nhận `FinalTallyComputed` và chuyển campaign sang `FINALIZED`.
 

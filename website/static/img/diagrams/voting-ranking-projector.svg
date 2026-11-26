@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1280 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-ranking-projector-title voting-ranking-projector-desc" id="voting-ranking-projector-root">
+        <title id="voting-ranking-projector-title">Ranking projector and rebuild architecture</title>
+        <desc id="voting-ranking-projector-desc">Architecture flow showing vote-events decoded and applied in one PostgreSQL transaction using shared campaign advisory locks, sorted ledger entry deduplication, and sorted candidate tally upserts before Redis Lua version-guarded ZADD, alongside exclusive-locked single-CTE ranking rebuild.</desc>
+        <defs>
+      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
+      #voting-ranking-projector-root { --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      #voting-ranking-projector-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #voting-ranking-projector-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#voting-ranking-projector-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="voting-ranking-projector-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="voting-ranking-projector-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+        </defs>
+
+        <!-- Clean paper background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- Zone: 1 transaction (drawn first) -->
+        <rect x="492" y="48" width="748" height="172" rx="8" fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.12"/>
+        <rect x="508" y="52" width="100" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="558" y="61" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">1 TRANSACTION</text>
+
+        <!-- Arrows (drawn before nodes) -->
+        <!-- vote-events -> Decode -->
+        <line x1="160" y1="136" x2="184" y2="136" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#voting-ranking-projector-arrow)"/>
+        <!-- Decode -> Apply(batch) -->
+        <line x1="312" y1="136" x2="336" y2="136" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#voting-ranking-projector-arrow)"/>
+        <!-- Apply(batch) -> 1 transaction zone -->
+        <line x1="464" y1="136" x2="492" y2="136" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#voting-ranking-projector-arrow)"/>
+        <!-- advisory lock SHARED -> INSERT applied_ledger_entry -->
+        <line x1="696" y1="136" x2="720" y2="136" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#voting-ranking-projector-arrow)"/>
+        <!-- INSERT applied_ledger_entry -> aggregate delta per candidate -->
+        <line x1="960" y1="136" x2="984" y2="136" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#voting-ranking-projector-arrow)"/>
+        <!-- 1 transaction zone -> Redis Lua -->
+        <line x1="1112" y1="220" x2="1112" y2="288" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#voting-ranking-projector-arrow)"/>
+        <!-- ranking-rebuild -> 1 statement CTE -->
+        <line x1="228" y1="332" x2="492" y2="332" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#voting-ranking-projector-arrow)"/>
+
+        <!-- Arrow labels -->
+        <rect x="284" y="312" width="152" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="360" y="321" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">ADVISORY LOCK EXCLUSIVE</text>
+
+        <!-- Nodes (drawn last) -->
+        <!-- K: vote-events -->
+        <rect x="40" y="96" width="120" height="80" rx="6" fill="#f5f5f5"/>
+        <rect x="40" y="96" width="120" height="80" rx="6" fill="#2d3142" stroke="#2d3142" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.03" stroke-opacity="0.30"/>
+        <rect x="48" y="104" width="36" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.30"/>
+        <text x="66" y="113" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TOPIC</text>
+        <text x="100" y="140" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">vote-events</text>
+        <text x="100" y="156" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Kafka</text>
+
+        <!-- D: Decode -->
+        <rect x="184" y="96" width="128" height="80" rx="6" fill="#f5f5f5"/>
+        <rect x="184" y="96" width="128" height="80" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="192" y="104" width="36" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="210" y="113" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">STEP</text>
+        <text x="248" y="140" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Decode</text>
+        <text x="248" y="156" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">poison → DLQ</text>
+
+        <!-- A: Apply(batch) -->
+        <rect x="336" y="96" width="128" height="80" rx="6" fill="#f5f5f5"/>
+        <rect x="336" y="96" width="128" height="80" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="344" y="104" width="36" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="362" y="113" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">STEP</text>
+        <text x="400" y="140" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Apply(batch)</text>
+        <text x="400" y="156" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">batch entries</text>
+
+        <!-- L: advisory lock SHARED -->
+        <rect x="512" y="84" width="184" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="512" y="84" width="184" height="104" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="520" y="92" width="36" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="538" y="101" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">LOCK</text>
+        <text x="604" y="132" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">advisory lock SHARED</text>
+        <text x="604" y="150" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">per campaign</text>
+
+        <!-- M: INSERT applied_ledger_entry (focal coral #1) -->
+        <rect x="720" y="84" width="240" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="720" y="84" width="240" height="104" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.08"/>
+        <rect x="728" y="92" width="40" height="12" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="748" y="101" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DEDUP</text>
+        <text x="840" y="124" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">INSERT applied_ledger_entry</text>
+        <text x="840" y="142" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">ORDER BY entry_id</text>
+        <text x="840" y="156" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">ON CONFLICT DO NOTHING</text>
+        <text x="840" y="170" fill="#bf4520" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">RETURNING entry_id</text>
+
+        <!-- T: aggregate delta per candidate -->
+        <rect x="984" y="84" width="236" height="104" rx="6" fill="#f5f5f5"/>
+        <rect x="984" y="84" width="236" height="104" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="992" y="92" width="40" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="1012" y="101" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TALLY</text>
+        <text x="1102" y="128" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">aggregate delta per candidate</text>
+        <text x="1102" y="146" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">UPSERT candidate_tally</text>
+        <text x="1102" y="160" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">(sorted)</text>
+
+        <!-- C: Redis Lua -->
+        <rect x="984" y="288" width="256" height="88" rx="6" fill="#f5f5f5"/>
+        <rect x="984" y="288" width="256" height="88" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.05"/>
+        <rect x="992" y="296" width="40" height="12" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="1012" y="305" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CACHE</text>
+        <text x="1112" y="332" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Redis Lua</text>
+        <text x="1112" y="350" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">ZADD if version &gt;= cached</text>
+
+        <!-- R: ranking-rebuild -->
+        <rect x="40" y="288" width="188" height="88" rx="6" fill="#f5f5f5"/>
+        <rect x="40" y="288" width="188" height="88" rx="6" fill="#4f5d75" stroke="#5a6580" stroke-width="1" fill-opacity="0.10"/>
+        <rect x="48" y="296" width="32" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="64" y="305" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">JOB</text>
+        <text x="134" y="332" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">ranking-rebuild</text>
+        <text x="134" y="350" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">operator CLI</text>
+
+        <!-- txn2: 1 statement CTE (focal coral #2) -->
+        <rect x="492" y="288" width="312" height="88" rx="6" fill="#f5f5f5"/>
+        <rect x="492" y="288" width="312" height="88" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.08"/>
+        <rect x="500" y="296" width="52" height="12" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="526" y="305" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">REBUILD</text>
+        <text x="648" y="332" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">1 statement CTE</text>
+        <text x="648" y="350" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">mark + tally from the ledger</text>
+
+        <!-- Legend strip -->
+        <line x1="32" y1="428" x2="1248" y2="428" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.10"/>
+        <text x="32" y="448" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="32" y="464" width="14" height="10" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.08"/>
+        <text x="54" y="473" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Core atomic invariant (dedup / single-CTE rebuild)</text>
+
+        <rect x="364" y="464" width="14" height="10" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="386" y="473" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Projector step</text>
+
+        <rect x="492" y="464" width="14" height="10" rx="2" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.05"/>
+        <text x="514" y="473" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Derived cache (Redis)</text>
+
+        <rect x="652" y="464" width="14" height="10" rx="2" fill="#2d3142" stroke="#2d3142" stroke-width="1" stroke-dasharray="3,2" fill-opacity="0.03" stroke-opacity="0.30"/>
+        <text x="674" y="473" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Kafka topic</text>
+
+        <rect x="768" y="464" width="14" height="10" rx="2" fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.12"/>
+        <text x="790" y="473" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Transaction boundary</text>
+      </svg>

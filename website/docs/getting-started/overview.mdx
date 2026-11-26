@@ -41,16 +41,9 @@ Các tình huống này được gom thành **20 case** có mã cố định (C1
 
 Cách nhanh nhất để thấy các thành phần của hệ thống là đi theo một vote của An từ lúc bấm đến lúc lên ranking.
 
-```mermaid
-flowchart LR
-  A([An taps Vote]) --> G[Gateway]
-  G --> V["voting-api<br/>validates and records the vote<br/>in one transaction"]
-  V -->|"paid vote:<br/>reserve credit first"| C[credit-service]
-  V --> O[(Outbox)]
-  O -->|Kafka| P[ranking-projector]
-  P --> R[Live ranking]
-  V -.->|when the campaign closes| F[Final result]
-```
+![Sơ đồ hành trình một vote từ trái sang phải: An taps Vote đi qua Gateway tới voting-api để kiểm tra và ghi vote trong một transaction; với paid vote thì reserve credit ở credit-service trước; sự kiện được ghi vào Outbox và đi qua Kafka tới ranking-projector để cập nhật Live ranking; khi campaign đóng thì tính Final result.](/img/diagrams/getting-started-vote-journey.svg)
+
+*Hình 1. Hành trình một vote từ lúc bấm tới live ranking và final result. Nguồn: `website/diagrams/getting-started-vote-journey.html`.*
 
 **Cách đọc.** An gửi yêu cầu qua gateway, cổng vào duy nhất. `voting-api` quyết định vote có hợp lệ hay không và ghi vote cùng một bản ghi sự kiện (outbox) trong một transaction. Với paid vote, credit được reserve trước khi ghi. Sự kiện đi qua Kafka đến `ranking-projector`, nơi cập nhật ranking. Ranking chậm vài giây so với vote, và điều đó không ảnh hưởng việc vote được chấp nhận. Khi campaign đóng, final tally được tính từ ledger vote.
 
@@ -74,7 +67,7 @@ Hai nhánh chạy song song với hành trình này:
 
 ![Tổng quan kiến trúc Votee: voter, admin và payment provider đi qua gateway Envoy; gateway chuyển request tới voting-api (Go) và bốn service Spring Boot; voting-worker và các service trao đổi event qua Kafka; mọi service ghi vào PostgreSQL, Voting Core dùng thêm Redis.](/img/diagrams/architecture-overview.svg)
 
-*Hình 1. Tổng quan hệ thống. Nguồn: `website/diagrams/architecture-overview.drawio`.*
+*Hình 2. Tổng quan hệ thống. Nguồn: `website/diagrams/architecture-overview.drawio`.*
 
 **Cách đọc.** Người dùng, admin và cổng thanh toán chỉ gặp gateway. Phía sau là năm nhóm xử lý, mỗi nhóm sở hữu dữ liệu của riêng mình: vote và ranking (Go), danh tính, campaign, thanh toán và credit (bốn service Spring Boot). Các nhóm trao đổi sự kiện qua Kafka; tất cả đều ghi vào PostgreSQL, trong đó mỗi nhóm chỉ ghi vào schema của mình. Redis chỉ giữ cache ranking và bộ đếm giới hạn tốc độ.
 

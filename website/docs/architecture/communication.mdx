@@ -27,14 +27,9 @@ Các thành phần ở [Architecture overview](./overview) không thể cùng n�
 
 ### 2.1 Quy tắc chọn kiểu giao tiếp
 
-```mermaid
-flowchart TD
-  Q1{"Does the caller need the answer<br/>to decide its next step?"}
-  Q1 -->|yes| SYNC["Synchronous HTTP<br/>with timeout and idempotency key"]
-  Q1 -->|no| Q2{"Is it a fact that happened<br/>that others need to learn?"}
-  Q2 -->|yes| EVT["Event through the outbox and Kafka"]
-  Q2 -->|no| OWN["Do not communicate:<br/>keep the data in the owner"]
-```
+![Cây quyết định chọn kiểu giao tiếp giữa các service: nếu bên gọi cần câu trả lời để quyết định bước tiếp theo thì dùng HTTP đồng bộ kèm timeout và idempotency key; nếu không, kiểm tra có phải sự thật đã xảy ra mà bên khác cần biết hay không — có thì phát event qua outbox và Kafka, không thì giữ dữ liệu tại chủ sở hữu và không giao tiếp.](/img/diagrams/arch-comm-decision.svg)
+
+*Hình 1. Quy tắc chọn kiểu giao tiếp giữa các thành phần: HTTP đồng bộ, event qua Kafka hoặc giữ dữ liệu nội bộ. Nguồn: `website/diagrams/arch-comm-decision.html`.*
 
 **Cách đọc.** Câu hỏi đầu tiên tách hai nhóm. "Đủ credit chưa" và "gói này giá bao nhiêu" là câu hỏi cần trả lời ngay, nên dùng HTTP. "Vote này đã được chấp nhận" là một sự thật đã xảy ra, nhiều bên cần biết và không bên nào cần chờ, nên dùng sự kiện. Nếu không bên nào cần dữ liệu của bên kia, đừng truyền: mỗi service giữ dữ liệu của mình.
 
@@ -98,73 +93,9 @@ Mọi service ghi vào PostgreSQL bằng role riêng và chỉ ghi vào schema c
 
 ## 4. Sơ đồ container chi tiết
 
-```mermaid
-flowchart LR
-  subgraph clients[Clients]
-    voter([Voter])
-    admin([Admin])
-    ops([Operator])
-  end
-  gw["gateway Envoy :8000<br/>allowlist, CORS, limits"]
+![Sơ đồ container ở mức process của toàn hệ thống Votee: Voter, Admin và Payment provider đi qua gateway Envoy cổng 8000 để tới voting-api và bốn service Spring Boot (credit-service, payment-service, campaign-service, identity-service); Operator gọi trực tiếp cổng nội bộ voting-api kèm token; trong Voting Core có voting-api và sáu worker (ranking-projector, outbox-relay, campaign-sync, finalizer, attempt-sweeper, idempotency-cleanup) giao tiếp với PostgreSQL, Kafka và Redis.](/img/diagrams/arch-container-topology.svg)
 
-  subgraph vc[Voting Core - Go]
-    api["voting-api<br/>public :8080<br/>internal :8090 + token"]
-    relay[outbox-relay]
-    proj[ranking-projector]
-    sync[campaign-sync]
-    fin[finalizer]
-    sweep[attempt-sweeper]
-    clean[idempotency-cleanup]
-  end
-
-  camp["campaign-service :8081"]
-  cred["credit-service :8082"]
-  idsvc["identity-service :8083"]
-  pay["payment-service :8084"]
-  pg[(PostgreSQL)]
-  kafka{{Kafka}}
-  redis[(Redis)]
-
-  voter -->|public API| gw
-  admin -->|admin API| gw
-  provider([Payment provider]) -->|webhook| gw
-  gw -->|vote, history, ranking, quota| api
-  gw -->|campaigns, public pages, packages admin| camp
-  gw -->|register login guest| idsvc
-  gw -->|orders, webhook, package catalog| pay
-  gw -->|credit balance| cred
-  api -.->|JWKS cache| idsvc
-  camp -.->|JWKS| idsvc
-  pay -->|package, refund| camp
-  pay -->|POST /internal/v1/refunds| cred
-  ops -->|invalidate vote, internal + token| api
-
-  api -->|vote txn| pg
-  api -->|rate limit, ranking read| redis
-  api -->|POST /internal/v1/reservations| cred
-  cred -->|GET resolution| api
-
-  relay -->|poll outbox| pg
-  relay -->|vote/tally events| kafka
-  kafka -->|vote events| proj
-  proj --> pg
-  proj --> redis
-  camp -->|campaign events| kafka
-  kafka -->|snapshots| sync --> pg
-  kafka -->|FinalizationRequested| fin --> pg
-  kafka -->|VoteAccepted / CreditReleaseRequested| cred
-  pay -->|PaymentConfirmed outbox| kafka
-  kafka -->|PaymentConfirmed grant| cred
-  kafka -->|FinalTallyComputed| camp
-  sweep --> pg
-  clean --> pg
-  camp --> pg
-  cred --> pg
-  idsvc --> pg
-  pay --> pg
-```
-
-*Hình 1. Sơ đồ container ở mức process, gồm từng worker của Voting Core.*
+*Hình 2. Sơ đồ container ở mức process, gồm từng worker của Voting Core. Nguồn: `website/diagrams/arch-container-topology.html`.*
 
 **Cách đọc.** Đọc từ trái sang phải: client tới gateway, gateway tới service, service tới dữ liệu và Kafka. Mũi tên nét liền tới `kafka` là sự kiện được gửi đi; mũi tên đi ra từ `kafka` là sự kiện được nhận. Hai mũi tên giữa `api` và `cred` ngược chiều nhau: Voting Core hỏi để giữ credit, `credit-service` hỏi lại để biết một reservation quá hạn nên xử lý ra sao.
 

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Public ranking freeze · Sequence</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1280px; width: 100%; min-width: 0; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Sequence · Imported from Mermaid · doc-wide · faithful</p>
+    <h1>Public ranking freeze &amp; closing barrier read flow</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-ranking-freeze-title voting-ranking-freeze-desc">
+        <title id="voting-ranking-freeze-title">Public ranking freeze sequence diagram</title>
+        <desc id="voting-ranking-freeze-desc">Sequence diagram showing Public reader requesting live ranking during the freeze window across voting-api and PostgreSQL with three ALT branches for pre-barrier 503, first-read compute and append-only store, and subsequent cached frozen reads.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+          </marker>
+        </defs>
+
+        <!-- Clean paper background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- Lifelines: Public reader=220, voting-api=640, PostgreSQL (voting)=1060 -->
+        <line x1="220" y1="96" x2="220" y2="612" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="640" y1="96" x2="640" y2="612" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="1060" y1="96" x2="1060" y2="612" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+
+        <!-- 3-branch ALT combined fragment (spans all 3 lifelines) -->
+        <rect x="180" y="184" width="920" height="404" rx="4" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+        <rect x="180" y="184" width="44" height="16" rx="2" fill="#f5f5f5" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+        <text x="202" y="195" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.12em">ALT</text>
+
+        <!-- Branch 1 guard -->
+        <text x="192" y="220" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">[before frozen_at + 10 s]</text>
+
+        <!-- Divider 1 -->
+        <line x1="188" y1="300" x2="1092" y2="300" stroke="rgba(45,49,66,0.20)" stroke-width="1" stroke-dasharray="4,3"/>
+
+        <!-- Branch 2 guard -->
+        <text x="192" y="320" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">[else · barrier passed, first read]</text>
+
+        <!-- Divider 2 -->
+        <line x1="188" y1="452" x2="1092" y2="452" stroke="rgba(45,49,66,0.20)" stroke-width="1" stroke-dasharray="4,3"/>
+
+        <!-- Branch 3 guard -->
+        <text x="192" y="472" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">[else · later reads]</text>
+
+        <!-- Activation bar on voting-api -->
+        <rect x="636" y="148" width="8" height="420" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+
+        <!-- Message arrows (drawn before label masks) -->
+        <!-- 1: Public reader -> voting-api -->
+        <line x1="220" y1="152" x2="636" y2="152" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <!-- 2: voting-api -->> Public reader (503) -->
+        <line x1="636" y1="268" x2="220" y2="268" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <!-- 3: voting-api -> PostgreSQL (compute & store) -->
+        <line x1="644" y1="376" x2="1060" y2="376" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- 4: voting-api -->> Public reader (200 kind FROZEN, coral headline) -->
+        <line x1="636" y1="420" x2="220" y2="420" stroke="#bf4520" stroke-width="1.4" stroke-dasharray="5,4" marker-end="url(#arrow-accent)"/>
+        <!-- 5: voting-api -> PostgreSQL (read stored) -->
+        <line x1="644" y1="516" x2="1060" y2="516" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- 6: voting-api -->> Public reader (200 kind FROZEN) -->
+        <line x1="636" y1="560" x2="220" y2="560" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+
+        <!-- Message labels (6–10px clear above stroke) -->
+        <!-- 1 -->
+        <rect x="316" y="120" width="224" height="24" rx="2" fill="#f5f5f5"/>
+        <text x="428" y="130" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">GET RANKING KIND=LIVE</text>
+        <text x="428" y="141" fill="#2e5aa8" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">(inside the last ranking_freeze_seconds)</text>
+
+        <!-- 2 -->
+        <rect x="324" y="248" width="208" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="428" y="257" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">503 RANKING_FREEZING + RETRY-AFTER</text>
+
+        <!-- 3 -->
+        <rect x="756" y="344" width="192" height="24" rx="2" fill="#f5f5f5"/>
+        <text x="852" y="354" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">COMPUTE LEDGER AS OF FROZEN_AT,</text>
+        <text x="852" y="365" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">STORE APPEND-ONLY</text>
+
+        <!-- 4 (coral headline) -->
+        <rect x="376" y="400" width="104" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="428" y="409" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">200 KIND FROZEN</text>
+
+        <!-- 5 -->
+        <rect x="760" y="496" width="184" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="852" y="505" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">READ THE STORED FROZEN RANKING</text>
+
+        <!-- 6 -->
+        <rect x="376" y="540" width="104" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="428" y="549" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">200 KIND FROZEN</text>
+
+        <!-- Actor boxes (drawn last) -->
+        <!-- Public reader -->
+        <rect x="120" y="40" width="200" height="56" rx="6" fill="#f5f5f5"/>
+        <rect x="120" y="40" width="200" height="56" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="128" y="48" width="32" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="144" y="57" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+        <text x="220" y="72" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Public reader</text>
+        <text x="220" y="87" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">voter / guest</text>
+
+        <!-- voting-api (focal) -->
+        <rect x="540" y="40" width="200" height="56" rx="6" fill="#f5f5f5"/>
+        <rect x="540" y="40" width="200" height="56" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <rect x="548" y="48" width="32" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+        <text x="564" y="57" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
+        <text x="640" y="72" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">voting-api</text>
+        <text x="640" y="87" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">ranking query</text>
+
+        <!-- PostgreSQL (voting) -->
+        <rect x="960" y="40" width="200" height="56" rx="6" fill="#f5f5f5"/>
+        <rect x="960" y="40" width="200" height="56" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="968" y="48" width="28" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.40)" stroke-width="0.8"/>
+        <text x="982" y="57" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DB</text>
+        <text x="1060" y="72" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PostgreSQL (voting)</text>
+        <text x="1060" y="87" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">frozen_ranking[_run]</text>
+
+        <!-- Legend strip -->
+        <line x1="32" y1="644" x2="1248" y2="644" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <text x="32" y="662" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="32" y="678" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="54" y="687" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Focal handler / primary frozen response</text>
+
+        <rect x="308" y="676" width="32" height="14" rx="2" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+        <text x="324" y="686" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle">ALT</text>
+        <text x="348" y="687" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">3-branch barrier &amp; read guard</text>
+
+        <line x1="556" y1="683" x2="584" y2="683" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="592" y="687" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">HTTP request</text>
+
+        <line x1="692" y1="683" x2="720" y2="683" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="728" y="687" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">SQL compute / read</text>
+
+        <line x1="872" y1="683" x2="900" y2="683" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <text x="908" y="687" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">HTTP return</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

@@ -58,21 +58,9 @@ Chargeback là khoản tiền mà ngân hàng của người mua đòi lại t�
 
 ## 4. Luồng chính (happy path)
 
-```mermaid
-sequenceDiagram
-  actor An
-  participant P as payment-service
-  participant G as Payment provider
-  participant C as credit-service
-  An->>P: Pick the 20-vote package, create an order
-  P->>P: Record the order with the current price and credits
-  P-->>An: Redirect to the payment provider
-  An->>G: Pay
-  G->>P: Success notification (webhook)
-  P->>P: Order becomes PAID, record the PaymentConfirmed event
-  P-)C: PaymentConfirmed
-  C->>C: Add 20 credits for An in this campaign
-```
+![Sơ đồ tuần tự mua vote package và cấp credit giữa An, payment-service, Payment provider và credit-service: An chọn gói 20 vote để tạo order; payment-service lưu order kèm giá và số credit hiện hành rồi chuyển hướng An sang Payment provider để thanh toán; Payment provider gửi webhook báo thành công; payment-service chuyển order sang PAID, ghi sự kiện PaymentConfirmed và gửi bất đồng bộ tới credit-service để cộng 20 credit cho An trong campaign.](/img/diagrams/biz-payment.svg)
+
+*Hình 1. Luồng tạo order, nhận webhook thanh toán và phát sự kiện `PaymentConfirmed` bất đồng bộ để cấp credit. Nguồn: `website/diagrams/biz-payment.html`.*
 
 **Cách đọc.** Order chụp giá và số credit ngay khi tạo, nên đổi giá gói sau đó không ảnh hưởng order đã tạo. Khi cổng thanh toán báo thành công, payment-service chuyển order sang `PAID` và ghi sự kiện `PaymentConfirmed` trong cùng một transaction. credit-service nhận sự kiện này và cộng credit; không có đường nào khác để credit xuất hiện. Mũi tên đứt nét thể hiện giao tiếp bất đồng bộ.
 

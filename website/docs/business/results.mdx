@@ -54,17 +54,9 @@ Hai thứ này đòi hỏi hai mức chính xác khác nhau. Live ranking đư�
 
 ## 4. Luồng chính (happy path)
 
-```mermaid
-flowchart LR
-  A[Vote accepted] --> B[Points ledger]
-  B --> C[Live ranking]
-  B --> D{Campaign closes}
-  D --> E[Final tally, version 1]
-  E -->|has a review period| F[Provisional result]
-  F -->|review period over| G[Official result]
-  E -->|no review period| G
-  E -.->|fraud found| H[New version, with a reason]
-```
+![Sơ đồ luồng từ vote được chấp nhận đến kết quả chính thức: vote được chấp nhận ghi vào points ledger, từ đó dẫn xuất live ranking và sau khi campaign đóng sẽ tính final tally phiên bản 1; nếu có thời gian xem xét thì thành provisional result rồi mới chuyển official result khi hết hạn, còn không có thời gian xem xét thì đi thẳng tới official result; nếu phát hiện gian lận sẽ tạo phiên bản mới kèm lý do qua nhánh nét đứt.](/img/diagrams/biz-results.svg)
+
+*Hình 1. Luồng dữ liệu từ vote được chấp nhận qua `points ledger` tới `live ranking` và các trạng thái `final tally`. Nguồn: `website/diagrams/biz-results.html`.*
 
 **Cách đọc.** Mỗi vote được chấp nhận ghi một dòng vào ledger. Từ ledger, hai thứ được dẫn xuất: live ranking (cập nhật liên tục, có thể chậm vài giây) và, sau khi campaign đóng, final tally. Nếu campaign đặt thời gian xem xét, final tally chỉ là tạm thời cho tới khi hết thời gian đó. Nếu phát hiện gian lận, mỗi điều chỉnh tạo ra một phiên bản kết quả mới và phiên bản cũ vẫn còn.
 

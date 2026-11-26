@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vote invalidation flow · Sequence</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1280px; width: 100%; min-width: 0; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Sequence · Imported from Mermaid · doc-wide · faithful</p>
+    <h1>Vote invalidation &amp; tally correction</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 616" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="flow-correction-title flow-correction-desc">
+        <title id="flow-correction-title">Vote invalidation sequence diagram</title>
+        <desc id="flow-correction-desc">Sequence showing Operator calling internal voting-api to acquire an advisory lock, append a negative VOTE_INVALIDATED ledger entry, publish VoteInvalidated, optionally recompute a correction final tally version, and propagate changes via Kafka.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+          </marker>
+          <marker id="arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polyline points="0 0, 8 3, 0 6" fill="none" stroke="#4f5d75" stroke-width="1.2"/>
+          </marker>
+        </defs>
+
+        <!-- Clean paper background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- Lifelines: Operator=136, voting-api (internal)=416, PostgreSQL (voting)=788, Kafka=984 -->
+        <line x1="136" y1="76" x2="136" y2="528" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="416" y1="76" x2="416" y2="528" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="788" y1="76" x2="788" y2="528" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="984" y1="76" x2="984" y2="528" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+
+        <!-- OPT combined fragment over voting-api & PostgreSQL (voting) -->
+        <rect x="384" y="316" width="432" height="120" rx="4" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+        <rect x="384" y="316" width="40" height="16" rx="2" fill="#f5f5f5" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+        <text x="404" y="327" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.12em">OPT</text>
+        <text x="432" y="328" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">[campaign already has a final tally]</text>
+
+        <!-- Activation bar on voting-api (internal) -->
+        <rect x="412" y="124" width="8" height="300" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+
+        <!-- Message arrows -->
+        <!-- 1: Operator -> voting-api (internal) -->
+        <line x1="136" y1="124" x2="412" y2="124" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <!-- 2: API -> PG advisory lock -->
+        <line x1="420" y1="184" x2="788" y2="184" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- 3: API -> PG INSERT ledger VOTE_INVALIDATED (coral headline invariant) -->
+        <line x1="420" y1="244" x2="788" y2="244" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <!-- 4: API -> PG outbox VoteInvalidated -->
+        <line x1="420" y1="292" x2="788" y2="292" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- 5 (inside OPT): API -> PG new tally version + outbox FinalTallyComputed -->
+        <line x1="420" y1="408" x2="788" y2="408" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- 6: Kafka -->> Kafka (downstream async reaction, dashed U-loop) -->
+        <path d="M 984,464 H 1012 Q 1020,464 1020,472 V 492 Q 1020,500 1012,500 H 984" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
+
+        <!-- Message labels -->
+        <!-- 1 -->
+        <rect x="200" y="92" width="152" height="24" rx="2" fill="#f5f5f5"/>
+        <text x="276" y="102" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">POST /INTERNAL/V1/VOTES/</text>
+        <text x="276" y="113" fill="#2e5aa8" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">&#123;ID&#125;/INVALIDATE &#123;REASON&#125;</text>
+
+        <!-- 2 -->
+        <rect x="516" y="152" width="176" height="24" rx="2" fill="#f5f5f5"/>
+        <text x="604" y="162" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">ADVISORY LOCK</text>
+        <text x="604" y="173" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">(THE SAME LOCK AS THE FINALIZER)</text>
+
+        <!-- 3 (coral) -->
+        <rect x="512" y="212" width="184" height="24" rx="2" fill="#f5f5f5"/>
+        <text x="604" y="222" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">INSERT LEDGER VOTE_INVALIDATED</text>
+        <text x="604" y="233" fill="#bf4520" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">(NEGATIVE) ON CONFLICT DO NOTHING</text>
+
+        <!-- 4 -->
+        <rect x="536" y="272" width="136" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="604" y="281" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">OUTBOX VOTEINVALIDATED</text>
+
+        <!-- 5 (inside OPT) -->
+        <rect x="492" y="376" width="224" height="24" rx="2" fill="#f5f5f5"/>
+        <text x="604" y="386" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">NEW TALLY VERSION (REASON = CORRECTION)</text>
+        <text x="604" y="397" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">+ OUTBOX FINALTALLYCOMPUTED</text>
+
+        <!-- 6 (right of Kafka U-loop) -->
+        <rect x="1028" y="464" width="188" height="36" rx="2" fill="#f5f5f5"/>
+        <text x="1036" y="476" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">PROJECTOR SUBTRACTS POINTS,</text>
+        <text x="1036" y="487" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" letter-spacing="0.04em">CAMPAIGN-SERVICE RECORDS</text>
+        <text x="1036" y="497" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" letter-spacing="0.04em">THE CORRECTION</text>
+
+        <!-- Actor boxes (drawn last) -->
+        <!-- Operator -->
+        <rect x="64" y="24" width="144" height="52" rx="6" fill="#f5f5f5"/>
+        <rect x="64" y="24" width="144" height="52" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="72" y="28" width="32" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="88" y="37" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">OPS</text>
+        <text x="136" y="54" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Operator</text>
+        <text x="136" y="68" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">internal token</text>
+
+        <!-- voting-api (internal) (focal coral) -->
+        <rect x="320" y="24" width="192" height="52" rx="6" fill="#f5f5f5"/>
+        <rect x="320" y="24" width="192" height="52" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <rect x="328" y="28" width="32" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+        <text x="344" y="37" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
+        <text x="416" y="54" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">voting-api (internal)</text>
+        <text x="416" y="68" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">go · :8090</text>
+
+        <!-- PostgreSQL (voting) -->
+        <rect x="692" y="24" width="192" height="52" rx="6" fill="#f5f5f5"/>
+        <rect x="692" y="24" width="192" height="52" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="700" y="28" width="28" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.40)" stroke-width="0.8"/>
+        <text x="714" y="37" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DB</text>
+        <text x="788" y="54" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PostgreSQL (voting)</text>
+        <text x="788" y="68" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">ledger · tally · outbox</text>
+
+        <!-- Kafka -->
+        <rect x="912" y="24" width="144" height="52" rx="6" fill="#f5f5f5"/>
+        <rect x="912" y="24" width="144" height="52" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1" stroke-dasharray="4,3"/>
+        <rect x="920" y="28" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.30)" stroke-width="0.8"/>
+        <text x="936" y="37" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">BUS</text>
+        <text x="984" y="54" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Kafka</text>
+        <text x="984" y="68" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">vote · tally events</text>
+
+        <!-- Legend strip -->
+        <line x1="64" y1="548" x2="1216" y2="548" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <text x="64" y="568" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <rect x="64" y="584" width="16" height="12" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="88" y="594" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Focal invalidation handler / append-only entry</text>
+
+        <rect x="380" y="584" width="32" height="16" rx="2" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
+        <text x="396" y="595" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle">OPT</text>
+        <text x="420" y="594" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Conditional correction tally</text>
+
+        <line x1="592" y1="590" x2="620" y2="590" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="628" y="594" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Internal HTTP call</text>
+
+        <line x1="764" y1="590" x2="792" y2="590" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="800" y="594" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">PostgreSQL lock / write</text>
+
+        <line x1="964" y1="590" x2="992" y2="590" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
+        <text x="1000" y="594" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Downstream event consumers</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

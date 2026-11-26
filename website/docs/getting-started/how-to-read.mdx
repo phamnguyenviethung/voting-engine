@@ -63,14 +63,9 @@ Khi gặp một mã case lạ, bấm vào để đọc tình huống thay vì đ
 
 ## 4. Lộ trình đọc đề xuất
 
-```mermaid
-flowchart LR
-  A[1. Overview<br/>and business] --> B[2. Vote intake<br/>idempotency, quota]
-  B --> C[3. Outbox, Kafka<br/>and ranking]
-  C --> D[4. Campaign<br/>lifecycle]
-  D --> E[5. Paid votes<br/>Voting + Credit saga]
-  E --> F[6. Finalization<br/>and corrections]
-```
+![Lộ trình đọc tài liệu gồm sáu chặng nối tiếp nhau từ tổng quan đến chi tiết: chặng 1 Overview and business, chặng 2 Vote intake (idempotency, quota), chặng 3 Outbox, Kafka and ranking, chặng 4 Campaign lifecycle, chặng 5 Paid votes (Voting + Credit saga), và chặng 6 Finalization and corrections.](/img/diagrams/getting-started-reading-path.svg)
+
+*Hình 1. Lộ trình đọc tài liệu đề xuất qua sáu chặng từ tổng quan tới các cơ chế xuyên service. Nguồn: `website/diagrams/getting-started-reading-path.html`.*
 
 **Cách đọc.** Mỗi chặng thêm một lớp phức tạp lên chặng trước: chặng 2 chỉ có một service và một transaction; chặng 3 thêm sự kiện bất đồng bộ; chặng 4 thêm dữ liệu sao chép giữa hai service; chặng 5 thêm hai service cùng tham gia một vote; chặng 6 thêm thời gian và sửa kết quả.
 

@@ -54,19 +54,9 @@ Giống đặt cọc khi thuê xe: trước khi ghi vote, hệ thống **reserve
 
 An paid vote 2 vote cho Mai; mỗi vote giá 10 credit.
 
-```mermaid
-sequenceDiagram
-  actor An
-  participant V as voting-api
-  participant C as credit-service
-  An->>V: Paid vote (Mai, 2 votes)
-  V->>C: Reserve 20 credits
-  C-->>V: Reserved
-  V->>V: Record the vote, points and event
-  V-->>An: Success
-  V-)C: VoteAccepted
-  C->>C: Capture the 20 reserved credits
-```
+![Sơ đồ tuần tự paid vote giữa An, voting-api và credit-service: An gửi paid vote (Mai, 2 votes) tới voting-api; voting-api gọi đồng bộ credit-service để reserve 20 credit và nhận phản hồi Reserved; voting-api ghi vote, điểm và sự kiện, rồi trả Success cho An; sau đó voting-api phát bất đồng bộ sự kiện VoteAccepted để credit-service capture 20 credit đã giữ.](/img/diagrams/biz-credit.svg)
+
+*Hình 1. Luồng paid vote với bước reserve đồng bộ trước khi ghi vote và capture bất đồng bộ qua sự kiện `VoteAccepted`. Nguồn: `website/diagrams/biz-credit.html`.*
 
 **Cách đọc.** Reserve là lời gọi đồng bộ, diễn ra trước khi ghi vote: nếu không đủ credit, vote bị từ chối ngay mà chưa chạm gì. Sau khi ghi vote, An nhận kết quả thành công; việc capture credit diễn ra ngay sau đó, bất đồng bộ qua sự kiện. Nếu vote bị từ chối sau khi đã reserve, credit được trả lại.
 

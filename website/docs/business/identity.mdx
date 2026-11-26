@@ -60,21 +60,9 @@ Sau khi đăng nhập, người dùng nhận một **access token** sống ngắ
 
 An đăng ký, xác minh email và bắt đầu vote.
 
-```mermaid
-sequenceDiagram
-  actor An
-  participant I as identity-service
-  participant V as voting-api
-  An->>I: Register (email, password)
-  I-->>An: Send a 6-digit code by email
-  An->>I: Enter the verification code
-  An->>I: Log in
-  I-->>An: access token (15 minutes) and refresh token
-  An->>V: Vote with the access token
-  V->>V: Verify the signature with the cached public key
-  V-->>An: 201
-  Note over V,I: voting-api asks identity-service again only for an unknown key
-```
+![Sơ đồ tuần tự xác thực và bỏ phiếu giữa An, identity-service và voting-api: An đăng ký bằng email và mật khẩu, nhận mã 6 chữ số qua email, nhập mã xác minh, đăng nhập để nhận access token (15 phút) và refresh token, sau đó gửi vote kèm access token tới voting-api; voting-api tự kiểm tra chữ ký bằng khoá công khai đã lưu tạm và trả 201, chỉ hỏi lại identity-service khi gặp khoá chưa biết.](/img/diagrams/biz-identity.svg)
+
+*Hình 1. Luồng đăng ký, đăng nhập và kiểm tra access token cục bộ khi vote. Nguồn: `website/diagrams/biz-identity.html`.*
 
 **Cách đọc.** identity-service chỉ xuất hiện ở bước đăng ký và đăng nhập. Từ lúc có token, mọi vote chỉ cần `voting-api` tự kiểm tra chữ ký. Khi token hết hạn sau 15 phút, ứng dụng dùng refresh token để lấy token mới mà An không phải đăng nhập lại. Guest đi con đường ngắn hơn: nhận một mã ngẫu nhiên lưu trong trình duyệt và chỉ free vote ở campaign cho phép guest.
 

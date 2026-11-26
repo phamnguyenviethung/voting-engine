@@ -24,13 +24,9 @@ description: "Cách mọi service chia code thành domain, application và infra
 
 ## 2. Thiết kế
 
-```mermaid
-flowchart LR
-  inbound["Inbound adapters<br/>HTTP, Kafka listeners, schedulers"] --> app["Application<br/>one method per use case"]
-  app --> dom["Domain<br/>aggregates, rules, events, ports"]
-  outbound["Outbound adapters<br/>SQL repositories, outbox, HTTP clients"] -. implements .-> dom
-  outbound -. implements .-> app
-```
+![Kiến trúc phân lớp lục giác (hexagonal) bên trong mỗi service: Inbound adapters (HTTP, Kafka listeners, schedulers) gọi Application (mỗi use case một method), Application gọi Domain thuần (aggregates, rules, events, ports), và Outbound adapters (SQL repositories, outbox, HTTP clients) hiện thực (implements) các cổng của cả Application lẫn Domain.](/img/diagrams/arch-code-structure.svg)
+
+*Hình 1. Cấu trúc code phân lớp lục giác và chiều phụ thuộc hướng vào trong. Nguồn: `website/diagrams/arch-code-structure.html`.*
 
 **Cách đọc.** Mũi tên liền là "gọi"; mũi tên đứt là "hiện thực cổng". Adapter vào (controller, listener, bộ hẹn giờ) gọi application; application nạp aggregate qua cổng, gọi method của domain rồi biến kết quả thành tác dụng phụ qua cổng ra (đồng hồ, audit log, publisher, client của service khác). Adapter ra hiện thực các cổng đó. Domain không phụ thuộc vào bất cứ thứ gì ở ngoài.
 

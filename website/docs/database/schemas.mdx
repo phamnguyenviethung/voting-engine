@@ -16,16 +16,9 @@ description: Bảy schema trên một PostgreSQL instance, ai sở hữu schema 
 
 *Tình huống:* một vote của An chạm nhiều schema: ghi vào `voting`, được ranking cộng vào `ranking`, tiêu credit ở `credit` nếu là paid vote, và có thể thành một `review_case` ở `integrity`. Biết schema nào thuộc ai giúp biết nên đọc ở đâu và không được ghi vào đâu.
 
-```mermaid
-flowchart LR
-  VC["Voting Core (Go)"] --> S1[("voting")]
-  VC --> S2[("ranking")]
-  VC --> S3[("integrity")]
-  CA["campaign-service"] --> S4[("campaign")]
-  CR["credit-service"] --> S5[("credit")]
-  ID["identity-service"] --> S6[("identity")]
-  PY["payment-service"] --> S7[("payment")]
-```
+![Sơ đồ quyền ghi theo schema trên PostgreSQL 17: Voting Core (Go) sở hữu ba schema voting (authoritative và replica), ranking (projection dẫn xuất) và integrity (signal có thời hạn và review_case); bốn service Spring Boot sở hữu mỗi service một schema gồm campaign-service ghi vào campaign, credit-service ghi vào credit, identity-service ghi vào identity và payment-service ghi vào payment.](/img/diagrams/db-schema-ownership.svg)
+
+*Hình 1. Quyền sở hữu ghi theo schema giữa năm service và bảy schema PostgreSQL 17. Nguồn: `website/diagrams/db-schema-ownership.html`.*
 
 **Cách đọc.** Mỗi mũi tên là quyền ghi: Voting Core ghi vào ba schema, còn mỗi service Spring ghi vào đúng một schema của mình. Không có đường nào đi từ service này sang schema của service khác.
 

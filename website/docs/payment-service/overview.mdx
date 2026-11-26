@@ -35,16 +35,9 @@ payment-service là cửa vào duy nhất của credit: tiền đã thu phải k
 
 *Hình 1. Từ webhook thanh toán đến cấp credit. Nguồn: `website/diagrams/payment-to-credit.drawio`.*
 
-```mermaid
-stateDiagram-v2
-  [*] --> PENDING: POST /v1/orders (price snapshot)
-  PENDING --> PAID: succeeded (+ PaymentConfirmed)
-  PENDING --> FAILED: failed
-  FAILED --> PAID: succeeded (fixes the earlier failure)
-  PAID --> REFUNDED: operator refund unspent credit
-  PAID --> DISPUTED: disputed (+ open a debt)
-  PENDING --> DISPUTED: disputed arrives before succeeded (confirm, then open a debt)
-```
+![State machine của payment_order: POST /v1/orders tạo order ở trạng thái PENDING với snapshot giá; PENDING chuyển PAID khi succeeded (+ PaymentConfirmed), FAILED khi failed, hoặc DISPUTED nếu disputed đến trước succeeded (xác nhận thanh toán rồi mở nợ); FAILED chuyển PAID khi succeeded sửa lỗi trước đó; PAID chuyển REFUNDED khi operator hoàn credit chưa dùng hoặc DISPUTED khi có tranh chấp và mở nợ.](/img/diagrams/payment-order-states.svg)
+
+*Hình 2. Vòng đời trạng thái của `payment_order` và cách hội tụ các sự kiện webhook bất kể thứ tự đến. Nguồn: `website/diagrams/payment-order-states.html`.*
 
 | Quyết định | Vì sao | Case |
 |---|---|---|

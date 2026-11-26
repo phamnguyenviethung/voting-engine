@@ -29,17 +29,9 @@ Hơn ba mươi account được tạo trong cùng mười phút, sát giờ đó
 
 ### 2.1 Từ vote đến quyết định của người
 
-```mermaid
-flowchart LR
-  V["voting-api<br/>vote txn"] -->|"VoteSignalsRecorded<br/>same outbox txn"| T(["vote-signals topic"])
-  T --> I["integrity-ingest"]
-  I --> S[("integrity.vote_signal")]
-  SC["integrity-scan<br/>periodic"] --> S
-  SC --> RC[("integrity.review_case")]
-  O(["Operator"]) -->|"CONFIRM or DISMISS"| API["voting-api internal"]
-  API -->|"batch invalidation"| INV["ordinary invalidation<br/>(audited)"]
-  A(["Auditor"]) -->|"read the queue"| RC
-```
+![Kiến trúc đường hậu kiểm gian lận sau vote: voting-api ghi sự kiện VoteSignalsRecorded trong cùng outbox transaction lên topic vote-signals, integrity-ingest lưu vào bảng integrity.vote_signal, integrity-scan quét định kỳ để mở review case trong integrity.review_case; Auditor chỉ đọc hàng đợi còn Operator quyết định CONFIRM hoặc DISMISS qua cổng nội bộ voting-api để chạy invalidation có audit.](/img/diagrams/voting-integrity-pipeline.svg)
+
+*Hình 1. Pipeline hậu kiểm từ signal ẩn danh đến review case và invalidation có audit. Nguồn: `website/diagrams/voting-integrity-pipeline.html`.*
 
 **Cách đọc.** `voting-api` dẫn xuất signal từ chính request vote và ghi sự kiện `VoteSignalsRecorded` vào outbox trong **cùng transaction** với vote, trên topic riêng. `integrity-ingest` lưu signal vào `integrity.vote_signal`. `integrity-scan` chạy các detector theo chu kỳ (stack cấu hình mỗi phút) trên các campaign có vote gần đây và upsert các case vào `integrity.review_case`. Một operator xem case rồi quyết định qua cổng nội bộ; `CONFIRM` đi qua **cùng đường invalidation có audit** như mọi lần huỷ vote khác. Auditor đọc hàng đợi case ở chế độ chỉ đọc.
 
@@ -65,17 +57,9 @@ Detector so **tỷ trọng**, không so số đếm: một đợt truyền thôn
 
 `voting-api` nạp bảng ip2asn (iptoasn.com, public domain) từ `VOTEE_ASN_DB` vào một bảng khoảng đã sắp xếp và tra bằng tìm kiếm nhị phân, không gọi dịch vụ ngoài (`make asn-download` tải file). Một bộ phân loại đánh dấu ASN của nhà cung cấp hosting theo số ASN hoặc từ khoá trong mô tả. Kết quả vào signal và nuôi detector `HOSTING_NETWORK`.
 
-```mermaid
-sequenceDiagram
-  participant C as Client
-  participant API as voting-api
-  C->>API: POST votes (from a hosting network or a busy network)
-  API-->>C: 428 POW_REQUIRED + a fresh challenge
-  C->>C: find a nonce so sha256(challenge:nonce) has 18 leading zero bits
-  C->>API: POST votes + X-Pow-Challenge, X-Pow-Nonce
-  API->>API: verify signature, expiry, work, replay (Redis SET NX)
-  API-->>C: 201 (the vote transaction runs after this check)
-```
+![Biểu đồ sequence luồng proof of work: client từ mạng hosting hoặc mạng đông gửi POST votes và nhận 428 POW_REQUIRED kèm challenge đã ký; client tìm nonce để SHA-256 của challenge và nonce có 18 bit 0 đầu, gửi lại kèm header X-Pow-Challenge và X-Pow-Nonce; voting-api kiểm tra chữ ký, hạn dùng, work và chống dùng lại qua Redis SET NX trước khi trả 201.](/img/diagrams/voting-pow-challenge.svg)
+
+*Hình 2. Luồng thử thách proof of work cho request từ mạng rủi ro cao. Nguồn: `website/diagrams/voting-pow-challenge.html`.*
 
 **Cách đọc.** Proof of work chỉ được hỏi khi vote đến từ mạng hosting, hoặc từ mạng gửi nhiều hơn `VOTEE_POW_NETWORK_VOTES_PER_MIN` vote trong phút này (đếm bằng Redis). Thiếu lời giải hợp lệ, client nhận `428 POW_REQUIRED` kèm một challenge mới. Challenge là chuỗi không lưu trạng thái: 16 byte ngẫu nhiên, thời điểm hết hạn và độ khó, ký HMAC bằng `VOTEE_POW_SECRET`; client tìm nonce sao cho `sha256(challenge ":" nonce)` có đủ bit 0 đầu (mặc định 18). Mỗi challenge chỉ dùng một lần, bảo đảm bằng Redis `SET NX` cho tới khi hết hạn. Việc kiểm tra chạy **trước** transaction vote và không bao giờ được lưu dưới idempotency key.
 

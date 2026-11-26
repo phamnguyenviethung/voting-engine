@@ -28,14 +28,9 @@ description: Cái gì nhất quán ngay trong một transaction, cái gì chỉ 
 
 ### 2.1 Ranh giới giữa strong và eventual consistency
 
-```mermaid
-flowchart LR
-  subgraph strong["Strong: inside one PostgreSQL transaction"]
-    direction TB
-    v["vote + points ledger<br/>+ quota + idempotency + outbox event"]
-  end
-  strong -->|"outbox relay then Kafka<br/>(seconds)"| ev["Eventual: other services learn<br/>ranking, credit capture,<br/>campaign copy, FINALIZED"]
-```
+![Ranh giới giữa strong và eventual consistency: bên trái trong vùng Strong là một transaction PostgreSQL duy nhất ghi nguyên tử vote, points ledger, quota, idempotency và outbox event; từ đó outbox relay đẩy qua Kafka (vài giây) sang bên phải là phần Eventual để các service khác cập nhật ranking, credit capture, bản sao campaign và trạng thái FINALIZED.](/img/diagrams/arch-consistency-boundary.svg)
+
+*Hình 1. Ranh giới giữa strong consistency trong một transaction PostgreSQL và eventual consistency qua Kafka. Nguồn: `website/diagrams/arch-consistency-boundary.html`.*
 
 **Cách đọc.** Bên trái là phần đúng ngay: khi An thấy "thành công", vote, điểm, quota và sự kiện đã cùng được lưu. Bên phải là mọi thứ phụ thuộc sự kiện: chúng đúng sau một khoảng ngắn, và khoảng ngắn đó không bao giờ ảnh hưởng việc vote được chấp nhận hay không.
 
@@ -93,19 +88,9 @@ flowchart LR
 
 **Vấn đề.** Một transaction vote có thể bắt đầu trước giờ đóng (được chấp nhận) nhưng commit sau giờ đóng. Nếu tính kết quả ngay khi qua giờ đóng, vote này bị bỏ sót.
 
-```mermaid
-sequenceDiagram
-  participant T as Vote txn (starts before ends_at)
-  participant PG as PostgreSQL
-  participant S as Scheduler / Finalizer
-  Note over T,PG: transaction_timeout = 5s for every vote txn
-  T->>PG: BEGIN, now() < ends_at, accept
-  Note over PG: ends_at
-  T-->>PG: COMMIT (latest at ends_at + 5s)
-  Note over PG: ends_at + grace (10s > 5s)
-  S->>PG: FINALIZING / compute tally
-  Note over S: No transaction can still commit a valid vote
-```
+![Biểu đồ tuần tự cơ chế closing barrier giữa Vote txn (bắt đầu trước ends_at), PostgreSQL và Scheduler / Finalizer: mọi vote transaction chịu transaction_timeout = 5s; giao dịch BEGIN khi now() < ends_at được chấp nhận và COMMIT chậm nhất ở ends_at + 5s; sau mốc ends_at + grace (10s > 5s), Scheduler / Finalizer mới chạy FINALIZING / compute tally khi không còn transaction nào có thể commit một vote hợp lệ.](/img/diagrams/arch-closing-barrier.svg)
+
+*Hình 2. Cơ chế closing barrier đảm bảo `grace` (10s) lớn hơn `transaction_timeout` (5s) trước khi tính final tally. Nguồn: `website/diagrams/arch-closing-barrier.html`.*
 
 **Cách đọc.** Mọi transaction vote bị cắt sau 5 giây. Vì vậy vote bắt đầu trước `ends_at` chắc chắn xong chậm nhất ở `ends_at + 5s`. Hệ thống chờ thêm một khoảng `grace` (10 giây, lớn hơn 5 giây) rồi mới tính kết quả; tới lúc đó không còn transaction nào có thể commit một vote hợp lệ.
 

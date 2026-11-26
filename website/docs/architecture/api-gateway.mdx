@@ -26,22 +26,9 @@ Trước gateway, frontend phải gọi năm origin (`:8080` đến `:8084`), kh
 
 ## 2. Thiết kế
 
-```mermaid
-flowchart LR
-  client([Frontend / provider]) -->|":8000"| gw["gateway (Envoy)<br/>allowlist, CORS, limits"]
-  dev([Dev browser]) -.->|"127.0.0.1:8001<br/>*.localhost, Swagger"| gw
-  subgraph net["private stack network (no published ports)"]
-    gw --> va[voting-api]
-    gw --> cs[campaign-service]
-    gw --> crs[credit-service]
-    gw --> is[identity-service]
-    gw --> ps[payment-service]
-    ps -->|"/internal + token"| cs
-    ps -->|"/internal + token"| crs
-    crs -->|"/internal + token"| va
-    va -->|"/internal + token"| crs
-  end
-```
+![Kiến trúc API gateway và cô lập mạng: Frontend / provider đi qua cổng :8000 (nét liền) và Dev browser đi qua cổng 127.0.0.1:8001 (*.localhost, Swagger, nét đứt) vào gateway (Envoy) xử lý allowlist, CORS và limits. Bên trong private stack network (không mở cổng), gateway chuyển tiếp tới năm service (identity-service, voting-api, credit-service, payment-service, campaign-service), và các service gọi nội bộ qua /internal + token giữa payment-service tới campaign-service và credit-service cũng như hai chiều giữa voting-api và credit-service.](/img/diagrams/arch-api-gateway.svg)
+
+*Hình 1. Kiến trúc API gateway (Envoy) và cô lập mạng trong `private stack network`. Nguồn: `website/diagrams/arch-api-gateway.html`.*
 
 **Cách đọc.** Mọi yêu cầu từ ngoài (người dùng và cổng thanh toán) chỉ đi vào gateway. Bên trong mạng riêng của stack, gateway chuyển tới từng service; các mũi tên giữa service với nhau là lời gọi nội bộ `/internal/**` mang token. Cổng `8001` chỉ dành cho trình duyệt của lập trình viên xem tài liệu API. **Sơ đồ không cho thấy** các route cụ thể (xem `deploy/gateway/envoy.yaml` và bảng route) và các giới hạn của gateway.
 

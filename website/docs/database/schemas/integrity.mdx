@@ -22,35 +22,9 @@ Hậu kiểm gian lận cần nhìn xuyên nhiều vote, nên nó có schema ri�
 
 ## 2. Sơ đồ tổng quan
 
-```mermaid
-erDiagram
-  review_case ||--o{ review_case_member : "covers"
-  vote_signal {
-    uuid vote_id PK
-    uuid campaign_id
-    text actor_id
-    text network_key "keyed hash, never the address"
-    text user_agent_family
-    bigint asn
-    boolean hosting_network
-    timestamptz recorded_at
-  }
-  review_case {
-    uuid case_id PK
-    uuid campaign_id
-    text rule
-    text subject_key
-    int score "0 to 100"
-    jsonb evidence
-    text status "OPEN, CONFIRMED, DISMISSED"
-    timestamptz decided_at
-    int invalidated_votes
-  }
-  review_case_member {
-    uuid case_id PK
-    text actor_id PK
-  }
-```
+![Mô hình thực thể quan hệ của schema integrity: bảng đứng riêng vote_signal (vote_id PK, campaign_id, actor_id, network_key, user_agent_family, asn, hosting_network, recorded_at) và cặp bảng review_case (case_id PK, campaign_id, rule, subject_key, score, evidence, status, decided_at, invalidated_votes) có quan hệ 1 đến nhiều với review_case_member (case_id PK, actor_id PK).](/img/diagrams/schema-integrity.svg)
+
+*Hình 1. Mô hình thực thể quan hệ của schema `integrity`. Nguồn: `website/diagrams/schema-integrity.html`.*
 
 **Cách đọc.** `vote_signal` đứng riêng: nó chỉ là nguyên liệu cho detector. `review_case` là kết quả; mỗi case có các thành viên (`review_case_member`) là những actor sẽ bị huỷ vote nếu case được xác nhận.
 

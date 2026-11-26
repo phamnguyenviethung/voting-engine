@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="campaign-lifecycle-title campaign-lifecycle-desc" id="campaign-lifecycle-root">
+        <title id="campaign-lifecycle-title">Campaign lifecycle state machine</title>
+        <desc id="campaign-lifecycle-desc">State machine showing Campaign transitions from DRAFT through SCHEDULED, ACTIVE, PAUSED, ENDED, and FINALIZING to FINALIZED, including CANCELLED and correction tally self-loop.</desc>
+        <defs>
+      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
+      #campaign-lifecycle-root { --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      #campaign-lifecycle-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #campaign-lifecycle-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#campaign-lifecycle-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="campaign-lifecycle-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="campaign-lifecycle-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+        </defs>
+
+        <!-- Clean paper background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- Transitions (drawn first, behind state nodes) -->
+        <!-- [start] (44,244) → DRAFT (104,244) -->
+        <line x1="50" y1="244" x2="104" y2="244" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#campaign-lifecycle-arrow)"/>
+
+        <!-- DRAFT (232,244) → SCHEDULED (368,244) -->
+        <line x1="232" y1="244" x2="368" y2="244" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#campaign-lifecycle-arrow)"/>
+
+        <!-- DRAFT (168,280) → CANCELLED (240,420) -->
+        <path d="M 168,280 V 352 Q 168,360 176,360 H 244 Q 252,360 252,368 V 420" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#campaign-lifecycle-arrow)"/>
+
+        <!-- SCHEDULED (436,280) → CANCELLED (332,420) -->
+        <path d="M 436,280 V 352 Q 436,360 428,360 H 340 Q 332,360 332,368 V 420" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#campaign-lifecycle-arrow)"/>
+
+        <!-- SCHEDULED (504,244) → ACTIVE (624,244) -->
+        <line x1="504" y1="244" x2="624" y2="244" stroke="#bf4520" stroke-width="1.4" marker-end="url(#campaign-lifecycle-arrow-accent)"/>
+
+        <!-- SCHEDULED (436,208) → ENDED (904,208) curved overhead -->
+        <path d="M 436,208 C 436,104 904,104 904,208" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#campaign-lifecycle-arrow)"/>
+
+        <!-- ACTIVE (664,280) → PAUSED (664,420) -->
+        <line x1="664" y1="280" x2="664" y2="420" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#campaign-lifecycle-arrow)"/>
+
+        <!-- PAUSED (712,420) → ACTIVE (712,280) -->
+        <line x1="712" y1="420" x2="712" y2="280" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#campaign-lifecycle-arrow)"/>
+
+        <!-- ACTIVE (752,244) → ENDED (872,244) -->
+        <line x1="752" y1="244" x2="872" y2="244" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#campaign-lifecycle-arrow)"/>
+
+        <!-- PAUSED (752,456) → ENDED (936,280) -->
+        <path d="M 752,456 H 928 Q 936,456 936,448 V 280" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#campaign-lifecycle-arrow)"/>
+
+        <!-- ENDED (1000,244) → FINALIZING (1104,244) -->
+        <line x1="1000" y1="244" x2="1104" y2="244" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#campaign-lifecycle-arrow)"/>
+
+        <!-- FINALIZING (1172,280) → FINALIZED (1172,420) -->
+        <line x1="1172" y1="280" x2="1172" y2="420" stroke="#bf4520" stroke-width="1.4" marker-end="url(#campaign-lifecycle-arrow-accent)"/>
+
+        <!-- FINALIZED self-loop (correction) below box -->
+        <path d="M 1144,492 C 1144,548 1200,548 1200,492" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#campaign-lifecycle-arrow)"/>
+
+        <!-- Transition labels (6–10px clear of stroke) -->
+        <!-- create -->
+        <rect x="54" y="224" width="44" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="76" y="233" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">CREATE</text>
+
+        <!-- schedule (...) -->
+        <rect x="236" y="196" width="128" height="36" rx="2" fill="#f5f5f5"/>
+        <text x="300" y="206" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">SCHEDULE</text>
+        <text x="300" y="217" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">(≥1 active candidate,</text>
+        <text x="300" y="228" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">ends_at in the future)</text>
+
+        <!-- DRAFT -> CANCELLED -->
+        <rect x="116" y="348" width="44" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="138" y="357" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">CANCEL</text>
+
+        <!-- SCHEDULED -> CANCELLED -->
+        <rect x="444" y="340" width="108" height="24" rx="2" fill="#f5f5f5"/>
+        <text x="498" y="350" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">CANCEL</text>
+        <text x="498" y="361" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">(before starts_at)</text>
+
+        <!-- SCHEDULED -> ACTIVE (coral) -->
+        <rect x="512" y="212" width="104" height="24" rx="2" fill="#f5f5f5"/>
+        <text x="564" y="222" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">SCHEDULER</text>
+        <text x="564" y="233" fill="#bf4520" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">(starts_at)</text>
+
+        <!-- SCHEDULED -> ENDED overhead -->
+        <rect x="608" y="108" width="124" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="670" y="117" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">SCHEDULER (ENDS_AT)</text>
+
+        <!-- ACTIVE -> PAUSED -->
+        <rect x="596" y="344" width="56" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="624" y="353" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PAUSE</text>
+
+        <!-- PAUSED -> ACTIVE -->
+        <rect x="720" y="340" width="96" height="24" rx="2" fill="#f5f5f5"/>
+        <text x="768" y="350" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">RESUME</text>
+        <text x="768" y="361" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">(before ends_at)</text>
+
+        <!-- ACTIVE -> ENDED -->
+        <rect x="760" y="212" width="104" height="24" rx="2" fill="#f5f5f5"/>
+        <text x="812" y="222" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">SCHEDULER (ENDS_AT)</text>
+        <text x="812" y="233" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">/ end (early)</text>
+
+        <!-- PAUSED -> ENDED -->
+        <rect x="944" y="364" width="104" height="24" rx="2" fill="#f5f5f5"/>
+        <text x="996" y="374" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">SCHEDULER (ENDS_AT)</text>
+        <text x="996" y="385" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">/ end (early)</text>
+
+        <!-- ENDED -> FINALIZING -->
+        <rect x="1004" y="212" width="96" height="24" rx="2" fill="#f5f5f5"/>
+        <text x="1052" y="222" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">SCHEDULER</text>
+        <text x="1052" y="233" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">(ends_at + grace)</text>
+
+        <!-- FINALIZING -> FINALIZED (coral) -->
+        <rect x="1056" y="344" width="108" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1110" y="353" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">FINALTALLYCOMPUTED</text>
+
+        <!-- FINALIZED self-loop label -->
+        <rect x="1088" y="544" width="168" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="1172" y="553" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">NEW TALLY VERSION (CORRECTION)</text>
+
+        <!-- Start dot -->
+        <circle cx="44" cy="244" r="6" fill="#2d3142"/>
+
+        <!-- State boxes -->
+        <!-- DRAFT -->
+        <rect x="104" y="208" width="128" height="72" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="112" y="216" width="40" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="132" y="225" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">STATE</text>
+        <text x="168" y="252" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">DRAFT</text>
+        <text x="168" y="268" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">editable</text>
+
+        <!-- SCHEDULED -->
+        <rect x="368" y="208" width="136" height="72" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="376" y="216" width="40" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="396" y="225" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">STATE</text>
+        <text x="436" y="252" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">SCHEDULED</text>
+        <text x="436" y="268" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">before starts_at</text>
+
+        <!-- CANCELLED -->
+        <rect x="220" y="420" width="144" height="72" rx="8" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.05"/>
+        <rect x="228" y="428" width="40" height="12" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="248" y="437" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TERM</text>
+        <text x="292" y="464" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">CANCELLED</text>
+        <text x="292" y="480" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">aborted pre-start</text>
+
+        <!-- ACTIVE (focal coral) -->
+        <rect x="624" y="208" width="128" height="72" rx="8" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.08"/>
+        <rect x="632" y="216" width="40" height="12" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="652" y="225" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">STATE</text>
+        <text x="688" y="252" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">ACTIVE</text>
+        <text x="688" y="268" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">accepting votes</text>
+
+        <!-- PAUSED -->
+        <rect x="624" y="420" width="128" height="72" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="632" y="428" width="40" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="652" y="437" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">STATE</text>
+        <text x="688" y="464" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PAUSED</text>
+        <text x="688" y="480" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">suspended</text>
+
+        <!-- ENDED -->
+        <rect x="872" y="208" width="128" height="72" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="880" y="216" width="40" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="900" y="225" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">STATE</text>
+        <text x="936" y="252" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">ENDED</text>
+        <text x="936" y="268" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">grace window</text>
+
+        <!-- FINALIZING -->
+        <rect x="1104" y="208" width="136" height="72" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="1112" y="216" width="40" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="1132" y="225" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">STATE</text>
+        <text x="1172" y="252" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">FINALIZING</text>
+        <text x="1172" y="268" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">computing tally</text>
+
+        <!-- FINALIZED (focal coral) -->
+        <rect x="1104" y="420" width="136" height="72" rx="8" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.08"/>
+        <rect x="1112" y="428" width="40" height="12" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="1132" y="437" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">FINAL</text>
+        <text x="1172" y="464" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">FINALIZED</text>
+        <text x="1172" y="480" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">tally recorded</text>
+
+        <!-- Legend strip -->
+        <line x1="32" y1="636" x2="1248" y2="636" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.10"/>
+        <text x="32" y="656" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+
+        <circle cx="40" cy="678" r="5" fill="#2d3142"/>
+        <text x="54" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Start</text>
+
+        <rect x="120" y="672" width="20" height="12" rx="3" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="148" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">State</text>
+
+        <rect x="212" y="672" width="20" height="12" rx="3" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.08"/>
+        <text x="240" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Primary voting / final state</text>
+
+        <rect x="420" y="672" width="20" height="12" rx="3" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.05"/>
+        <text x="448" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Cancelled terminal state</text>
+
+        <line x1="604" y1="678" x2="632" y2="678" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#campaign-lifecycle-arrow)"/>
+        <text x="640" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Transition</text>
+
+        <line x1="736" y1="678" x2="764" y2="678" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#campaign-lifecycle-arrow)"/>
+        <text x="772" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Resume / correction loop</text>
+      </svg>
