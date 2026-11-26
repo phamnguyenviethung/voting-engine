@@ -1,57 +1,57 @@
 ---
 title: "Campaign và thời gian"
 sidebar_label: Campaign
-description: Bài toán quản lý chương trình bình chọn theo thời gian, yêu cầu, vòng đời và các tình huống bất thường (giờ đóng, thay đổi đến chậm, sửa đồng thời).
+description: Bài toán quản lý campaign bình chọn theo thời gian, yêu cầu, vòng đời và các tình huống bất thường (giờ đóng, thay đổi đến chậm, sửa đồng thời).
 ---
 
 :::tip[TL;DR]
 - **Tình huống của nhóm này:** [C6](#c6), [C7](#c7), [C9](#c9).
-- **Bài toán:** chương trình có giờ mở, giờ đóng, thí sinh và bộ luật; quản trị viên và bộ hẹn giờ cùng thay đổi nó, còn nơi nhận vote phải luôn áp dụng đúng phiên bản mới nhất.
-- **Điều luôn đúng:** giờ mở và đóng chính xác; chỉ một thay đổi được áp dụng khi hai người sửa cùng lúc; nơi nhận vote không bao giờ quay về luật cũ.
+- **Bài toán:** campaign có giờ mở, giờ đóng, candidate và rule set; admin và bộ hẹn giờ cùng thay đổi nó, còn Voting Core phải luôn áp dụng đúng phiên bản mới nhất.
+- **Điều luôn đúng:** giờ mở và đóng chính xác; chỉ một thay đổi được áp dụng khi hai người sửa cùng lúc; Voting Core không bao giờ quay về luật cũ.
 - **Cần biết trước:** [Nhận vote](./voting).
 - **Từ khoá:** `campaign`, `rule set`, `state machine`, `optimistic locking`, `snapshot`, `DB clock`.
 :::
 
 ## 1. Bài toán
 
-Chi tạo chương trình **Giọng ca của năm**: ba thí sinh, bộ luật "mỗi người 10 vote miễn phí mỗi ngày", mở lúc 00:00 và đóng lúc 20:00 sau bảy ngày. Từ đó, chương trình sống theo thời gian: tự mở, có thể tạm dừng, có thể bị kéo dài, tự đóng, rồi được chốt kết quả. Cùng lúc đó, nơi nhận vote cần biết chương trình đang ở trạng thái nào để chấp nhận hay từ chối phiếu của An.
+Chi tạo campaign **Giọng ca của năm**: ba candidate, rule set "mỗi người 10 free vote mỗi ngày", mở lúc 00:00 và đóng lúc 20:00 sau bảy ngày. Từ đó, campaign sống theo thời gian: tự mở, có thể tạm dừng, có thể bị kéo dài, tự đóng, rồi được chốt kết quả. Cùng lúc đó, Voting Core cần biết campaign đang ở trạng thái nào để chấp nhận hay từ chối vote của An.
 
-Ba thứ làm chuyện này khó: hai người (hoặc một người và bộ hẹn giờ của hệ thống) có thể sửa cùng một chương trình; thay đổi phải đến nơi nhận vote qua mạng, có thể trễ hoặc sai thứ tự; và giờ đóng phải đúng đến từng phần giây dù có nhiều máy chủ.
+Ba thứ làm chuyện này khó: hai người (hoặc một người và bộ hẹn giờ của hệ thống) có thể sửa cùng một campaign; thay đổi phải đến Voting Core qua mạng, có thể trễ hoặc sai thứ tự; và giờ đóng phải đúng đến từng phần giây dù có nhiều máy chủ.
 
-:::info[Khái niệm: Bộ luật (rule set) và phiên bản]
-Bộ luật là các quy tắc của chương trình: hạn mức vote miễn phí, giá vote trả phí, mức xác minh tối thiểu… Mỗi lần bộ luật hoặc chương trình thay đổi, số **phiên bản** tăng lên. Phiên bản cho phép nơi nhận vote biết "tôi đang giữ bản mới nhất hay cũ hơn" và cho phép giải trình một phiếu đã được tính theo luật nào.
+:::info[Khái niệm: Rule set và phiên bản]
+Rule set là các quy tắc của campaign: quota free vote, giá paid vote, identity level tối thiểu… Mỗi lần rule set hoặc campaign thay đổi, số **phiên bản** tăng lên. Phiên bản cho phép Voting Core biết "tôi đang giữ bản mới nhất hay cũ hơn" và cho phép giải trình một vote đã được tính theo luật nào.
 :::
 
 ## 2. Yêu cầu
 
 | Mã | Yêu cầu | Loại | Tình huống |
 |---|---|---|---|
-| `CAMP-F1` | Tạo chương trình ở dạng nháp với thí sinh và bộ luật; bộ luật sai bị chặn ngay khi lưu | Chức năng | [C9](#c9) |
-| `CAMP-F2` | Chương trình tự mở và tự đóng đúng giờ | Chức năng | [C6](#c6) |
-| `CAMP-F3` | Quản trị viên tạm dừng, tiếp tục, kết thúc sớm (kèm lý do), huỷ hoặc kéo dài chương trình | Chức năng | [C6](#c6), [C9](#c9) |
-| `CAMP-F4` | Sửa bộ luật và danh sách thí sinh theo ràng buộc của từng giai đoạn | Chức năng | [C9](#c9) |
+| `CAMP-F1` | Tạo campaign ở dạng nháp với candidate và rule set; rule set sai bị chặn ngay khi lưu | Chức năng | [C9](#c9) |
+| `CAMP-F2` | Campaign tự mở và tự đóng đúng giờ | Chức năng | [C6](#c6) |
+| `CAMP-F3` | Admin tạm dừng, tiếp tục, kết thúc sớm (kèm lý do), huỷ hoặc kéo dài campaign | Chức năng | [C6](#c6), [C9](#c9) |
+| `CAMP-F4` | Sửa rule set và danh sách candidate theo ràng buộc của từng giai đoạn | Chức năng | [C9](#c9) |
 | `CAMP-F5` | Mọi thay đổi ghi lại ai làm, khi nào và vì sao | Chức năng | [C9](#c9) |
-| `CAMP-F6` | Trang công khai liệt kê chương trình cho mọi người xem, không cần đăng nhập | Chức năng | [C7](#c7) |
+| `CAMP-F6` | Trang công khai liệt kê campaign cho mọi người xem, không cần đăng nhập | Chức năng | [C7](#c7) |
 | `CAMP-N1` | Giờ mở và đóng áp dụng chính xác, mọi nơi trong hệ thống dùng cùng một đồng hồ | Phi chức năng (độ chính xác) | [C6](#c6) |
 | `CAMP-N2` | Hai thay đổi đồng thời không làm mất cập nhật nào | Phi chức năng (nhất quán) | [C9](#c9) |
-| `CAMP-N3` | Nơi nhận vote không bao giờ quay về phiên bản cũ | Phi chức năng (nhất quán) | [C7](#c7) |
+| `CAMP-N3` | Voting Core không bao giờ quay về phiên bản cũ | Phi chức năng (nhất quán) | [C7](#c7) |
 
 ## 3. Phạm vi
 
 ### Trong phạm vi
 
-- Vòng đời chương trình, thí sinh, bộ luật có phiên bản, lịch sử thay đổi, trang công khai.
-- Công bố thay đổi sang nơi nhận vote.
+- Vòng đời campaign, candidate, rule set có phiên bản, lịch sử thay đổi, trang công khai.
+- Công bố thay đổi sang Voting Core.
 
 ### Ngoài phạm vi
 
-- Giao diện quản trị và hệ thống quản lý nội dung: chưa có, quản trị viên gọi API.
-- Nhận vote và tính hạn mức: thuộc [Nhận vote](./voting).
-- Tính kết quả cuối cùng: thuộc [Xếp hạng & kết quả](./results); trang này chỉ nêu các trạng thái liên quan.
+- Giao diện quản trị và hệ thống quản lý nội dung: chưa có, admin gọi API.
+- Nhận vote và tính quota: thuộc [Nhận vote](./voting).
+- Tính final tally: thuộc [Ranking & final tally](./results); trang này chỉ nêu các trạng thái liên quan.
 
 ### Giả định
 
-- Chỉ người có vai trò quản trị mới thay đổi chương trình; kiểm toán viên chỉ đọc.
+- Chỉ người có vai trò quản trị mới thay đổi campaign; auditor chỉ đọc.
 
 ## 4. Luồng chính (happy path)
 
@@ -71,49 +71,49 @@ stateDiagram-v2
   FINALIZED --> CERTIFIED: review period over
 ```
 
-**Cách đọc.** Đường chính là `DRAFT`, `SCHEDULED`, `ACTIVE`, `ENDED`, `FINALIZING`, `FINALIZED`. Chi tạo nháp, thêm thí sinh, đặt bộ luật rồi lên lịch. Bộ hẹn giờ tự chuyển sang `ACTIVE` khi đến giờ mở và sang `ENDED` khi đến giờ đóng. Sau một khoảng chờ an toàn, hệ thống chuyển sang `FINALIZING` rồi `FINALIZED` khi kết quả cuối cùng được tính. `CERTIFIED` chỉ có ở chương trình đặt thời gian xem xét: kết quả chỉ chính thức sau khi thời gian đó trôi qua. `PAUSED` và `CANCELLED` là các nhánh quản trị.
+**Cách đọc.** Đường chính là `DRAFT`, `SCHEDULED`, `ACTIVE`, `ENDED`, `FINALIZING`, `FINALIZED`. Chi tạo nháp, thêm candidate, đặt rule set rồi lên lịch. Bộ hẹn giờ tự chuyển sang `ACTIVE` khi đến giờ mở và sang `ENDED` khi đến giờ đóng. Sau một khoảng chờ an toàn, hệ thống chuyển sang `FINALIZING` rồi `FINALIZED` khi final tally được tính. `CERTIFIED` chỉ có ở campaign đặt thời gian xem xét: kết quả chỉ chính thức sau khi thời gian đó trôi qua. `PAUSED` và `CANCELLED` là các nhánh quản trị.
 
-**Sơ đồ không cho thấy:** điều kiện của từng lệnh (ví dụ chỉ kéo dài được, không rút ngắn), và cách các thay đổi này đến nơi nhận vote.
+**Sơ đồ không cho thấy:** điều kiện của từng lệnh (ví dụ chỉ kéo dài được, không rút ngắn), và cách các thay đổi này đến Voting Core.
 
 ## 5. Các tình huống bất thường (edge case)
 
-### C6. Phiếu đến đúng lúc chương trình đóng \{#c6}
+### C6. Vote đến đúng lúc campaign đóng \{#c6}
 
-- **Tình huống:** Chương trình kết thúc lúc 20:00:00. Một phiếu đến lúc 19:59:59.9, phiếu khác đến lúc 20:00:00.1. Quản trị viên cũng có thể tạm dừng hoặc kết thúc sớm bằng tay.
-- **Điều cần bảo đảm:** Phiếu đến trước giờ kết thúc được tính, sau giờ kết thúc thì không, và mọi nơi trong hệ thống dùng cùng một đồng hồ. Tạm dừng hoặc kết thúc sớm bằng tay có thể mất vài giây mới có hiệu lực.
-- **Vì sao cách đơn giản không đủ:** Nếu mỗi máy chủ dùng đồng hồ của riêng nó, hai máy có thể bất đồng về một phiếu sát giờ đóng; và nếu tính kết quả ngay khi qua giờ đóng, phiếu đang được ghi dở ở giây cuối bị bỏ khỏi kết quả.
+- **Tình huống:** Campaign kết thúc lúc 20:00:00. Một vote đến lúc 19:59:59.9, vote khác đến lúc 20:00:00.1. Admin cũng có thể tạm dừng hoặc kết thúc sớm bằng tay.
+- **Điều cần bảo đảm:** Vote đến trước giờ kết thúc được tính, sau giờ kết thúc thì không, và mọi nơi trong hệ thống dùng cùng một đồng hồ. Tạm dừng hoặc kết thúc sớm bằng tay có thể mất vài giây mới có hiệu lực.
+- **Vì sao cách đơn giản không đủ:** Nếu mỗi máy chủ dùng đồng hồ của riêng nó, hai máy có thể bất đồng về một vote sát giờ đóng; và nếu tính kết quả ngay khi qua giờ đóng, vote đang được ghi dở ở giây cuối bị bỏ khỏi kết quả.
 - **Cách giải (kỹ thuật):** [Scheduler & snapshot](../campaign-service/scheduler-snapshot). Xem thêm: [Campaign snapshot](../voting-service/campaign-snapshot).
 
-### C7. Chương trình thay đổi nhưng nơi nhận vote chưa kịp biết \{#c7}
+### C7. Campaign thay đổi nhưng Voting Core chưa kịp biết \{#c7}
 
-- **Tình huống:** Chi đổi luật hoặc tạm dừng chương trình. Thông tin này đến nơi nhận vote có thể trễ, đến hai lần hoặc sai thứ tự.
-- **Điều cần bảo đảm:** Nơi nhận vote luôn dùng phiên bản mới nhất đã nhận, không bao giờ quay về bản cũ. Mỗi phiếu ghi lại nó được tính theo phiên bản luật nào để có thể giải trình sau này.
-- **Vì sao cách đơn giản không đủ:** Áp dụng thay đổi theo thứ tự đến thì một bản cũ đến muộn ghi đè bản mới (ví dụ chương trình vừa tạm dừng lại tự mở trở lại). Hỏi campaign-service cho mỗi phiếu thì việc nhận vote phụ thuộc vào một service khác.
+- **Tình huống:** Chi đổi luật hoặc tạm dừng campaign. Thông tin này đến Voting Core có thể trễ, đến hai lần hoặc sai thứ tự.
+- **Điều cần bảo đảm:** Voting Core luôn dùng phiên bản mới nhất đã nhận, không bao giờ quay về bản cũ. Mỗi vote ghi lại nó được tính theo phiên bản luật nào để có thể giải trình sau này.
+- **Vì sao cách đơn giản không đủ:** Áp dụng thay đổi theo thứ tự đến thì một bản cũ đến muộn ghi đè bản mới (ví dụ campaign vừa tạm dừng lại tự mở trở lại). Hỏi campaign-service cho mỗi vote thì việc nhận vote phụ thuộc vào một service khác.
 - **Cách giải (kỹ thuật):** [Campaign snapshot](../voting-service/campaign-snapshot). Xem thêm: [Scheduler & snapshot](../campaign-service/scheduler-snapshot).
 
-### C9. Hai quản trị viên sửa cùng một chương trình \{#c9}
+### C9. Hai admin sửa cùng một campaign \{#c9}
 
-- **Tình huống:** Hai người (hoặc một người và bộ hẹn giờ của hệ thống) sửa cùng một chương trình cùng lúc. Có người đổi lịch hoặc danh sách thí sinh sau khi đã có người vote, hoặc nhập một luật mà hệ thống nhận vote không chấp nhận.
-- **Điều cần bảo đảm:** Chỉ một thay đổi được áp dụng, người còn lại được báo để thử lại. Khi đã bắt đầu nhận vote, chỉ được kéo dài thời gian và không được đổi danh sách thí sinh. Luật sai bị chặn ngay khi lưu. Mọi thay đổi đều ghi lại ai làm, khi nào và vì sao.
-- **Vì sao cách đơn giản không đủ:** Đọc rồi ghi đè thì thay đổi sau xoá thay đổi trước mà không ai biết. Cho sửa lịch hoặc thí sinh tuỳ ý sau khi đã có phiếu thì phiếu đã nhận nằm ngoài giờ mới hoặc thuộc thí sinh đã bị đổi. Nếu campaign-service chấp nhận một luật mà nơi nhận vote từ chối, chương trình bị kẹt ở trạng thái không ai dùng được.
+- **Tình huống:** Hai người (hoặc một người và bộ hẹn giờ của hệ thống) sửa cùng một campaign cùng lúc. Có người đổi lịch hoặc danh sách candidate sau khi đã có người vote, hoặc nhập một luật mà hệ thống nhận vote không chấp nhận.
+- **Điều cần bảo đảm:** Chỉ một thay đổi được áp dụng, người còn lại được báo để thử lại. Khi đã bắt đầu nhận vote, chỉ được kéo dài thời gian và không được đổi danh sách candidate. Luật sai bị chặn ngay khi lưu. Mọi thay đổi đều ghi lại ai làm, khi nào và vì sao.
+- **Vì sao cách đơn giản không đủ:** Đọc rồi ghi đè thì thay đổi sau xoá thay đổi trước mà không ai biết. Cho sửa lịch hoặc candidate tuỳ ý sau khi đã có vote thì vote đã nhận nằm ngoài giờ mới hoặc thuộc candidate đã bị đổi. Nếu campaign-service chấp nhận một luật mà Voting Core từ chối, campaign bị kẹt ở trạng thái không ai dùng được.
 - **Cách giải (kỹ thuật):** [Lifecycle & Rules](../campaign-service/lifecycle).
 
 ## 6. Quy tắc nghiệp vụ
 
 | Quy tắc | Mô tả |
 |---|---|
-| Khi nào nhận vote | Chương trình ở trạng thái "Đã lên lịch" hoặc "Đang diễn ra", và thời điểm hiện tại nằm từ giờ bắt đầu đến trước giờ kết thúc, theo đồng hồ của cơ sở dữ liệu |
-| Khi nào luôn từ chối | Tạm dừng, đã kết thúc, đã huỷ và mọi trạng thái sau đó |
+| Khi nào nhận vote | Campaign ở trạng thái `SCHEDULED` hoặc `ACTIVE`, và thời điểm hiện tại nằm từ giờ bắt đầu đến trước giờ kết thúc, theo đồng hồ của cơ sở dữ liệu |
+| Khi nào luôn từ chối | `PAUSED`, `ENDED`, `CANCELLED` và mọi trạng thái sau `ENDED` |
 | Gia hạn | Khi đang diễn ra, chỉ được kéo dài giờ kết thúc. Muốn rút ngắn phải dùng lệnh kết thúc sớm, và lệnh này được ghi lại |
-| Thí sinh | Không thêm thí sinh mới sau khi bắt đầu nhận vote; rút một thí sinh vẫn được cho tới khi chương trình đóng |
-| Bộ luật | Thay đổi được cho tới khi chương trình đóng; mỗi lần thay đổi tăng phiên bản và lưu vào lịch sử |
-| Trang công khai | Ẩn chương trình nháp và chương trình đã huỷ |
+| Candidate | Không thêm candidate mới sau khi bắt đầu nhận vote; rút một candidate vẫn được cho tới khi campaign đóng |
+| Rule set | Thay đổi được cho tới khi campaign đóng; mỗi lần thay đổi tăng phiên bản và lưu vào lịch sử |
+| Trang công khai | Ẩn campaign nháp và campaign đã huỷ |
 
-Chi tiết: [Quy tắc nghiệp vụ](./rules#4-thời-gian-và-trạng-thái-của-chương-trình).
+Chi tiết: [Quy tắc nghiệp vụ](./rules#4-thời-gian-và-trạng-thái-của-campaign).
 
 ## 7. Giới hạn đã biết
 
-- Tạm dừng hoặc kết thúc sớm bằng tay có thể mất vài giây mới có hiệu lực ở nơi nhận vote, vì thay đổi đi qua một kênh sự kiện. Giờ mở và đóng theo lịch thì chính xác, vì nơi nhận vote tự so giờ.
+- Tạm dừng hoặc kết thúc sớm bằng tay có thể mất vài giây mới có hiệu lực ở Voting Core, vì thay đổi đi qua một kênh sự kiện. Giờ mở và đóng theo lịch thì chính xác, vì Voting Core tự so giờ.
 
 ## 8. Tham chiếu & đọc tiếp
 
@@ -123,6 +123,6 @@ Chi tiết: [Quy tắc nghiệp vụ](./rules#4-thời-gian-và-trạng-thái-c�
 | [Campaign snapshot](../voting-service/campaign-snapshot) | [C6](#c6), [C7](#c7) |
 | [Lifecycle & Rules](../campaign-service/lifecycle) | [C9](#c9) |
 
-Tình huống liên quan ở nhóm khác: [C1](./voting#c1) (bấm gửi vote hai lần), [C17](./results#c17) (chốt kết quả cuối cùng).
+Tình huống liên quan ở nhóm khác: [C1](./voting#c1) (bấm gửi vote hai lần), [C17](./results#c17) (chốt final tally).
 
-**Đọc tiếp:** [Danh tính & truy cập](./identity), nơi giải thích ai được phép vote trong chương trình này.
+**Đọc tiếp:** [Identity & access](./identity), nơi giải thích ai được phép vote trong campaign này.

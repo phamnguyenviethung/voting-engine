@@ -5,8 +5,8 @@ description: Bài toán nghiệp vụ của Votee, những ai tham gia, việc h
 ---
 
 :::tip[TL;DR]
-- **Votee** là hệ thống bình chọn cho phép mỗi người vote miễn phí theo hạn mức mỗi ngày, và mua thêm vote bằng credit.
-- **Những ai tham gia:** người bình chọn (có tài khoản hoặc là khách), quản trị viên chương trình, người vận hành, kiểm toán viên, cổng thanh toán.
+- **Votee** là hệ thống bình chọn cho phép mỗi người free vote theo quota mỗi ngày, và mua thêm vote bằng credit.
+- **Những ai tham gia:** voter (có tài khoản hoặc là guest), admin campaign, operator, auditor, cổng thanh toán.
 - **Ngoài phạm vi:** hệ thống quản lý nội dung, giao diện quản trị, xác minh danh tính bằng giấy tờ (eKYC) và thanh toán bằng tiền thật.
 - **Cần biết trước:** [Tổng quan Votee](../getting-started/overview).
 - **Từ khoá:** `actor`, `guest`, `campaign`, `in scope`, `out of scope`.
@@ -14,7 +14,7 @@ description: Bài toán nghiệp vụ của Votee, những ai tham gia, việc h
 
 ## 1. Bài toán
 
-Một chương trình bình chọn lớn có hàng nghìn lượt vote mỗi giây dồn vào một số ít thí sinh. Ứng dụng có thể tự gửi lại yêu cầu khi mạng chập chờn, và người dùng có thể trả tiền để vote thêm. Kết quả bình chọn vẫn phải đúng và giải trình được trong mọi điều kiện đó.
+Một campaign bình chọn lớn có hàng nghìn lượt vote mỗi giây dồn vào một số ít candidate. Ứng dụng có thể tự gửi lại yêu cầu khi mạng chập chờn, và người dùng có thể trả tiền để vote thêm. Kết quả bình chọn vẫn phải đúng và giải trình được trong mọi điều kiện đó.
 
 Trang này trả lời bốn câu hỏi trước khi đi vào từng nhóm tình huống: ai tham gia, họ cần làm được gì, hệ thống bảo đảm điều gì, và đâu là ranh giới của hệ thống. Đầy đủ các tình huống nằm ở [Bài toán & các case](./cases).
 
@@ -22,11 +22,11 @@ Trang này trả lời bốn câu hỏi trước khi đi vào từng nhóm tình
 
 | Vai trò | Là ai | Việc chính |
 |---|---|---|
-| **Người bình chọn có tài khoản** (An) | Người dùng đã đăng ký | Vote miễn phí, mua gói vote, vote bằng credit, xem lịch sử vote và bảng xếp hạng |
-| **Khách** (Bình) | Người dùng ẩn danh, chỉ có định danh tạm | Vote miễn phí ở chương trình cho phép khách; không được vote bằng credit |
-| **Quản trị viên chương trình** (Chi) | Người phụ trách nội dung bình chọn | Tạo và vận hành chương trình, thí sinh, bộ luật và gói vote |
-| **Người vận hành** (Dũng) | Người chạy hệ thống | Huỷ phiếu gian lận, hoàn credit chưa dùng, đặt mức xác minh của tài khoản, chạy các tác vụ vận hành |
-| **Kiểm toán viên** | Người kiểm tra độc lập | Chỉ đọc: xem chương trình, lịch sử chuyển trạng thái, các phiên bản kết quả và danh sách phiếu bị huỷ kèm lý do |
+| **Voter có tài khoản** (An) | Người dùng đã đăng ký | Free vote, mua vote package, vote bằng credit, xem lịch sử vote và ranking |
+| **Guest** (Bình) | Người dùng ẩn danh, chỉ có định danh tạm | Free vote ở campaign cho phép guest; không được vote bằng credit |
+| **Admin campaign** (Chi) | Người phụ trách nội dung bình chọn | Tạo và vận hành campaign, candidate, rule set và vote package |
+| **Operator** (Dũng) | Người chạy hệ thống | Huỷ vote gian lận, hoàn credit chưa dùng, đặt identity level của tài khoản, chạy các tác vụ vận hành |
+| **Auditor** | Người kiểm tra độc lập | Chỉ đọc: xem campaign, lịch sử chuyển trạng thái, các phiên bản kết quả và danh sách vote bị huỷ kèm lý do |
 | **Cổng thanh toán** | Hệ thống bên ngoài | Báo kết quả thanh toán, hoàn tiền và khiếu nại từ ngân hàng |
 
 ```mermaid
@@ -40,54 +40,54 @@ flowchart LR
   GW([Payment provider]) --> M
 ```
 
-**Cách đọc.** Mỗi vai trò chạm vào một nhóm việc riêng: người bình chọn vote và mua vote, quản trị viên quản lý chương trình, người vận hành xử lý các tình huống bất thường, kiểm toán viên chỉ đọc. Cổng thanh toán tác động lên hệ thống qua thông báo, không qua giao diện. **Sơ đồ không cho thấy** quyền chi tiết của từng vai trò và thứ tự các việc.
+**Cách đọc.** Mỗi vai trò chạm vào một nhóm việc riêng: voter vote và mua vote, admin quản lý campaign, operator xử lý các tình huống bất thường, auditor chỉ đọc. Cổng thanh toán tác động lên hệ thống qua thông báo, không qua giao diện. **Sơ đồ không cho thấy** quyền chi tiết của từng vai trò và thứ tự các việc.
 
 ## 3. Hệ thống phải bảo đảm gì
 
 | Điều hệ thống phải bảo đảm | Hậu quả nếu không làm được | Tình huống |
 |---|---|---|
-| Một lần bấm vote chỉ được tính một phiếu, dù ứng dụng gửi lại | Người dùng bấm lại vì mạng chậm và phiếu bị đếm hai lần | [C1](./voting#c1) |
-| Không vượt hạn mức vote | Một người gửi nhiều yêu cầu cùng lúc và vượt hạn mức | [C3](./voting#c3) |
-| Chỉ báo thành công khi phiếu đã thật sự được lưu | Người dùng thấy "thành công" nhưng phiếu không tồn tại | [C5](./voting#c5) |
-| Giờ bắt đầu và kết thúc chính xác | Phiếu gửi sau giờ kết thúc vẫn được tính | [C6](./campaign#c6) |
-| Vote bằng credit không làm mất hoặc trừ tiền hai lần | Credit bị trừ nhưng phiếu bị từ chối mà không được hoàn lại | [C10](./credit#c10) |
-| Bảng xếp hạng dựng lại được | Mất dữ liệu tạm làm bảng xếp hạng sai mãi mãi | [C16](./results#c16) |
-| Kết quả cuối cùng giải trình được | Không giải thích được vì sao kết quả thay đổi sau khi huỷ phiếu gian lận | [C17](./results#c17), [C18](./results#c18) |
+| Một lần bấm vote chỉ được tính một vote, dù ứng dụng gửi lại | Người dùng bấm lại vì mạng chậm và vote bị đếm hai lần | [C1](./voting#c1) |
+| Không vượt quota vote | Một người gửi nhiều yêu cầu cùng lúc và vượt quota | [C3](./voting#c3) |
+| Chỉ báo thành công khi vote đã thật sự được lưu | Người dùng thấy "thành công" nhưng vote không tồn tại | [C5](./voting#c5) |
+| Giờ bắt đầu và kết thúc chính xác | Vote gửi sau giờ kết thúc vẫn được tính | [C6](./campaign#c6) |
+| Vote bằng credit không làm mất hoặc trừ tiền hai lần | Credit bị trừ nhưng vote bị từ chối mà không được hoàn lại | [C10](./credit#c10) |
+| Ranking dựng lại được | Mất dữ liệu tạm làm ranking sai mãi mãi | [C16](./results#c16) |
+| Final tally giải trình được | Không giải thích được vì sao kết quả thay đổi sau khi huỷ vote gian lận | [C17](./results#c17), [C18](./results#c18) |
 
 ## 4. Những việc chính
 
 | Nhóm | Việc cần làm được | Trang chi tiết |
 |---|---|---|
-| Danh tính | Đăng ký, đăng nhập, nhận định danh khách, đăng nhập lại khi phiên hết hạn | [Danh tính & truy cập](./identity) |
-| Chương trình | Tạo chương trình, thêm thí sinh, đặt bộ luật, chuyển trạng thái, kết thúc và công bố kết quả | [Campaign](./campaign) |
-| Vote miễn phí | Gửi vote trong hạn mức mỗi ngày hoặc mỗi chương trình | [Nhận vote](./voting) |
-| Mua vote | Chọn gói vote, tạo đơn, thanh toán, nhận credit | [Thanh toán](./payment) |
-| Vote bằng credit | Dùng credit của chương trình để vote vượt hạn mức miễn phí | [Credit & vote trả phí](./credit) |
-| Xếp hạng | Xem bảng xếp hạng trực tiếp và kết quả cuối cùng | [Xếp hạng & kết quả](./results) |
-| Điều chỉnh | Huỷ phiếu gian lận, ghi nhận điều chỉnh sau khi đã công bố kết quả | [Xếp hạng & kết quả](./results#c18) |
-| Hoàn tiền | Hoàn credit chưa dùng, ghi nhận khoản nợ khi bị khiếu nại từ ngân hàng | [Credit & vote trả phí](./credit#c14), [Thanh toán](./payment#c15) |
+| Danh tính | Đăng ký, đăng nhập, nhận định danh guest, đăng nhập lại khi phiên hết hạn | [Identity & access](./identity) |
+| Campaign | Tạo campaign, thêm candidate, đặt rule set, chuyển trạng thái, kết thúc và công bố kết quả | [Campaign](./campaign) |
+| Free vote | Gửi vote trong quota mỗi ngày hoặc mỗi campaign | [Nhận vote](./voting) |
+| Mua vote | Chọn vote package, tạo order, thanh toán, nhận credit | [Thanh toán](./payment) |
+| Vote bằng credit | Dùng credit của campaign để vote vượt quota miễn phí | [Credit & paid vote](./credit) |
+| Ranking | Xem live ranking và final tally | [Ranking & final tally](./results) |
+| Điều chỉnh | Huỷ vote gian lận, ghi nhận điều chỉnh sau khi đã công bố kết quả | [Ranking & final tally](./results#c18) |
+| Hoàn tiền | Hoàn credit chưa dùng, ghi nhận khoản nợ khi bị khiếu nại từ ngân hàng | [Credit & paid vote](./credit#c14), [Thanh toán](./payment#c15) |
 
 ## 5. Phạm vi
 
 ### Trong phạm vi
 
-- Nghiệp vụ bình chọn: chương trình, thí sinh, bộ luật, mức xác minh để được vote, phiếu, hạn mức, gửi lại không bị đếm trùng.
-- Danh tính và quyền truy cập: tài khoản, khách, đăng nhập, mức xác minh.
-- Mua gói vote và credit theo từng chương trình, kèm hoàn tiền và khiếu nại từ ngân hàng.
-- Bảng xếp hạng trực tiếp, kết quả cuối cùng, điều chỉnh và lưu vết để kiểm tra.
+- Nghiệp vụ bình chọn: campaign, candidate, rule set, identity level để được vote, vote, quota, gửi lại không bị đếm trùng.
+- Danh tính và quyền truy cập: tài khoản, guest, đăng nhập, identity level.
+- Mua vote package và credit theo từng campaign, kèm hoàn tiền và khiếu nại từ ngân hàng.
+- Live ranking, final tally, điều chỉnh và lưu vết để kiểm tra.
 - Trao đổi dữ liệu giữa các hệ thống thành phần.
 
 ### Ngoài phạm vi
 
-- **Hệ thống quản lý nội dung và giao diện quản trị:** quản trị viên thao tác qua API; hai thứ này không ảnh hưởng đến độ đúng của kết quả bình chọn nên chưa làm.
+- **Hệ thống quản lý nội dung và giao diện quản trị:** admin thao tác qua API; hai thứ này không ảnh hưởng đến độ đúng của kết quả bình chọn nên chưa làm.
 - **Xác minh danh tính bằng giấy tờ (eKYC):** mức "đã xác minh" dựa trên số điện thoại; eKYC nằm ngoài phạm vi của hệ thống này.
 - **Thanh toán bằng tiền thật:** hệ thống hiện dùng một cổng thanh toán giả lập và một cổng thử nghiệm (sandbox) của nhà cung cấp; gắn cổng thật không đòi hỏi đổi phần nghiệp vụ.
 
 ### Giả định
 
 - Quy mô tải mục tiêu: khoảng 1 đến 5 nghìn lượt vote mỗi giây trên một máy, trong một khu vực.
-- Múi giờ mặc định của chương trình, dùng để tính "một ngày" của hạn mức, là `Asia/Ho_Chi_Minh`.
-- Vote bằng credit ở chương trình có giải thưởng chỉ được bật sau khi có đánh giá pháp lý. Đây là chính sách vận hành, hệ thống không tự ép buộc (xem [Thanh toán](./payment)).
+- Múi giờ mặc định của campaign, dùng để tính "một ngày" của quota, là `Asia/Ho_Chi_Minh`.
+- Vote bằng credit ở campaign có giải thưởng chỉ được bật sau khi có đánh giá pháp lý. Đây là chính sách vận hành, hệ thống không tự ép buộc (xem [Thanh toán](./payment)).
 
 ## 6. Tham chiếu & đọc tiếp
 

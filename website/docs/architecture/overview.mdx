@@ -1,236 +1,108 @@
 ---
 title: Architecture overview
 sidebar_position: 0
-description: "Toàn bộ hệ thống trong một hình: service nào làm gì, công nghệ nào dùng ở đâu, giao tiếp bằng cách nào và triển khai ra sao trong Docker."
+description: Toàn bộ hệ thống trong một hình, từng thành phần làm gì và vì sao tồn tại, cách chọn công nghệ và bản đồ các trang kiến trúc.
 ---
 
 :::tip[TL;DR]
-- **Làm gì:** 7 deployable chạy sau một gateway: 2 process Go (`voting-api`, `voting-worker`), 4 service Spring Boot (`identity`, `campaign`, `payment`, `credit`) và gateway Envoy; dữ liệu nằm ở PostgreSQL, event đi qua Kafka, cache ranking ở Redis.
-- **Invariant chính:** mỗi service chỉ ghi vào **schema của mình**; không có distributed transaction; quyết định một vote có hợp lệ hay không chỉ dựa vào PostgreSQL của Voting Core, không dựa vào Kafka hay Redis. Token được verify **cục bộ** bằng JWKS, không gọi identity cho mỗi vote.
-- **Giải case:** [C5](../business/voting#c5), [C6](../business/campaign#c6), [C9](../business/campaign#c9), [C11](../business/credit#c11), [C12](../business/credit#c12), [C13](../business/payment#c13), [C16](../business/results#c16), [C19](../business/identity#c19): mỗi case được giải ở trang service tương ứng.
-- **Code:** `deploy/gateway/envoy.yaml`, `deploy/docker-compose.yml`, `deploy/docker-compose.stack.yml`, `voting-service/cmd/`, `campaign-service`, `credit-service`, `identity-service`, `payment-service`, `platform-common`
+- **Làm gì:** bảy thành phần chạy sau một gateway: hai process Go (`voting-api`, `voting-worker`), bốn service Spring Boot (identity, campaign, payment, credit) và gateway Envoy. Dữ liệu nằm ở PostgreSQL, sự kiện đi qua Kafka, cache ranking ở Redis.
+- **Điều luôn đúng:** mỗi service chỉ ghi vào schema của mình; không có transaction xuyên service; việc vote có hợp lệ hay không chỉ dựa vào PostgreSQL của Voting Core, không dựa vào Kafka hay Redis.
+- **Giải case:** [C5](../business/voting#c5), [C6](../business/campaign#c6), [C9](../business/campaign#c9), [C11](../business/credit#c11), [C12](../business/credit#c12), [C13](../business/payment#c13), [C16](../business/results#c16), [C19](../business/identity#c19).
+- **Cần biết trước:** [Tổng quan Votee](../getting-started/overview), [Bài toán & các case](../business/cases).
+- **Từ khoá:** `gateway`, `bounded context`, `source of truth`, `event-driven`, `outbox`, `JWKS`.
 :::
 
-## 1. Hình tổng quan
+## 1. Sơ đồ tổng thể của hệ thống
+
+An bấm "Vote" trong ứng dụng. Yêu cầu đi qua một cổng duy nhất, tới đúng thành phần xử lý, ghi vào cơ sở dữ liệu, rồi sự kiện lan sang các thành phần khác để cập nhật ranking và credit. Hình dưới đây là sơ đồ tổng thể (system diagram) của hệ thống: có những service nào, ai gọi ai, dữ liệu nằm ở đâu.
 
 [![Tổng quan kiến trúc Votee: voter, admin và payment provider đi qua gateway Envoy; gateway chuyển request tới voting-api (Go) và bốn service Spring Boot; voting-worker và các service trao đổi event qua Kafka; mọi service ghi vào PostgreSQL, voting-core dùng thêm Redis.](/img/diagrams/architecture-overview.svg)](/img/diagrams/architecture-overview.svg)
 
 *Hình 1. Tổng quan kiến trúc (bấm vào hình để mở cỡ đầy đủ). Nguồn: `website/diagrams/architecture-overview.drawio`.*
 
-Hình dùng bốn kiểu đường nối:
+**Cách đọc.** Bốn kiểu đường nối mang bốn ý nghĩa khác nhau:
 
 | Kiểu | Ý nghĩa | Ví dụ |
 |---|---|---|
-| Nét liền, tối | HTTP đồng bộ | client → gateway → service; `voting-api` ↔ `credit-service` |
-| Nét đứt, cam | Event qua Kafka, bất đồng bộ, at-least-once | `PaymentConfirmed`, `VoteAccepted`, snapshot campaign |
+| Nét liền, tối | HTTP đồng bộ: bên gọi chờ câu trả lời | client → gateway → service; `voting-api` ↔ `credit-service` |
+| Nét đứt, cam | Sự kiện qua Kafka, bất đồng bộ, có thể đến trùng | `PaymentConfirmed`, `VoteAccepted`, snapshot campaign |
 | Nét liền, xanh | SQL tới PostgreSQL | mỗi service ghi vào schema của mình |
-| Nét chấm, xám | Lấy JWKS để verify token cục bộ | `voting-api`, `campaign-service`, `payment-service` → `identity-service` |
+| Nét chấm, xám | Lấy khoá công khai (JWKS) để kiểm tra token tại chỗ | `voting-api`, `campaign-service`, `payment-service` → `identity-service` |
 
-Hình chỉ vẽ mức deployable. Các worker con của `voting-worker` và từng lời gọi nội bộ nằm ở [mục 4.5](#45-sơ-đồ-container-chi-tiết).
+**Sơ đồ không cho thấy:** các worker con của `voting-worker`, timeout và retry của từng lời gọi, và cách dữ liệu nhất quán. Các điều đó nằm ở [Service communication](./communication) và [Consistency](./consistency).
 
-## 2. Service nào làm gì
+## 2. Từng thành phần làm gì và vì sao tồn tại
 
-| Thành phần | Công nghệ | Cổng | Sở hữu | Trách nhiệm | Scale | Case |
-|---|---|---|---|---|---|---|
-| [`gateway`](./api-gateway) | Envoy | `:8000` | không có dữ liệu | Cổng vào duy nhất: allowlist route, CORS, timeout, rate limit theo địa chỉ. `/internal/**` không bao giờ được chuyển tiếp. Không xác thực người dùng | horizontal (stateless) | không áp dụng |
-| [`voting-api`](../voting-service/overview) | Go | `:8080` public, `127.0.0.1:8090` internal | schema `voting` | Nhận vote (free và paid), idempotency, quota, ghi ledger bất biến, lịch sử vote, đọc ranking, quota còn lại. Điều phối paid vote | horizontal | [C5](../business/voting#c5) |
-| [`voting-worker`](../voting-service/overview) | Go | không có API | schema `voting`, `ranking` | Một subcommand mỗi worker: `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `idempotency-cleanup` | tuỳ worker, mỗi worker scale và restart độc lập | [C16](../business/results#c16) |
-| [`identity-service`](../identity-service/overview) | Spring Boot | `:8083` | schema `identity` | Tài khoản, guest, PII, access token RS256, refresh token, JWKS, xoay khoá. Khoá ký trong DB, đúng một khoá `ACTIVE` | nhiều instance | [C19](../business/identity#c19) |
-| [`campaign-service`](../campaign-service/overview) | Spring Boot | `:8081` | schema `campaign` | Campaign, candidate, rule set có version, access policy, vote package, lifecycle và scheduler, điều phối finalization. Scheduler dùng `SKIP LOCKED` | nhiều instance | [C6](../business/campaign#c6), [C9](../business/campaign#c9) |
-| [`payment-service`](../payment-service/overview) | Spring Boot | `:8084` | schema `payment` | Order (snapshot giá), tích hợp provider, webhook (dedupe bằng primary key), reconciliation idempotent, chargeback debt; phát `PaymentConfirmed` | nhiều instance | [C13](../business/payment#c13) |
-| [`credit-service`](../credit-service/overview) | Spring Boot | `:8082` | schema `credit` | Số dư theo `(account, campaign)`, reservation, ledger, refund phần chưa dùng; credit chỉ sinh ra từ `PaymentConfirmed`. Expiry job dùng `SKIP LOCKED` | nhiều instance | [C11](../business/credit#c11), [C12](../business/credit#c12) |
-| [`platform-common`](../platform-common/overview) | Java (thư viện) | không phải service | không có | Code hạ tầng dùng chung của các service Spring: outbox, event envelope, chính sách lỗi Kafka, định dạng lỗi API, xác thực bearer và token nội bộ. Không chứa domain code | không áp dụng | không áp dụng |
+Cách chia thành phần quyết định ai sở hữu dữ liệu nào, nên mỗi thành phần dưới đây có một lý do tồn tại cụ thể.
 
-Ngoài các deployable chạy liên tục còn hai binary Go chạy theo nhu cầu: `voting-migrate` (goose, migration embedded, chạy một lần) và `voting-load` (load generator cho [performance](../operations/performance)).
+| Thành phần | Trách nhiệm | Vì sao là một thành phần riêng | Trang |
+|---|---|---|---|
+| `gateway` (Envoy, `:8000`) | Cổng vào duy nhất: chỉ chuyển các đường dẫn được công bố, CORS, giới hạn tốc độ theo địa chỉ; không bao giờ chuyển `/internal/**`; không xác thực người dùng | Trình duyệt chỉ cần gọi một origin, và các endpoint nội bộ không lộ ra ngoài | [API gateway](./api-gateway) |
+| `voting-api` (Go) | Nhận free vote và trả phí, idempotency key, quota, vote ledger bất biến, lịch sử vote, đọc ranking; điều phối paid vote | Là nơi duy nhất quyết định một vote hợp lệ, và là đường nóng nhận hàng nghìn vote mỗi giây | [Voting Service](../voting-service/overview) |
+| `voting-worker` (Go) | Các tác vụ nền, mỗi tác vụ một lệnh: `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `idempotency-cleanup`, `integrity-ingest`, `integrity-scan` | Tách việc nền khỏi đường vote để scale và khởi động lại từng tác vụ độc lập | [Voting Service](../voting-service/overview) |
+| `identity-service` | Tài khoản, guest, thông tin cá nhân, access token RS256, refresh token, JWKS | Thông tin cá nhân chỉ nằm ở một nơi; xác thực không nằm trên đường vote | [Identity Service](../identity-service/overview) |
+| `campaign-service` | Campaign, candidate, rule set có phiên bản, vòng đời và bộ hẹn giờ, vote package | Cấu hình và vòng đời campaign đổi theo nhịp khác với việc nhận vote | [Campaign Service](../campaign-service/overview) |
+| `payment-service` | Order với giá chụp lúc tạo, tích hợp cổng thanh toán, webhook, đối soát, khoản nợ chargeback | Tiền và thông báo từ bên ngoài cần xử lý riêng, không lẫn vào đường vote | [Payment Service](../payment-service/overview) |
+| `credit-service` | Số dư theo (người dùng, campaign), reserve, credit ledger, hoàn tiền phần chưa dùng | Số dư là dữ liệu có bất biến riêng (không âm), nằm ngoài sổ vote | [Credit Service](../credit-service/overview) |
+| `platform-common` (thư viện Java) | Outbox, định dạng sự kiện, xử lý lỗi Kafka, kiểm tra token; không chứa domain code | Tránh viết lại hạ tầng bốn lần mà không chia sẻ mô hình nghiệp vụ | [Platform Common](../platform-common/overview) |
+
+Ngoài các thành phần chạy liên tục còn hai tool Go chạy khi cần: `voting-migrate` (chạy migration một lần) và `voting-load` (tạo tải để đo [performance](../operations/performance)).
 
 ## 3. Công nghệ nào dùng ở đâu
 
-| Công nghệ | Dùng cho | Không dùng cho | Vì sao | Case |
-|---|---|---|---|---|
-| **Go** | `voting-api` và `voting-worker`: đường vote nóng | Quản lý lifecycle, ledger credit | Concurrency; kiểm soát transaction tường minh bằng `pgx` | [C5](../business/voting#c5) |
-| **Spring Boot** (Java 25) | `identity-service`: token RS256 và JWKS. `campaign-service`: lifecycle, scheduler và rule set. `payment-service`: order, webhook và reconciliation. `credit-service`: ledger và reservation | Đường vote | `@Transactional`, JPA optimistic lock, `@Scheduled` | [C9](../business/campaign#c9), [C11](../business/credit#c11) |
-| **PostgreSQL** 17 | Nguồn sự thật: vote, quota, idempotency, ledger, campaign, credit, identity, payment, outbox. Một instance, mỗi bounded context một schema | Phân phối event | ACID, conditional upsert, unique constraint, `SKIP LOCKED`, `transaction_timeout` (PG17) | [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5), [C11](../business/credit#c11) |
-| **Kafka** (KRaft) | Phân phối domain event giữa các context, replay để rebuild projection | Quyết định vote hợp lệ | Ordering theo partition, replay để rebuild | không áp dụng |
-| **Redis** 7 | Cache live ranking (sorted set), rate limit của `voting-api` | Quota, idempotency | Đọc top-N nhanh; mất dữ liệu không ảnh hưởng correctness: ranking đọc từ PostgreSQL và rate limit không chặn | [C16](../business/results#c16) |
-| **Envoy** | Gateway công khai: routing theo allowlist, CORS, timeout, rate limit theo địa chỉ | Xác thực người dùng, nghiệp vụ | Không thêm JVM vào hot path; cấu hình khai báo, không code | không áp dụng |
+Mỗi công nghệ được chọn cho một việc, và có một việc nó **không** được dùng. Ranh giới "không dùng cho" quan trọng ngang với "dùng cho", vì nó giữ nguyên tắc nguồn sự thật duy nhất.
 
-## 4. Cách giao tiếp
-
-### 4.1. Client tới hệ thống (HTTP qua gateway)
-
-Voter, admin và payment provider chỉ gọi gateway `:8000`. Gateway so khớp method và path với allowlist rồi chuyển tới đúng service; mọi path khác (kể cả `/internal/**`) trả `404`. Gateway chỉ retry `GET`; `POST` (vote, order) không bao giờ được retry ở đây, client giữ `Idempotency-Key` và tự gửi lại.
-
-Gateway không đọc token. Mỗi service tự verify access token: `voting-api`, `campaign-service` và `payment-service` lấy JWKS từ `identity-service` rồi cache, nên không có lời gọi tới identity cho mỗi request. `credit-service` không verify token (không có cấu hình JWKS và không dùng bộ lọc bearer của `platform-common`).
-
-### 4.2. Service tới service (HTTP đồng bộ, `X-Votee-Internal-Token`)
-
-| Từ | Tới | Endpoint | Mục đích | Timeout / retry | Khi lỗi | Case |
-|---|---|---|---|---|---|---|
-| `voting-api` | `credit-service` | `POST /internal/v1/reservations` | Giữ credit cho paid vote, giữa Txn A và Txn B | 3 s mỗi lần, tối đa 2 lần; idempotent theo `reservation_key` | Attempt giữ pending; client nhận `503` và retry cùng key | [C10](../business/credit#c10) |
-| `credit-service` | `voting-api` (`:8090`) | `GET /internal/v1/vote-attempts/{id}/resolution` | Hỏi reservation quá TTL nên capture hay release | connect 2 s, read 3 s | Giữ nguyên reserved, hỏi lại sau 30 s | [C12](../business/credit#c12) |
-| `payment-service` | `campaign-service` | `GET /internal/v1/campaigns/{c}/packages` | Đọc gói vote và giá khi tạo order | xem [Payment Service](../payment-service/overview) | xem [Payment Service](../payment-service/overview) | [C13](../business/payment#c13) |
-| `payment-service` | `credit-service` | `POST /internal/v1/refunds` | Hoàn credit chưa dùng, idempotent theo order | xem [Payment Service](../payment-service/overview) | xem [Payment Service](../payment-service/overview) | [C14](../business/credit#c14) |
-| `voting-api`, `campaign-service`, `payment-service` | `identity-service` | `GET /.well-known/jwks.json` | Lấy khoá công khai để verify token | cache; chỉ gọi lại khi gặp `kid` lạ | Dùng bản cache | [C19](../business/identity#c19) |
-
-Hai lời gọi đầu nằm trên đường paid vote; chi tiết ở [Paid vote saga](../voting-service/paid-vote-saga) và [Saga participant](../credit-service/saga-participant). Mọi lời gọi `/internal/**` mang `X-Votee-Internal-Token` (secret dùng chung; service không khởi động khi thiếu).
-
-### 4.3. Event qua Kafka (bất đồng bộ)
-
-Service ghi event vào bảng **outbox** trong cùng transaction với thay đổi dữ liệu; một relay đẩy outbox ra Kafka (Go: `voting-worker outbox-relay`; Spring: `OutboxRelay` của `platform-common`). Delivery là at-least-once nên mọi consumer idempotent.
-
-| Topic | Producer | Consumer | Event |
+| Công nghệ | Dùng cho | Không dùng cho | Lý do (theo ghi chép) |
 |---|---|---|---|
-| `votee.voting.vote-events.v1` | Voting Core | `ranking-projector`, `credit-service` | `VoteAccepted`, `VoteInvalidated`, `CreditReleaseRequested` |
-| `votee.campaign.campaign-events.v1` | `campaign-service` | `campaign-sync`, `finalizer` | `CampaignSnapshotPublished`, `FinalizationRequested` |
-| `votee.voting.tally-events.v1` | Voting Core | `campaign-service` | `FinalTallyComputed` |
-| `votee.payment.payment-events.v1` | `payment-service` | `credit-service` | `PaymentConfirmed` |
+| **Go** | `voting-api`, `voting-worker`: đường vote nóng | Vòng đời campaign, sổ credit | Xử lý đồng thời tốt, kiểm soát transaction tường minh bằng `pgx` |
+| **Spring Boot** (Java 25) | Identity, campaign, payment, credit | Đường vote | Có sẵn `@Transactional`, khoá lạc quan của JPA, `@Scheduled` cho các service nặng nghiệp vụ |
+| **PostgreSQL 17** | Nguồn sự thật: vote, quota, ledger, campaign, credit, danh tính, thanh toán, outbox; một instance, mỗi context một schema | Phân phối sự kiện | ACID, upsert có điều kiện, ràng buộc unique, `SKIP LOCKED`, `transaction_timeout` |
+| **Kafka** (KRaft) | Phân phối sự kiện giữa các context; phát lại để dựng lại projection | Quyết định một vote có hợp lệ không | Thứ tự theo partition, phát lại được |
+| **Redis 7** | Cache ranking (sorted set), giới hạn tốc độ của `voting-api` | Quota vote, idempotency key | Đọc top-N nhanh; mất dữ liệu không ảnh hưởng tính đúng vì ranking đọc lại được từ PostgreSQL và giới hạn tốc độ không chặn khi Redis lỗi |
+| **Envoy** | Gateway công khai: định tuyến theo allowlist, CORS, timeout, giới hạn tốc độ | Xác thực người dùng, nghiệp vụ | Không thêm JVM vào đường vote; cấu hình khai báo, không phải code |
 
-Mỗi topic có `<topic>.dlq` cho record lỗi không thể xử lý. Đầy đủ payload, partition key và khoá dedup: [Event catalog](./event-catalog).
+**Vì sao PostgreSQL, Kafka và Redis không thay thế nhau?** Ba thứ này có ba vai trò khác nhau. PostgreSQL cho câu trả lời đúng và bền; Kafka cho phép nhiều bên biết một sự thật đã xảy ra mà không phải gọi nhau; Redis cho câu trả lời nhanh nhưng được phép mất. Nếu để Redis hay Kafka quyết định vote hợp lệ, một lần mất dữ liệu sẽ đổi kết quả bình chọn. Lý do chọn riêng Go, Kafka hay Redis thay vì các sản phẩm cùng loại chưa có ghi chép trong dự án.
 
-### 4.4. Dữ liệu
+## 4. Bản đồ các trang kiến trúc
 
-Mọi service ghi vào PostgreSQL bằng role riêng và chỉ ghi vào schema của mình. Service cần dữ liệu của context khác thì gọi HTTP hoặc đọc qua event (ví dụ Voting Core giữ bản sao campaign trong `campaign_snapshot`, cập nhật từ `CampaignSnapshotPublished`). Ownership từng bảng: [Bounded contexts](./bounded-contexts); ranh giới transaction: [Consistency](./consistency).
+Phần Kiến trúc trả lời năm câu hỏi theo thứ tự nên đọc:
 
-### 4.5. Sơ đồ container chi tiết
+| Câu hỏi | Trang |
+|---|---|
+| Các thành phần nói chuyện với nhau thế nào, đồng bộ hay bất đồng bộ? | [Service communication](./communication) |
+| Ai sở hữu dữ liệu nào, và ranh giới được giữ ra sao? | [Bounded contexts](./bounded-contexts) |
+| Cái gì nhất quán ngay, cái gì nhất quán sau một khoảng ngắn? | [Consistency](./consistency) |
+| Có những sự kiện nào, ai gửi, ai nhận, nhận trùng thì sao? | [Event catalog](./event-catalog) |
+| Một vote, một lần mua credit, một lần chốt kết quả đi qua các thành phần thế nào? | [End-to-end flows](./flows) |
 
-```mermaid
-flowchart LR
-  subgraph clients[Clients]
-    voter([Voter])
-    admin([Admin])
-    ops([Operator])
-  end
-  gw["gateway Envoy :8000<br/>allowlist, CORS, limits"]
-
-  subgraph vc[Voting Core - Go]
-    api["voting-api<br/>public :8080<br/>internal :8090 + token"]
-    relay[outbox-relay]
-    proj[ranking-projector]
-    sync[campaign-sync]
-    fin[finalizer]
-    sweep[attempt-sweeper]
-    clean[idempotency-cleanup]
-  end
-
-  camp["campaign-service :8081"]
-  cred["credit-service :8082"]
-  idsvc["identity-service :8083"]
-  pay["payment-service :8084"]
-  pg[(PostgreSQL)]
-  kafka{{Kafka}}
-  redis[(Redis)]
-
-  voter -->|public API| gw
-  admin -->|admin API| gw
-  provider([Payment provider]) -->|webhook| gw
-  gw -->|vote, history, ranking, quota| api
-  gw -->|campaigns, public pages, packages admin| camp
-  gw -->|register login guest| idsvc
-  gw -->|orders, webhook, package catalog| pay
-  gw -->|credit balance| cred
-  api -.->|JWKS cache| idsvc
-  camp -.->|JWKS| idsvc
-  pay -->|package, refund| camp
-  pay -->|POST /internal/v1/refunds| cred
-  ops -->|invalidate vote, internal + token| api
-
-  api -->|vote txn| pg
-  api -->|rate limit, ranking read| redis
-  api -->|POST /internal/v1/reservations| cred
-  cred -->|GET resolution| api
-
-  relay -->|poll outbox| pg
-  relay -->|vote/tally events| kafka
-  kafka -->|vote events| proj
-  proj --> pg
-  proj --> redis
-  camp -->|campaign events| kafka
-  kafka -->|snapshots| sync --> pg
-  kafka -->|FinalizationRequested| fin --> pg
-  kafka -->|VoteAccepted / CreditReleaseRequested| cred
-  pay -->|PaymentConfirmed outbox| kafka
-  kafka -->|PaymentConfirmed grant| cred
-  kafka -->|FinalTallyComputed| camp
-  sweep --> pg
-  clean --> pg
-  camp --> pg
-  cred --> pg
-  idsvc --> pg
-  pay --> pg
-```
-
-*Hình 2. Sơ đồ container ở mức process, gồm từng worker của Voting Core.* Sơ đồ không vẽ timeout, retry và dedup; các thông tin đó nằm ở bảng 4.2, 4.3 và [Event catalog](./event-catalog).
+Hai trang bổ sung: [API gateway](./api-gateway) giải thích cổng vào và việc cô lập `/internal/**`; [Deployment](./deployment) giải thích cách chạy hệ thống trong Docker.
 
 ## 5. Một vote đi qua hệ thống như thế nào
 
-1. Voter gửi `POST /v1/campaigns/{id}/votes` tới gateway; gateway chuyển tới `voting-api`.
-2. `voting-api` verify token bằng JWKS đã cache, đọc `campaign_snapshot` và ghi vote, ledger, quota, idempotency và outbox trong **một transaction** PostgreSQL.
-3. Response `201` chỉ được trả sau khi `COMMIT` thành công.
-4. `outbox-relay` đẩy `VoteAccepted` ra Kafka; `ranking-projector` cập nhật tally trong PostgreSQL rồi ghi Redis; ranking công khai đọc từ Redis, có fallback về PostgreSQL.
-5. Với paid vote, `voting-api` thêm một bước giữ credit ở `credit-service` giữa hai transaction; `credit-service` capture khi nhận `VoteAccepted`. Xem [Paid vote saga](../voting-service/paid-vote-saga).
+1. An gửi `POST /v1/campaigns/{id}/votes` tới gateway; gateway chuyển tới `voting-api`.
+2. `voting-api` kiểm tra token bằng khoá công khai đã lưu, đọc bản sao cấu hình campaign, rồi ghi vote, sổ điểm, quota, idempotency key và sự kiện trong **một transaction** PostgreSQL.
+3. Chỉ sau khi `COMMIT` thành công mới trả `201`.
+4. `outbox-relay` đẩy `VoteAccepted` ra Kafka; `ranking-projector` cập nhật điểm trong PostgreSQL rồi ghi Redis; ranking công khai đọc từ Redis, có phương án dự phòng đọc từ PostgreSQL.
+5. Với paid vote, `voting-api` thêm một bước giữ credit ở `credit-service` giữa hai transaction; `credit-service` capture khi nhận `VoteAccepted`.
 
-## 6. Triển khai: Docker và network
+Từng bước có diagram riêng ở [End-to-end flows](./flows).
 
-Hạ tầng (PostgreSQL, Kafka, Redis, gateway) luôn chạy trong Docker Compose. Hai chế độ khác nhau ở chỗ các service của Votee chạy ở đâu.
+## 6. Rút ra & từ khoá
 
-| | Chế độ gỡ lỗi (`make infra-up`) | Chế độ `stack` (`make stack-up`) |
+Ba điều đáng nhớ: một cổng vào duy nhất; mỗi dữ liệu có đúng một chủ; chỉ PostgreSQL quyết định đúng sai, còn Kafka và Redis chỉ lan truyền và tăng tốc.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
 |---|---|---|
-| Hạ tầng và gateway | Container, file `deploy/docker-compose.yml` | Container, cùng file |
-| Service Go và Spring | Process trên host: `make run-*` | Container, thêm file `deploy/docker-compose.stack.yml` |
-| Gateway tìm service | `extra_hosts` trỏ tên service về host (`host-gateway`) | Docker DNS theo tên service |
-| Cổng service (`:8080`–`:8084`, `:8090`) | Mở trên host | Không publish; chỉ truy cập được trong network của compose |
-| Dùng khi | Gỡ lỗi từng process | Chạy và kiểm tra cô lập mạng thật |
+| `api gateway` | Một cổng công khai chuyển yêu cầu tới đúng service | [API gateway](./api-gateway) |
+| `bounded context` | Vùng mô hình có chủ sở hữu và ngôn ngữ riêng | [Bounded contexts](./bounded-contexts) |
+| `source of truth` | Nơi duy nhất quyết định đúng sai của một loại dữ liệu | [Consistency](./consistency) |
+| `event-driven` | Các bên phối hợp bằng sự kiện đã xảy ra thay vì gọi nhau | [Event catalog](./event-catalog) |
+| `transactional outbox` | Ghi sự kiện cùng transaction nghiệp vụ, gửi đi sau | [Outbox](../voting-service/outbox) |
+| `JWKS` | Tập khoá công khai để kiểm tra chữ ký token tại chỗ | [Identity Service](../identity-service/overview) |
 
-![Topology môi trường local: các process Go và Spring Boot chạy trên host qua make run-*, còn PostgreSQL, Kafka và Redis chạy trong Docker Compose và được truy cập qua các cổng host đã publish.](/img/diagrams/local-topology.svg)
+## 7. Tham chiếu & đọc tiếp
 
-*Hình 3. Chế độ gỡ lỗi: process chạy trên host, hạ tầng và gateway trong Docker Compose. Nguồn: `website/diagrams/local-topology.drawio`.*
-
-### 6.1. Cổng trên host
-
-| Cổng host | Thành phần | Chế độ gỡ lỗi | Chế độ `stack` |
-|---|---|---|---|
-| `8000` | gateway (API công khai) | có | có |
-| `127.0.0.1:8001` | gateway, listener tài liệu API (Swagger UI theo `<service>.localhost`) | không | có, chỉ loopback |
-| `15432` | PostgreSQL (`VOTEE_PG_PORT`) | có | có |
-| `19092` | Kafka, listener `EXTERNAL` | có | có |
-| `16379` | Redis (`VOTEE_REDIS_PORT`) | có | có |
-| `8080`–`8084`, `8090` | `voting-api`, các service Spring | có (process trên host) | không |
-
-Ba cổng hạ tầng `15432`, `19092`, `16379` do `docker-compose.yml` publish và `docker-compose.stack.yml` không gỡ, nên chế độ `stack` vẫn mở chúng trên host. Trong network của compose, các container nói chuyện với nhau qua tên service: `postgres:5432`, `kafka:29092` (listener `INTERNAL`), `redis:6379`, `credit-service:8082`, `identity-service:8083`, `voting-api:8090`. Ba cổng `15432`, `19092`, `16379` được chọn để tránh đụng các container PostgreSQL, Kafka, Redis khác trên cùng máy.
-
-### 6.2. Image và thứ tự khởi động của `stack`
-
-- **Image:** một image Go (`votee/voting-service:dev`, `deploy/docker/go.Dockerfile`) dùng chung cho `voting-api`, mọi worker, `migrate` và `kafka-topics`; mỗi service Spring một image (`votee/<service>:dev`) build từ `deploy/docker/spring.Dockerfile` với `MODULE=<tên service>`.
-- **Một lần chạy trước:** `migrate` chạy `voting-migrate` khi PostgreSQL healthy; `kafka-topics` tạo topic khi Kafka healthy (auto-create của broker tắt). Service Go chỉ khởi động sau khi cả hai hoàn thành và Redis healthy.
-- **Spring:** chờ PostgreSQL và Kafka healthy; healthcheck gọi `/actuator/health`.
-- **Gateway:** chờ cả 5 service (`voting-api` và 4 service Spring) healthy rồi mới nhận request.
-- **Worker trong `stack`:** `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`. `idempotency-cleanup` không có trong file compose; chạy bằng tay khi cần (`make cleanup-once`).
-- **Smoke test:** `make smoke` chạy container `smoke` trong network của stack: lời gọi công khai đi qua gateway, còn lời gọi `/internal/**` gọi thẳng service vì gateway đóng đường đó.
-
-### 6.3. Cô lập `/internal/**`
-
-Cô lập mạng và token là hai lớp độc lập: ở `stack`, service không publish cổng nên chỉ container cùng network mới tới được; mọi lời gọi `/internal/**` còn cần `X-Votee-Internal-Token` (biến `VOTEE_INTERNAL_TOKEN`, Makefile đặt giá trị phát triển; phải đổi ngoài môi trường phát triển). Token là secret dùng chung, không phân biệt service gọi, nên không thay được cô lập mạng. Lý do thiết kế, failure mode và test: [API gateway & cô lập mạng](./api-gateway).
-
-Ở chế độ gỡ lỗi mỗi service vẫn mở cổng trên máy, nên chế độ này không cô lập; chỉ `make stack-up` cô lập.
-
-### 6.4. Lệnh thường dùng
-
-```bash
-make infra-up       # PostgreSQL, Kafka, Redis, gateway; chờ healthy
-make stack-up       # build image, chạy toàn bộ service và worker trong container
-make stack-ps       # trạng thái container của stack
-make stack-logs     # log của stack
-make smoke          # smoke test từ bên trong network của stack
-make gateway-validate   # kiểm tra deploy/gateway/envoy.yaml
-make gateway-stats      # bộ đếm Envoy (admin không publish)
-make stack-down     # dừng stack
-```
-
-Chạy từng process để gỡ lỗi: [Quickstart](../getting-started/quickstart).
-
-## 7. Đọc tiếp
-
-- [API gateway & cô lập mạng](./api-gateway): allowlist, `/internal/**`, vì sao service không publish cổng.
-- [Bounded contexts](./bounded-contexts), [Consistency](./consistency), [Event catalog](./event-catalog) và [End-to-end flows](./flows).
-- [Runbook](../operations/runbook): vận hành, metric và xử lý sự cố.
 - [Architecture §2, §6 (EN)](/reference/architecture): bản tiếng Anh của thành phần và lý do chọn công nghệ.
+- [Runbook](../operations/runbook): vận hành, metric và xử lý sự cố.
+
+**Đọc tiếp:** [Service communication](./communication) để thấy các thành phần ở Hình 1 giao tiếp bằng gì và vì sao.

@@ -1,0 +1,84 @@
+---
+title: "Flow: credit purchase"
+sidebar_label: Credit purchase
+sidebar_position: 3
+description: Từ order, webhook của cổng thanh toán đến credit được cộng, kể cả khi thông báo đến trùng, sai thứ tự hoặc ngân hàng đòi lại tiền.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** payment-service tạo order với giá chụp lúc tạo, nhận kết quả từ cổng thanh toán, rồi báo cho `credit-service` cấp credit bằng sự kiện `PaymentConfirmed`.
+- **Điều luôn đúng:** thông báo đến trùng, trễ hay sai thứ tự đều hội tụ về cùng một trạng thái order; credit chỉ được cấp một lần; chargeback không bao giờ tạo số dư âm.
+- **Giải case:** [C11](../../business/credit#c11), [C13](../../business/payment#c13), [C14](../../business/credit#c14), [C15](../../business/payment#c15).
+- **Cần biết trước:** [Paid vote](./paid-vote), [Event catalog](../event-catalog).
+- **Từ khoá:** `webhook`, `price snapshot`, `transactional outbox`, `reconciliation`, `chargeback`, `idempotent grant`.
+:::
+
+## 1. Tình huống
+
+An chọn gói 20 vote, thanh toán qua cổng thanh toán và chờ credit. Tiền đi qua một hệ thống bên ngoài, nên thông báo kết quả có thể đến hai lần, đến trễ hoặc không đến. Luồng này cho thấy payment-service và credit-service giữ được tiền khớp credit trong mọi trường hợp đó.
+
+## 2. Luồng
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant B as Buyer
+  participant PAY as payment-service
+  participant CS as campaign-service
+  participant PRV as Provider
+  participant K as Kafka
+  participant CR as credit-service
+  B->>PAY: POST /v1/orders {campaign_id, package_id}
+  PAY->>CS: GET /internal/v1/campaigns/{c}/packages/{p}
+  PAY->>PAY: snapshot the price into a PENDING order (blocked if a chargeback debt exists)
+  PAY-->>B: 201 + checkout_url (+ checkout_fields for a signed form)
+  PRV->>PAY: HMAC-signed webhook (succeeded)
+  PAY->>PAY: record (provider, event_id) + lock the order + OrderPlan
+  PAY->>PAY: order PAID + outbox PaymentConfirmed (same txn)
+  PAY->>K: outbox relay
+  K->>CR: PaymentConfirmed
+  CR->>CR: GRANT (account, campaign), reference payment:order_id
+```
+
+**Cách đọc.** Bước 1 đến 4 là tạo order: payment-service hỏi campaign-service giá của gói và **chụp** giá cùng số credit vào order, rồi trả địa chỉ thanh toán cho người mua. Bước 5 đến 7 là xử lý thông báo: payment-service ghi nhận thông báo, khoá order, tính trạng thái mới bằng một hàm thuần (`OrderPlan`), chuyển order sang `PAID` và ghi sự kiện `PaymentConfirmed` trong **cùng một transaction**. Bước 8 đến 10 là cấp credit: relay đẩy sự kiện ra Kafka, `credit-service` nhận và cộng credit cho đúng cặp (người dùng, campaign).
+
+**Sơ đồ không cho thấy:** nhánh thất bại, hoàn tiền, chargeback và đối soát (xem mục 3 và 4); cổng thanh toán giả lập chỉ dùng khi phát triển.
+
+## 3. Vì sao thiết kế như vậy
+
+**Order chụp giá lúc tạo.** Nếu tính giá lúc thanh toán thì tiền đã thu và số credit được cấp có thể thuộc hai mức giá khác nhau khi Chi đổi giá gói giữa chừng. Order lưu giá và số credit ngay lúc tạo; đổi giá sau đó không ảnh hưởng order cũ ([C13](../../business/payment#c13)).
+
+**Ghi nhận thông báo trước khi xử lý.** Cổng thanh toán gửi thông báo ít nhất một lần và không bảo đảm thứ tự. Mỗi thông báo được ghi vào `webhook_event (provider, event_id)` ngay đầu transaction; thông báo trùng hoặc đồng thời xếp hàng ở khoá chính và chỉ một lần được áp dụng. Trạng thái mới của order tính bằng hàm thuần từ (trạng thái hiện tại, sự kiện), nên mọi thứ tự đến đều hội tụ về cùng kết quả.
+
+**Sự kiện qua outbox, không gọi `credit-service` ngay.** Gọi trực tiếp trong lúc xử lý thông báo thì một bên chậm làm thông báo thất bại và cổng thanh toán gửi lại. Ghi `PaymentConfirmed` vào outbox cùng transaction với order `PAID` bảo đảm sự kiện tồn tại khi và chỉ khi order thật sự `PAID`.
+
+**Cấp credit idempotent.** `credit-service` cộng credit với khoá `payment:<order_id>`; sự kiện đến hai lần chỉ cộng một lần. Sự kiện không áp dụng được (ví dụ số credit bằng 0) chuyển vào DLQ thay vì bị bỏ lặng lẽ.
+
+**Chargeback là khoản nợ, không thu hồi credit.** Khi ngân hàng đòi lại tiền, order chuyển sang `DISPUTED` và mở một khoản nợ chặn mua tiếp trong campaign đó. Credit đã cấp không bị lấy lại để số dư không âm và các vote đã tính giữ nguyên. Tất toán nợ bằng một order riêng đúng số tiền nợ, không cấp credit ([C15](../../business/payment#c15)).
+
+**Đánh đổi.** Credit đến sau thông báo một khoảng ngắn (sự kiện bất đồng bộ), nên trong lúc chờ yêu cầu hoàn tiền nhận `GRANT_PENDING`. Chargeback không thu hồi credit đã dùng nên thiệt hại được ghi nhận như nợ.
+
+## 4. Khi có sự cố
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| Thông báo thành công đến hai lần | Lần hai bị bỏ qua theo `(provider, event_id)` | Không cần thao tác |
+| Thông báo thất bại đến sau thông báo thành công | Hàm `OrderPlan` giữ order ở `PAID` | Không cần thao tác |
+| Thông báo không bao giờ đến | Đối soát hỏi cổng thanh toán và đi qua cùng đường xử lý với webhook | Tự động theo lịch |
+| `PaymentConfirmed` đến `credit-service` hai lần | Khoá `payment:<order_id>` ngăn cấp hai lần | Không cần thao tác |
+| Người mua đã có khoản nợ chargeback | Không tạo được order mua mới trong campaign đó | Tất toán nợ bằng order riêng |
+
+## 5. Rút ra & từ khoá
+
+Điều đáng nhớ: với dữ liệu đến từ bên ngoài, phải thiết kế để thứ tự và số lần đến không quan trọng (xử lý bằng hàm thuần và khoá chống trùng), và phải có đường đối soát cho thông báo không bao giờ đến.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `webhook` | Lời gọi ngược từ bên ngoài báo kết quả | [Payment Service](../../payment-service/overview) |
+| `price snapshot` | Chụp giá lúc tạo order, không đổi theo gói về sau | [Payment Service](../../payment-service/overview) |
+| `reconciliation` | Đối soát để phát hiện thông báo bị mất | [Payment Service](../../payment-service/overview) |
+| `chargeback` | Ngân hàng đòi lại tiền sau giao dịch | [Thanh toán](../../business/payment) |
+
+Chi tiết: [Payment Service](../../payment-service/overview), [Accounts, ledger & reservations](../../credit-service/accounts-ledger-reservations).
+
+**Đọc tiếp:** [Campaign change](./campaign-sync), luồng đưa cấu hình campaign tới Voting Core.

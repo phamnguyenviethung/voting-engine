@@ -1,0 +1,198 @@
+---
+title: Service communication
+sidebar_position: 1
+description: Ba kiểu giao tiếp giữa các thành phần (HTTP đồng bộ, sự kiện Kafka, dữ liệu) và quy tắc chọn kiểu nào cho việc nào.
+---
+
+:::tip[TL;DR]
+- **Ba kiểu giao tiếp:** HTTP đồng bộ khi bên gọi cần câu trả lời để đi tiếp; sự kiện qua Kafka khi một sự thật cần lan ra mà không chặn ai; và **không** đọc chéo schema của nhau.
+- **Điều luôn đúng:** đường vote không gọi dịch vụ nào chậm hơn một lần kiểm tra token tại chỗ, trừ bước giữ credit của paid vote; mọi sự kiện đến theo kiểu at-least-once nên mọi consumer phải xử lý trùng được.
+- **Giải case:** [C10](../business/credit#c10), [C12](../business/credit#c12), [C13](../business/payment#c13), [C19](../business/identity#c19).
+- **Cần biết trước:** [Architecture overview](./overview).
+- **Từ khoá:** `synchronous call`, `event`, `at-least-once`, `idempotent consumer`, `timeout`, `JWKS`, `DLQ`.
+:::
+
+## 1. Bối cảnh & case cần giải
+
+Các thành phần ở [Architecture overview](./overview) không thể cùng nằm trong một transaction, nhưng vẫn phải phối hợp: paid vote của An chạm cả `voting-api` lẫn `credit-service`; khi Chi tạm dừng campaign, `voting-api` phải biết. Câu hỏi là mỗi sự phối hợp nên đi theo đường nào.
+
+| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
+|---|---|---|---|
+| [C19](../business/identity#c19) | Mỗi vote cần biết người gửi là ai | Gọi `identity-service` cho từng vote: thêm độ trễ và biến identity thành điểm chết của việc vote | Kiểm tra token tại chỗ bằng khoá công khai đã lưu |
+| [C10](../business/credit#c10) | Paid vote cần giữ credit trước khi ghi vote | Bắt `credit-service` tự trừ khi nghe tin: không có câu trả lời "đủ credit chưa" để quyết định ghi vote | HTTP đồng bộ cho bước reserve, sự kiện cho bước capture |
+| [C13](../business/payment#c13) | Thanh toán xong phải cấp credit | Gọi `credit-service` ngay trong lúc xử lý webhook: một bên chậm làm webhook thất bại và cổng thanh toán gửi lại | `PaymentConfirmed` qua outbox và Kafka |
+| [C7](../business/campaign#c7) | Campaign đổi thì Voting Core phải biết | Hỏi `campaign-service` cho từng vote: việc nhận vote phụ thuộc một service khác | Gửi toàn bộ trạng thái campaign qua sự kiện, `voting-api` giữ bản sao |
+
+## 2. Thiết kế
+
+### 2.1 Quy tắc chọn kiểu giao tiếp
+
+```mermaid
+flowchart TD
+  Q1{"Does the caller need the answer<br/>to decide its next step?"}
+  Q1 -->|yes| SYNC["Synchronous HTTP<br/>with timeout and idempotency key"]
+  Q1 -->|no| Q2{"Is it a fact that happened<br/>that others need to learn?"}
+  Q2 -->|yes| EVT["Event through the outbox and Kafka"]
+  Q2 -->|no| OWN["Do not communicate:<br/>keep the data in the owner"]
+```
+
+**Cách đọc.** Câu hỏi đầu tiên tách hai nhóm. "Đủ credit chưa" và "gói này giá bao nhiêu" là câu hỏi cần trả lời ngay, nên dùng HTTP. "Vote này đã được chấp nhận" là một sự thật đã xảy ra, nhiều bên cần biết và không bên nào cần chờ, nên dùng sự kiện. Nếu không bên nào cần dữ liệu của bên kia, đừng truyền: mỗi service giữ dữ liệu của mình.
+
+**Sơ đồ không cho thấy:** độ trễ, thứ tự và xử lý lỗi của từng đường; xem các mục dưới.
+
+### 2.2 Vì sao paid vote dùng HTTP đồng bộ cho bước reserve
+
+**Vấn đề.** Trước khi ghi paid vote, `voting-api` cần biết credit có đủ không.
+
+**Phương án khác: yêu cầu reserve qua Kafka rồi chờ trả lời (request/reply).** Cách này tách hai service về thời gian, nhưng người dùng đang chờ phản hồi nên độ trễ tăng, và thêm nhiều trạng thái trung gian cho một thao tác người dùng thấy ngay.
+
+**Lựa chọn.** Reserve là một lời gọi HTTP đồng bộ, có timeout ngắn và khoá idempotent theo mã lần thử, nên gọi lại không giữ hai lần. Bước capture thì không ai chờ, nên đi bằng sự kiện.
+
+**Đánh đổi.** Một lời gọi đồng bộ nghĩa là `credit-service` chậm hoặc chết ảnh hưởng trực tiếp paid vote. Vì vậy lời gọi có giới hạn số lượt đang chạy và ngắt mạch: khi `credit-service` lỗi liên tiếp, paid vote nhận `503` ngay thay vì chờ, còn free vote không bị ảnh hưởng vì không dùng `credit-service`.
+
+### 2.3 Vì sao sự kiện đến theo kiểu at-least-once
+
+**Vấn đề.** Gửi sự kiện đến đúng một lần cần phối hợp giữa người gửi và Kafka mà hệ thống không có.
+
+**Lựa chọn.** Người gửi ghi sự kiện vào bảng **outbox** cùng transaction nghiệp vụ; một tác vụ nền (relay) đẩy ra Kafka cho tới khi thành công, nên sự kiện có thể đến **nhiều hơn một lần** nhưng không bao giờ mất. Phía nhận phải xử lý trùng được (idempotent): nhận cùng một sự thật hai lần không đổi kết quả.
+
+**Đánh đổi.** Mọi consumer phải tự chống trùng, thường bằng khoá của chính sự thật (mã ledger entry, phiên bản, trạng thái reserved) thay vì mã tin nhắn. Đổi lại không có sự kiện nào bị mất khi sự cố xảy ra giữa chừng.
+
+Xem tiếp: [Outbox](../voting-service/outbox), [Event catalog](./event-catalog).
+
+## 3. Các đường giao tiếp
+
+### 3.1 Từ client tới hệ thống
+
+Voter, admin và cổng thanh toán chỉ gọi gateway `:8000`. Gateway so khớp method và đường dẫn với danh sách được công bố rồi chuyển tới đúng service; mọi đường dẫn khác, kể cả `/internal/**`, trả `404`. Gateway chỉ tự gửi lại `GET`; `POST` (vote, order) không bao giờ bị gateway gửi lại, mà do client giữ mã `Idempotency-Key` và tự quyết định gửi lại.
+
+Gateway không đọc token. Mỗi service tự kiểm tra token: `voting-api`, `campaign-service` và `payment-service` lấy JWKS từ `identity-service` rồi lưu lại, nên không có lời gọi tới identity cho mỗi yêu cầu. `credit-service` hiện không kiểm tra token (không có cấu hình JWKS và không dùng bộ lọc token của `platform-common`).
+
+### 3.2 Từ service tới service (HTTP đồng bộ)
+
+| Từ | Tới | Endpoint | Mục đích | Timeout, retry | Khi lỗi | Case |
+|---|---|---|---|---|---|---|
+| `voting-api` | `credit-service` | `POST /internal/v1/reservations` | Giữ credit cho paid vote, giữa hai transaction | 3 s mỗi lần, tối đa 2 lần; idempotent theo `reservation_key` | Lần thử giữ trạng thái chờ; client nhận `503` và gửi lại cùng mã | [C10](../business/credit#c10) |
+| `credit-service` | `voting-api` (`:8090`) | `GET /internal/v1/vote-attempts/{id}/resolution` | Hỏi một reservation quá hạn nên capture hay trả lại | connect 2 s, read 3 s | Giữ nguyên trạng thái reserved, hỏi lại sau 30 s | [C12](../business/credit#c12) |
+| `payment-service` | `campaign-service` | `GET /internal/v1/campaigns/{c}/packages` | Đọc vote package và giá khi tạo order | xem [Payment Service](../payment-service/overview) | xem [Payment Service](../payment-service/overview) | [C13](../business/payment#c13) |
+| `payment-service` | `credit-service` | `POST /internal/v1/refunds` | Hoàn credit chưa dùng, idempotent theo order | xem [Payment Service](../payment-service/overview) | xem [Payment Service](../payment-service/overview) | [C14](../business/credit#c14) |
+| `voting-api`, `campaign-service`, `payment-service` | `identity-service` | `GET /.well-known/jwks.json` | Lấy khoá công khai để kiểm tra token | lưu lại; chỉ gọi lại khi gặp khoá lạ | Dùng bản đã lưu | [C19](../business/identity#c19) |
+
+Hai lời gọi đầu nằm trên đường paid vote; xem [Paid vote saga](../voting-service/paid-vote-saga) và [Saga participant](../credit-service/saga-participant). Mọi lời gọi `/internal/**` mang `X-Votee-Internal-Token`, một secret dùng chung; service không khởi động khi thiếu secret này.
+
+### 3.3 Sự kiện qua Kafka (bất đồng bộ)
+
+| Topic | Producer | Consumer | Sự kiện |
+|---|---|---|---|
+| `votee.voting.vote-events.v1` | Voting Core | `ranking-projector`, `credit-service` | `VoteAccepted`, `VoteInvalidated`, `CreditReleaseRequested` |
+| `votee.campaign.campaign-events.v1` | `campaign-service` | `campaign-sync`, `finalizer` | `CampaignSnapshotPublished`, `FinalizationRequested` |
+| `votee.voting.tally-events.v1` | Voting Core | `campaign-service` | `FinalTallyComputed` |
+| `votee.payment.payment-events.v1` | `payment-service` | `credit-service` | `PaymentConfirmed` |
+| `votee.voting.vote-signals.v1` | Voting Core | `integrity-ingest` | `VoteSignalsRecorded` |
+
+Mỗi topic có thêm một topic `.dlq` cho bản ghi lỗi không xử lý được. Đầy đủ nội dung, khoá chia partition và khoá chống trùng: [Event catalog](./event-catalog).
+
+### 3.4 Dữ liệu
+
+Mọi service ghi vào PostgreSQL bằng role riêng và chỉ ghi vào schema của mình. Service cần dữ liệu của context khác thì gọi HTTP hoặc nhận qua sự kiện; ví dụ Voting Core giữ bản sao campaign trong `campaign_snapshot`, cập nhật từ `CampaignSnapshotPublished`. Ownership từng bảng nằm ở [Bounded contexts](./bounded-contexts).
+
+## 4. Sơ đồ container chi tiết
+
+```mermaid
+flowchart LR
+  subgraph clients[Clients]
+    voter([Voter])
+    admin([Admin])
+    ops([Operator])
+  end
+  gw["gateway Envoy :8000<br/>allowlist, CORS, limits"]
+
+  subgraph vc[Voting Core - Go]
+    api["voting-api<br/>public :8080<br/>internal :8090 + token"]
+    relay[outbox-relay]
+    proj[ranking-projector]
+    sync[campaign-sync]
+    fin[finalizer]
+    sweep[attempt-sweeper]
+    clean[idempotency-cleanup]
+  end
+
+  camp["campaign-service :8081"]
+  cred["credit-service :8082"]
+  idsvc["identity-service :8083"]
+  pay["payment-service :8084"]
+  pg[(PostgreSQL)]
+  kafka{{Kafka}}
+  redis[(Redis)]
+
+  voter -->|public API| gw
+  admin -->|admin API| gw
+  provider([Payment provider]) -->|webhook| gw
+  gw -->|vote, history, ranking, quota| api
+  gw -->|campaigns, public pages, packages admin| camp
+  gw -->|register login guest| idsvc
+  gw -->|orders, webhook, package catalog| pay
+  gw -->|credit balance| cred
+  api -.->|JWKS cache| idsvc
+  camp -.->|JWKS| idsvc
+  pay -->|package, refund| camp
+  pay -->|POST /internal/v1/refunds| cred
+  ops -->|invalidate vote, internal + token| api
+
+  api -->|vote txn| pg
+  api -->|rate limit, ranking read| redis
+  api -->|POST /internal/v1/reservations| cred
+  cred -->|GET resolution| api
+
+  relay -->|poll outbox| pg
+  relay -->|vote/tally events| kafka
+  kafka -->|vote events| proj
+  proj --> pg
+  proj --> redis
+  camp -->|campaign events| kafka
+  kafka -->|snapshots| sync --> pg
+  kafka -->|FinalizationRequested| fin --> pg
+  kafka -->|VoteAccepted / CreditReleaseRequested| cred
+  pay -->|PaymentConfirmed outbox| kafka
+  kafka -->|PaymentConfirmed grant| cred
+  kafka -->|FinalTallyComputed| camp
+  sweep --> pg
+  clean --> pg
+  camp --> pg
+  cred --> pg
+  idsvc --> pg
+  pay --> pg
+```
+
+*Hình 1. Sơ đồ container ở mức process, gồm từng worker của Voting Core.*
+
+**Cách đọc.** Đọc từ trái sang phải: client tới gateway, gateway tới service, service tới dữ liệu và Kafka. Mũi tên nét liền tới `kafka` là sự kiện được gửi đi; mũi tên đi ra từ `kafka` là sự kiện được nhận. Hai mũi tên giữa `api` và `cred` ngược chiều nhau: Voting Core hỏi để giữ credit, `credit-service` hỏi lại để biết một reservation quá hạn nên xử lý ra sao.
+
+**Sơ đồ không cho thấy:** timeout, retry và cách chống trùng; các thông tin đó nằm ở bảng 3.2 và [Event catalog](./event-catalog).
+
+## 5. Failure modes
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| `credit-service` chậm hoặc chết khi paid vote | Ngắt mạch sau một số lần lỗi liên tiếp; paid vote nhận `503` kèm `Retry-After`; lần thử giữ trạng thái chờ | Khôi phục service; client gửi lại cùng mã |
+| Kafka tạm không nhận | Sự kiện nằm lại trong outbox; vote vẫn được chấp nhận | Relay tự đẩy khi Kafka trở lại |
+| Một sự kiện đến hai lần | Consumer bỏ qua theo khoá chống trùng | Không cần thao tác |
+| Một sự kiện không bao giờ xử lý được (poison) | Chuyển sang topic `.dlq`, partition tiếp tục chạy | Operator xem DLQ, sửa nguyên nhân |
+| `identity-service` chết | Các service dùng khoá đã lưu; vote tiếp tục, chỉ đăng nhập mới bị ảnh hưởng | Khôi phục identity |
+
+## 6. Rút ra & từ khoá
+
+Hai điều đáng nhớ: dùng HTTP đồng bộ chỉ khi bên gọi cần câu trả lời để đi tiếp, còn lại dùng sự kiện; và vì sự kiện đến ít nhất một lần, mọi consumer phải xử lý trùng được.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `at-least-once` | Mỗi sự kiện đến một lần hoặc hơn, không bao giờ mất | [Outbox](../voting-service/outbox) |
+| `idempotent consumer` | Consumer xử lý trùng không đổi kết quả | [Kafka errors](../platform-common/kafka-errors) |
+| `circuit breaker` | Ngắt lời gọi tới service đang lỗi để khỏi chờ vô ích | [Paid vote saga](../voting-service/paid-vote-saga) |
+| `DLQ` | Topic chứa các bản ghi không xử lý được | [Kafka errors](../platform-common/kafka-errors) |
+
+## 7. Tham chiếu & đọc tiếp
+
+- [Architecture §4 (EN)](/reference/architecture)
+
+**Đọc tiếp:** [Bounded contexts](./bounded-contexts) để biết mỗi thành phần sở hữu dữ liệu nào, điều quyết định ai được gọi ai.

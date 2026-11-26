@@ -1,71 +1,130 @@
 ---
 title: Consistency model & transaction boundaries
 sidebar_position: 3
-description: Cái gì strong consistent trong một transaction, cái gì eventual và hệ quả của lag.
+description: Cái gì nhất quán ngay trong một transaction, cái gì chỉ nhất quán sau một khoảng ngắn, vì sao READ COMMITTED đủ và vì sao mọi nơi dùng một đồng hồ.
 ---
 
 :::tip[TL;DR]
-- **Strong:** mỗi thay đổi nghiệp vụ + audit + outbox event nằm trong **một** PostgreSQL transaction của **một** service.
-- **Eventual:** mọi thứ đi qua Kafka (snapshot, ranking, capture credit, FINALIZED).
-- **Không có distributed transaction.** Workflow xuyên service = saga + outbox + idempotent consumer + reconciliation.
+- **Nhất quán ngay (strong):** mỗi thay đổi nghiệp vụ, bản ghi kiểm toán và sự kiện nằm trong **một** transaction PostgreSQL của **một** service.
+- **Nhất quán sau một khoảng ngắn (eventual):** mọi thứ đi qua Kafka: bản sao campaign, ranking, capture credit, trạng thái `FINALIZED`.
+- **Không có transaction xuyên service.** Quy trình xuyên service dùng saga, outbox, consumer xử lý trùng được và đối soát.
+- **Giải case:** [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5), [C6](../business/campaign#c6), [C10](../business/credit#c10), [C16](../business/results#c16), [C17](../business/results#c17).
+- **Cần biết trước:** [Bounded contexts](./bounded-contexts), [Service communication](./communication).
+- **Từ khoá:** `transaction`, `READ COMMITTED`, `eventual consistency`, `conditional upsert`, `DB clock`, `closing barrier`.
 :::
 
-## Transaction boundaries
+## 1. Bối cảnh & case cần giải
+
+"Nhất quán" nghĩa là các mẩu dữ liệu liên quan luôn khớp nhau. Trong một service, transaction cơ sở dữ liệu làm việc đó. Giữa các service thì không có transaction chung, nên có những khoảnh khắc dữ liệu chưa khớp. Câu hỏi của trang này: khoảnh khắc nào được phép, và ảnh hưởng của nó dừng ở đâu.
+
+| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
+|---|---|---|---|
+| [C5](../business/voting#c5) | Vote, điểm, quota và sự kiện phải cùng tồn tại hoặc cùng không | Ghi từng thứ ở bước riêng: sự cố giữa chừng để lại dữ liệu lệch | Một transaction cho toàn bộ |
+| [C3](../business/voting#c3) | 40 yêu cầu của An cùng lúc, quota 10 | Đếm rồi ghi: nhiều yêu cầu cùng thấy "còn chỗ" | Câu lệnh có điều kiện nguyên tử, không dựa vào mức cô lập |
+| [C6](../business/campaign#c6) | Vote sát giờ đóng | Mỗi máy một đồng hồ: hai máy bất đồng về cùng một vote | Đồng hồ duy nhất của PostgreSQL |
+| [C17](../business/results#c17) | Vote bắt đầu trước giờ đóng nhưng commit sau | Tính kết quả ngay khi qua giờ đóng: bỏ sót vote cuối | Closing barrier: chờ lâu hơn thời gian tối đa của một transaction |
+
+## 2. Thiết kế
+
+### 2.1 Ranh giới giữa strong và eventual consistency
+
+```mermaid
+flowchart LR
+  subgraph strong["Strong: inside one PostgreSQL transaction"]
+    direction TB
+    v["vote + points ledger<br/>+ quota + idempotency + outbox event"]
+  end
+  strong -->|"outbox relay then Kafka<br/>(seconds)"| ev["Eventual: other services learn<br/>ranking, credit capture,<br/>campaign copy, FINALIZED"]
+```
+
+**Cách đọc.** Bên trái là phần đúng ngay: khi An thấy "thành công", vote, điểm, quota và sự kiện đã cùng được lưu. Bên phải là mọi thứ phụ thuộc sự kiện: chúng đúng sau một khoảng ngắn, và khoảng ngắn đó không bao giờ ảnh hưởng việc vote được chấp nhận hay không.
+
+**Sơ đồ không cho thấy:** từng loại dữ liệu nằm ở phía nào; xem hai bảng dưới.
+
+### 2.2 Ranh giới transaction
 
 | Context | Một transaction chứa | Isolation | Case |
 |---|---|---|---|
-| Voting: free vote | idempotency record + quota counters + vote + ledger entry + outbox `VoteAccepted` | READ COMMITTED | [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5) |
-| Voting: paid vote, Txn A | idempotency (`PENDING`) + `vote_attempt(PENDING_RESERVATION)` | READ COMMITTED | [C10](../business/credit#c10) |
-| Voting: paid vote, Txn B | lock attempt + quota + vote + ledger + idempotency + outbox (`VoteAccepted` hoặc `CreditReleaseRequested`) | READ COMMITTED | [C10](../business/credit#c10) |
-| Voting: finalization | advisory lock + tally run + tally rows + outbox `FinalTallyComputed` | READ COMMITTED | [C17](../business/results#c17) |
-| Campaign: command | campaign row (`@Version`) + `campaign_transition` + `rule_set_history` + outbox snapshot | READ COMMITTED | [C9](../business/campaign#c9) |
-| Credit: reserve | reservation row + account `(account, campaign)` conditional update + ledger entry | READ COMMITTED | [C11](../business/credit#c11) |
-| Credit: refund | khoá dòng balance + conditional debit `LEAST(granted, available)` + ledger `REFUND` | READ COMMITTED | [C14](../business/credit#c14) |
-| Payment: webhook | `webhook_event (provider, event_id)` + khoá order + chuyển trạng thái + nợ chargeback + outbox `PaymentConfirmed` | READ COMMITTED | [C13](../business/payment#c13), [C15](../business/payment#c15) |
-| Identity: refresh | `UPDATE refresh_token … WHERE used_at IS NULL … RETURNING` (một statement) + token mới | READ COMMITTED | [C19](../business/identity#c19) |
+| Voting: free vote | idempotency key, quota, vote, ledger entry điểm, sự kiện `VoteAccepted` | READ COMMITTED | [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5) |
+| Voting: paid vote, Txn A | idempotency key (`PENDING`) và lần thử `PENDING_RESERVATION` | READ COMMITTED | [C10](../business/credit#c10) |
+| Voting: paid vote, Txn B | khoá lần thử, quota, vote, ledger entry, idempotency key, sự kiện (`VoteAccepted` hoặc `CreditReleaseRequested`) | READ COMMITTED | [C10](../business/credit#c10) |
+| Voting: chốt kết quả | advisory lock, lần tính, các dòng kết quả, sự kiện `FinalTallyComputed` | READ COMMITTED | [C17](../business/results#c17) |
+| Campaign: một lệnh | dòng campaign (`@Version`), lịch sử chuyển trạng thái, lịch sử rule set, sự kiện snapshot | READ COMMITTED | [C9](../business/campaign#c9) |
+| Credit: reserve | dòng reserve, cập nhật có điều kiện số dư (người dùng, campaign), ledger entry | READ COMMITTED | [C11](../business/credit#c11) |
+| Credit: hoàn tiền | khoá dòng số dư, trừ có điều kiện `LEAST(granted, available)`, ledger entry `REFUND` | READ COMMITTED | [C14](../business/credit#c14) |
+| Payment: webhook | bản ghi `webhook_event (provider, event_id)`, khoá order, chuyển trạng thái, nợ chargeback, sự kiện `PaymentConfirmed` | READ COMMITTED | [C13](../business/payment#c13), [C15](../business/payment#c15) |
+| Identity: refresh | `UPDATE refresh_token … WHERE used_at IS NULL … RETURNING` (một câu lệnh) và token mới | READ COMMITTED | [C19](../business/identity#c19) |
 
-:::info[Vì sao READ COMMITTED đủ?]
-Correctness đến từ **atomic conditional statement** và **unique constraint**, không đến từ isolation level. Ví dụ quota dùng `INSERT … ON CONFLICT DO UPDATE … WHERE used + n <= limit`: Postgres khoá row và đánh giá lại điều kiện trên phiên bản mới nhất. SERIALIZABLE cũng đúng nhưng sinh lỗi `40001` cần retry khi tải cao. Xem [Concurrency patterns](../database/concurrency-patterns).
-:::
+### 2.3 Quyết định: READ COMMITTED là đủ
 
-## Eventually consistent
+**Vấn đề.** Quota của An có thể bị 40 yêu cầu cùng tranh. Cần một cách bảo đảm đúng 10 yêu cầu thắng.
 
-| Dữ liệu | Nguồn | Lag ảnh hưởng gì | Không ảnh hưởng gì | Case |
+**Phương án khác: SERIALIZABLE.** Mức cô lập cao nhất, luôn đúng, nhưng khi tải cao, cơ sở dữ liệu huỷ nhiều transaction (lỗi `40001`) và client phải thử lại.
+
+**Lựa chọn.** Tính đúng đến từ **một câu lệnh có điều kiện nguyên tử** và **ràng buộc unique**, không đến từ mức cô lập. Ví dụ quota dùng `INSERT … ON CONFLICT DO UPDATE … WHERE used + n <= limit`: PostgreSQL khoá dòng và đánh giá lại điều kiện trên phiên bản mới nhất, nên chỉ đúng số yêu cầu còn chỗ thắng. READ COMMITTED đủ vì mỗi bất biến đều được bảo vệ ở cấp câu lệnh.
+
+**Đánh đổi.** Đúng đắn phụ thuộc vào việc người viết code nhớ dùng mẫu câu lệnh có điều kiện; kiểu sai (đọc rồi ghi) vẫn chạy được ở READ COMMITTED mà không báo lỗi. Vì vậy các mẫu này được gom và kiểm thử ở [Concurrency patterns](../database/concurrency-patterns).
+
+### 2.4 Dữ liệu eventual consistency
+
+| Dữ liệu | Nguồn | Độ trễ ảnh hưởng gì | Không ảnh hưởng gì | Case |
 |---|---|---|---|---|
-| `campaign_snapshot` | `CampaignSnapshotPublished` | Lệnh PAUSE/END thủ công có hiệu lực trễ vài trăm ms | Biên `starts_at`/`ends_at` (deterministic, tính bằng DB clock) | [C6](../business/campaign#c6), [C7](../business/campaign#c7) |
-| Live ranking (PG + Redis) | `VoteAccepted`, `VoteInvalidated` | Bảng xếp hạng chậm vài trăm ms | Việc nhận vote | [C16](../business/results#c16) |
-| Capture credit | `VoteAccepted` (paid) | Credit ở trạng thái reserved lâu hơn | Số dư khả dụng (đã trừ lúc reserve) | [C10](../business/credit#c10), [C12](../business/credit#c12) |
-| Grant credit | `payment.PaymentConfirmed` | Order đã `PAID` nhưng credit cộng sau vài trăm ms; refund trả `GRANT_PENDING` trong lúc chờ | Việc ghi nhận thanh toán | [C13](../business/payment#c13) |
-| Claim của token (level, role) | identity-service | Đổi level/role có hiệu lực khi token được refresh, tối đa một TTL (15 phút) | Chữ ký và hạn của token (verify cục bộ) | [C8](../business/identity#c8), [C19](../business/identity#c19) |
-| Campaign `FINALIZED` | `FinalTallyComputed` | Trạng thái campaign cập nhật trễ | Final ranking (đọc trực tiếp từ Voting Core) | [C17](../business/results#c17) |
+| `campaign_snapshot` | `CampaignSnapshotPublished` | Lệnh tạm dừng hoặc kết thúc sớm bằng tay có hiệu lực trễ vài trăm mili giây | Giờ mở và đóng theo lịch (tính bằng đồng hồ cơ sở dữ liệu) | [C6](../business/campaign#c6), [C7](../business/campaign#c7) |
+| Live ranking (PostgreSQL và Redis) | `VoteAccepted`, `VoteInvalidated` | Ranking chậm vài trăm mili giây | Việc nhận vote | [C16](../business/results#c16) |
+| Capture credit | `VoteAccepted` (paid vote) | Credit ở trạng thái reserved lâu hơn | Số dư khả dụng (đã trừ lúc reserve) | [C10](../business/credit#c10), [C12](../business/credit#c12) |
+| Cấp credit | `PaymentConfirmed` | Order đã `PAID` nhưng credit cộng sau vài trăm mili giây; hoàn tiền trả `GRANT_PENDING` trong lúc chờ | Việc ghi nhận thanh toán | [C13](../business/payment#c13) |
+| Claim của token (identity level, vai trò) | identity-service | Đổi mức hoặc vai trò có hiệu lực khi token được làm mới, tối đa một thời hạn token (15 phút) | Chữ ký và hạn của token (kiểm tra tại chỗ) | [C8](../business/identity#c8), [C19](../business/identity#c19) |
+| Trạng thái campaign `FINALIZED` | `FinalTallyComputed` | Trạng thái campaign cập nhật trễ | Bảng kết quả cuối (đọc trực tiếp từ Voting Core) | [C17](../business/results#c17) |
 
-## Một clock duy nhất: `now()` của PostgreSQL
+### 2.5 Quyết định: một đồng hồ duy nhất, `now()` của PostgreSQL
 
-Cả Go và Spring đều đọc thời gian từ `SELECT now()` (transaction timestamp), không dùng clock của process:
+**Vấn đề.** Vote đến lúc 19:59:59.9 và 20:00:00.1 phải được xử lý đúng bất kể nó rơi vào máy nào.
 
-- Window check, quota period, `accepted_at` trong Voting Core: `txNow` trong `voting-service/internal/voting/pgstore/store.go`, đưa vào use case qua port `Tx.Now`.
-- Lifecycle trong campaign-service: `DbClock` (adapter của port `Clock`) trong `campaign-service/src/main/java/io/votee/campaign/infrastructure/persistence/DbClock.java`.
+**Phương án khác: dùng đồng hồ của từng process.** Hai máy có thể lệch nhau vài trăm mili giây, nên hai vote cùng thời điểm bị xử lý khác nhau.
 
-Hai service cùng một nguồn thời gian nên luôn đồng ý về biên của window, kể cả khi clock của host lệch nhau.
+**Lựa chọn.** Cả Go lẫn Spring đọc thời gian từ `SELECT now()` (thời điểm bắt đầu transaction) thay vì đồng hồ máy:
 
-## Closing barrier
+- Voting Core: kiểm tra giờ mở và đóng, tính kỳ quota, `accepted_at`. Code: `txNow` trong `voting-service/internal/voting/pgstore/store.go`, đưa vào use case qua cổng `Tx.Now`.
+- campaign-service: vòng đời campaign. Code: `DbClock` trong `campaign-service/src/main/java/io/votee/campaign/infrastructure/persistence/DbClock.java`.
+
+**Đánh đổi.** Mọi quyết định theo thời gian phải đi qua cơ sở dữ liệu; đổi lại hai service luôn đồng ý về biên của khung giờ, kể cả khi đồng hồ máy lệch nhau.
+
+### 2.6 Quyết định: closing barrier \{#closing-barrier}
+
+**Vấn đề.** Một transaction vote có thể bắt đầu trước giờ đóng (được chấp nhận) nhưng commit sau giờ đóng. Nếu tính kết quả ngay khi qua giờ đóng, vote này bị bỏ sót.
 
 ```mermaid
 sequenceDiagram
-  participant T as Vote txn (bắt đầu trước ends_at)
+  participant T as Vote txn (starts before ends_at)
   participant PG as PostgreSQL
   participant S as Scheduler / Finalizer
-  Note over T,PG: transaction_timeout = 5s cho mọi vote txn
-  T->>PG: BEGIN, now() < ends_at → accept
+  Note over T,PG: transaction_timeout = 5s for every vote txn
+  T->>PG: BEGIN, now() < ends_at, accept
   Note over PG: ends_at
-  T-->>PG: COMMIT (muộn nhất ends_at + 5s)
+  T-->>PG: COMMIT (latest at ends_at + 5s)
   Note over PG: ends_at + grace (10s > 5s)
   S->>PG: FINALIZING / compute tally
-  Note over S: Không còn txn nào có thể commit vote hợp lệ
+  Note over S: No transaction can still commit a valid vote
 ```
 
-`grace` (10 s) phải lớn hơn `transaction_timeout` (5 s); config Go từ chối giá trị không thoả (`VOTEE_FINALIZATION_GRACE must exceed the 5s transaction timeout`).
+**Cách đọc.** Mọi transaction vote bị cắt sau 5 giây. Vì vậy vote bắt đầu trước `ends_at` chắc chắn xong chậm nhất ở `ends_at + 5s`. Hệ thống chờ thêm một khoảng `grace` (10 giây, lớn hơn 5 giây) rồi mới tính kết quả; tới lúc đó không còn transaction nào có thể commit một vote hợp lệ.
 
-## Tham chiếu
+**Lựa chọn và đánh đổi.** Điều kiện `grace > transaction_timeout` được thực thi ở cấu hình: Go từ chối giá trị không thoả (`VOTEE_FINALIZATION_GRACE must exceed the 5s transaction timeout`). Đổi lại, final tally chỉ có sau ít nhất `grace` giây kể từ giờ đóng.
+
+## 3. Rút ra & từ khoá
+
+Ba điều đáng nhớ: đúng ngay chỉ trong một transaction của một service; đúng đắn đến từ câu lệnh có điều kiện nguyên tử chứ không phải mức cô lập cao; và thời gian chỉ có một nguồn.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `READ COMMITTED` | Mức cô lập mặc định: mỗi câu lệnh thấy dữ liệu đã commit tại lúc nó chạy | [Concurrency patterns](../database/concurrency-patterns) |
+| `conditional upsert` | Một câu lệnh vừa kiểm tra điều kiện vừa ghi, nguyên tử | [Quota](../voting-service/quota) |
+| `eventual consistency` | Dữ liệu khớp sau một khoảng ngắn, không tức thì | [Outbox](../voting-service/outbox) |
+| `closing barrier` | Khoảng chờ sau giờ đóng để mọi transaction vote kịp kết thúc | [Finalization](../voting-service/finalization) |
+| `DB clock` | Dùng `now()` của cơ sở dữ liệu làm đồng hồ duy nhất | [Campaign snapshot](../voting-service/campaign-snapshot) |
+
+## 4. Tham chiếu & đọc tiếp
 
 - [Architecture §4 (EN)](/reference/architecture)
+
+**Đọc tiếp:** [Event catalog](./event-catalog) để xem các sự kiện nối phần nhất quán sau một khoảng ngắn.

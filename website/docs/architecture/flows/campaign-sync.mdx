@@ -1,0 +1,77 @@
+---
+title: "Flow: campaign change"
+sidebar_label: Campaign change
+sidebar_position: 4
+description: Một thay đổi của campaign đến Voting Core qua snapshot có phiên bản, và vì sao Voting Core không bao giờ quay về bản cũ.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** mỗi thay đổi của campaign tạo một snapshot đầy đủ có phiên bản, gửi qua Kafka; Voting Core chỉ áp dụng snapshot có phiên bản lớn hơn bản đang giữ.
+- **Điều luôn đúng:** Voting Core không bao giờ quay về bản cũ, dù snapshot đến trễ, trùng hay sai thứ tự; giờ mở và đóng theo lịch vẫn chính xác.
+- **Giải case:** [C6](../../business/campaign#c6), [C7](../../business/campaign#c7), [C9](../../business/campaign#c9).
+- **Cần biết trước:** [Event catalog](../event-catalog), [Consistency](../consistency).
+- **Từ khoá:** `event-carried state transfer`, `snapshot version`, `read model`, `optimistic locking`, `scheduler`.
+:::
+
+## 1. Tình huống
+
+Chi tạm dừng campaign "Giọng ca của năm". Từ giây đó, vote của An phải bị từ chối. Nhưng `voting-api` không hỏi `campaign-service` cho mỗi vote; nó chỉ nhìn bản sao campaign của chính nó. Luồng này cho thấy bản sao đó được cập nhật thế nào và vì sao không bao giờ cũ hơn bản đã nhận.
+
+## 2. Luồng
+
+```mermaid
+sequenceDiagram
+  participant A as Admin
+  participant CS as campaign-service
+  participant PG as PostgreSQL (campaign)
+  participant K as Kafka
+  participant S as campaign-sync
+  participant V as PostgreSQL (voting)
+  A->>CS: POST /v1/campaigns/{id}/pause
+  CS->>PG: 1 txn: campaign (@Version, snapshot_version+1)<br/>+ campaign_transition + outbox snapshot
+  CS->>K: relay: CampaignSnapshotPublished (key campaign_id)
+  K->>S: snapshot
+  S->>V: upsert WHERE stored.snapshot_version < new
+  Note over V: The next vote reads status PAUSED and is rejected
+```
+
+**Cách đọc.** Lệnh tạm dừng đổi campaign trong **một** transaction của `campaign-service`: dòng campaign (với khoá lạc quan `@Version`), bản ghi chuyển trạng thái và sự kiện snapshot kèm số phiên bản tăng thêm một. Relay đẩy snapshot ra Kafka với khoá `campaign_id` (mọi snapshot của một campaign đi cùng partition, giữ thứ tự). `campaign-sync` ghi vào bản sao của Voting Core chỉ khi phiên bản mới lớn hơn bản đang lưu. Vote tiếp theo đọc `status = PAUSED` và bị từ chối.
+
+**Sơ đồ không cho thấy:** bộ hẹn giờ tự chuyển trạng thái theo giờ (không cần lệnh nào), và nhánh snapshot đến trễ hoặc trùng.
+
+## 3. Vì sao thiết kế như vậy
+
+**Snapshot đầy đủ, không phải thay đổi từng phần.** Sự kiện mang toàn bộ trạng thái campaign (truyền trạng thái bằng sự kiện). Consumer chỉ cần giữ bản mới nhất, không phải ráp nhiều thay đổi theo đúng thứ tự. Một snapshot đến trễ hoặc trùng chỉ bị bỏ qua vì phiên bản không lớn hơn ([C7](../../business/campaign#c7)).
+
+**Phiên bản tăng ở mọi thay đổi, qua một điểm duy nhất.** Mọi thay đổi trong aggregate đi qua một hàm tăng `snapshot_version`, nên không thể có thay đổi mà quên tăng phiên bản (nếu quên, Voting Core sẽ bỏ qua nó).
+
+**Hai admin sửa cùng lúc: một thắng.** Khoá lạc quan làm lệnh đến sau nhận `409` thay vì ghi đè âm thầm ([C9](../../business/campaign#c9)).
+
+**Giờ mở và đóng không đi qua sự kiện.** Voting Core tự so giờ của cơ sở dữ liệu với khung giờ trong snapshot, nên biên giờ chính xác ngay cả khi snapshot đang trễ. Chỉ lệnh thủ công (tạm dừng, kết thúc sớm) phụ thuộc đường sự kiện và có hiệu lực trễ vài trăm mili giây ([C6](../../business/campaign#c6)).
+
+**Đánh đổi.** Có một khoảng ngắn sau lệnh thủ công mà vote vẫn được chấp nhận theo bản cũ. Đổi lại, việc nhận vote không phụ thuộc `campaign-service` có sống hay không.
+
+**Luật phải khớp hai bên.** `campaign-service` kiểm tra rule set bằng cùng logic với Voting Core, nên không bao giờ công bố một snapshot mà Voting Core sẽ từ chối.
+
+## 4. Khi có sự cố
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| Snapshot đến hai lần | Lần hai bị bỏ qua vì phiên bản không lớn hơn | Không cần thao tác |
+| Snapshot cũ đến sau snapshot mới | Bị bỏ qua | Không cần thao tác |
+| Kafka tạm không nhận | Snapshot nằm lại trong outbox | Relay đẩy khi Kafka trở lại |
+| Snapshot không hợp lệ với Voting Core | Chuyển vào DLQ; partition tiếp tục | Operator xem DLQ |
+
+## 5. Rút ra & từ khoá
+
+Điều đáng nhớ: gửi trạng thái đầy đủ kèm số phiên bản làm cho thứ tự đến không còn quan trọng; và những gì tính được tại chỗ (giờ) nên tính tại chỗ thay vì chờ sự kiện.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `event-carried state transfer` | Sự kiện mang toàn bộ trạng thái, consumer giữ bản mới nhất | [Event catalog](../event-catalog) |
+| `snapshot version` | Số tăng dần cho phép consumer bỏ qua bản cũ | [Campaign snapshot](../../voting-service/campaign-snapshot) |
+| `optimistic locking` | Phát hiện ghi chồng bằng cột phiên bản thay cho khoá | [Lifecycle & Rules](../../campaign-service/lifecycle) |
+
+Chi tiết: [Lifecycle](../../campaign-service/lifecycle), [Scheduler & snapshot](../../campaign-service/scheduler-snapshot), [Campaign snapshot](../../voting-service/campaign-snapshot).
+
+**Đọc tiếp:** [Finalization](./finalization), luồng xảy ra khi campaign đóng.

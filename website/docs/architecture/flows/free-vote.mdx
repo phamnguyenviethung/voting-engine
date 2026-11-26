@@ -1,0 +1,92 @@
+---
+title: "Flow: free vote"
+sidebar_label: Free vote
+sidebar_position: 1
+description: Một free vote đi từ gateway tới một transaction PostgreSQL, rồi qua outbox và Kafka tới ranking.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** nhận một free vote trong **một** transaction, rồi đưa nó tới ranking bằng sự kiện bất đồng bộ.
+- **Điều luôn đúng:** `201` chỉ trả sau `COMMIT`; ranking chậm hơn vote nhưng không bao giờ ảnh hưởng việc vote được chấp nhận.
+- **Giải case:** [C1](../../business/voting#c1), [C2](../../business/voting#c2), [C3](../../business/voting#c3), [C4](../../business/voting#c4), [C5](../../business/voting#c5), [C6](../../business/campaign#c6), [C7](../../business/campaign#c7), [C8](../../business/identity#c8), [C16](../../business/results#c16).
+- **Cần biết trước:** [Service communication](../communication), [Consistency](../consistency).
+- **Từ khoá:** `idempotency key`, `conditional upsert`, `transactional outbox`, `SKIP LOCKED`, `projection`.
+:::
+
+## 1. Tình huống
+
+An còn lượt miễn phí và bấm "Vote" cho Mai. Luồng này đi từ cú bấm đến lúc vote của An làm Mai tăng điểm trên ranking. Đây là luồng nền tảng: mọi luồng khác (paid vote, chốt kết quả) đều xây trên nó.
+
+## 2. Luồng
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Client
+  participant GW as gateway
+  participant API as voting-api
+  participant PG as PostgreSQL (voting)
+  participant R as outbox-relay
+  participant K as Kafka
+  participant P as ranking-projector
+  C->>GW: POST /v1/campaigns/{id}/votes<br/>Authorization: Bearer, Idempotency-Key
+  GW->>API: allowlist, per-address limit, X-Request-Id, never retry POST
+  API->>API: rate limit (Redis, fail open)
+  API->>PG: BEGIN (READ COMMITTED)
+  API->>PG: SELECT now()
+  API->>PG: INSERT idempotency_record IN_PROGRESS ON CONFLICT DO NOTHING
+  alt key already exists
+    PG-->>API: 0 rows, read the record, replay (Idempotent-Replayed: true)
+  else new key
+    API->>PG: campaign + candidate snapshot (1 statement)
+    API->>API: Decide(): access policy (403 if identity too low), window, candidate, rules, claims
+    API->>PG: SAVEPOINT + quota conditional upsert
+    API->>PG: INSERT vote, ledger entry, outbox VoteAccepted
+    API->>PG: UPDATE idempotency_record COMPLETED/ACCEPTED
+    API->>PG: COMMIT
+    API-->>C: 201 Created
+  end
+  R->>PG: SELECT ... FOR UPDATE SKIP LOCKED
+  R->>K: produce (acks=all), then mark published
+  K->>P: VoteAccepted
+  P->>PG: applied_ledger_entry + candidate_tally (1 txn)
+  P->>P: Redis ZADD (Lua version guard)
+```
+
+**Cách đọc.** Bước 1 đến 3 là cổng vào: gateway chuyển yêu cầu (không bao giờ gửi lại `POST`), `voting-api` kiểm tra giới hạn tốc độ bằng Redis. Bước 4 đến 13 là **một transaction**: hệ thống đọc giờ của cơ sở dữ liệu, chiếm idempotency key, đọc cấu hình campaign, ra quyết định bằng hàm thuần `Decide()`, trừ quota, ghi vote cùng ledger entry điểm và sự kiện, rồi `COMMIT`. Chỉ lúc đó An mới nhận `201`. Phần còn lại (bước 15 trở đi) là bất đồng bộ: relay đẩy sự kiện ra Kafka, `ranking-projector` cập nhật điểm và Redis.
+
+**Sơ đồ không cho thấy:** bước kiểm tra proof of work với yêu cầu đến từ mạng đáng ngờ, sự kiện `VoteSignalsRecorded` được ghi cùng transaction cho bộ hậu kiểm gian lận, và các nhánh bị từ chối.
+
+## 3. Vì sao các bước đi theo thứ tự này
+
+**Chiếm idempotency key ngay đầu transaction.** Nếu hai yêu cầu cùng mã đến sát nhau, yêu cầu thứ hai chờ ở chỉ mục unique cho tới khi yêu cầu đầu commit rồi nhận lại đúng kết quả đó. Nếu kiểm tra mã ở cuối, cả hai cùng thấy "chưa dùng" và vote bị tính hai lần ([C1](../../business/voting#c1)). Chi tiết: [Idempotency](../../voting-service/idempotency).
+
+**Một transaction cho vote, điểm, quota và sự kiện.** Chia thành các bước riêng thì sự cố giữa chừng để lại vote thiếu điểm hoặc thiếu sự kiện ([C5](../../business/voting#c5)). Trong transaction không có lời gọi mạng nào (không Kafka, không Redis, không service khác), và transaction có giới hạn thời gian 5 giây, để một lần chậm không giữ khoá lâu. Chi tiết: [Vote acceptance](../../voting-service/vote-acceptance).
+
+**Quota bằng một câu lệnh có điều kiện.** 40 yêu cầu của An chỉ có 10 thắng, vì mỗi lần trừ là một câu `INSERT … ON CONFLICT DO UPDATE … WHERE used + n <= limit` ([C3](../../business/voting#c3)). Chi tiết: [Quota](../../voting-service/quota).
+
+**Ranking cập nhật bằng sự kiện, không nằm trong transaction vote.** Nếu mỗi vote cập nhật tổng của candidate trong cùng transaction, mọi vote cho Mai tranh nhau một dòng. Tách ra, quota chỉ có một dòng đếm theo người vote (tranh chấp theo từng người, không theo candidate), còn tổng theo candidate được dẫn xuất bất đồng bộ ([C16](../../business/results#c16)). Đánh đổi: ranking chậm vài trăm mili giây.
+
+## 4. Khi có sự cố
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| Redis lỗi khi kiểm tra giới hạn tốc độ | Cho yêu cầu đi qua (fail open); quota vote vẫn đúng vì nằm ở PostgreSQL | Khôi phục Redis |
+| Sự cố giữa bước 4 và `COMMIT` | Transaction bị huỷ, không có gì được ghi; client gửi lại cùng mã | Không cần thao tác |
+| Kafka không nhận khi relay đẩy | Sự kiện nằm lại trong outbox; vote đã được chấp nhận | Relay đẩy lại khi Kafka trở lại |
+| Sự kiện đến projector hai lần | Projector bỏ qua theo `ledger_entry_id` | Không cần thao tác |
+
+## 5. Rút ra & từ khoá
+
+Điều đáng nhớ: đường nhận vote ngắn và chỉ phụ thuộc PostgreSQL; mọi thứ khác (ranking, credit, phân tích) đi sau bằng sự kiện.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `Idempotency-Key` | Mã riêng của một lần bấm để nhận ra bản gửi lại | [Idempotency](../../voting-service/idempotency) |
+| `SKIP LOCKED` | Bỏ qua dòng đang bị khoá, dùng để nhiều relay không giẫm chân nhau | [Outbox](../../voting-service/outbox) |
+| `fail open` | Khi thành phần phụ lỗi thì cho đi qua thay vì chặn | [HTTP API](../../voting-service/http-api) |
+| `projection` | Dữ liệu derived từ sự kiện, dựng lại được | [Ranking](../../voting-service/ranking) |
+
+Chi tiết từng module: [Vote acceptance](../../voting-service/vote-acceptance), [Idempotency](../../voting-service/idempotency), [Quota](../../voting-service/quota), [Outbox](../../voting-service/outbox), [Ranking](../../voting-service/ranking).
+
+**Đọc tiếp:** [Paid vote](./paid-vote), nơi luồng này thêm một bước giữ credit ở service khác.

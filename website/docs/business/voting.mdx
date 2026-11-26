@@ -1,13 +1,13 @@
 ---
 title: "Nhận vote"
 sidebar_label: Nhận vote
-description: Bài toán nhận vote, yêu cầu, luồng chính và các tình huống bất thường (gửi lại, hạn mức, đồng thời) cùng điều hệ thống phải bảo đảm.
+description: Bài toán nhận vote, yêu cầu, luồng chính và các tình huống bất thường (gửi lại, quota, đồng thời) cùng điều hệ thống phải bảo đảm.
 ---
 
 :::tip[TL;DR]
 - **Tình huống của nhóm này:** [C1](#c1), [C2](#c2), [C3](#c3), [C4](#c4), [C5](#c5).
-- **Bài toán:** mỗi lần bấm "Vote" phải được tính đúng một lần, trong đúng hạn mức, và chỉ báo thành công khi phiếu đã thật sự được lưu.
-- **Điều luôn đúng:** gửi lại không tạo thêm phiếu; hạn mức không bị vượt dù bị gửi dồn dập; phiếu được ghi cùng điểm và sự kiện, hoặc không ghi gì.
+- **Bài toán:** mỗi lần bấm "Vote" phải được tính đúng một lần, trong đúng quota, và chỉ báo thành công khi vote đã thật sự được lưu.
+- **Điều luôn đúng:** gửi lại không tạo thêm vote; quota không bị vượt dù bị gửi dồn dập; vote được ghi cùng điểm và sự kiện, hoặc không ghi gì.
 - **Cần biết trước:** [Tổng quan Votee](../getting-started/overview).
 - **Từ khoá:** `quota`, `idempotency`, `Idempotency-Key`, `retry`, `race condition`, `replay`.
 :::
@@ -16,18 +16,18 @@ description: Bài toán nhận vote, yêu cầu, luồng chính và các tình h
 
 An chọn Mai và bấm "Vote". Với người dùng, đó là một cú bấm. Với hệ thống, mỗi lần bấm là một yêu cầu cần trả lời ba câu hỏi, theo đúng thứ tự:
 
-1. **Người này có được vote không?** Có đủ mức xác minh không, chương trình có đang mở không, thí sinh còn tham gia không.
-2. **Người này còn lượt không?** Hạn mức miễn phí theo ngày đã dùng hết chưa, giới hạn cho từng thí sinh đã chạm chưa.
+1. **Người này có được vote không?** Có đủ identity level không, campaign có đang mở không, candidate còn tham gia không.
+2. **Người này còn lượt không?** Quota miễn phí theo ngày đã dùng hết chưa, giới hạn cho từng candidate đã chạm chưa.
 3. **Lần bấm này đã được xử lý chưa?** Có phải ứng dụng gửi lại một yêu cầu cũ không.
 
 Khó khăn không nằm ở từng câu hỏi mà ở chỗ hàng nghìn yêu cầu đến cùng lúc, kể cả nhiều yêu cầu của cùng một người, trong khi mạng có thể làm mất hoặc nhân đôi yêu cầu.
 
-:::info[Khái niệm: Hạn mức (quota)]
-Số vote tối đa một người được dùng trong một phạm vi, giống số vé miễn phí mỗi tuần của một rạp chiếu phim. Vote miễn phí có hạn mức theo ngày (tính theo múi giờ của chương trình) hoặc theo cả chương trình; có thể thêm giới hạn riêng cho từng thí sinh. Vote trả phí có hạn mức riêng, và hai loại hạn mức không trừ lẫn nhau.
+:::info[Khái niệm: Quota]
+Số vote tối đa một người được dùng trong một phạm vi, giống số vé miễn phí mỗi tuần của một rạp chiếu phim. Free vote có quota theo ngày (tính theo múi giờ của campaign) hoặc theo cả campaign; có thể thêm giới hạn riêng cho từng candidate. Paid vote có quota riêng, và hai loại quota không trừ lẫn nhau.
 :::
 
-:::info[Khái niệm: Gửi lại và mã định danh (idempotency)]
-Khi mạng chậm, ứng dụng thường tự gửi lại yêu cầu. Để hệ thống nhận ra "đây là lần bấm cũ", mỗi lần bấm mang một **mã riêng** (`Idempotency-Key`). Gửi lại với cùng mã thì nhận đúng kết quả của lần đầu, như bấm nút thang máy hai lần mà thang vẫn chỉ đến một lần. Một lần bấm mới là một mã mới.
+:::info[Khái niệm: Idempotency key]
+Khi mạng chậm, ứng dụng thường tự gửi lại yêu cầu. Để hệ thống nhận ra "đây là lần bấm cũ", mỗi lần bấm mang một **idempotency key** (header `Idempotency-Key`). Gửi lại với cùng mã thì nhận đúng kết quả của lần đầu, như bấm nút thang máy hai lần mà thang vẫn chỉ đến một lần. Một lần bấm mới là một mã mới.
 Chi tiết kỹ thuật ở [Idempotency](../voting-service/idempotency).
 :::
 
@@ -35,34 +35,34 @@ Chi tiết kỹ thuật ở [Idempotency](../voting-service/idempotency).
 
 | Mã | Yêu cầu | Loại | Tình huống |
 |---|---|---|---|
-| `VOTE-F1` | Nhận vote của người đủ quyền, cho thí sinh đang tham gia, trong thời gian chương trình mở | Chức năng | [C5](#c5) |
-| `VOTE-F2` | Áp hạn mức cho vote miễn phí theo ngày hoặc theo chương trình; tuỳ chọn thêm giới hạn cho từng thí sinh và số vote tối đa mỗi lần gửi | Chức năng | [C3](#c3), [C4](#c4) |
-| `VOTE-F3` | Vote trả phí dùng credit và có hạn mức riêng, tuỳ chọn giới hạn số vote trả phí mỗi kỳ | Chức năng | [C4](#c4) |
+| `VOTE-F1` | Nhận vote của người đủ quyền, cho candidate đang tham gia, trong thời gian campaign mở | Chức năng | [C5](#c5) |
+| `VOTE-F2` | Áp quota cho free vote theo ngày hoặc theo campaign; tuỳ chọn thêm giới hạn cho từng candidate và số vote tối đa mỗi lần gửi | Chức năng | [C3](#c3), [C4](#c4) |
+| `VOTE-F3` | Paid vote dùng credit và có quota riêng, tuỳ chọn giới hạn số paid vote mỗi kỳ | Chức năng | [C4](#c4) |
 | `VOTE-F4` | Gửi lại cùng mã trả đúng kết quả của lần đầu; cùng mã nhưng đổi nội dung bị báo lỗi | Chức năng | [C1](#c1), [C2](#c2) |
-| `VOTE-F5` | Người vote xem được lịch sử vote và hạn mức còn lại của mình | Chức năng | [C3](#c3) |
-| `VOTE-N1` | Hạn mức không bao giờ bị vượt, kể cả khi yêu cầu gửi đồng thời | Phi chức năng (độ chính xác) | [C3](#c3) |
-| `VOTE-N2` | Chỉ báo thành công khi phiếu, điểm và dữ liệu cập nhật bảng xếp hạng đã được lưu cùng nhau | Phi chức năng (độ bền) | [C5](#c5) |
-| `VOTE-N3` | Việc nhận vote không chờ hệ thống bên ngoài (bảng xếp hạng, gửi sự kiện) | Phi chức năng (độ trễ) | [C5](#c5) |
-| `VOTE-N4` | Chịu được hàng nghìn vote mỗi giây dồn vào vài thí sinh (mục tiêu khoảng 1 đến 5 nghìn trên một máy) | Phi chức năng (tải) | [C3](#c3) |
+| `VOTE-F5` | Người vote xem được lịch sử vote và quota còn lại của mình | Chức năng | [C3](#c3) |
+| `VOTE-N1` | Quota không bao giờ bị vượt, kể cả khi yêu cầu gửi đồng thời | Phi chức năng (độ chính xác) | [C3](#c3) |
+| `VOTE-N2` | Chỉ báo thành công khi vote, điểm và dữ liệu cập nhật ranking đã được lưu cùng nhau | Phi chức năng (độ bền) | [C5](#c5) |
+| `VOTE-N3` | Việc nhận vote không chờ hệ thống bên ngoài (ranking, gửi sự kiện) | Phi chức năng (độ trễ) | [C5](#c5) |
+| `VOTE-N4` | Chịu được hàng nghìn vote mỗi giây dồn vào vài candidate (mục tiêu khoảng 1 đến 5 nghìn trên một máy) | Phi chức năng (tải) | [C3](#c3) |
 
 ## 3. Phạm vi
 
 ### Trong phạm vi
 
-- Nhận và từ chối vote miễn phí; điểm của mỗi phiếu; hạn mức; gửi lại không bị đếm trùng.
-- Điểm vào của vote trả phí (giữ chỗ credit trước khi ghi phiếu).
+- Nhận và từ chối free vote; điểm của mỗi vote; quota; gửi lại không bị đếm trùng.
+- Điểm vào của paid vote (reserve credit trước khi ghi vote).
 
 ### Ngoài phạm vi
 
-- Xác thực người gửi và mức xác minh: thuộc [Danh tính & truy cập](./identity).
-- Mua credit và quản lý số dư: thuộc [Thanh toán](./payment) và [Credit & vote trả phí](./credit).
-- Bảng xếp hạng và kết quả cuối cùng: thuộc [Xếp hạng & kết quả](./results).
-- Phát hiện phiếu gian lận sau khi nhận: thuộc [Xếp hạng & kết quả](./results#c18).
+- Xác thực người gửi và identity level: thuộc [Identity & access](./identity).
+- Mua credit và quản lý số dư: thuộc [Thanh toán](./payment) và [Credit & paid vote](./credit).
+- Ranking và final tally: thuộc [Ranking & final tally](./results).
+- Phát hiện vote gian lận sau khi nhận: thuộc [Ranking & final tally](./results#c18).
 
 ### Giả định
 
-- Múi giờ mặc định của chương trình, dùng để tính "một ngày" của hạn mức, là `Asia/Ho_Chi_Minh`.
-- Một lần gửi có thể mang từ 1 đến 1000 vote; mỗi chương trình đặt trần riêng trong khoảng đó.
+- Múi giờ mặc định của campaign, dùng để tính "một ngày" của quota, là `Asia/Ho_Chi_Minh`.
+- Một lần gửi có thể mang từ 1 đến 1000 vote; mỗi campaign đặt trần riêng trong khoảng đó.
 
 ## 4. Luồng chính (happy path)
 
@@ -83,59 +83,59 @@ sequenceDiagram
   App-->>An: Show the result
 ```
 
-**Cách đọc.** Các bước 1 đến 4 diễn ra bên trong Votee và là một khối không thể tách. Chỉ sau khi bước 4 hoàn tất, Votee mới trả "thành công". Bảng xếp hạng được cập nhật sau đó, không nằm trong khối này.
+**Cách đọc.** Các bước 1 đến 4 diễn ra bên trong Votee và là một khối không thể tách. Chỉ sau khi bước 4 hoàn tất, Votee mới trả "thành công". Ranking được cập nhật sau đó, không nằm trong khối này.
 
-**Sơ đồ không cho thấy:** cách các bước kiểm tra từ chối yêu cầu, vote trả phí (có thêm bước giữ chỗ credit), và gửi lại (xem các tình huống bên dưới).
+**Sơ đồ không cho thấy:** cách các bước kiểm tra từ chối yêu cầu, paid vote (có thêm bước reserve credit), và gửi lại (xem các tình huống bên dưới).
 
 ## 5. Các tình huống bất thường (edge case)
 
 ### C1. Bấm gửi vote hai lần \{#c1}
 
 - **Tình huống:** An bấm "Vote", mạng chậm nên không thấy phản hồi và bấm lại; hoặc ứng dụng tự gửi lại yêu cầu. Hai lần gửi có thể đến cùng một lúc.
-- **Điều cần bảo đảm:** Một lần bấm chỉ được tính một phiếu, và gửi lại luôn nhận đúng kết quả của lần đầu. Nếu lần đầu bị từ chối (ví dụ hết lượt vote), gửi lại vẫn nhận lời từ chối đó; muốn thử lại phải là một lần bấm mới với mã mới.
-- **Vì sao cách đơn giản không đủ:** Cách đơn giản là kiểm tra "mã này dùng chưa" rồi mới ghi. Khi hai yêu cầu cùng mã đến sát nhau, cả hai cùng thấy "chưa dùng" và phiếu bị tính hai lần. Nếu lời từ chối được xử lý lại mỗi lần gửi, cùng một lần bấm có thể nhận hai kết quả khác nhau tuỳ thời điểm gửi lại.
+- **Điều cần bảo đảm:** Một lần bấm chỉ được tính một vote, và gửi lại luôn nhận đúng kết quả của lần đầu. Nếu lần đầu bị từ chối (ví dụ hết lượt vote), gửi lại vẫn nhận lời từ chối đó; muốn thử lại phải là một lần bấm mới với mã mới.
+- **Vì sao cách đơn giản không đủ:** Cách đơn giản là kiểm tra "mã này dùng chưa" rồi mới ghi. Khi hai yêu cầu cùng mã đến sát nhau, cả hai cùng thấy "chưa dùng" và vote bị tính hai lần. Nếu lời từ chối được xử lý lại mỗi lần gửi, cùng một lần bấm có thể nhận hai kết quả khác nhau tuỳ thời điểm gửi lại.
 - **Cách giải (kỹ thuật):** [Idempotency](../voting-service/idempotency). Xem thêm: [Vote acceptance](../voting-service/vote-acceptance), [Paid vote saga](../voting-service/paid-vote-saga).
 
 ### C2. Gửi lại nhưng đổi nội dung \{#c2}
 
-- **Tình huống:** Một ứng dụng bị lỗi gửi lại lần thử cũ nhưng đã đổi sang thí sinh khác hoặc số phiếu khác.
+- **Tình huống:** Một ứng dụng bị lỗi gửi lại lần thử cũ nhưng đã đổi sang candidate khác hoặc số vote khác.
 - **Điều cần bảo đảm:** Hệ thống báo lỗi rõ ràng, không lặng lẽ trả về kết quả của lần gửi cũ như thể đó là yêu cầu mới.
-- **Vì sao cách đơn giản không đủ:** Chỉ so sánh mã thì yêu cầu mới (Nam) nhận kết quả của yêu cầu cũ (Mai); An tưởng đã vote cho Nam trong khi phiếu thuộc về Mai.
+- **Vì sao cách đơn giản không đủ:** Chỉ so sánh mã thì yêu cầu mới (Nam) nhận kết quả của yêu cầu cũ (Mai); An tưởng đã vote cho Nam trong khi vote thuộc về Mai.
 - **Cách giải (kỹ thuật):** [Idempotency](../voting-service/idempotency).
 
-### C3. Nhiều lượt vote cùng lúc vượt hạn mức \{#c3}
+### C3. Nhiều lượt vote cùng lúc vượt quota \{#c3}
 
-- **Tình huống:** Mỗi người được vote miễn phí 10 lần mỗi ngày. Một công cụ tự động gửi 40 yêu cầu của An cùng một lúc.
-- **Điều cần bảo đảm:** Đúng 10 phiếu được tính; các yêu cầu còn lại bị từ chối, bất kể chúng đến sát nhau đến mức nào.
-- **Vì sao cách đơn giản không đủ:** Cách đơn giản là đếm số phiếu đã vote rồi ghi nếu còn chỗ. Giữa lúc đếm và lúc ghi, các yêu cầu khác chen vào, nhiều yêu cầu cùng thấy "còn chỗ" và phiếu vượt hạn mức. Lỗi này (race condition kiểu check-then-act) chỉ xuất hiện khi có tải, nên khó phát hiện bằng kiểm thử thông thường.
+- **Tình huống:** Mỗi người được free vote 10 lần mỗi ngày. Một công cụ tự động gửi 40 yêu cầu của An cùng một lúc.
+- **Điều cần bảo đảm:** Đúng 10 vote được tính; các yêu cầu còn lại bị từ chối, bất kể chúng đến sát nhau đến mức nào.
+- **Vì sao cách đơn giản không đủ:** Cách đơn giản là đếm số vote đã vote rồi ghi nếu còn chỗ. Giữa lúc đếm và lúc ghi, các yêu cầu khác chen vào, nhiều yêu cầu cùng thấy "còn chỗ" và vote vượt quota. Lỗi này (race condition kiểu check-then-act) chỉ xuất hiện khi có tải, nên khó phát hiện bằng kiểm thử thông thường.
 - **Cách giải (kỹ thuật):** [Quota](../voting-service/quota). Xem thêm: [Concurrency patterns](../database/concurrency-patterns).
 
-### C4. Nhiều loại hạn mức áp dụng cùng nhau \{#c4}
+### C4. Nhiều loại quota áp dụng cùng nhau \{#c4}
 
-- **Tình huống:** Một phiếu có thể chạm cả giới hạn của toàn chương trình lẫn giới hạn cho từng thí sinh. Vote miễn phí và vote mua bằng tiền có hạn mức riêng. "Một ngày" được tính theo múi giờ của chương trình, không phải giờ máy chủ.
-- **Điều cần bảo đảm:** Phiếu bị từ chối ở giới hạn nào thì không làm hao các giới hạn khác. Mua vote không làm mất lượt miễn phí. Lượt đã dùng không được hoàn lại khi phiếu về sau bị huỷ.
-- **Vì sao cách đơn giản không đủ:** Trừ hạn mức lần lượt thì giới hạn thứ hai từ chối nhưng giới hạn thứ nhất đã bị trừ; dùng chung một bộ đếm cho hai loại vote thì mua vote ăn vào lượt miễn phí; tính ngày theo giờ máy chủ thì hạn mức reset lệch nửa đêm của chương trình.
+- **Tình huống:** Một vote có thể chạm cả giới hạn của toàn campaign lẫn giới hạn cho từng candidate. Free vote và vote mua bằng tiền có quota riêng. "Một ngày" được tính theo múi giờ của campaign, không phải giờ máy chủ.
+- **Điều cần bảo đảm:** Vote bị từ chối ở giới hạn nào thì không làm hao các giới hạn khác. Mua vote không làm mất lượt miễn phí. Lượt đã dùng không được hoàn lại khi vote về sau bị huỷ.
+- **Vì sao cách đơn giản không đủ:** Trừ quota lần lượt thì giới hạn thứ hai từ chối nhưng giới hạn thứ nhất đã bị trừ; dùng chung một bộ đếm cho hai loại vote thì mua vote ăn vào lượt miễn phí; tính ngày theo giờ máy chủ thì quota reset lệch nửa đêm của campaign.
 - **Cách giải (kỹ thuật):** [Quota](../voting-service/quota).
 
-### C5. Báo thành công thì phiếu phải đã được lưu \{#c5}
+### C5. Báo thành công thì vote phải đã được lưu \{#c5}
 
-- **Tình huống:** An thấy "Vote thành công" nhưng sự cố xảy ra khiến phiếu không được lưu; hoặc hệ thống chờ một dịch vụ khác phản hồi trong lúc đang ghi nên bị nghẽn khi có hàng nghìn yêu cầu.
-- **Điều cần bảo đảm:** Chỉ báo thành công khi phiếu, điểm và thông tin để cập nhật bảng xếp hạng đã được lưu cùng nhau. Việc ghi phiếu không chờ bất kỳ hệ thống bên ngoài nào.
-- **Vì sao cách đơn giản không đủ:** Ghi phiếu, điểm và sự kiện ở các bước riêng thì một sự cố giữa chừng để lại phiếu thiếu điểm hoặc thiếu sự kiện. Giữ khoá trong lúc gọi Kafka hay dịch vụ khác thì một lần chậm làm nghẽn dây chuyền.
+- **Tình huống:** An thấy "Vote thành công" nhưng sự cố xảy ra khiến vote không được lưu; hoặc hệ thống chờ một dịch vụ khác phản hồi trong lúc đang ghi nên bị nghẽn khi có hàng nghìn yêu cầu.
+- **Điều cần bảo đảm:** Chỉ báo thành công khi vote, điểm và thông tin để cập nhật ranking đã được lưu cùng nhau. Việc ghi vote không chờ bất kỳ hệ thống bên ngoài nào.
+- **Vì sao cách đơn giản không đủ:** Ghi vote, điểm và sự kiện ở các bước riêng thì một sự cố giữa chừng để lại vote thiếu điểm hoặc thiếu sự kiện. Giữ khoá trong lúc gọi Kafka hay dịch vụ khác thì một lần chậm làm nghẽn dây chuyền.
 - **Cách giải (kỹ thuật):** [Vote acceptance](../voting-service/vote-acceptance).
 
 ## 6. Quy tắc nghiệp vụ
 
 | Quy tắc | Mô tả | Chi tiết |
 |---|---|---|
-| Hai loại vote, hai hạn mức | Mua vote không làm giảm lượt miễn phí còn lại | [Quy tắc: hạn mức](./rules#2-hạn-mức-vote) |
-| Mã riêng cho mỗi lần bấm | Gửi lại cùng mã không tạo thêm phiếu; lời từ chối là kết quả cuối cùng của mã đó | [Quy tắc: gửi lại](./rules#3-gửi-lại-cùng-một-vote) |
-| Hệ thống là nơi duy nhất quyết định phiếu hợp lệ | Phía ứng dụng chỉ hiển thị, không quyết định | [Quy tắc: vote và điểm](./rules#1-vote-và-điểm) |
+| Hai loại vote, hai quota | Mua vote không làm giảm lượt miễn phí còn lại | [Quy tắc: quota](./rules#2-quota-vote) |
+| Mã riêng cho mỗi lần bấm | Gửi lại cùng mã không tạo thêm vote; lời từ chối là final tally của mã đó | [Quy tắc: gửi lại](./rules#3-gửi-lại-cùng-một-vote) |
+| Hệ thống là nơi duy nhất quyết định vote hợp lệ | Phía ứng dụng chỉ hiển thị, không quyết định | [Quy tắc: vote và điểm](./rules#1-vote-và-điểm) |
 
 ## 7. Giới hạn đã biết
 
-- Lời từ chối là kết quả cuối cùng của mã gửi lên. Dù lý do chỉ tạm thời (ví dụ chương trình đang tạm dừng), muốn thử lại phải bấm lại với mã mới.
-- Bảng xếp hạng chậm vài giây so với phiếu mới; điều này không ảnh hưởng việc phiếu được chấp nhận.
+- Lời từ chối là final tally của mã gửi lên. Dù lý do chỉ tạm thời (ví dụ campaign đang tạm dừng), muốn thử lại phải bấm lại với mã mới.
+- Ranking chậm vài giây so với vote mới; điều này không ảnh hưởng việc vote được chấp nhận.
 
 ## 8. Tham chiếu & đọc tiếp
 
@@ -146,6 +146,6 @@ sequenceDiagram
 | [Paid vote saga](../voting-service/paid-vote-saga) | [C1](#c1) |
 | [Quota](../voting-service/quota) | [C3](#c3), [C4](#c4) |
 
-Tình huống liên quan ở nhóm khác: [C6](./campaign#c6) (phiếu đến đúng lúc đóng), [C8](./identity#c8) (ai được vote), [C10](./credit#c10) (vote bằng credit).
+Tình huống liên quan ở nhóm khác: [C6](./campaign#c6) (vote đến đúng lúc đóng), [C8](./identity#c8) (ai được vote), [C10](./credit#c10) (vote bằng credit).
 
-**Đọc tiếp:** [Campaign](./campaign), nơi giải thích chương trình mở, đóng và thay đổi ra sao, vì mọi phiếu đều phải khớp với trạng thái chương trình.
+**Đọc tiếp:** [Campaign](./campaign), nơi giải thích campaign mở, đóng và thay đổi ra sao, vì mọi vote đều phải khớp với trạng thái campaign.

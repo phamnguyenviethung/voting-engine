@@ -52,11 +52,25 @@ const sidebars: SidebarsConfig = {
       },
       items: [
         'architecture/overview',
-        'architecture/api-gateway',
+        'architecture/communication',
         'architecture/bounded-contexts',
         'architecture/consistency',
         'architecture/event-catalog',
-        'architecture/flows',
+        {
+          type: 'category',
+          label: 'End-to-end flows',
+          link: {type: 'doc', id: 'architecture/flows'},
+          items: [
+            'architecture/flows/free-vote',
+            'architecture/flows/paid-vote',
+            'architecture/flows/credit-purchase',
+            'architecture/flows/campaign-sync',
+            'architecture/flows/finalization',
+            'architecture/flows/correction',
+          ],
+        },
+        'architecture/api-gateway',
+        'architecture/deployment',
       ],
     },
     {

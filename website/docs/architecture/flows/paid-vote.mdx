@@ -1,0 +1,94 @@
+---
+title: "Flow: paid vote"
+sidebar_label: Paid vote
+sidebar_position: 2
+description: Saga reserve credit giữa hai transaction để paid vote không mất credit, không trừ hai lần khi credit và vote thuộc hai hệ thống.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** paid vote chia thành hai transaction của Voting Core với một lời gọi reserve credit ở giữa, rồi capture hoặc trả lại credit bằng sự kiện.
+- **Điều luôn đúng:** credit không bao giờ bị trừ mà không có vote, và không bao giờ được trả lại khi vote đã được tính.
+- **Giải case:** [C10](../../business/credit#c10), [C11](../../business/credit#c11), [C12](../../business/credit#c12).
+- **Cần biết trước:** [Free vote](./free-vote), [Service communication](../communication).
+- **Từ khoá:** `saga`, `reservation`, `capture`, `release`, `orchestrator`, `circuit breaker`.
+:::
+
+## 1. Tình huống
+
+An hết lượt miễn phí và paid vote 2 vote cho Mai, mỗi vote 10 credit. Credit nằm ở `credit-service`, vote nằm ở Voting Core. Luồng này cho thấy hai hệ thống phối hợp thế nào khi không thể cùng commit.
+
+## 2. Luồng
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Client
+  participant API as voting-api
+  participant PG as PostgreSQL (voting)
+  participant CS as credit-service
+  participant K as Kafka
+  C->>API: POST votes (vote_type=PAID)
+  rect rgba(99,102,241,0.08)
+  Note over API,PG: Txn A
+  API->>PG: claim idempotency key, Decide()
+  API->>PG: INSERT vote_attempt PENDING_RESERVATION<br/>idempotency becomes PENDING
+  end
+  API->>CS: POST /internal/v1/reservations<br/>reservation_key = attempt_id
+  CS-->>API: 201/200 RESERVED (or 409 INSUFFICIENT_CREDIT)
+  rect rgba(99,102,241,0.08)
+  Note over API,PG: Txn B
+  API->>PG: SELECT attempt FOR UPDATE
+  API->>PG: re-check rules + quota (new clock reading)
+  alt accept
+    API->>PG: vote + ledger + outbox VoteAccepted{reservation_id}
+  else reject
+    API->>PG: attempt REJECTED + outbox CreditReleaseRequested
+  end
+  end
+  API-->>C: 201 or 409
+  K->>CS: VoteAccepted: capture / CreditReleaseRequested: release
+```
+
+**Cách đọc.** Hai khung màu là hai transaction cơ sở dữ liệu của Voting Core. Giữa chúng là lời gọi HTTP đồng bộ reserve credit, nằm **ngoài** mọi transaction. `Txn A` ghi lại ý định vote (lần thử ở trạng thái chờ reserve). Sau khi `credit-service` xác nhận đã giữ, `Txn B` kiểm tra lại luật và quota rồi chấp nhận hoặc từ chối vote. Cuối cùng, kết quả được báo cho `credit-service` bằng sự kiện: `VoteAccepted` làm credit đã giữ bị capture, `CreditReleaseRequested` làm credit được trả lại.
+
+**Sơ đồ không cho thấy:** các sự cố giữa chừng (xem mục 4), kiểm tra không quyết định trước khi reserve để tránh giữ rồi trả không cần thiết, và quota đang chạy của lời gọi reserve (ngắt mạch khi `credit-service` lỗi liên tiếp).
+
+## 3. Vì sao thiết kế như vậy
+
+**Vì sao không gói tất cả vào một transaction.** Hai hệ thống có hai cơ sở dữ liệu riêng, và mỗi service chỉ ghi vào schema của mình; không có transaction chung. Nếu giữ một transaction mở trong lúc gọi HTTP sang `credit-service`, một lần chậm giữ khoá lâu và dễ gây nghẽn dây chuyền.
+
+**Phương án khác: trừ credit nguyên tử ngay trong transaction vote (credit nằm trong Voting Core).** Đơn giản và nhất quán chặt hơn, nhưng xoá ranh giới sở hữu dữ liệu giữa vote và credit, và loại bỏ bài toán xuyên service mà hệ thống chủ đích giữ lại.
+
+**Phương án khác: `credit-service` làm người điều phối.** Nó sẽ phải biết luật và quota vote, vốn thuộc về Voting Core.
+
+**Lựa chọn.** Voting Core điều phối: reserve (đồng bộ), ghi vote (cục bộ), rồi capture hoặc trả lại (bất đồng bộ). Mã reserve chính là mã lần thử (`reservation_key = attempt_id`), nên gửi lại không giữ hai lần.
+
+**Kiểm tra lại ở `Txn B`.** Khi `Txn A` và `Txn B` cách nhau một lời gọi mạng, campaign có thể đã đóng hoặc quota đã đổi. `Txn B` đọc lại giờ và quota; nếu không còn hợp lệ, vote bị từ chối và credit được trả lại. Nếu chính sách truy cập của campaign đổi giữa hai bước, lần thử bị từ chối vĩnh viễn với `ACCESS_DENIED` và credit được trả lại trong cùng transaction.
+
+**Đánh đổi.** Có thêm trạng thái trung gian (`PENDING_RESERVATION`, `RESERVED`…), một tác vụ nền để xử lý lần thử bị bỏ dở, một cổng hỏi kết quả cho `credit-service`, và các tác vụ đối soát. Việc capture credit là bất đồng bộ nên chỉ đúng sau một khoảng ngắn.
+
+## 4. Khi có sự cố
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| Lời gọi reserve quá thời gian hoặc mất kết nối (kết quả không rõ) | Lần thử giữ trạng thái chờ; client nhận `503`; gửi lại cùng mã thì tiếp tục lần thử đó | Client gửi lại cùng `Idempotency-Key` |
+| `credit-service` lỗi liên tiếp | Ngắt mạch; các paid vote nhận `503` ngay; free vote không ảnh hưởng | Khôi phục `credit-service`, ngắt mạch tự đóng lại |
+| Reserve xong nhưng Voting Core chết trước `Txn B` | Reserve quá hạn; `credit-service` hỏi Voting Core final tally rồi mới capture hoặc trả lại | Tự động; Voting Core bỏ dở lần thử sau khoảng chờ rồi trả lời "trả lại" |
+| Yêu cầu trả credit đến trước yêu cầu giữ credit | Xử lý idempotent, không trả nhầm | Không cần thao tác |
+
+Quy tắc quan trọng nhất: `credit-service` **không bao giờ tự trả lại** credit chỉ vì hết thời gian chờ. Nó chỉ trả khi Voting Core trả lời chắc chắn "không có vote nào được tính", vì trả nhầm nghĩa là người dùng free vote ([C12](../../business/credit#c12)).
+
+## 5. Rút ra & từ khoá
+
+Hai điều đáng nhớ: khi không có transaction chung, chia việc thành các bước cục bộ có thể hoàn tác và để một bên điều phối; và một bước hoàn tác chỉ được phép chạy khi chắc chắn, vì hoàn tác nhầm cũng là một lỗi.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `saga` | Chuỗi bước cục bộ nối nhau, hoàn tác bằng bước bù thay cho transaction chung | [Paid vote saga](../../voting-service/paid-vote-saga) |
+| `reservation` | Reserve tài nguyên trước khi quyết định cuối cùng | [Accounts, ledger & reservations](../../credit-service/accounts-ledger-reservations) |
+| `orchestrator` | Bên điều phối thứ tự các bước của một saga | [Paid vote saga](../../voting-service/paid-vote-saga) |
+| `circuit breaker` | Ngắt lời gọi tới service đang lỗi để khỏi chờ vô ích | [Platform](../../voting-service/platform) |
+
+Khi có sự cố: bảng failure modes ở [Paid vote saga](../../voting-service/paid-vote-saga) và [Saga participant](../../credit-service/saga-participant).
+
+**Đọc tiếp:** [Credit purchase](./credit-purchase), nơi credit được dùng ở đây đến từ đâu.

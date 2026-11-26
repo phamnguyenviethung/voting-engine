@@ -1,25 +1,25 @@
 ---
-title: "Danh tính và truy cập"
-sidebar_label: Danh tính & truy cập
-description: Bài toán xác định ai được vote, yêu cầu, luồng đăng nhập và các tình huống bất thường (khách ẩn danh, token, tài khoản giả, dò mật khẩu).
+title: "Identity & access"
+sidebar_label: Identity & access
+description: Bài toán xác định ai được vote, yêu cầu, luồng đăng nhập và các tình huống bất thường (guest ẩn danh, token, tài khoản giả, dò mật khẩu).
 ---
 
 :::tip[TL;DR]
 - **Tình huống của nhóm này:** [C8](#c8), [C19](#c19), [C20](#c20).
-- **Bài toán:** mỗi phiếu cần một người gửi đáng tin, nhưng việc xác minh không được làm chậm vote, và không được để một người tạo vô số danh tính để vote thêm.
-- **Điều luôn đúng:** chương trình có vote trả phí không dành cho khách; danh tính được kiểm tra mà không làm chậm vote; tạo tài khoản giả hay dò mật khẩu phải tốn công, còn người thật không bị chặn oan.
+- **Bài toán:** mỗi vote cần một người gửi đáng tin, nhưng việc xác minh không được làm chậm vote, và không được để một người tạo vô số danh tính để vote thêm.
+- **Điều luôn đúng:** campaign có paid vote không dành cho guest; danh tính được kiểm tra mà không làm chậm vote; tạo tài khoản giả hay dò mật khẩu phải tốn công, còn người thật không bị chặn oan.
 - **Cần biết trước:** [Nhận vote](./voting), [Campaign](./campaign).
 - **Từ khoá:** `access token`, `JWT`, `JWKS`, `refresh token`, `guest`, `identity level`, `rate limiting`, `email canonicalization`.
 :::
 
 ## 1. Bài toán
 
-Mỗi vote có một người gửi: An có tài khoản, Bình chỉ là khách ghé qua. Hệ thống cần biết người gửi là ai vì ba lý do: hạn mức vote tính theo từng người, vote trả phí cần một chủ sở hữu bền vững cho số dư và hoàn tiền, và mọi bình chọn trực tuyến đều bị tấn công bằng tài khoản giả (cuộc bình chọn Time 100 năm 2009 từng bị tập lệnh vượt qua cả reCAPTCHA).
+Mỗi vote có một người gửi: An có tài khoản, Bình chỉ là guest ghé qua. Hệ thống cần biết người gửi là ai vì ba lý do: quota vote tính theo từng người, paid vote cần một chủ sở hữu bền vững cho số dư và hoàn tiền, và mọi bình chọn trực tuyến đều bị tấn công bằng tài khoản giả (cuộc bình chọn Time 100 năm 2009 từng bị tập lệnh vượt qua cả reCAPTCHA).
 
 Ba mâu thuẫn phải giải: xác minh càng chặt thì vote càng chậm; chặn tài khoản giả quá tay thì chặn nhầm người thật (nhiều người dùng chung một địa chỉ IP qua mạng di động); và đăng nhập tiện lợi lại là cửa cho kẻ dò mật khẩu.
 
-:::info[Khái niệm: Mức xác minh (identity level)]
-Có ba mức: **khách** (chỉ có một mã ngẫu nhiên lưu trong trình duyệt), **tài khoản** (đã đăng ký và xác minh email) và **tài khoản đã xác minh** (có thêm số điện thoại). Mỗi chương trình quy định mức tối thiểu để được vote, giống quầy vé yêu cầu xuất trình giấy tờ ở mức khác nhau tuỳ sự kiện.
+:::info[Khái niệm: Identity level]
+Có ba mức: **guest** (chỉ có một mã ngẫu nhiên lưu trong trình duyệt), **tài khoản** (đã đăng ký và xác minh email) và **tài khoản đã xác minh** (có thêm số điện thoại). Mỗi campaign quy định mức tối thiểu để được vote, giống quầy vé yêu cầu xuất trình giấy tờ ở mức khác nhau tuỳ sự kiện.
 :::
 
 :::info[Khái niệm: Access token và JWKS]
@@ -31,11 +31,11 @@ Sau khi đăng nhập, người dùng nhận một **access token** sống ngắ
 | Mã | Yêu cầu | Loại | Tình huống |
 |---|---|---|---|
 | `IDEN-F1` | Đăng ký, xác minh email, đăng nhập, đăng nhập lại khi phiên hết hạn | Chức năng | [C19](#c19), [C20](#c20) |
-| `IDEN-F2` | Cấp danh tính khách cho chương trình cho phép khách | Chức năng | [C8](#c8) |
+| `IDEN-F2` | Cấp danh tính guest cho campaign cho phép guest | Chức năng | [C8](#c8) |
 | `IDEN-F3` | Gắn số điện thoại để lên mức "tài khoản đã xác minh" | Chức năng | [C8](#c8), [C20](#c20) |
-| `IDEN-F4` | Mỗi chương trình quy định mức xác minh tối thiểu và tuổi tài khoản tối thiểu | Chức năng | [C8](#c8), [C20](#c20) |
-| `IDEN-F5` | Phân vai trò: quản trị viên, kiểm toán viên (chỉ đọc) | Chức năng | [C8](#c8) |
-| `IDEN-N1` | Kiểm tra danh tính của một phiếu không gọi sang identity-service | Phi chức năng (độ trễ, độ sẵn sàng) | [C19](#c19) |
+| `IDEN-F4` | Mỗi campaign quy định identity level tối thiểu và tuổi tài khoản tối thiểu | Chức năng | [C8](#c8), [C20](#c20) |
+| `IDEN-F5` | Phân vai trò: admin, auditor (chỉ đọc) | Chức năng | [C8](#c8) |
+| `IDEN-N1` | Kiểm tra danh tính của một vote không gọi sang identity-service | Phi chức năng (độ trễ, độ sẵn sàng) | [C19](#c19) |
 | `IDEN-N2` | Đổi khoá bảo mật không làm người đang đăng nhập bị lỗi | Phi chức năng (vận hành) | [C19](#c19) |
 | `IDEN-N3` | Đoán mật khẩu, đoán mã xác minh và gửi mã có giới hạn, kể cả khi gửi song song | Phi chức năng (bảo mật) | [C20](#c20) |
 | `IDEN-N4` | Thông tin cá nhân (email, số điện thoại) chỉ nằm ở identity-service | Phi chức năng (quyền riêng tư) | [C8](#c8) |
@@ -44,12 +44,12 @@ Sau khi đăng nhập, người dùng nhận một **access token** sống ngắ
 
 ### Trong phạm vi
 
-- Tài khoản, mật khẩu, khách, mức xác minh, token, vai trò; xác minh email và số điện thoại; giới hạn lạm dụng.
+- Tài khoản, mật khẩu, guest, identity level, token, vai trò; xác minh email và số điện thoại; giới hạn lạm dụng.
 
 ### Ngoài phạm vi
 
 - Xác minh danh tính bằng giấy tờ (eKYC): chưa làm; mức "đã xác minh" dựa trên số điện thoại, không dựa trên giấy tờ.
-- Liên kết khách với tài khoản: phiếu và hạn mức của khách không chuyển sang tài khoản khi đăng nhập.
+- Liên kết guest với tài khoản: vote và quota của guest không chuyển sang tài khoản khi đăng nhập.
 
 ### Giả định
 
@@ -76,7 +76,7 @@ sequenceDiagram
   Note over V,I: voting-api asks identity-service again only for an unknown key
 ```
 
-**Cách đọc.** identity-service chỉ xuất hiện ở bước đăng ký và đăng nhập. Từ lúc có token, mọi vote chỉ cần `voting-api` tự kiểm tra chữ ký. Khi token hết hạn sau 15 phút, ứng dụng dùng refresh token để lấy token mới mà An không phải đăng nhập lại. Khách đi con đường ngắn hơn: nhận một mã ngẫu nhiên lưu trong trình duyệt và chỉ vote miễn phí ở chương trình cho phép khách.
+**Cách đọc.** identity-service chỉ xuất hiện ở bước đăng ký và đăng nhập. Từ lúc có token, mọi vote chỉ cần `voting-api` tự kiểm tra chữ ký. Khi token hết hạn sau 15 phút, ứng dụng dùng refresh token để lấy token mới mà An không phải đăng nhập lại. Guest đi con đường ngắn hơn: nhận một mã ngẫu nhiên lưu trong trình duyệt và chỉ free vote ở campaign cho phép guest.
 
 **Sơ đồ không cho thấy:** xác minh số điện thoại, đổi khoá bảo mật, và các giới hạn chống lạm dụng.
 
@@ -84,21 +84,21 @@ sequenceDiagram
 
 ### C8. Ai được phép vote \{#c8}
 
-- **Tình huống:** Chương trình có vote mua bằng tiền không cho khách ẩn danh. Một khách đăng nhập giữa chừng không được mang phiếu và lượt vote cũ sang tài khoản mới.
-- **Điều cần bảo đảm:** Mức xác minh tối thiểu của chương trình (khách, tài khoản, tài khoản đã xác minh) được kiểm tra trước khi tính hạn mức hay trừ tiền. Một lần bị từ chối vì chưa đủ mức xác minh không bị tính là đã dùng một lượt.
-- **Vì sao cách đơn giản không đủ:** Coi khách như tài khoản thì chỉ cần xoá cookie là có hạn mức mới và có thể vote trả phí. Dùng email hoặc thẻ thanh toán làm định danh cũng không được: một người có nhiều email, và thẻ không xác định được người.
+- **Tình huống:** Campaign có vote mua bằng tiền không cho guest ẩn danh. Một guest đăng nhập giữa chừng không được mang vote và lượt vote cũ sang tài khoản mới.
+- **Điều cần bảo đảm:** Identity level tối thiểu của campaign (guest, tài khoản, tài khoản đã xác minh) được kiểm tra trước khi tính quota hay trừ tiền. Một lần bị từ chối vì chưa đủ identity level không bị tính là đã dùng một lượt.
+- **Vì sao cách đơn giản không đủ:** Coi guest như tài khoản thì chỉ cần xoá cookie là có quota mới và có thể paid vote. Dùng email hoặc thẻ thanh toán làm định danh cũng không được: một người có nhiều email, và thẻ không xác định được người.
 - **Cách giải (kỹ thuật):** [Identity Service](../identity-service/overview). Xem thêm: [Vote acceptance](../voting-service/vote-acceptance).
 
 ### C19. Biết ai đang gọi mà không làm chậm việc vote \{#c19}
 
-- **Tình huống:** Mỗi yêu cầu cần biết người dùng là ai, nhưng hỏi dịch vụ danh tính cho từng phiếu sẽ chậm và biến nó thành điểm nghẽn. Khoá bảo mật cần được đổi định kỳ mà không làm người đang đăng nhập bị lỗi. Mã đăng nhập lại (refresh) có thể bị đánh cắp.
+- **Tình huống:** Mỗi yêu cầu cần biết người dùng là ai, nhưng hỏi dịch vụ danh tính cho từng vote sẽ chậm và biến nó thành điểm nghẽn. Khoá bảo mật cần được đổi định kỳ mà không làm người đang đăng nhập bị lỗi. Mã đăng nhập lại (refresh) có thể bị đánh cắp.
 - **Điều cần bảo đảm:** Mỗi dịch vụ tự xác thực người dùng mà không phải hỏi lại dịch vụ danh tính. Đổi khoá không làm người đang dùng bị văng. Mã đăng nhập lại chỉ dùng được một lần; nếu bị dùng lại thì toàn bộ phiên bị thu hồi.
 - **Vì sao cách đơn giản không đủ:** Hỏi identity-service cho mỗi yêu cầu thêm độ trễ và làm identity-service thành điểm chết của việc vote. Đổi khoá rồi khởi động lại mọi service thì token cũ chết hàng loạt. Cho refresh token dùng nhiều lần thì kẻ trộm và chủ token cùng dùng được mà không ai biết.
 - **Cách giải (kỹ thuật):** [Identity Service](../identity-service/overview). Xem thêm: [Platform Common](../platform-common/overview).
 
 ### C20. Một người tạo nhiều tài khoản hoặc dò mật khẩu \{#c20}
 
-- **Tình huống:** Mỗi tài khoản có hạn mức vote miễn phí riêng, nên tạo thêm tài khoản là cách vote thêm rẻ nhất. Một hộp thư Gmail nhận được thư gửi tới `a.b+1@gmail.com`, `ab+2@gmail.com`… Một số điện thoại có thể được gắn vào tài khoản này, gỡ ra rồi gắn sang tài khoản khác. Kẻ tấn công thử hàng loạt mật khẩu, hoặc gọi liên tục API gửi SMS để đốt tiền SMS (SMS pumping). Trong khi đó rất nhiều người thật dùng chung một địa chỉ IP qua mạng di động (CGNAT).
+- **Tình huống:** Mỗi tài khoản có quota free vote riêng, nên tạo thêm tài khoản là cách vote thêm rẻ nhất. Một hộp thư Gmail nhận được thư gửi tới `a.b+1@gmail.com`, `ab+2@gmail.com`… Một số điện thoại có thể được gắn vào tài khoản này, gỡ ra rồi gắn sang tài khoản khác. Kẻ tấn công thử hàng loạt mật khẩu, hoặc gọi liên tục API gửi SMS để đốt tiền SMS (SMS pumping). Trong khi đó rất nhiều người thật dùng chung một địa chỉ IP qua mạng di động (CGNAT).
 - **Điều cần bảo đảm:** Tài khoản chỉ đăng nhập được sau khi chứng minh đọc được hộp thư. Các cách viết khác nhau của cùng một hộp thư là một tài khoản. Một số điện thoại đã xác minh chỉ thuộc một tài khoản, và sau khi gỡ phải chờ một thời gian mới gắn được sang tài khoản khác. Số lần đoán mật khẩu và đoán mã có giới hạn, kể cả khi gửi song song. Việc gửi mã có giới hạn theo tài khoản, theo người nhận và theo ngân sách SMS. Giới hạn ở gateway tính theo client (IPv4, hoặc /64 với IPv6), không theo dải IPv4 lớn.
 - **Vì sao cách đơn giản không đủ:** Chỉ cấm email trùng thì mỗi bí danh Gmail là một tài khoản mới. Đếm lần đoán sai sau khi so mật khẩu thì 100 yêu cầu song song đều qua bước kiểm tra trước khi bộ đếm kịp tăng. Chặn theo dải IP rộng thì chặn nhầm cả khu vực dùng chung mạng di động.
 - **Cách giải (kỹ thuật):** [Identity Service](../identity-service/overview).
@@ -107,11 +107,11 @@ sequenceDiagram
 
 | Quy tắc | Mô tả |
 |---|---|
-| Ba mức xác minh | Khách, tài khoản, tài khoản đã xác minh; mỗi chương trình đặt mức tối thiểu |
-| Chương trình có vote trả phí | Không dành cho khách |
-| Thứ tự kiểm tra | Mức xác minh được kiểm tra trước hạn mức và trước credit |
-| Tuổi tài khoản tối thiểu | Chương trình có thể yêu cầu tài khoản đã tồn tại đủ lâu để chặn tài khoản tạo hàng loạt sát giờ đóng |
-| Vai trò | Quản trị viên thay đổi chương trình; kiểm toán viên chỉ đọc |
+| Ba identity level | Guest, tài khoản, tài khoản đã xác minh; mỗi campaign đặt mức tối thiểu |
+| Campaign có paid vote | Không dành cho guest |
+| Thứ tự kiểm tra | Identity level được kiểm tra trước quota và trước credit |
+| Tuổi tài khoản tối thiểu | Campaign có thể yêu cầu tài khoản đã tồn tại đủ lâu để chặn tài khoản tạo hàng loạt sát giờ đóng |
+| Vai trò | Admin thay đổi campaign; auditor chỉ đọc |
 
 Chi tiết: [Quy tắc nghiệp vụ](./rules#5-ai-được-vote).
 
@@ -130,4 +130,4 @@ Chi tiết: [Quy tắc nghiệp vụ](./rules#5-ai-được-vote).
 
 Tình huống liên quan ở nhóm khác: [C10](./credit#c10) (vote mua bằng tiền đi qua hai hệ thống).
 
-**Đọc tiếp:** [Thanh toán](./payment), nơi An mua gói vote để có credit.
+**Đọc tiếp:** [Thanh toán](./payment), nơi An mua vote package để có credit.

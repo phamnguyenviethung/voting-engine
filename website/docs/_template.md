@@ -33,7 +33,7 @@ Bảng case: mỗi dòng là một tình huống cụ thể (có số liệu n�
 
 ## 2. Thiết kế
 
-### 2.1 Bức tranh chung
+### 2.1 Sơ đồ tổng quan
 
 Diagram (Mermaid, hoặc SVG vẽ bằng `archify` cho sơ đồ nhiều làn), rồi hai đoạn ngắn:
 

@@ -1,0 +1,76 @@
+---
+title: "Flow: vote invalidation"
+sidebar_label: Vote invalidation
+sidebar_position: 6
+description: Huỷ một vote bằng ledger entry âm và kết quả phiên bản mới, không bao giờ sửa hay xoá vote gốc.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** operator huỷ vote; hệ thống ghi thêm ledger entry trừ điểm và, nếu campaign đã có final tally, tính một phiên bản kết quả mới kèm lý do.
+- **Điều luôn đúng:** vote gốc không bao giờ bị sửa hay xoá; mỗi vote chỉ huỷ được một lần; mọi phiên bản kết quả cũ vẫn xem lại được.
+- **Giải case:** [C18](../../business/results#c18).
+- **Cần biết trước:** [Finalization](./finalization).
+- **Từ khoá:** `append-only`, `compensating entry`, `invalidation`, `advisory lock`, `audit trail`.
+:::
+
+## 1. Tình huống
+
+Kết quả "Giọng ca của năm" đã được chốt. Dũng phát hiện một loạt vote của các tài khoản giả đều dồn vào một candidate. Các vote đó phải bị huỷ mà không xoá dấu vết, và ai xem kết quả cũng thấy được vì sao nó đổi.
+
+## 2. Luồng
+
+```mermaid
+sequenceDiagram
+  participant O as Operator
+  participant API as voting-api (internal)
+  participant V as PostgreSQL (voting)
+  participant K as Kafka
+  O->>API: POST /internal/v1/votes/{id}/invalidate {reason}
+  API->>V: advisory lock (the same lock as the finalizer)
+  API->>V: INSERT ledger VOTE_INVALIDATED (negative) ON CONFLICT DO NOTHING
+  API->>V: outbox VoteInvalidated
+  opt campaign already has a final tally
+    API->>V: new tally version (reason = correction) + outbox FinalTallyComputed
+  end
+  K-->>K: projector subtracts points, campaign-service records the correction
+```
+
+**Cách đọc.** Operator gọi cổng nội bộ của `voting-api` (không đi qua gateway). Hệ thống lấy cùng advisory lock mà finalizer dùng, ghi **thêm** một ledger entry âm vào ledger (`ON CONFLICT DO NOTHING` làm mỗi vote chỉ huỷ được một lần) và một sự kiện `VoteInvalidated`. Nếu campaign đã có final tally, hệ thống tính ngay một phiên bản kết quả mới với lý do. Cuối cùng, ranking trừ điểm và `campaign-service` ghi nhận điều chỉnh.
+
+**Sơ đồ không cho thấy:** huỷ theo lô (một vụ gian lận thường gồm hàng trăm vote) và hồ sơ nghi vấn do bộ hậu kiểm mở sẵn cho operator xác nhận.
+
+## 3. Vì sao thiết kế như vậy
+
+**Ghi thêm, không sửa.** Nếu sửa hoặc xoá dòng vote, lịch sử mất đi và kết quả đã công bố bị đổi âm thầm. Vote và ledger bị chặn sửa và xoá bằng trigger ở cơ sở dữ liệu. Huỷ vote là thêm một ledger entry âm, nên mọi phiên bản kết quả đều dựng lại được từ ledger ([C18](../../business/results#c18)).
+
+**Cùng advisory lock với việc chốt.** Huỷ vote và chốt kết quả không chạy đồng thời trên một campaign, nên phiên bản kết quả mới luôn phản ánh một trạng thái nhất quán của ledger.
+
+**Huỷ theo lô, một phiên bản kết quả cho mỗi lô.** Huỷ từng vote một sẽ tạo hàng trăm phiên bản kết quả và auditor phải đọc từng phiên bản. Một lô (tối đa 500 vote mỗi transaction) tạo đúng một phiên bản.
+
+**Người xác nhận, không phải máy.** Bộ phát hiện chỉ mở hồ sơ; một operator xác nhận mới huỷ vote. Hệ thống không bao giờ "shadow ban" (báo thành công nhưng âm thầm không tính vote).
+
+**Thời gian xem xét.** Campaign có thể đặt `review_period_seconds`: kết quả sau khi chốt chỉ tạm thời và công chúng chưa thấy cho tới khi campaign sang `CERTIFIED`, nên gian lận lộ ra trong thời gian đó không thành "đính chính công khai".
+
+**Đánh đổi.** Lượt vote đã dùng không được hoàn lại và credit đã dùng không được trả: quota và credit đã tiêu giữ nguyên; hoàn tiền là một quy trình nghiệp vụ khác (xem [Credit purchase](./credit-purchase)).
+
+## 4. Khi có sự cố
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| Huỷ cùng một vote hai lần | Ledger entry thứ hai bị bỏ qua (`ON CONFLICT DO NOTHING`) | Không cần thao tác |
+| Huỷ vote đúng lúc finalizer đang tính | Một bên chờ bên kia nhờ advisory lock | Tự động |
+| Gọi cổng nội bộ thiếu token | `401 INTERNAL_TOKEN_REQUIRED` | Cấu hình đúng `X-Votee-Internal-Token` |
+
+## 5. Rút ra & từ khoá
+
+Điều đáng nhớ: sửa sai bằng cách thêm ledger entry đối ứng thay vì sửa dòng cũ giữ được lịch sử, và những tác vụ không nên chạy đồng thời nên dùng chung một khoá.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `append-only` | Chỉ thêm dữ liệu, không sửa hay xoá | [Schemas & ownership](../../database/schemas) |
+| `compensating entry` | Ledger entry đối ứng để huỷ tác dụng của ledger entry trước | [Accounts, ledger & reservations](../../credit-service/accounts-ledger-reservations) |
+| `audit trail` | Vết kiểm toán: ai làm gì, khi nào, vì sao | [Finalization](../../voting-service/finalization) |
+
+Chi tiết: [Finalization](../../voting-service/finalization), [Finalization handshake](../../campaign-service/finalization-handshake).
+
+**Đọc tiếp:** [API gateway](../api-gateway) để thấy cổng vào bảo vệ các đường nội bộ như đường huỷ vote này ra sao.

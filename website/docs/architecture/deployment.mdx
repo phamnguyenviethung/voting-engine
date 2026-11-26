@@ -1,0 +1,115 @@
+---
+title: Deployment
+sidebar_position: 7
+description: Hai chế độ chạy hệ thống trong Docker (gỡ lỗi và stack), cổng trên host, thứ tự khởi động và cách cô lập /internal/**.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** hạ tầng (PostgreSQL, Kafka, Redis, gateway) luôn chạy trong Docker Compose. Hai chế độ khác nhau ở chỗ các service của Votee chạy ở đâu: trên máy (gỡ lỗi) hay trong container (stack).
+- **Điều luôn đúng:** chỉ chế độ `stack` cô lập mạng: trong các service của Votee, chỉ gateway mở cổng ra ngoài. Chế độ gỡ lỗi mở cổng của từng service nên không cô lập.
+- **Cần biết trước:** [Service communication](./communication), [API gateway](./api-gateway).
+- **Từ khoá:** `docker compose`, `healthcheck`, `network isolation`, `make stack-up`, `smoke test`.
+:::
+
+## 1. Bối cảnh
+
+Một hệ thống nhiều thành phần cần được chạy theo hai cách khác nhau. Khi gỡ lỗi, lập trình viên muốn chạy từng process trên máy để đặt breakpoint. Khi kiểm tra tính cô lập, cần chạy mọi thứ trong một mạng riêng giống môi trường thật. Một cấu hình duy nhất không đáp ứng cả hai, nên có hai chế độ dùng chung hạ tầng.
+
+## 2. Thiết kế
+
+| | Chế độ gỡ lỗi (`make infra-up`) | Chế độ `stack` (`make stack-up`) |
+|---|---|---|
+| Hạ tầng và gateway | Container, file `deploy/docker-compose.yml` | Container, cùng file |
+| Service Go và Spring | Process trên máy: `make run-*` | Container, thêm file `deploy/docker-compose.stack.yml` |
+| Gateway tìm service | `extra_hosts` trỏ tên service về máy (`host-gateway`) | DNS của Docker theo tên service |
+| Cổng service (`:8080` đến `:8084`, `:8090`) | Mở trên máy | Không mở; chỉ truy cập được trong mạng của compose |
+| Dùng khi | Gỡ lỗi từng process | Chạy và kiểm tra cô lập mạng thật |
+
+![Topology môi trường local: các process Go và Spring Boot chạy trên host qua make run-*, còn PostgreSQL, Kafka và Redis chạy trong Docker Compose và được truy cập qua các cổng host đã publish.](/img/diagrams/local-topology.svg)
+
+*Hình 1. Chế độ gỡ lỗi: process chạy trên máy, hạ tầng và gateway trong Docker Compose. Nguồn: `website/diagrams/local-topology.drawio`.*
+
+**Cách đọc.** Ở chế độ gỡ lỗi, các process Go và Spring chạy ngoài Docker và kết nối vào hạ tầng qua các cổng đã mở trên máy. Gateway trong container tìm các service đó trên máy qua `host-gateway`. Ở chế độ `stack`, mọi service cũng nằm trong container nên gateway gọi chúng bằng tên trong mạng riêng.
+
+**Sơ đồ không cho thấy:** topology của chế độ `stack`, thứ tự khởi động và cách cô lập `/internal/**` (xem các mục dưới).
+
+### 2.1 Vì sao tách hai chế độ thay vì một
+
+**Phương án khác: luôn chạy mọi thứ trong container.** Đơn giản hơn, nhưng mỗi lần sửa code phải build lại image và việc gỡ lỗi từng process khó hơn.
+
+**Lựa chọn.** Giữ chế độ chạy trên máy cho việc gỡ lỗi hằng ngày và thêm chế độ `stack` để kiểm tra những gì chỉ đúng khi có mạng riêng: cô lập `/internal/**` và smoke test qua gateway.
+
+**Đánh đổi.** Hai chế độ nghĩa là hai cách cấu hình gateway tìm service. Chế độ gỡ lỗi không cô lập, nên việc cô lập chỉ được kiểm chứng ở `stack`.
+
+### 2.2 Cổng trên máy
+
+| Cổng | Thành phần | Chế độ gỡ lỗi | Chế độ `stack` |
+|---|---|---|---|
+| `8000` | gateway (API công khai) | có | có |
+| `127.0.0.1:8001` | gateway, cổng tài liệu API (Swagger UI theo `<service>.localhost`) | không | có, chỉ loopback |
+| `15432` | PostgreSQL (`VOTEE_PG_PORT`) | có | có |
+| `19092` | Kafka, listener `EXTERNAL` | có | có |
+| `16379` | Redis (`VOTEE_REDIS_PORT`) | có | có |
+| `8080` đến `8084`, `8090` | `voting-api` và các service Spring | có (process trên máy) | không |
+
+Ba cổng hạ tầng `15432`, `19092`, `16379` được chọn để tránh đụng các container PostgreSQL, Kafka, Redis khác trên cùng máy. Chúng vẫn mở ở chế độ `stack` vì file compose của stack không gỡ chúng. Trong mạng của compose, các container gọi nhau bằng tên: `postgres:5432`, `kafka:29092`, `redis:6379`, `credit-service:8082`, `identity-service:8083`, `voting-api:8090`.
+
+### 2.3 Thứ tự khởi động của `stack`
+
+```mermaid
+flowchart LR
+  pg[PostgreSQL healthy] --> mig[migrate runs once]
+  kf[Kafka healthy] --> topics[kafka-topics runs once]
+  rd[Redis healthy] --> go[Go services and workers]
+  mig --> go
+  topics --> go
+  pg --> sp[Spring services]
+  kf --> sp
+  go --> gw[gateway accepts requests]
+  sp --> gw
+```
+
+**Cách đọc.** Mỗi mũi tên là một điều kiện chờ. `migrate` và `kafka-topics` chạy một lần để tạo schema và topic (Kafka tắt tự tạo topic nên phải tạo tường minh). Service Go chỉ chạy khi cả hai xong và Redis sẵn sàng. Service Spring chờ PostgreSQL và Kafka. Gateway chờ cả năm service healthy rồi mới nhận yêu cầu, nên không có yêu cầu nào chạm vào một service chưa sẵn sàng.
+
+**Sơ đồ không cho thấy:** các worker cụ thể. `stack` chạy `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `integrity-ingest`, `integrity-scan`; `idempotency-cleanup` không có trong file compose và chạy bằng tay khi cần (`make cleanup-once`).
+
+Về image: một image Go dùng chung cho `voting-api`, mọi worker, `migrate` và `kafka-topics` (`deploy/docker/go.Dockerfile`); mỗi service Spring một image build từ `deploy/docker/spring.Dockerfile` với tham số `MODULE`. Một image Go chung giúp một lần build phục vụ nhiều tiến trình.
+
+### 2.4 Cô lập `/internal/**`
+
+**Vấn đề.** Các endpoint `/internal/**` (giữ credit, hoàn tiền, huỷ vote) không được tới tay người ngoài.
+
+**Lựa chọn.** Hai lớp độc lập. Lớp chính là mạng: ở `stack`, service không mở cổng nên chỉ container cùng mạng mới gọi được. Lớp thứ hai là token: mọi lời gọi `/internal/**` cần `X-Votee-Internal-Token` (`VOTEE_INTERNAL_TOKEN`; Makefile đặt giá trị phát triển, phải đổi ngoài môi trường phát triển).
+
+**Đánh đổi.** Token là một secret dùng chung, không phân biệt service nào đang gọi, nên không thay được cô lập mạng. Ở chế độ gỡ lỗi, mỗi service vẫn mở cổng trên máy, nên chỉ có lớp token. Lý do thiết kế, các kiểu lỗi và test: [API gateway](./api-gateway).
+
+## 3. Lệnh thường dùng
+
+```bash
+make infra-up       # PostgreSQL, Kafka, Redis, gateway; chờ healthy
+make stack-up       # build image, chạy toàn bộ service và worker trong container
+make stack-ps       # trạng thái container của stack
+make stack-logs     # log của stack
+make smoke          # smoke test từ bên trong mạng của stack
+make gateway-validate   # kiểm tra deploy/gateway/envoy.yaml
+make gateway-stats      # bộ đếm Envoy (admin không mở cổng)
+make stack-down     # dừng stack
+```
+
+`make smoke` chạy một container trong mạng của stack: lời gọi công khai đi qua gateway, còn lời gọi `/internal/**` gọi thẳng service vì gateway đóng đường đó. Chạy từng process để gỡ lỗi: [Quickstart](../getting-started/quickstart).
+
+## 4. Rút ra & từ khoá
+
+Điều đáng nhớ: cô lập mạng chỉ đúng ở `stack`; mọi thứ dựa vào việc "service không mở cổng" phải được kiểm chứng ở chế độ đó.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `healthcheck` | Kiểm tra một container đã sẵn sàng nhận việc chưa | [Runbook](../operations/runbook) |
+| `network isolation` | Service không mở cổng ra ngoài, chỉ gọi được trong mạng riêng | [API gateway](./api-gateway) |
+| `smoke test` | Chạy một luồng đầy đủ để biết hệ thống sống | [Testing strategy](../testing/strategy) |
+
+## 5. Tham chiếu & đọc tiếp
+
+- `deploy/docker-compose.yml`, `deploy/docker-compose.stack.yml`, `deploy/docker/go.Dockerfile`, `deploy/docker/spring.Dockerfile`
+
+**Đọc tiếp:** [Bounded contexts](./bounded-contexts) để quay lại câu hỏi ai sở hữu dữ liệu nào.

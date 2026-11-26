@@ -7,8 +7,10 @@ description: Envoy là cổng vào duy nhất của hệ thống, allowlist rout
 :::tip[TL;DR]
 - **Làm gì:** một origin công khai (`:8000`) đứng trước 5 service. Gateway chỉ chuyển các route nằm trong allowlist, trả 404 cho phần còn lại (kể cả mọi `/internal/**`), và xử lý CORS, timeout, giới hạn body, rate limit theo địa chỉ.
 - **Invariant chính:** ở chế độ `stack`, trong các service của Votee chỉ gateway publish port; mọi lời gọi `/internal/**` giữa service phải mang `X-Votee-Internal-Token`; gateway **không** xác thực người dùng, mỗi service vẫn tự verify token bằng JWKS.
-- **Giải case:** Không áp dụng: đây là thành phần hạ tầng, không gắn với case nghiệp vụ nào. Quyết định và lý do nằm ở [ADR-0014](/reference/adr/0014-api-gateway).
+- **Giải case:** Không áp dụng: đây là thành phần hạ tầng, không gắn với case nghiệp vụ nào. Lý do thiết kế nằm ở mục 2.
 - **Code:** `deploy/gateway/envoy.yaml`, `deploy/docker-compose.stack.yml`, `platform-common/src/main/java/io/votee/platform/internal/InternalAuthFilter.java`
+- **Cần biết trước:** [Service communication](./communication), [Deployment](./deployment).
+- **Từ khoá:** `api gateway`, `allowlist`, `default deny`, `CORS`, `rate limit`, `defense in depth`.
 :::
 
 ## 1. Bối cảnh & case cần giải
@@ -28,7 +30,7 @@ Trước gateway, frontend phải gọi năm origin (`:8080` đến `:8084`), kh
 flowchart LR
   client([Frontend / provider]) -->|":8000"| gw["gateway (Envoy)<br/>allowlist, CORS, limits"]
   dev([Dev browser]) -.->|"127.0.0.1:8001<br/>*.localhost, Swagger"| gw
-  subgraph net["network riêng của stack (không publish port)"]
+  subgraph net["private stack network (no published ports)"]
     gw --> va[voting-api]
     gw --> cs[campaign-service]
     gw --> crs[credit-service]
@@ -41,11 +43,13 @@ flowchart LR
   end
 ```
 
+**Cách đọc.** Mọi yêu cầu từ ngoài (người dùng và cổng thanh toán) chỉ đi vào gateway. Bên trong mạng riêng của stack, gateway chuyển tới từng service; các mũi tên giữa service với nhau là lời gọi nội bộ `/internal/**` mang token. Cổng `8001` chỉ dành cho trình duyệt của lập trình viên xem tài liệu API. **Sơ đồ không cho thấy** các route cụ thể (xem `deploy/gateway/envoy.yaml` và bảng route) và các giới hạn của gateway.
+
 | Quyết định | Vì sao | Case |
 |---|---|---|
 | Envoy, cấu hình khai báo tĩnh | Không thêm JVM vào hot path của vote; có sẵn timeout, retry policy, rate limit, CORS | Một origin |
 | Allowlist theo method và path, mặc định 404 | Endpoint mới không tự động công khai; `%2F`, `//`, `..` không vượt được prefix `/internal` (`path_with_escaped_slashes_action: REJECT_REQUEST`) | Đóng `/internal/**` |
-| Gateway không verify JWT | Verify hai lần làm gateway thành một phần của access policy và buộc nó theo vòng xoay khoá của identity ([ADR-0010](/reference/adr/0010-identity-access-and-guests)) | Giữ ranh giới trách nhiệm |
+| Gateway không verify JWT | Verify hai lần làm gateway thành một phần của access policy và buộc nó theo vòng xoay khoá của identity | Giữ ranh giới trách nhiệm |
 | Chỉ retry `GET` một lần khi `connect-failure,reset` | `POST` an toàn khi gửi lại chỉ nhờ `Idempotency-Key` do client quyết định | Retry |
 | Rate limit theo địa chỉ ở edge, thêm vào limiter theo actor của voting-api | Hai giới hạn khác nhau: một địa chỉ và một người | Chống flood |
 | `/internal/**` cần `X-Votee-Internal-Token` trên cả 4 service Spring và listener nội bộ của voting-api | Cô lập mạng là lớp chính, token là lớp thứ hai nếu một request lọt vào network | Phòng thủ nhiều lớp |
@@ -54,7 +58,7 @@ flowchart LR
 
 Route đáng chú ý:
 
-- `GET /v1/campaigns/{id}/packages` đi tới payment-service (catalog cho khách, chỉ package đang bán). campaign-service có cùng đường dẫn cho admin (mọi package) nhưng gateway chỉ công bố một.
+- `GET /v1/campaigns/{id}/packages` đi tới payment-service (catalog cho guest, chỉ package đang bán). campaign-service có cùng đường dẫn cho admin (mọi package) nhưng gateway chỉ công bố một.
 - `GET /v1/public/campaigns` và `GET /v1/public/campaigns/{id}` không cần token; đường dẫn tách khỏi `/v1/campaigns/**` vì filter xác thực khớp theo path chứ không theo method.
 - `/v1/campaigns/{id}/me/quota` đi tới voting-api.
 
@@ -138,9 +142,22 @@ Không. Ở chế độ đó mỗi service vẫn mở port của mình trên má
 
 </details>
 
-## 10. Tham chiếu
+## 10. Rút ra & từ khoá
 
-- [ADR-0014](/reference/adr/0014-api-gateway) và [bảng route](/reference/api)
-- [Architecture overview](./overview): hình tổng quan, container và triển khai Docker
+Hai điều đáng nhớ: mặc định từ chối (chỉ những gì được công bố mới đi qua) an toàn hơn mặc định cho phép; và bảo vệ nhiều lớp độc lập (mạng cộng token) tốt hơn một lớp mạnh, vì mỗi lớp có thể sai.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `default deny` | Không có route được công bố thì trả 404 | [Deployment](./deployment) |
+| `allowlist` | Danh sách method và đường dẫn được phép đi qua | [Service communication](./communication) |
+| `defense in depth` | Nhiều lớp bảo vệ độc lập, mỗi lớp che cho lớp kia | [Deployment](./deployment) |
+| `rate limit` | Giới hạn số yêu cầu theo địa chỉ hoặc theo người | [HTTP API](../voting-service/http-api) |
+
+## 11. Tham chiếu & đọc tiếp
+
+- [Bảng route](/reference/api)
+- [Architecture overview](./overview), [Service communication](./communication) và [Deployment](./deployment): hình tổng quan, đường giao tiếp và triển khai Docker
 - [Runbook](../operations/runbook)
 - `deploy/gateway/envoy.yaml`
+
+**Đọc tiếp:** [Deployment](./deployment) để xem cách chạy hệ thống trong Docker và vì sao chỉ `stack` mới cô lập mạng.

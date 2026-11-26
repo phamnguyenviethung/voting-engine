@@ -13,7 +13,7 @@ description: Chạy hạ tầng, các service và test của Votee trên máy lo
 - **Từ khoá:** `docker compose`, `make stack-up`, `smoke test`, `gateway`, `Idempotency-Key`.
 :::
 
-Trang này đưa hệ thống chạy trên máy để xem các khái niệm ở [Tổng quan](./overview) hoạt động thật. Mục 3 đi lại một vòng đời tối giản: tạo chương trình, vote, xem bảng xếp hạng, rồi mua credit. Mỗi lệnh `curl` ở đó tương ứng với một chặng của [hành trình một vote](./overview#3-hành-trình-một-vote).
+Trang này đưa hệ thống chạy trên máy để xem các khái niệm ở [Tổng quan](./overview) hoạt động thật. Mục 3 đi lại một vòng đời tối giản: tạo campaign, vote, xem ranking, rồi mua credit. Mỗi lệnh `curl` ở đó tương ứng với một chặng của [hành trình một vote](./overview#3-hành-trình-một-vote).
 
 ## 1. Hạ tầng
 
@@ -90,7 +90,7 @@ curl -si localhost:8000/v1/campaigns/<campaign_id>/votes \
   -d '{"candidate_id": "<candidate_id>", "vote_count": 2}'
 
 curl -s 'localhost:8000/v1/campaigns/<campaign_id>/ranking?kind=live'
-curl -s localhost:8000/v1/campaigns/<campaign_id>/me/quota -H "Authorization: Bearer $FAN"   # còn bao nhiêu phiếu
+curl -s localhost:8000/v1/campaigns/<campaign_id>/me/quota -H "Authorization: Bearer $FAN"   # còn bao nhiêu vote
 curl -s 'localhost:8000/v1/public/campaigns?status=ACTIVE'                                     # danh sách công khai, không cần token
 
 # Mua credit: admin bán gói, người mua tạo order, provider giả xác nhận, credit-service nhận PaymentConfirmed

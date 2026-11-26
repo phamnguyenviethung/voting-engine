@@ -1,59 +1,84 @@
 ---
 title: Bounded contexts & data ownership
 sidebar_position: 2
-description: Mỗi context sở hữu dữ liệu nào, schema nào và giao tiếp ra sao.
+description: Mỗi context sở hữu dữ liệu nào, vì sao mỗi service một schema, và Voting Core là nơi duy nhất quyết định một vote hợp lệ.
 ---
 
 :::tip[TL;DR]
-- 6 context: **Voting**, **Ranking projection**, **Campaign & Rules**, **Credit**, **Identity**, **Payment**. Mỗi context một schema trên cùng một PostgreSQL instance.
-- Không service nào ghi vào schema của service khác. Ranh giới được DB enforce: mỗi service có role riêng, chỉ sở hữu schema của mình.
-- Voting Core là **authority duy nhất** cho tính hợp lệ của vote; nó giữ bản sao campaign (read model) để không phải gọi campaign-service trên hot path.
+- **Sáu context:** Voting, Ranking projection, Campaign & Rules, Credit, Identity, Payment. Mỗi context một schema trên cùng một PostgreSQL instance.
+- **Điều luôn đúng:** không service nào ghi vào schema của service khác; ranh giới được cơ sở dữ liệu thực thi bằng role riêng cho từng service. Voting Core là nơi duy nhất quyết định một vote hợp lệ.
+- **Giải case:** [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5), [C7](../business/campaign#c7), [C11](../business/credit#c11), [C16](../business/results#c16).
+- **Cần biết trước:** [Architecture overview](./overview), [Service communication](./communication).
+- **Từ khoá:** `bounded context`, `data ownership`, `database per service`, `read model`, `projection`, `authoritative data`.
 :::
 
-## Bản đồ ownership
+## 1. Bối cảnh & case cần giải
 
-| Context | Owner | Bảng chính | Schema | Loại dữ liệu | Case |
-|---|---|---|---|---|---|
-| Voting | Go | `vote`, `vote_ledger_entry`, `vote_quota_usage`, `idempotency_record`, `vote_attempt`, `final_tally_run`, `final_tally`, `outbox_event` | `voting` | <span className="badge-strong">authoritative</span> | [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5) |
-| Voting (read model) | Go | `campaign_snapshot`, `candidate_snapshot` | `voting` | <span className="badge-eventual">replica</span> | [C7](../business/campaign#c7) |
-| Ranking projection | Go worker | `candidate_tally`, `applied_ledger_entry` + Redis sorted set | `ranking` | <span className="badge-derived">derived</span> | [C16](../business/results#c16) |
-| Campaign & Rules | campaign-service | `campaign` (kèm rules và access policy), `candidate`, `campaign_transition`, `rule_set_history`, `vote_package`, `outbox_event` | `campaign` | <span className="badge-strong">authoritative</span> | [C7](../business/campaign#c7), [C9](../business/campaign#c9) |
-| Credit | credit-service | `credit_account`, `credit_reservation`, `credit_ledger_entry`: khoá theo `(account_id, campaign_id)` | `credit` | <span className="badge-strong">authoritative</span> | [C11](../business/credit#c11), [C12](../business/credit#c12) |
-| Identity | identity-service | `account` (PII), `guest`, `refresh_token`, `signing_key` | `identity` | <span className="badge-strong">authoritative</span> | [C8](../business/identity#c8), [C19](../business/identity#c19) |
-| Payment | payment-service | `payment_order`, `payment_debt`, `webhook_event`, `outbox_event` | `payment` | <span className="badge-strong">authoritative</span> | [C13](../business/payment#c13), [C15](../business/payment#c15) |
+Khi nhiều service dùng chung dữ liệu, câu hỏi "ai được sửa dòng này" mất câu trả lời rõ ràng. An paid vote và số dư credit giảm; Chi tạm dừng campaign và vote phải dừng; Dũng huỷ một vote và ranking phải đổi. Nếu bất kỳ service nào cũng ghi được vào bất kỳ bảng nào, không ai bảo đảm được bất biến của dữ liệu đó.
 
-## Context map
+| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
+|---|---|---|---|
+| [C5](../business/voting#c5) | Quyết định vote hợp lệ phải nhất quán với việc ghi vote | Nhiều nơi cùng quyết định (Kafka, Redis, service khác): mỗi nơi có thể đưa ra kết luận khác nhau | Voting Core là nơi duy nhất quyết định, dựa vào PostgreSQL của chính nó |
+| [C7](../business/campaign#c7) | Voting Core cần biết cấu hình campaign nhưng không nên hỏi mỗi vote | Gọi `campaign-service` cho từng vote: việc nhận vote phụ thuộc service khác | Giữ bản sao có phiên bản (read model) của campaign |
+| [C11](../business/credit#c11) | Số dư credit có bất biến "không âm" | Cho nhiều service cùng trừ số dư: không ai bảo vệ được bất biến | Chỉ `credit-service` ghi vào schema `credit` |
+| [C16](../business/results#c16) | Ranking phải dựng lại được | Coi ranking là dữ liệu gốc: mất là mất mãi mãi | Ranking là dữ liệu derived, dựng lại từ vote ledger |
+
+## 2. Thiết kế
+
+### 2.1 Context map
 
 ```mermaid
 flowchart LR
   campaign["Campaign & Rules<br/>(upstream)"] -- "CampaignSnapshotPublished<br/>FinalizationRequested" --> voting["Voting<br/>(core)"]
   voting -- "FinalTallyComputed" --> campaign
   voting -- "reserve (sync, idempotent)" --> credit["Credit"]
-  voting -- "VoteAccepted → capture<br/>CreditReleaseRequested → release" --> credit
+  voting -- "VoteAccepted: capture<br/>CreditReleaseRequested: release" --> credit
   credit -- "resolution? (sync)" --> voting
   voting -- "VoteAccepted / VoteInvalidated" --> ranking["Ranking projection<br/>(downstream, derived)"]
-  identity["Identity<br/>(upstream)"] -. "JWKS: token verify cục bộ" .-> voting
+  identity["Identity<br/>(upstream)"] -. "JWKS: local token verification" .-> voting
   identity -. "JWKS" .-> campaign
   identity -. "JWKS" .-> payment
-  campaign -- "gói vote (sync, đọc)" --> payment["Payment"]
-  payment -- "PaymentConfirmed → GRANT" --> credit
+  campaign -- "vote packages (sync, read)" --> payment["Payment"]
+  payment -- "PaymentConfirmed: GRANT" --> credit
   payment -- "refund (sync, idempotent)" --> credit
 ```
 
+**Cách đọc.** "Upstream" là bên định nghĩa điều người khác dùng: Campaign định nghĩa campaign, Identity định nghĩa token. "Downstream" là bên dùng lại: Ranking chỉ dẫn xuất từ vote. Mũi tên nét liền là dữ liệu hoặc yêu cầu đi từ bên này sang bên kia; nét đứt là khoá công khai để kiểm tra token. Voting đứng giữa: nhận cấu hình từ Campaign, điều phối Credit, nuôi Ranking.
+
+**Sơ đồ không cho thấy:** nội dung từng sự kiện và thứ tự; xem [Event catalog](./event-catalog).
+
 | Quan hệ | Kiểu | Ghi chú | Case |
 |---|---|---|---|
-| Campaign → Voting | Published language (snapshot event) | Voting giữ snapshot mới nhất theo `snapshot_version` | [C7](../business/campaign#c7) |
-| Voting → Credit | Customer/supplier, saga | Voting điều phối; Credit không cần biết rules (giá đã cố định trên attempt) | [C10](../business/credit#c10) |
-| Voting → Ranking | Projection | Ranking có thể xoá và rebuild từ ledger bất cứ lúc nào | [C16](../business/results#c16) |
-| Voting → Campaign | Event | Campaign chuyển `FINALIZING → FINALIZED` khi nhận tally | [C17](../business/results#c17) |
-| Identity → mọi service | Published language (JWT + JWKS) | Verify cục bộ; PII (email) chỉ ở `identity`, các context khác chỉ thấy `sub` | [C19](../business/identity#c19) |
-| Campaign → Payment | Customer/supplier (HTTP đọc) | Gói vote là cấu hình của campaign; payment chụp giá vào order | [C13](../business/payment#c13) |
-| Payment → Credit | Event + HTTP refund | `PaymentConfirmed` là nguồn credit duy nhất; refund idempotent theo order id | [C11](../business/credit#c11), [C13](../business/payment#c13) |
+| Campaign → Voting | Ngôn ngữ chung (sự kiện snapshot) | Voting giữ snapshot mới nhất theo `snapshot_version` | [C7](../business/campaign#c7) |
+| Voting → Credit | Khách hàng và nhà cung cấp, saga | Voting điều phối; Credit không cần biết luật vì giá đã cố định trên lần thử | [C10](../business/credit#c10) |
+| Voting → Ranking | Dữ liệu derived | Ranking có thể xoá và dựng lại từ ledger bất cứ lúc nào | [C16](../business/results#c16) |
+| Voting → Campaign | Sự kiện | Campaign chuyển `FINALIZING` sang `FINALIZED` khi nhận kết quả | [C17](../business/results#c17) |
+| Identity → mọi service | Ngôn ngữ chung (JWT và JWKS) | Kiểm tra tại chỗ; email chỉ nằm ở identity, các context khác chỉ thấy `sub` | [C19](../business/identity#c19) |
+| Campaign → Payment | Khách hàng và nhà cung cấp (HTTP đọc) | Vote package là cấu hình của campaign; payment chụp giá vào order | [C13](../business/payment#c13) |
+| Payment → Credit | Sự kiện và HTTP hoàn tiền | `PaymentConfirmed` là nguồn credit duy nhất; hoàn tiền idempotent theo mã order | [C11](../business/credit#c11), [C13](../business/payment#c13) |
 
-## Ranh giới được enforce ở DB
+### 2.2 Ai sở hữu dữ liệu nào
+
+| Context | Chủ sở hữu | Dữ liệu chính | Schema | Loại | Case |
+|---|---|---|---|---|---|
+| Voting | Go | vote, ledger, quota, idempotency key, lần thử paid vote, kết quả cuối, outbox | `voting` | <span className="badge-strong">authoritative</span> | [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5) |
+| Voting (read model) | Go | bản sao campaign và candidate | `voting` | <span className="badge-eventual">replica</span> | [C7](../business/campaign#c7) |
+| Ranking projection | Go worker | điểm theo candidate, ledger entry đã áp dụng, Redis sorted set | `ranking` | <span className="badge-derived">derived</span> | [C16](../business/results#c16) |
+| Campaign & Rules | campaign-service | campaign (kèm rule set và chính sách truy cập), candidate, lịch sử chuyển trạng thái, lịch sử rule set, vote package, outbox | `campaign` | <span className="badge-strong">authoritative</span> | [C7](../business/campaign#c7), [C9](../business/campaign#c9) |
+| Credit | credit-service | tài khoản credit, reserve, credit ledger; khoá theo (người dùng, campaign) | `credit` | <span className="badge-strong">authoritative</span> | [C11](../business/credit#c11), [C12](../business/credit#c12) |
+| Identity | identity-service | tài khoản (thông tin cá nhân), guest, refresh token, khoá ký | `identity` | <span className="badge-strong">authoritative</span> | [C8](../business/identity#c8), [C19](../business/identity#c19) |
+| Payment | payment-service | order, nợ chargeback, bản ghi webhook, outbox | `payment` | <span className="badge-strong">authoritative</span> | [C13](../business/payment#c13), [C15](../business/payment#c15) |
+
+Ba loại dữ liệu có ba cách đối xử. **Authoritative** là nguồn sự thật, được bảo vệ chặt. **Replica** là bản sao để đọc tại chỗ, chấp nhận trễ. **Derived** là dữ liệu derived, mất thì dựng lại. Phân loại này quyết định mức độ cẩn trọng khi sửa: sai ở dữ liệu authoritative là sai kết quả, sai ở dữ liệu derived thì dựng lại.
+
+### 2.3 Quyết định: mỗi service một schema, thực thi bằng role
+
+**Vấn đề.** Quy ước "đừng ghi vào schema của người khác" bị phá dễ dàng nếu không có gì thực thi.
+
+**Lựa chọn.** Mỗi service có một role PostgreSQL riêng và chỉ sở hữu schema của mình:
 
 ```sql title="deploy/postgres/init/01-schemas.sql"
-CREATE ROLE voting_service        LOGIN PASSWORD 'voting_service';
+CREATE ROLE voting_service   LOGIN PASSWORD 'voting_service';
 CREATE ROLE campaign_service LOGIN PASSWORD 'campaign_service';
 CREATE ROLE credit_service   LOGIN PASSWORD 'credit_service';
 CREATE ROLE identity_service LOGIN PASSWORD 'identity_service';
@@ -67,13 +92,33 @@ CREATE SCHEMA identity AUTHORIZATION identity_service;
 CREATE SCHEMA payment  AUTHORIZATION payment_service;
 ```
 
-Một instance cho đơn giản khi phát triển local; tách thành nhiều database sau này không cần đổi code vì không có query cross-schema.
+**Phương án khác: mỗi service một database riêng.** Cô lập mạnh hơn, nhưng thêm chi phí vận hành khi phát triển cục bộ. Một instance với nhiều schema giữ việc chạy local đơn giản; vì không có truy vấn xuyên schema, tách thành nhiều database sau này không đòi hỏi đổi code.
 
-## Vì sao không chia sẻ domain code giữa các Spring service?
+**Đánh đổi.** Dùng chung một instance nghĩa là chung tài nguyên (CPU, kết nối); một service nặng tải có thể ảnh hưởng service khác. Ranh giới logic được thực thi, ranh giới vật lý thì chưa.
 
-`platform-common` chỉ chứa hạ tầng (outbox, envelope, error handling). Nếu chia sẻ entity hoặc rule, các service sẽ phải deploy cùng nhau mỗi khi model đổi: mất lợi ích của ownership độc lập, vốn là lợi ích chính của việc tách service. Phần dùng chung duy nhất có logic là xác thực token (package `auth` của `platform-common`), vẫn là hạ tầng: nó chỉ biết chữ ký và claim, không biết account hay campaign.
+### 2.4 Quyết định: không chia sẻ domain code giữa các service Spring
 
-## Tham chiếu
+`platform-common` chỉ chứa hạ tầng (outbox, định dạng sự kiện, xử lý lỗi). Nếu chia sẻ entity hoặc luật nghiệp vụ, các service phải triển khai cùng nhau mỗi khi mô hình đổi, mất lợi ích sở hữu độc lập, vốn là lý do chính của việc tách service. Phần dùng chung duy nhất có logic là kiểm tra token (package `auth` của `platform-common`), vẫn thuộc hạ tầng: nó chỉ biết chữ ký và claim, không biết tài khoản hay campaign.
 
--  ·  · 
+**Đánh đổi.** Một số khái niệm xuất hiện ở hai nơi và phải đổi cùng nhau. Ví dụ luật của campaign được kiểm tra ở cả `campaign-service` (Java) và Voting Core (Go) bằng cùng một logic, nên hai bên phải đổi đồng thời; đổi lại `campaign-service` không bao giờ công bố một rule set mà Voting Core sẽ từ chối.
+
+### 2.5 Quyết định: Voting Core là nơi duy nhất quyết định vote hợp lệ
+
+Kafka và Redis không bao giờ được hỏi "vote này có hợp lệ không". Voting Core giữ bản sao campaign (`campaign_snapshot`) để quyết định mà không phải gọi `campaign-service`. Đổi lại, bản sao có thể trễ vài giây với lệnh tạm dừng hoặc kết thúc sớm bằng tay; giờ mở và đóng theo lịch vẫn chính xác (xem [Consistency](./consistency)).
+
+## 3. Rút ra & từ khoá
+
+Hai điều đáng nhớ: sở hữu dữ liệu phải được cơ sở dữ liệu thực thi chứ không chỉ là quy ước; và phân loại dữ liệu (authoritative, replica, derived) cho biết mức cẩn trọng cần có.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `database per service` | Mỗi service sở hữu dữ liệu riêng, không ghi vào dữ liệu của service khác | [Schemas & ownership](../database/schemas) |
+| `read model` | Bản sao dữ liệu của context khác để đọc tại chỗ | [Campaign snapshot](../voting-service/campaign-snapshot) |
+| `projection` | Dữ liệu derived, dựng lại được từ nguồn | [Ranking](../voting-service/ranking) |
+| `authoritative data` | Nguồn sự thật của một loại dữ liệu | [Consistency](./consistency) |
+
+## 4. Tham chiếu & đọc tiếp
+
 - [Database: schemas & ownership](../database/schemas)
+
+**Đọc tiếp:** [Consistency](./consistency) để biết dữ liệu nào nhất quán ngay trong một transaction và dữ liệu nào chỉ nhất quán sau một khoảng ngắn.

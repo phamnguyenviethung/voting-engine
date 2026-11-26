@@ -14,7 +14,7 @@ description: Danh mục 20 case nghiệp vụ của Votee theo module, kèm bả
 
 ## 1. Case là gì
 
-Một **case** là một tình huống cụ thể mà cách làm đơn giản nhất sẽ làm sai, kèm điều hệ thống phải bảo đảm. Ví dụ [C3](./voting#c3): An gửi 40 yêu cầu vote cùng lúc trong khi hạn mức chỉ có 10; đếm số phiếu rồi ghi cho phép vài chục phiếu lọt qua, nên hệ thống phải chặn đúng ở mức 10.
+Một **case** là một tình huống cụ thể mà cách làm đơn giản nhất sẽ làm sai, kèm điều hệ thống phải bảo đảm. Ví dụ [C3](./voting#c3): An gửi 40 yêu cầu vote cùng lúc trong khi quota chỉ có 10; đếm số vote rồi ghi cho phép vài chục vote lọt qua, nên hệ thống phải chặn đúng ở mức 10.
 
 Gom theo nguyên nhân, 20 case xoay quanh năm yếu tố đã nêu ở [Tổng quan](../getting-started/overview): gửi lại, đồng thời, lỗi từng phần, tiền thật, thời gian và gian lận. Mỗi case có một trang "nhà" giải thích vì sao cách đơn giản không đủ và vì sao thiết kế hiện tại được chọn; các trang khác chỉ liên quan và liên kết về trang nhà.
 
@@ -22,12 +22,12 @@ Gom theo nguyên nhân, 20 case xoay quanh năm yếu tố đã nêu ở [Tổng
 
 | Module | Case | Nội dung |
 |---|---|---|
-| [Nhận vote](./voting) | C1, C2, C3, C4, C5 | Gửi vote, hạn mức, bấm lại, báo thành công. |
-| [Campaign](./campaign) | C6, C7, C9 | Giờ mở/đóng, chỉnh sửa chương trình, thay đổi đến nơi nhận vote. |
-| [Danh tính & truy cập](./identity) | C8, C19, C20 | Ai được vote, xác thực người dùng, chống tài khoản giả. |
+| [Nhận vote](./voting) | C1, C2, C3, C4, C5 | Gửi vote, quota, bấm lại, báo thành công. |
+| [Campaign](./campaign) | C6, C7, C9 | Giờ mở/đóng, chỉnh sửa campaign, thay đổi đến Voting Core. |
+| [Identity & access](./identity) | C8, C19, C20 | Ai được vote, xác thực người dùng, chống tài khoản giả. |
 | [Thanh toán](./payment) | C13, C15 | Mua gói, thông báo thanh toán, khiếu nại từ ngân hàng. |
-| [Credit & vote trả phí](./credit) | C10, C11, C12, C14 | Vote bằng credit, số dư, giữ chỗ, hoàn tiền. |
-| [Xếp hạng & kết quả](./results) | C16, C17, C18 | Bảng xếp hạng, chốt kết quả, điều chỉnh sau chốt. |
+| [Credit & paid vote](./credit) | C10, C11, C12, C14 | Vote bằng credit, số dư, reserve, hoàn tiền. |
+| [Ranking & final tally](./results) | C16, C17, C18 | Ranking, chốt kết quả, điều chỉnh sau chốt. |
 
 ## 3. Danh mục case nghiệp vụ
 
@@ -35,24 +35,24 @@ Gom theo nguyên nhân, 20 case xoay quanh năm yếu tố đã nêu ở [Tổng
 |---|---|---|
 | [C1](./voting#c1) | Bấm gửi vote hai lần | [Nhận vote](./voting) |
 | [C2](./voting#c2) | Gửi lại nhưng đổi nội dung | [Nhận vote](./voting) |
-| [C3](./voting#c3) | Nhiều lượt vote cùng lúc vượt hạn mức | [Nhận vote](./voting) |
-| [C4](./voting#c4) | Nhiều loại hạn mức áp dụng cùng nhau | [Nhận vote](./voting) |
-| [C5](./voting#c5) | Báo thành công thì phiếu phải đã được lưu | [Nhận vote](./voting) |
-| [C6](./campaign#c6) | Phiếu đến đúng lúc chương trình đóng | [Campaign](./campaign) |
-| [C7](./campaign#c7) | Chương trình thay đổi nhưng nơi nhận vote chưa kịp biết | [Campaign](./campaign) |
-| [C8](./identity#c8) | Ai được phép vote | [Danh tính & truy cập](./identity) |
-| [C9](./campaign#c9) | Hai quản trị viên sửa cùng một chương trình | [Campaign](./campaign) |
-| [C10](./credit#c10) | Vote mua bằng tiền đi qua hai hệ thống | [Credit & vote trả phí](./credit) |
-| [C11](./credit#c11) | Số dư credit luôn đúng | [Credit & vote trả phí](./credit) |
-| [C12](./credit#c12) | Credit đã giữ nhưng không ai xác nhận | [Credit & vote trả phí](./credit) |
+| [C3](./voting#c3) | Nhiều lượt vote cùng lúc vượt quota | [Nhận vote](./voting) |
+| [C4](./voting#c4) | Nhiều loại quota áp dụng cùng nhau | [Nhận vote](./voting) |
+| [C5](./voting#c5) | Báo thành công thì vote phải đã được lưu | [Nhận vote](./voting) |
+| [C6](./campaign#c6) | Vote đến đúng lúc campaign đóng | [Campaign](./campaign) |
+| [C7](./campaign#c7) | Campaign thay đổi nhưng Voting Core chưa kịp biết | [Campaign](./campaign) |
+| [C8](./identity#c8) | Ai được phép vote | [Identity & access](./identity) |
+| [C9](./campaign#c9) | Hai admin sửa cùng một campaign | [Campaign](./campaign) |
+| [C10](./credit#c10) | Vote mua bằng tiền đi qua hai hệ thống | [Credit & paid vote](./credit) |
+| [C11](./credit#c11) | Số dư credit luôn đúng | [Credit & paid vote](./credit) |
+| [C12](./credit#c12) | Credit đã giữ nhưng không ai xác nhận | [Credit & paid vote](./credit) |
 | [C13](./payment#c13) | Thông báo thanh toán đến trùng, trễ hoặc sai thứ tự | [Thanh toán](./payment) |
-| [C14](./credit#c14) | Hoàn tiền khi đã dùng một phần credit | [Credit & vote trả phí](./credit) |
+| [C14](./credit#c14) | Hoàn tiền khi đã dùng một phần credit | [Credit & paid vote](./credit) |
 | [C15](./payment#c15) | Khiếu nại thanh toán từ ngân hàng (chargeback) | [Thanh toán](./payment) |
-| [C16](./results#c16) | Bảng xếp hạng cập nhật trực tiếp | [Xếp hạng & kết quả](./results) |
-| [C17](./results#c17) | Chốt kết quả cuối cùng | [Xếp hạng & kết quả](./results) |
-| [C18](./results#c18) | Phát hiện phiếu gian lận sau khi kết quả được công bố | [Xếp hạng & kết quả](./results) |
-| [C19](./identity#c19) | Biết ai đang gọi mà không làm chậm việc vote | [Danh tính & truy cập](./identity) |
-| [C20](./identity#c20) | Một người tạo nhiều tài khoản hoặc dò mật khẩu | [Danh tính & truy cập](./identity) |
+| [C16](./results#c16) | Ranking cập nhật trực tiếp | [Ranking & final tally](./results) |
+| [C17](./results#c17) | Chốt final tally | [Ranking & final tally](./results) |
+| [C18](./results#c18) | Phát hiện vote gian lận sau khi kết quả được công bố | [Ranking & final tally](./results) |
+| [C19](./identity#c19) | Biết ai đang gọi mà không làm chậm việc vote | [Identity & access](./identity) |
+| [C20](./identity#c20) | Một người tạo nhiều tài khoản hoặc dò mật khẩu | [Identity & access](./identity) |
 
 ## 4. Cách dùng
 

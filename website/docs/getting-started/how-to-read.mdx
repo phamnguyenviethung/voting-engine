@@ -5,7 +5,7 @@ description: Cách tài liệu được tổ chức từ tổng quan đến chi 
 ---
 
 :::tip[TL;DR]
-- Tài liệu đi từ **bức tranh lớn** đến **chi tiết**: Giới thiệu, Nghiệp vụ, Kiến trúc, Services, Cơ sở dữ liệu, Kiểm thử, Vận hành, Tham chiếu.
+- Tài liệu đi từ **tổng quan (high-level)** đến **chi tiết (low-level)**: Giới thiệu, Nghiệp vụ, Kiến trúc, Services, Cơ sở dữ liệu, Kiểm thử, Vận hành, Tham chiếu.
 - Mỗi trang nằm ở một tầng và cho biết **cần biết trước** những gì và **đọc tiếp** trang nào. Thuật ngữ được giải thích ở lần đầu xuất hiện.
 - **Mã case** (C1 đến C20) nối các trang: trang nghiệp vụ nêu tình huống, trang kỹ thuật nêu quyết định giải tình huống đó.
 - **Cần biết trước:** [Tổng quan Votee](./overview).
@@ -18,9 +18,9 @@ Mục lục bên trái đi theo thứ tự một người mới nên đọc.
 
 | Nhóm | Trả lời câu hỏi | Tầng |
 |---|---|---|
-| **Giới thiệu** | Hệ thống là gì, chạy thử thế nào | Bức tranh lớn |
-| **Nghiệp vụ** | Bài toán gì, ai tham gia, phạm vi nào, quy tắc nào, tình huống bất thường nào | Bức tranh lớn |
-| **Kiến trúc giải pháp** | Các thành phần ghép với nhau thế nào, dữ liệu nhất quán ra sao | Bức tranh lớn |
+| **Giới thiệu** | Hệ thống là gì, chạy thử thế nào | Tổng quan (high-level) |
+| **Nghiệp vụ** | Bài toán gì, ai tham gia, phạm vi nào, quy tắc nào, tình huống bất thường nào | Tổng quan (high-level) |
+| **Kiến trúc giải pháp** | Các thành phần ghép với nhau thế nào, dữ liệu nhất quán ra sao | Tổng quan (high-level) |
 | **Services** | Từng service làm gì và vì sao thiết kế như vậy | Một thành phần, rồi từng cơ chế |
 | **Cơ sở dữ liệu** | Dữ liệu được tổ chức thế nào và vì sao | Nguyên tắc chung, schema, từng bảng |
 | **Kiểm thử** | Test nào chứng minh điều gì | Chi tiết |
@@ -29,7 +29,7 @@ Mục lục bên trái đi theo thứ tự một người mới nên đọc.
 
 Ba tầng của phần giải thích kỹ thuật:
 
-- **Bức tranh lớn:** cả hệ thống làm gì, có những thành phần nào, chúng nối với nhau ra sao.
+- **Tổng quan (high-level):** cả hệ thống làm gì, có những thành phần nào, chúng nối với nhau ra sao.
 - **Một thành phần:** trách nhiệm, đầu vào, đầu ra và dữ liệu sở hữu của một service hoặc một schema.
 - **Một cơ chế hoặc một bảng:** vì sao một cơ chế (idempotency, quota, saga…) hay một bảng được thiết kế như vậy.
 
@@ -87,14 +87,14 @@ flowchart LR
 
 - **Người làm nghiệp vụ, kiểm thử:** nhóm Nghiệp vụ, sau đó [Testing strategy](../testing/strategy) và [Glossary](../review/glossary).
 - **Backend mới vào dự án:** chặng 1 đến 3, rồi chạy [Quickstart](./quickstart) để thấy hệ thống hoạt động.
-- **Người vận hành:** [Quickstart](./quickstart), [Runbook](../operations/runbook), [Observability](../operations/observability).
+- **Operator:** [Quickstart](./quickstart), [Runbook](../operations/runbook), [Observability](../operations/observability).
 
 ## 5. Quy ước
 
 - Đường dẫn file tính từ gốc repo, ví dụ `voting-service/internal/voting/pgstore/store.go`.
 - Trích đoạn code lấy nguyên văn từ code hiện tại; phần lược bớt đánh dấu bằng `// ...`.
 - Thuật ngữ kỹ thuật giữ tiếng Anh; nghĩa trong ngữ cảnh Votee ở [Glossary](../review/glossary).
-- Số liệu trong các ví dụ về An, Mai, Nam và Oanh là minh hoạ. Giá trị thật nằm ở bộ luật của chương trình, code và cấu hình.
+- Số liệu trong các ví dụ về An, Mai, Nam và Oanh là minh hoạ. Giá trị thật nằm ở rule set của campaign, code và cấu hình.
 - **[Reference (EN)](/reference/architecture)** là tài liệu tiếng Anh về kiến trúc, API và vận hành. Khi tài liệu và code khác nhau, code là chuẩn.
 - Mỗi lý do thiết kế đều có nguồn trong code, lịch sử git hoặc tài liệu hiện có. Lý do chỉ suy ra được từ code được đánh dấu "Suy luận từ code:".
 

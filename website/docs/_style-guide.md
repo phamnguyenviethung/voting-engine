@@ -20,7 +20,7 @@ Một trang đạt khi người đọc, sau khi đọc xong:
 
 ## 1. Nguyên tắc
 
-1. **Đi từ tổng quan đến chi tiết.** Mỗi trang nằm ở một tầng: L0 là bức tranh lớn của cả hệ thống, L1 là một thành phần (service, schema), L2 là một cơ chế hoặc một bảng. Trang không dùng khái niệm mà trang đứng trước chưa dạy; nếu cần thì dùng hộp Khái niệm (mục 2).
+1. **Đi từ tổng quan đến chi tiết.** Mỗi trang nằm ở một tầng: L0 là tổng quan cả hệ thống (high-level), L1 là một thành phần (service, schema), L2 là một cơ chế hoặc một bảng. Trang không dùng khái niệm mà trang đứng trước chưa dạy; nếu cần thì dùng hộp Khái niệm (mục 2).
 2. **Giải thích, không chỉ liệt kê.** Bảng dùng để tra cứu hoặc so sánh. Lý do và phân tích viết bằng văn xuôi bên cạnh bảng, không nén vào một ô.
 3. **Một câu chuyện xuyên suốt.** Các trang mở bằng cảnh quen thuộc từ [`_running-example.md`](./_running-example.md) để người đọc luôn biết mình đang ở đâu. Không bắt buộc nếu cảnh không tự nhiên, và không kéo dài quá ba câu.
 4. **Lọc nội dung vô hại.** Với mỗi mục tự hỏi: bỏ đi thì người đọc có mất hiểu biết gì không? Nếu không thì bỏ hoặc gộp. Ví dụ bị loại: danh sách file migration, cột hiển nhiên (`created_at`, `id`), bảng file không dẫn tới hiểu biết nào về luồng.
@@ -90,7 +90,7 @@ TL;DR có dòng **Cần biết trước** (liên kết các trang đứng trư�
 - Mã case `C1…C20` giữ cố định. Mã requirement theo module: `VOTE-F1` (chức năng), `VOTE-N1` (phi chức năng). Tiền tố: `VOTE`, `CAMP`, `IDEN`, `PAY`, `CRED`, `RES`.
 - Trang `.mdx`: heading id viết `\{#c1}`; dấu `{` và `}` trong văn bản cần thoát hoặc đặt trong code.
 - Đường dẫn file tính từ gốc repo. Trích code nguyên văn từ code hiện tại, phần lược bớt đánh dấu `// ...`.
-- Số liệu (hạn mức, giá, TTL) lấy từ code hoặc cấu hình; số liệu minh hoạ trong câu chuyện phải ghi rõ là ví dụ.
+- Số liệu (quota, giá, TTL) lấy từ code hoặc cấu hình; số liệu minh hoạ trong câu chuyện phải ghi rõ là ví dụ.
 
 ## 8. Kiểm tra trước khi báo hoàn thành
 
@@ -98,3 +98,19 @@ TL;DR có dòng **Cần biết trước** (liên kết các trang đứng trư�
 2. Mọi đường dẫn, tên hàm, bảng, event, khoá cấu hình trong trang đều tồn tại; luồng mô tả khớp code; sơ đồ khớp code.
 3. Không còn thuật ngữ nào dùng trước khi được giải thích.
 4. Các lý do "suy luận từ code" được liệt kê để chủ hệ thống xác nhận.
+
+## 9. Quy ước thuật ngữ
+
+Thuật ngữ của ngành và keyword chính của dự án giữ nguyên tiếng Anh, **dùng thống nhất ở mọi trang**, không dịch và không đổi qua lại giữa các mục. Từ thông thường trong đời sống vẫn viết tiếng Việt.
+
+| Giữ tiếng Anh | Không viết thành |
+|---|---|
+| `vote`, `free vote`, `paid vote`, `vote package` | phiếu, vote miễn phí, vote trả phí, gói vote |
+| `campaign`, `candidate`, `rule set` | chương trình, thí sinh, bộ luật |
+| `quota` | hạn mức |
+| `ledger`, `ledger entry`, `projection`, `live ranking`, `ranking`, `final tally` | sổ ghi điểm, bút toán, bảng dẫn xuất, bảng xếp hạng, kết quả cuối cùng |
+| `reservation` (`reserve`), `capture`, `release` | giữ chỗ, trừ hẳn, trả lại (khi nói về credit của saga) |
+| `idempotency key`, `Voting Core`, `order`, `identity level` | mã gửi lại, nơi nhận vote, đơn hàng, mức xác minh |
+| `voter`, `guest`, `admin`, `operator`, `auditor` | người bình chọn, khách, quản trị viên, người vận hành, kiểm toán viên |
+
+Vẫn viết tiếng Việt: từ nối và giải thích, `tài khoản`, `mật khẩu`, `thanh toán`, `hoàn tiền`, `hộp thư`. Lần đầu một thuật ngữ xuất hiện có thể kèm một câu giải nghĩa bằng lời thường (hộp Khái niệm), không viết lại nó bằng tiếng Việt ở các lần sau.

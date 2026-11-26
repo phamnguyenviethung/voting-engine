@@ -22,9 +22,9 @@ File này bị loại khỏi build (tên bắt đầu bằng "_").
 
 ## 1. Vai trò của schema
 
-Schema trả lời bài toán nào, vì sao tách thành schema riêng, dữ liệu nào là nguồn sự thật (authoritative), dữ liệu nào là bản sao hoặc dữ liệu dẫn xuất.
+Schema trả lời bài toán nào, vì sao tách thành schema riêng, dữ liệu nào là nguồn sự thật (authoritative), dữ liệu nào là bản sao hoặc dữ liệu derived.
 
-## 2. Bức tranh chung
+## 2. Sơ đồ tổng quan
 
 ER diagram, rồi hai đoạn ngắn:
 
