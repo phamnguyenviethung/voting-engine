@@ -60,7 +60,8 @@ func run(logger *slog.Logger) error {
 	var opts []app.Option
 	if cfg.CreditURL != "" {
 		// 2 tries × 3 s stays far below the attempt abandon threshold.
-		opts = append(opts, app.WithCredit(creditclient.New(cfg.CreditURL, cfg.InternalToken, 3*time.Second, 2), app.DefaultReservationTTL))
+		opts = append(opts, app.WithCredit(creditclient.New(cfg.CreditURL, cfg.InternalToken, 3*time.Second, 2).
+			WithLimits(cfg.CreditMaxInFlight, cfg.CreditBreakerFailures, cfg.CreditBreakerOpen), app.DefaultReservationTTL))
 	}
 	votes := app.New(store, store, opts...)
 

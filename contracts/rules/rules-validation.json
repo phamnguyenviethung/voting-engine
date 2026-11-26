@@ -1,0 +1,464 @@
+{
+  "_comment": "Rule validation vectors shared by voting-service (Go) and campaign-service (Java). Each side must flag exactly the fields in invalid_fields, so the two validations cannot drift apart. A field is the leading name of a violation message.",
+  "vectors": [
+    {
+      "name": "free votes only",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1
+      },
+      "invalid_fields": []
+    },
+    {
+      "name": "zero free quota is allowed",
+      "rules": {
+        "free_votes_per_period": 0,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1
+      },
+      "invalid_fields": []
+    },
+    {
+      "name": "paid votes with the default access policy",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "paid_vote_price": 100,
+        "paid_vote_points": 10
+      },
+      "invalid_fields": []
+    },
+    {
+      "name": "paid votes with a cap",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "paid_vote_price": 100,
+        "paid_vote_points": 10,
+        "paid_votes_per_period": 50
+      },
+      "invalid_fields": []
+    },
+    {
+      "name": "negative free quota",
+      "rules": {
+        "free_votes_per_period": -1,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1
+      },
+      "invalid_fields": [
+        "free_votes_per_period"
+      ]
+    },
+    {
+      "name": "negative per-candidate limit",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "free_votes_per_candidate_per_period": -1
+      },
+      "invalid_fields": [
+        "free_votes_per_candidate_per_period"
+      ]
+    },
+    {
+      "name": "per-candidate limit of zero",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "free_votes_per_candidate_per_period": 0
+      },
+      "invalid_fields": []
+    },
+    {
+      "name": "missing quota period",
+      "rules": {
+        "free_votes_per_period": 10,
+        "max_votes_per_request": 5,
+        "free_vote_points": 1
+      },
+      "invalid_fields": [
+        "quota_period"
+      ]
+    },
+    {
+      "name": "campaign quota period",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "CAMPAIGN",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1
+      },
+      "invalid_fields": []
+    },
+    {
+      "name": "zero votes per request",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 0,
+        "free_vote_points": 1
+      },
+      "invalid_fields": [
+        "max_votes_per_request"
+      ]
+    },
+    {
+      "name": "most votes per request",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 1000,
+        "free_vote_points": 1
+      },
+      "invalid_fields": []
+    },
+    {
+      "name": "too many votes per request",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 1001,
+        "free_vote_points": 1
+      },
+      "invalid_fields": [
+        "max_votes_per_request"
+      ]
+    },
+    {
+      "name": "zero free vote points",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 0
+      },
+      "invalid_fields": [
+        "free_vote_points"
+      ]
+    },
+    {
+      "name": "most free vote points",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1000
+      },
+      "invalid_fields": []
+    },
+    {
+      "name": "too many free vote points",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1001
+      },
+      "invalid_fields": [
+        "free_vote_points"
+      ]
+    },
+    {
+      "name": "negative price",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "paid_vote_price": -1
+      },
+      "invalid_fields": [
+        "paid_vote_price"
+      ]
+    },
+    {
+      "name": "highest price",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "paid_vote_price": 1000000,
+        "paid_vote_points": 1
+      },
+      "invalid_fields": []
+    },
+    {
+      "name": "price too high",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "paid_vote_price": 1000001,
+        "paid_vote_points": 1
+      },
+      "invalid_fields": [
+        "paid_vote_price"
+      ]
+    },
+    {
+      "name": "paid votes without points",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "paid_vote_price": 100,
+        "paid_vote_points": 0
+      },
+      "invalid_fields": [
+        "paid_vote_points"
+      ]
+    },
+    {
+      "name": "paid vote points ignored while paid voting is off",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "paid_vote_points": 0
+      },
+      "invalid_fields": []
+    },
+    {
+      "name": "too many paid vote points",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "paid_vote_price": 100,
+        "paid_vote_points": 1001
+      },
+      "invalid_fields": [
+        "paid_vote_points"
+      ]
+    },
+    {
+      "name": "negative paid cap",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "paid_vote_price": 100,
+        "paid_vote_points": 10,
+        "paid_votes_per_period": -1
+      },
+      "invalid_fields": [
+        "paid_votes_per_period"
+      ]
+    },
+    {
+      "name": "guests may not vote in a paid campaign",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "paid_vote_price": 100,
+        "paid_vote_points": 10,
+        "min_identity": "GUEST"
+      },
+      "invalid_fields": [
+        "min_identity"
+      ]
+    },
+    {
+      "name": "verified accounts only in a paid campaign",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "paid_vote_price": 100,
+        "paid_vote_points": 10,
+        "min_identity": "VERIFIED_ACCOUNT"
+      },
+      "invalid_fields": []
+    },
+    {
+      "name": "account age needs more than a guest",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "min_account_age_seconds": 3600
+      },
+      "invalid_fields": [
+        "min_identity"
+      ]
+    },
+    {
+      "name": "account age with the guest policy named",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "min_identity": "GUEST",
+        "min_account_age_seconds": 3600
+      },
+      "invalid_fields": [
+        "min_identity"
+      ]
+    },
+    {
+      "name": "account age with accounts",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "min_identity": "ACCOUNT",
+        "min_account_age_seconds": 3600
+      },
+      "invalid_fields": []
+    },
+    {
+      "name": "negative account age",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "min_identity": "ACCOUNT",
+        "min_account_age_seconds": -1
+      },
+      "invalid_fields": [
+        "min_account_age_seconds"
+      ]
+    },
+    {
+      "name": "longest account age",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "min_identity": "ACCOUNT",
+        "min_account_age_seconds": 31536000
+      },
+      "invalid_fields": []
+    },
+    {
+      "name": "account age too long",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "min_identity": "ACCOUNT",
+        "min_account_age_seconds": 31536001
+      },
+      "invalid_fields": [
+        "min_account_age_seconds"
+      ]
+    },
+    {
+      "name": "negative ranking freeze",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "ranking_freeze_seconds": -1
+      },
+      "invalid_fields": [
+        "ranking_freeze_seconds"
+      ]
+    },
+    {
+      "name": "longest ranking freeze",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "ranking_freeze_seconds": 2592000
+      },
+      "invalid_fields": []
+    },
+    {
+      "name": "ranking freeze too long",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "ranking_freeze_seconds": 2592001
+      },
+      "invalid_fields": [
+        "ranking_freeze_seconds"
+      ]
+    },
+    {
+      "name": "negative review period",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "review_period_seconds": -1
+      },
+      "invalid_fields": [
+        "review_period_seconds"
+      ]
+    },
+    {
+      "name": "longest review period",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "review_period_seconds": 2592000
+      },
+      "invalid_fields": []
+    },
+    {
+      "name": "review period too long",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "review_period_seconds": 2592001
+      },
+      "invalid_fields": [
+        "review_period_seconds"
+      ]
+    },
+    {
+      "name": "several violations are all reported",
+      "rules": {
+        "free_votes_per_period": -1,
+        "quota_period": "DAY",
+        "max_votes_per_request": 0,
+        "free_vote_points": 1,
+        "review_period_seconds": -5
+      },
+      "invalid_fields": [
+        "free_votes_per_period",
+        "max_votes_per_request",
+        "review_period_seconds"
+      ]
+    }
+  ]
+}

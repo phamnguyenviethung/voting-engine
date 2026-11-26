@@ -11,6 +11,11 @@ import (
 // ErrInsufficientCredit is a definitive answer from the credit service.
 var ErrInsufficientCredit = errors.New("insufficient credit")
 
+// ErrCreditUnavailable means the reservation request was not sent: credit-service keeps failing, or too many
+// reservations are already in flight. The attempt stays pending, like any unknown outcome, and a retry with the same
+// idempotency key resumes it.
+var ErrCreditUnavailable = errors.New("credit service unavailable")
+
 // ErrAttemptNotFound means no paid vote attempt exists with the given id.
 var ErrAttemptNotFound = errors.New("vote attempt not found")
 

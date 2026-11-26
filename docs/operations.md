@@ -12,6 +12,7 @@
 | finalizer | `voting-worker finalizer` | idem | ≤ partitions |
 | attempt sweeper | `voting-worker attempt-sweeper` | idem | several (SKIP LOCKED) |
 | idempotency cleanup | `voting-worker idempotency-cleanup` | idem | one is enough |
+| outbox cleanup | `voting-worker outbox-cleanup` (`-retention` 168h, `-interval`, `-batch`, `-once`) | idem | one is enough |
 | integrity ingest | `voting-worker integrity-ingest` | idem | ≤ partitions (6); idempotent by vote |
 | integrity scan | `voting-worker integrity-scan` (`-interval`, `-lookback`, `-retention`, `-campaign`, `-once`) | idem | one is enough (a scan of a campaign is one transaction; concurrent scans are harmless) |
 | campaign-service | `java -jar campaign-service.jar` | `:8081` (`/actuator/prometheus`) | several (scheduler uses SKIP LOCKED) |
@@ -23,10 +24,13 @@ Start order (services on the host): `make infra-up` (includes the gateway, which
 migrates their schemas), then voting-api and workers. Every process tolerates its dependencies
 starting later. The Spring jars need Java 25.
 
-Key configuration (Go, environment): `VOTEE_DATABASE_URL`, `VOTEE_KAFKA_BROKERS`,
+Key configuration (Go, environment): `VOTEE_DATABASE_URL`, `VOTEE_WORKER_DATABASE_URL` (the workers' connection, a role with its
+own connection cap; empty: same as `VOTEE_DATABASE_URL`), `VOTEE_KAFKA_BROKERS`,
 `VOTEE_REDIS_ADDR`, `VOTEE_CREDIT_URL` (empty disables paid votes), `VOTEE_RATE_LIMIT_PER_SEC`
 (0 disables), `VOTEE_ATTEMPT_ABANDON_AFTER` (default 2m), `VOTEE_FINALIZATION_GRACE`
 (default 10s, must exceed 5s), `VOTEE_INTERNAL_API_ENABLED` (development snapshot seeding),
+`VOTEE_CREDIT_MAX_IN_FLIGHT` (reservations in flight to credit-service, default 128), `VOTEE_CREDIT_BREAKER_FAILURES`
+(failed calls in a row that open the breaker, default 5), `VOTEE_CREDIT_BREAKER_OPEN` (how long it stays open, default 10s),
 `VOTEE_SIGNALS_KEY` (secret that hashes client networks for fraud review; empty records no signals),
 `VOTEE_CLIENT_IP_HEADER` (header with the client address, last entry used; `X-Forwarded-For` behind the gateway,
 empty uses the TCP peer), `VOTEE_ASN_DB` (ip2asn TSV for hosting-network detection; `make asn-download` writes
@@ -156,6 +160,12 @@ nothing is invalidated until a person confirms one.
 **Existing development volume and the `integrity` schema.** `deploy/postgres/init` creates it only for a new volume.
 Once, before `make migrate` or `make stack-up`:
 `docker compose -f deploy/docker-compose.yml exec postgres psql -U postgres -d votee -c "CREATE SCHEMA IF NOT EXISTS integrity AUTHORIZATION voting_service; ALTER ROLE voting_service SET search_path = voting, ranking, integrity"`.
+
+**Existing development volume and the `voting_worker` role.** Also created only for a new volume. Once, as superuser, then
+set `VOTEE_WORKER_DATABASE_URL` (the stack file already does):
+`CREATE ROLE voting_worker LOGIN PASSWORD 'voting_worker' CONNECTION LIMIT 40`, then the last statements of
+`deploy/postgres/init/01-schemas.sql` (search path, `GRANT USAGE` and the two `ALTER DEFAULT PRIVILEGES`), and
+`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA voting, ranking, integrity TO voting_worker` for the tables that exist.
 
 ## Recovery drill (verified)
 

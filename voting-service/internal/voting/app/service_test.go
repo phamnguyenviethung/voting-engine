@@ -144,6 +144,38 @@ func TestRejectionAfterReservationRequestsRelease(t *testing.T) {
 	}
 }
 
+// A paid vote whose access policy tightens between the reservation and Txn B is rejected for good and its credit is
+// released at once, instead of staying pending until the sweeper runs.
+func TestAccessPolicyChangeAfterReservationRejectsAndReleases(t *testing.T) {
+	store, _, cmd := setup(t, nil)
+	cmd.VoteType = voting.VotePaid
+	svc := app.New(store, nil, app.WithCredit(&tighteningCredit{store: store}, time.Minute))
+
+	res := cast(t, svc, cmd)
+	if res.Outcome != voting.OutcomeRejected || res.Rejection != voting.RejectAccessDenied {
+		t.Fatalf("got %+v", res)
+	}
+	if got := store.eventTypes(); !slices.Equal(got, []string{events.TypeCreditReleaseRequested}) {
+		t.Fatalf("outbox %v", got)
+	}
+	if a := store.attempts()[0]; a.State != voting.AttemptRejected {
+		t.Fatalf("attempt must be decided, not left pending: %+v", a)
+	}
+	if again := cast(t, svc, cmd); !again.Replayed || again.Rejection != voting.RejectAccessDenied {
+		t.Fatalf("a retry replays the stored rejection: %+v", again)
+	}
+}
+
+// tighteningCredit reserves successfully but first raises the campaign's minimum identity above the caller's.
+type tighteningCredit struct{ store *memStore }
+
+func (c *tighteningCredit) Reserve(context.Context, voting.ReservationRequest) (voting.Reservation, error) {
+	c.store.mu.Lock()
+	c.store.campaign.Rules.MinIdentity = voting.IdentityVerifiedAccount
+	c.store.mu.Unlock()
+	return voting.Reservation{ReservationID: uuid.New(), State: "RESERVED"}, nil
+}
+
 // closingCredit reserves successfully but pauses the campaign first, as if campaign-service
 // changed it while the reservation was in flight.
 type closingCredit struct{ store *memStore }

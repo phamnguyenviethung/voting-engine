@@ -5,6 +5,9 @@
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 
 CREATE ROLE voting_service        LOGIN PASSWORD 'voting_service';
+-- The voting-worker processes connect as this role: same data access as voting_service, but a connection cap of its
+-- own, so a heavy scan or rebuild cannot use up the connections the vote API needs.
+CREATE ROLE voting_worker         LOGIN PASSWORD 'voting_worker' CONNECTION LIMIT 40;
 CREATE ROLE campaign_service LOGIN PASSWORD 'campaign_service';
 CREATE ROLE credit_service   LOGIN PASSWORD 'credit_service';
 CREATE ROLE identity_service LOGIN PASSWORD 'identity_service';
@@ -25,3 +28,11 @@ ALTER ROLE campaign_service SET search_path = campaign;
 ALTER ROLE credit_service   SET search_path = credit;
 ALTER ROLE identity_service SET search_path = identity;
 ALTER ROLE payment_service  SET search_path = payment;
+
+-- voting_service creates the tables (migrations); the workers get the same access to every table it creates later.
+ALTER ROLE voting_worker SET search_path = voting, ranking, integrity;
+GRANT USAGE ON SCHEMA voting, ranking, integrity TO voting_worker;
+ALTER DEFAULT PRIVILEGES FOR ROLE voting_service IN SCHEMA voting, ranking, integrity
+    GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO voting_worker;
+ALTER DEFAULT PRIVILEGES FOR ROLE voting_service IN SCHEMA voting, ranking, integrity
+    GRANT USAGE, SELECT ON SEQUENCES TO voting_worker;

@@ -28,6 +28,7 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
+import io.votee.platform.outbox.OutboxCleanup;
 import io.votee.platform.outbox.OutboxRelay;
 import io.votee.platform.testing.DatabaseFixture;
 import io.votee.platform.testing.KafkaFixture;
@@ -59,10 +60,39 @@ class CampaignServiceIntegrationTest {
     @Autowired ObjectMapper mapper;
     @Autowired CampaignCommandService service;
     @Autowired OutboxRelay relay;
+    @Autowired OutboxCleanup cleanup;
     @Autowired JdbcClient jdbc;
     @Autowired KafkaTemplate<String, String> kafka;
 
     final HttpClient http = HttpClient.newHttpClient();
+
+    @Test
+    void outboxCleanupDeletesOnlyRowsPublishedBeforeTheRetention() {
+        String aggregate = UUID.randomUUID().toString();
+        java.util.function.Function<String, UUID> insert = published -> {
+            UUID id = UUID.randomUUID();
+            jdbc.sql("INSERT INTO outbox_event (event_id, event_type, schema_version, aggregate_type, aggregate_id, partition_key, payload, occurred_at, published_at)"
+                            + " VALUES (:id, 'test.Cleanup', 1, 'test', :agg, :agg, '{}'::jsonb, now(), " + published + ")")
+                    .param("id", id).param("agg", aggregate).update();
+            return id;
+        };
+        UUID old = insert.apply("now() - interval '8 days'");
+        UUID recent = insert.apply("now() - interval '1 day'");
+        UUID pending = insert.apply("NULL");
+
+        try {
+            assertThat(cleanup.run()).isGreaterThanOrEqualTo(1);
+
+            java.util.function.Function<UUID, Long> rows = id -> jdbc.sql("SELECT count(*) FROM outbox_event WHERE event_id = :id")
+                    .param("id", id).query(Long.class).single();
+            assertThat(rows.apply(old)).as("published before the retention").isZero();
+            assertThat(rows.apply(recent)).as("published inside the retention").isOne();
+            assertThat(rows.apply(pending)).as("never published").isOne();
+        } finally {
+            // The unpublished row has no topic; leaving it would make the relay of another test fail.
+            jdbc.sql("DELETE FROM outbox_event WHERE aggregate_id = :agg").param("agg", aggregate).update();
+        }
+    }
 
     @Test
     void apiDocsDocumentAdminOperationsAndOmitInternalOnes() throws Exception {

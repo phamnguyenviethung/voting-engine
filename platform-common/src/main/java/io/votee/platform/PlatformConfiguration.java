@@ -11,6 +11,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.votee.platform.events.EventReader;
+import io.votee.platform.outbox.OutboxCleanup;
 import io.votee.platform.outbox.OutboxProperties;
 import io.votee.platform.outbox.OutboxRelay;
 import io.votee.platform.outbox.OutboxWriter;
@@ -36,6 +37,11 @@ public class PlatformConfiguration {
     }
 
     @Bean
+    OutboxCleanup outboxCleanup(JdbcClient jdbc, OutboxProperties props) {
+        return new OutboxCleanup(jdbc, props.retention());
+    }
+
+    @Bean
     EventReader eventReader(ObjectMapper mapper) {
         return new EventReader(mapper);
     }
@@ -43,6 +49,11 @@ public class PlatformConfiguration {
     @Bean
     RelaySchedule relaySchedule(OutboxRelay relay, OutboxProperties props) {
         return new RelaySchedule(relay, props);
+    }
+
+    @Bean
+    CleanupSchedule cleanupSchedule(OutboxCleanup cleanup, OutboxProperties props) {
+        return new CleanupSchedule(cleanup, props);
     }
 
     /** Runs the relay on a fixed delay unless disabled (votee.outbox.relay-enabled=false). */
@@ -59,6 +70,24 @@ public class PlatformConfiguration {
         void run() {
             if (props.relayEnabled()) {
                 relay.drain();
+            }
+        }
+    }
+
+    /** Deletes old published rows on a fixed delay, unless the service publishes nothing (votee.outbox.relay-enabled=false). */
+    static class CleanupSchedule {
+        private final OutboxCleanup cleanup;
+        private final OutboxProperties props;
+
+        CleanupSchedule(OutboxCleanup cleanup, OutboxProperties props) {
+            this.cleanup = cleanup;
+            this.props = props;
+        }
+
+        @Scheduled(fixedDelayString = "${votee.outbox.cleanup-interval:10m}", initialDelayString = "${votee.outbox.cleanup-interval:10m}")
+        void run() {
+            if (props.relayEnabled()) {
+                cleanup.runSafely();
             }
         }
     }

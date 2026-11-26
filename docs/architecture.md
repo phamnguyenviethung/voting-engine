@@ -48,7 +48,7 @@ provider are out of scope.
 | Deployable | Language | Responsibility |
 |---|---|---|
 | `voting-api` | Go | Public API (`:8080`): votes (free and paid), vote history, live/final ranking. Internal API (`127.0.0.1:8090`): attempt resolution, vote invalidation, `/metrics`, optional dev snapshot seeding |
-| `voting-worker` | Go | One subcommand per worker: `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `idempotency-cleanup`, plus operations commands (`kafka-topics`, `ranking-rebuild`, `ranking-reconcile`, `ranking-cache-warm`) |
+| `voting-worker` | Go | One subcommand per worker: `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `idempotency-cleanup`, `outbox-cleanup`, plus operations commands (`kafka-topics`, `ranking-rebuild`, `ranking-reconcile`, `ranking-cache-warm`) |
 | `campaign-service` | Java / Spring Boot | Campaign lifecycle, candidates, versioned rule sets, scheduler, finalization orchestration, the access policy (`min_identity`), vote packages |
 | `credit-service` | Java / Spring Boot | Credit accounts, reservations, credit ledger, capture/release, reservation expiry, balances per `(account, campaign)`, refunds of unspent credit; grants only by consuming `PaymentConfirmed` |
 | `identity-service` (`:8083`) | Java / Spring Boot | Accounts, credentials, PII, email and phone verification, verification level, login lockout, JWT and refresh tokens, JWKS, guest identities, admin identities |
@@ -227,7 +227,8 @@ DRAFT | SCHEDULED → CANCELLED
 - Rule sets are versioned data attached to a campaign: free quota per period, optional
   per-candidate limit, max votes per request, free vote points, paid vote price and points,
   optional paid cap per period. campaign-service validates them with the same rules as
-  Voting Core, so no snapshot is ever rejected downstream.
+  Voting Core, so no snapshot is ever rejected downstream. Both sides run the shared vectors in
+  `contracts/rules/rules-validation.json` and must flag the same fields, so the two validations cannot drift apart.
 - The rule set has an **access policy**: `min_identity` (`GUEST | ACCOUNT |
   VERIFIED_ACCOUNT`), versioned like the other rules. If `paid_vote_price > 0`, guests are blocked
   entirely. campaign-service rejects such a rule set on write and voting-api re-checks it from the
@@ -269,8 +270,9 @@ Voting Core orchestrates; credit-service owns balances.
 | Failure | Handling |
 |---|---|
 | Insufficient credit | Attempt `REJECTED`; rejection stored for idempotent replay |
+| credit-service failing or saturated | A bulkhead (default 128 reservations in flight) and a circuit breaker (opens after 5 failed calls in a row, 10 s) make a paid vote fail at once with `503 CREDIT_UNAVAILABLE` and `Retry-After` instead of waiting on timeouts; the attempt stays pending and the same key resumes it. Free votes never touch credit-service |
 | Reserve timeout / unknown result | Retry with the same `reservation_key`; if still unknown return `503` (retryable); a client retry with the same idempotency key resumes the attempt |
-| Vote rejected after reservation | `CreditReleaseRequested` written in the same transaction |
+| Vote rejected after reservation (including an access policy that changed in between: `ACCESS_DENIED`) | `CreditReleaseRequested` written in the same transaction |
 | Voting Core crashes between steps 2 and 3 | Sweeper moves stale attempts to `ABANDONED` (conditional update) and emits release |
 | Reservation TTL (10 min) expires | credit-service **never auto-releases**; it calls `GET /internal/v1/vote-attempts/{key}/resolution`. Voting Core answers `CAPTURE` or `RELEASE`, or `PENDING` for an attempt younger than 2 min; an older pending attempt is atomically `ABANDONED` before answering `RELEASE`. PENDING, errors or an unreachable Voting Core keep the credit reserved and are asked again 30 s later |
 | Duplicate capture / consumer failure | At-least-once delivery + idempotent capture; capture on a `RELEASED` reservation raises an alert |
@@ -367,8 +369,9 @@ reservations`. Capture of a released reservation (or the reverse) is refused and
     skipped: the partition lags until the dependency recovers. Skipping would lose data.
 - Topics are created explicitly (`voting-worker kafka-topics`); broker auto-creation is off.
   Vote events: `votee.voting.vote-events.v1` (6 partitions) and its `.dlq`.
-- Not implemented: retention jobs deleting published outbox rows and old
-  `applied_ledger_entry` rows.
+- Retention: published outbox rows are deleted after 7 days (`voting-worker outbox-cleanup`; a scheduled job in
+  campaign-service and payment-service). Not implemented: deleting old `applied_ledger_entry` rows, because a replay of old
+  Kafka records could count their entries twice.
 - Topics: `votee.voting.vote-events.v1` (VoteAccepted, VoteInvalidated, CreditReleaseRequested;
   key `candidate_id`, or `attempt_id` for releases), `votee.campaign.campaign-events.v1`
   (snapshots, finalization requests; key `campaign_id`), `votee.voting.tally-events.v1`
@@ -453,6 +456,7 @@ Deviations from the initial plan:
 | Job | Detects |
 |---|---|
 | Idempotency cleanup | Expired idempotency records (implemented: `voting-worker idempotency-cleanup`) |
+| Outbox cleanup | Outbox rows published more than 7 days ago (implemented: `voting-worker outbox-cleanup`; the Spring services run the same job inside the service) |
 | Outbox lag | Oldest unpublished event age (`votee_outbox_lag_seconds`) |
 | Attempt sweeper | Pending paid attempts older than 2 min → ABANDONED + release (`voting-worker attempt-sweeper`) |
 | Reservation expiry | Reservations past TTL, resolved via Voting Core (credit-service job, every 5 s) |

@@ -174,7 +174,7 @@ class IdentityServiceIntegrationTest {
 
         // other services can check a minimum account age from the token alone (ADR-0016)
         JsonNode claims = payload(login.body().get("access_token").asString());
-        long createdAt = jdbc.sql("SELECT extract(epoch FROM created_at)::bigint FROM account WHERE email = :e").param("e", email)
+        long createdAt = jdbc.sql("SELECT floor(extract(epoch FROM created_at))::bigint FROM account WHERE email = :e").param("e", email)
                 .query(Long.class).single();
         assertThat(claims.get("acct_created_at").asLong()).isEqualTo(createdAt);
         assertThat(payload(call("POST", "/v1/auth/guest", null).body().get("access_token").asString()).has("acct_created_at")).isFalse();

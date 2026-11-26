@@ -213,6 +213,9 @@ const (
 	// RejectAttemptAbandoned is final: the attempt timed out before its outcome was decided
 	// and its credit reservation is released. Retrying requires a new idempotency key.
 	RejectAttemptAbandoned RejectionCode = "ATTEMPT_ABANDONED"
+	// RejectAccessDenied is stored only for a paid attempt whose access policy changed between the credit
+	// reservation and the commit. Before the reservation the same denial is a 403 that stores nothing.
+	RejectAccessDenied RejectionCode = "ACCESS_DENIED"
 )
 
 // Message returns a human-readable description of the rejection.
@@ -232,6 +235,8 @@ func (c RejectionCode) Message() string {
 		return "the credit balance is insufficient"
 	case RejectAttemptAbandoned:
 		return "the vote attempt was abandoned; retry with a new Idempotency-Key"
+	case RejectAccessDenied:
+		return "the campaign's access policy no longer allows this vote; the reserved credit is released"
 	}
 	return string(c)
 }

@@ -45,6 +45,8 @@ class PaymentServiceIntegrationTest {
     static final UUID PACKAGE = UUID.randomUUID();
     static final Map<UUID, PackageOffer> OFFERS = new ConcurrentHashMap<>();
     static volatile Optional<CreditRefunds.Result> refundResult = Optional.of(new CreditRefunds.Result(1000, 400));
+    /** Runs while the fake credit-service is answering a refund, as another request would. */
+    static volatile Runnable duringRefund;
 
     /** campaign-service and credit-service are replaced by fakes; the real HTTP adapters have their own contract test. */
     @TestConfiguration
@@ -68,7 +70,11 @@ class PaymentServiceIntegrationTest {
         @Bean
         @Primary
         CreditRefunds credit() {
-            return orderId -> refundResult.orElseThrow(() -> new GrantPendingException("not yet"));
+            return orderId -> {
+                Runnable hook = duringRefund;
+                if (hook != null) hook.run();
+                return refundResult.orElseThrow(() -> new GrantPendingException("not yet"));
+            };
         }
     }
 
@@ -432,6 +438,29 @@ class PaymentServiceIntegrationTest {
         assertThat(refunded.body().get("refunded_credits").asLong()).isEqualTo(400);
         assertThat(call("POST", "/internal/v1/orders/" + id + "/refund", null, null).status()).isEqualTo(409);
         assertThat(call("POST", "/internal/v1/orders/" + UUID.randomUUID() + "/refund", null, null).status()).isEqualTo(404);
+    }
+
+    /** The webhook runs while credit-service answers the refund: a refund that held the order's row lock would block it. */
+    @Test
+    void aRefundDoesNotHoldTheOrderWhileCreditServiceAnswers() throws Exception {
+        UUID id = newOrder(buyer(), offer(CAMPAIGN, 10_000, 1000));
+        webhook(id, ProviderEventType.SUCCEEDED);
+        refundResult = Optional.of(new CreditRefunds.Result(1000, 400));
+        duringRefund = () -> {
+            try {
+                assertThat(webhook(id, ProviderEventType.DISPUTED).body().get("status").asString()).isEqualTo("applied");
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        };
+        try {
+            Response refunded = call("POST", "/internal/v1/orders/" + id + "/refund", null, null);
+            assertThat(refunded.status()).isEqualTo(200);
+            assertThat(refunded.body().get("state").asString()).as("the dispute won the state").isEqualTo("DISPUTED");
+            assertThat(refunded.body().get("refunded_credits").asLong()).as("the refund is still recorded").isEqualTo(400);
+        } finally {
+            duringRefund = null;
+        }
     }
 
     @Test

@@ -67,6 +67,7 @@ reconcile:
 
 cleanup-once:
 	cd $(GO_DIR) && go run ./cmd/voting-worker idempotency-cleanup -once
+	cd $(GO_DIR) && go run ./cmd/voting-worker outbox-cleanup -once
 
 test: ## Unit + PostgreSQL/Kafka integration tests (requires `make infra-up`)
 	cd $(GO_DIR) && go test -race -count=1 ./...

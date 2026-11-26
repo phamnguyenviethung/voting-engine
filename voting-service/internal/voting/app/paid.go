@@ -139,6 +139,13 @@ func (s *Service) commitPaidVote(ctx context.Context, tx Tx, cmd voting.CastVote
 		return voting.CastResult{}, err
 	}
 	decision, err := voting.Decide(campaign, candidate, cmd, now)
+	var denied *voting.AccessDeniedError
+	if errors.As(err, &denied) {
+		// Txn A allowed this request, so the campaign's access rules changed while the reservation was in flight.
+		// Returning the error would roll the attempt back to pending and hold the credit until the sweeper runs;
+		// reject it for good and release the credit now.
+		return finishAttempt(ctx, tx, att, voting.AttemptRejected, voting.RejectAccessDenied, true, now)
+	}
 	if err != nil {
 		return voting.CastResult{}, err
 	}

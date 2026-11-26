@@ -9,6 +9,8 @@ x-token: &token
 x-go-env: &go-env
   <<: *token
   VOTEE_DATABASE_URL: postgres://voting_service:voting_service@postgres:5432/votee?sslmode=disable
+  # The workers connect as their own role (deploy/postgres/init): capped connections, load visible apart from voting-api.
+  VOTEE_WORKER_DATABASE_URL: postgres://voting_worker:voting_worker@postgres:5432/votee?sslmode=disable
   VOTEE_KAFKA_BROKERS: kafka:29092
   VOTEE_REDIS_ADDR: redis:6379
   VOTEE_CREDIT_URL: http://credit-service:8082
@@ -91,6 +93,9 @@ services:
   attempt-sweeper:
     <<: *go
     command: ["voting-worker", "attempt-sweeper"]
+  outbox-cleanup:
+    <<: *go
+    command: ["voting-worker", "outbox-cleanup"]
   integrity-ingest:
     <<: *go
     command: ["voting-worker", "integrity-ingest"]

@@ -126,8 +126,8 @@ paths:
         "409":
           description: |
             The vote is rejected. The code says why: `CAMPAIGN_NOT_ACCEPTING_VOTES`, `CANDIDATE_NOT_ELIGIBLE`,
-            `VOTE_COUNT_EXCEEDS_LIMIT`, `QUOTA_EXCEEDED`, `PAID_VOTING_DISABLED`, `INSUFFICIENT_CREDIT` or
-            `ATTEMPT_ABANDONED`. A rejection is final for its `Idempotency-Key`.
+            `VOTE_COUNT_EXCEEDS_LIMIT`, `QUOTA_EXCEEDED`, `PAID_VOTING_DISABLED`, `INSUFFICIENT_CREDIT`,
+            `ATTEMPT_ABANDONED` or `ACCESS_DENIED` (the access policy of a paid vote changed after its credit was reserved). A rejection is final for its `Idempotency-Key`.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -147,8 +147,9 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "503":
           description: |
-            The outcome is unknown (`TEMPORARILY_UNAVAILABLE`). Retrying with the same `Idempotency-Key` is safe
-            and yields exactly one outcome.
+            The outcome is unknown (`TEMPORARILY_UNAVAILABLE`), or, for a paid vote, credit-service keeps failing or is
+            saturated and nothing was reserved (`CREDIT_UNAVAILABLE`, with `Retry-After`). Retrying with the same
+            `Idempotency-Key` is safe and yields exactly one outcome.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }

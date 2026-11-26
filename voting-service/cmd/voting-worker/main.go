@@ -42,6 +42,7 @@ Long-running workers:
   attempt-sweeper       abandon stale paid vote attempts and release their credit (-interval)
   finalizer             compute final tallies on FinalizationRequested (-group)
   idempotency-cleanup   delete expired idempotency records (-once, -interval, -batch)
+  outbox-cleanup        delete outbox rows published long ago (-once, -interval, -batch, -retention)
   integrity-ingest      store vote request signals for fraud review (-group)
   integrity-scan        run fraud detectors, open review cases, purge old signals (-interval, -lookback, -retention, -campaign, -once)
 
@@ -66,6 +67,7 @@ func main() {
 		"finalizer":           runFinalizer,
 		"ranking-cache-warm":  runRankingCacheWarm,
 		"idempotency-cleanup": runIdempotencyCleanup,
+		"outbox-cleanup":      runOutboxCleanup,
 		"kafka-topics":        runKafkaTopics,
 		"ranking-rebuild":     runRankingRebuild,
 		"ranking-reconcile":   runRankingReconcile,
@@ -94,7 +96,7 @@ func main() {
 }
 
 func openPool(ctx context.Context, cfg config.Config, name string, maxConns int32, txTimeout string) (*pgxpool.Pool, error) {
-	return postgres.NewPoolWithTimeout(ctx, cfg.DatabaseURL, "voting-worker-"+name, maxConns, txTimeout)
+	return postgres.NewPoolWithTimeout(ctx, cfg.WorkerDatabaseURL, "voting-worker-"+name, maxConns, txTimeout)
 }
 
 func runOutboxRelay(ctx context.Context, log *slog.Logger, cfg config.Config, args []string) error {
@@ -367,24 +369,53 @@ func runIdempotencyCleanup(ctx context.Context, log *slog.Logger, cfg config.Con
 	defer pool.Close()
 	store := pgstore.New(pool)
 
-	pass := func() error {
+	return runPeriodic(ctx, log, "idempotency cleanup", *once, *interval, func() (int64, error) {
+		return store.DeleteExpiredIdempotencyRecords(ctx, *batch)
+	})
+}
+
+// runOutboxCleanup deletes outbox rows the relay published more than -retention ago (ADR-0007). Without it the table
+// grows with every vote for as long as the system runs.
+func runOutboxCleanup(ctx context.Context, log *slog.Logger, cfg config.Config, args []string) error {
+	fs := flag.NewFlagSet("outbox-cleanup", flag.ExitOnError)
+	once := fs.Bool("once", false, "run a single pass and exit")
+	interval := fs.Duration("interval", 10*time.Minute, "time between passes")
+	batch := fs.Int("batch", 1000, "rows deleted per transaction")
+	retention := fs.Duration("retention", 7*24*time.Hour, "keep rows published less than this long ago")
+	_ = fs.Parse(args)
+
+	pool, err := openPool(ctx, cfg, "outbox-cleanup", 2, postgres.TransactionTimeout)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	store := pgstore.New(pool)
+
+	return runPeriodic(ctx, log, "outbox cleanup", *once, *interval, func() (int64, error) {
+		return store.DeletePublishedOutboxEvents(ctx, *retention, *batch)
+	})
+}
+
+// runPeriodic runs pass once, or every interval until ctx ends. A failed pass is logged and retried at the next tick:
+// a transient database error must not kill a maintenance worker.
+func runPeriodic(ctx context.Context, log *slog.Logger, name string, once bool, interval time.Duration, pass func() (int64, error)) error {
+	run := func() error {
 		start := time.Now()
-		n, err := store.DeleteExpiredIdempotencyRecords(ctx, *batch)
+		n, err := pass()
 		if err != nil {
 			return err
 		}
-		log.Info("idempotency cleanup pass", "deleted", n, "duration_ms", time.Since(start).Milliseconds())
+		log.Info(name+" pass", "deleted", n, "duration_ms", time.Since(start).Milliseconds())
 		return nil
 	}
-	if *once {
-		return pass()
+	if once {
+		return run()
 	}
-	ticker := time.NewTicker(*interval)
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		if err := pass(); err != nil {
-			// Transient failures must not kill the worker; the next pass retries.
-			log.Error("idempotency cleanup pass failed", "error", err)
+		if err := run(); err != nil {
+			log.Error(name+" pass failed", "error", err)
 		}
 		select {
 		case <-ctx.Done():

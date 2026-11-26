@@ -83,7 +83,9 @@ class JdbcOrderRepository implements OrderRepository {
 
     @Override
     public void markRefunded(UUID id, long refundedCredits, Instant now) {
-        jdbc.sql("UPDATE payment_order SET state = 'REFUNDED', refunded_credits = :r, updated_at = :now WHERE order_id = :id AND state = 'PAID'")
+        // A paid order becomes REFUNDED. An order that a dispute moved meanwhile keeps its state but records what was refunded.
+        jdbc.sql("UPDATE payment_order SET state = CASE WHEN state = 'PAID' THEN 'REFUNDED' ELSE state END, refunded_credits = :r, updated_at = :now"
+                + " WHERE order_id = :id AND state IN ('PAID', 'DISPUTED')")
                 .param("r", refundedCredits).param("now", Timestamp.from(now)).param("id", id).update();
     }
 

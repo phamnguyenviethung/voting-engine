@@ -35,3 +35,14 @@ Credit scope becomes per campaign: the reservation, balance and ledger are keyed
 `(account_id, campaign_id)`, and Voting Core passes `campaign_id` when it reserves. The saga itself
 (reserve, commit vote, capture, release, resolution endpoint) is kept unchanged. See
 [ADR-0012](0012-credit-per-campaign-and-refunds.md). Not yet implemented.
+
+## Amendment 2026-11-26
+- **Access policy that changes after the reservation.** If Txn B finds that the campaign's access rules no longer allow
+  the caller (before this, the error rolled the attempt back to pending and held the credit until the sweeper ran), the
+  attempt is rejected for good with `ACCESS_DENIED`, `CreditReleaseRequested` is written in the same transaction and a
+  retry replays the rejection (`409`). Before the reservation the same denial stays a `403` that stores nothing.
+- **A failing credit-service.** The reserve call goes through a bulkhead (default 128 reservations in flight) and a
+  circuit breaker (opens after 5 failed calls in a row, for 10 s, then one probe call). A call refused by either gets
+  `503 CREDIT_UNAVAILABLE` with `Retry-After` at once and sends nothing. The attempt stays pending like any unknown outcome,
+  so the same key resumes it. A 409 or another answer counts as a working service; free votes never use credit-service.
+  Settings: `VOTEE_CREDIT_MAX_IN_FLIGHT`, `VOTEE_CREDIT_BREAKER_FAILURES`, `VOTEE_CREDIT_BREAKER_OPEN`.

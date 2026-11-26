@@ -11,8 +11,12 @@ import (
 
 // Config holds settings shared by voting-service processes.
 type Config struct {
-	HTTPAddr           string
-	DatabaseURL        string
+	HTTPAddr    string
+	DatabaseURL string
+	// WorkerDatabaseURL is the connection the workers use (VOTEE_WORKER_DATABASE_URL); empty: DatabaseURL. A separate
+	// role lets the database cap the workers' connections and show their load apart from the vote API's, so a heavy
+	// scan cannot take the connections a vote needs.
+	WorkerDatabaseURL  string
 	DBMaxConns         int32
 	InternalAPIEnabled bool // development-only snapshot seeding endpoint
 	ShutdownTimeout    time.Duration
@@ -42,55 +46,65 @@ type Config struct {
 	AuthJWKSURL              string
 	AuthIssuer               string
 	AuthAudience             string
-	AbandonAfter             time.Duration
-	RedisAddr                string
-	RedisPrefix              string
-	RateLimitPerSecond       int // per actor; 0 disables
-	FinalizationGrace        time.Duration
+	// CreditMaxInFlight, CreditBreakerFailures and CreditBreakerOpen protect voting-api from a failing credit-service
+	// (VOTEE_CREDIT_MAX_IN_FLIGHT, VOTEE_CREDIT_BREAKER_FAILURES, VOTEE_CREDIT_BREAKER_OPEN).
+	CreditMaxInFlight     int
+	CreditBreakerFailures int
+	CreditBreakerOpen     time.Duration
+	AbandonAfter          time.Duration
+	RedisAddr             string
+	RedisPrefix           string
+	RateLimitPerSecond    int // per actor; 0 disables
+	FinalizationGrace     time.Duration
 }
 
 // Load reads configuration from the environment, applying development defaults.
 func Load() (Config, error) {
 	cfg := Config{
-		HTTPAddr:           getenv("VOTEE_HTTP_ADDR", ":8080"),
-		DatabaseURL:        getenv("VOTEE_DATABASE_URL", "postgres://voting_service:voting_service@localhost:15432/votee?sslmode=disable"),
-		DBMaxConns:         20,
-		InternalAPIEnabled: false,
-		ShutdownTimeout:    10 * time.Second,
-		KafkaBrokers:       strings.Split(getenv("VOTEE_KAFKA_BROKERS", "localhost:19092"), ","),
-		TopicVoteEvents:    getenv("VOTEE_TOPIC_VOTE_EVENTS", "votee.voting.vote-events.v1"),
-		TopicCampaign:      getenv("VOTEE_TOPIC_CAMPAIGN_EVENTS", "votee.campaign.campaign-events.v1"),
-		TopicTally:         getenv("VOTEE_TOPIC_TALLY_EVENTS", "votee.voting.tally-events.v1"),
-		TopicVoteSignals:   getenv("VOTEE_TOPIC_VOTE_SIGNALS", "votee.voting.vote-signals.v1"),
-		SignalsKey:         os.Getenv("VOTEE_SIGNALS_KEY"),
-		ClientIPHeader:     os.Getenv("VOTEE_CLIENT_IP_HEADER"),
-		ASNDatabase:        os.Getenv("VOTEE_ASN_DB"),
-		PowSecret:          os.Getenv("VOTEE_POW_SECRET"),
-		PowDifficulty:      18,
-		InternalHTTPAddr:   getenv("VOTEE_INTERNAL_HTTP_ADDR", "127.0.0.1:8090"),
-		InternalToken:      os.Getenv("VOTEE_INTERNAL_TOKEN"),
-		CreditURL:          getenv("VOTEE_CREDIT_URL", "http://localhost:8082"),
-		AuthJWKSURL:        getenv("VOTEE_AUTH_JWKS_URL", "http://localhost:8083/.well-known/jwks.json"),
-		AuthIssuer:         getenv("VOTEE_AUTH_ISSUER", "votee-identity"),
-		AuthAudience:       getenv("VOTEE_AUTH_AUDIENCE", "votee"),
-		AbandonAfter:       2 * time.Minute,
-		RedisAddr:          getenv("VOTEE_REDIS_ADDR", "localhost:16379"),
-		RedisPrefix:        getenv("VOTEE_REDIS_PREFIX", "votee:"),
-		RateLimitPerSecond: 20,
-		FinalizationGrace:  10 * time.Second,
+		HTTPAddr:              getenv("VOTEE_HTTP_ADDR", ":8080"),
+		DatabaseURL:           getenv("VOTEE_DATABASE_URL", "postgres://voting_service:voting_service@localhost:15432/votee?sslmode=disable"),
+		DBMaxConns:            20,
+		InternalAPIEnabled:    false,
+		ShutdownTimeout:       10 * time.Second,
+		KafkaBrokers:          strings.Split(getenv("VOTEE_KAFKA_BROKERS", "localhost:19092"), ","),
+		TopicVoteEvents:       getenv("VOTEE_TOPIC_VOTE_EVENTS", "votee.voting.vote-events.v1"),
+		TopicCampaign:         getenv("VOTEE_TOPIC_CAMPAIGN_EVENTS", "votee.campaign.campaign-events.v1"),
+		TopicTally:            getenv("VOTEE_TOPIC_TALLY_EVENTS", "votee.voting.tally-events.v1"),
+		TopicVoteSignals:      getenv("VOTEE_TOPIC_VOTE_SIGNALS", "votee.voting.vote-signals.v1"),
+		SignalsKey:            os.Getenv("VOTEE_SIGNALS_KEY"),
+		ClientIPHeader:        os.Getenv("VOTEE_CLIENT_IP_HEADER"),
+		ASNDatabase:           os.Getenv("VOTEE_ASN_DB"),
+		PowSecret:             os.Getenv("VOTEE_POW_SECRET"),
+		PowDifficulty:         18,
+		InternalHTTPAddr:      getenv("VOTEE_INTERNAL_HTTP_ADDR", "127.0.0.1:8090"),
+		InternalToken:         os.Getenv("VOTEE_INTERNAL_TOKEN"),
+		CreditURL:             getenv("VOTEE_CREDIT_URL", "http://localhost:8082"),
+		AuthJWKSURL:           getenv("VOTEE_AUTH_JWKS_URL", "http://localhost:8083/.well-known/jwks.json"),
+		AuthIssuer:            getenv("VOTEE_AUTH_ISSUER", "votee-identity"),
+		AuthAudience:          getenv("VOTEE_AUTH_AUDIENCE", "votee"),
+		CreditMaxInFlight:     128,
+		CreditBreakerFailures: 5,
+		CreditBreakerOpen:     10 * time.Second,
+		AbandonAfter:          2 * time.Minute,
+		RedisAddr:             getenv("VOTEE_REDIS_ADDR", "localhost:16379"),
+		RedisPrefix:           getenv("VOTEE_REDIS_PREFIX", "votee:"),
+		RateLimitPerSecond:    20,
+		FinalizationGrace:     10 * time.Second,
 	}
 	for _, v := range []struct {
 		key string
 		dst *int
-	}{{"VOTEE_POW_DIFFICULTY", &cfg.PowDifficulty}, {"VOTEE_POW_NETWORK_VOTES_PER_MIN", &cfg.PowNetworkVotesPerMinute}} {
+	}{{"VOTEE_POW_DIFFICULTY", &cfg.PowDifficulty}, {"VOTEE_POW_NETWORK_VOTES_PER_MIN", &cfg.PowNetworkVotesPerMinute},
+		{"VOTEE_CREDIT_MAX_IN_FLIGHT", &cfg.CreditMaxInFlight}, {"VOTEE_CREDIT_BREAKER_FAILURES", &cfg.CreditBreakerFailures}} {
 		if raw := os.Getenv(v.key); raw != "" {
 			n, err := strconv.Atoi(raw)
-			if err != nil || n < 0 || (v.key == "VOTEE_POW_DIFFICULTY" && n > 30) {
+			if err != nil || n < 0 || (v.key == "VOTEE_POW_DIFFICULTY" && n > 30) || (strings.HasPrefix(v.key, "VOTEE_CREDIT_") && n < 1) {
 				return cfg, fmt.Errorf("%s: invalid value %q", v.key, raw)
 			}
 			*v.dst = n
 		}
 	}
+	cfg.WorkerDatabaseURL = getenv("VOTEE_WORKER_DATABASE_URL", cfg.DatabaseURL)
 	if raw := os.Getenv("VOTEE_RATE_LIMIT_PER_SEC"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 0 {
@@ -125,6 +139,13 @@ func Load() (Config, error) {
 			return Config{}, fmt.Errorf("VOTEE_ATTEMPT_ABANDON_AFTER must be a duration >= 30s")
 		}
 		cfg.AbandonAfter = d
+	}
+	if raw := os.Getenv("VOTEE_CREDIT_BREAKER_OPEN"); raw != "" {
+		d, err := time.ParseDuration(raw)
+		if err != nil || d < time.Second {
+			return Config{}, fmt.Errorf("VOTEE_CREDIT_BREAKER_OPEN must be a duration >= 1s")
+		}
+		cfg.CreditBreakerOpen = d
 	}
 	if raw := os.Getenv("VOTEE_SHUTDOWN_TIMEOUT"); raw != "" {
 		d, err := time.ParseDuration(raw)

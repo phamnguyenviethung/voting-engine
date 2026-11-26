@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -253,6 +254,8 @@ func TestCastVoteOutcomeMapping(t *testing.T) {
 		{"candidate not found", voting.CastResult{}, voting.ErrCandidateNotFound, 404, "CANDIDATE_NOT_FOUND"},
 		{"key reused", voting.CastResult{}, voting.ErrIdempotencyKeyReused, 422, "IDEMPOTENCY_KEY_REUSED"},
 		{"infrastructure", voting.CastResult{}, errors.New("connection reset"), 503, "TEMPORARILY_UNAVAILABLE"},
+		{"credit unavailable", voting.CastResult{}, fmt.Errorf("reserve credit: %w", voting.ErrCreditUnavailable), 503, "CREDIT_UNAVAILABLE"},
+		{"access denied after reservation", voting.CastResult{Outcome: voting.OutcomeRejected, Rejection: voting.RejectAccessDenied}, nil, 409, "ACCESS_DENIED"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

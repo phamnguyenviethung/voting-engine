@@ -174,6 +174,11 @@ func (h *handlers) writeVoteError(w http.ResponseWriter, r *http.Request, err er
 		writeError(w, http.StatusUnprocessableEntity, "IDEMPOTENCY_KEY_REUSED", err.Error())
 	case errors.Is(err, voting.ErrPaidVotingUnavailable):
 		writeError(w, http.StatusBadRequest, "PAID_VOTING_UNAVAILABLE", err.Error())
+	case errors.Is(err, voting.ErrCreditUnavailable):
+		// Nothing was reserved; the attempt stays pending and the same key resumes it.
+		w.Header().Set("Retry-After", "5")
+		writeError(w, http.StatusServiceUnavailable, "CREDIT_UNAVAILABLE",
+			"paid voting is temporarily unavailable; retrying with the same Idempotency-Key is safe")
 	default:
 		// Either nothing was committed or the commit result was lost; in both cases a retry
 		// with the same idempotency key yields exactly one outcome.

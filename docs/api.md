@@ -127,10 +127,10 @@ campaign**). The access policy is checked before quota and credit.
 | 401 | `UNAUTHENTICATED` (missing, expired or invalid token) | no | with a valid token |
 | 403 | `ACCOUNT_REQUIRED`, `VERIFICATION_REQUIRED` (identity below the campaign's `min_identity`; guests in a paid campaign), `ACCOUNT_TOO_NEW` (account younger than `min_account_age_seconds`) | no | after signing in, verifying or waiting |
 | 404 | `CAMPAIGN_NOT_FOUND`, `CANDIDATE_NOT_FOUND` | no | yes (the snapshot may not have arrived) |
-| 409 | `CAMPAIGN_NOT_ACCEPTING_VOTES`, `CANDIDATE_NOT_ELIGIBLE`, `VOTE_COUNT_EXCEEDS_LIMIT`, `QUOTA_EXCEEDED`, `PAID_VOTING_DISABLED`, `INSUFFICIENT_CREDIT`, `ATTEMPT_ABANDONED` | **yes** | replays the same rejection; use a new key |
+| 409 | `CAMPAIGN_NOT_ACCEPTING_VOTES`, `CANDIDATE_NOT_ELIGIBLE`, `VOTE_COUNT_EXCEEDS_LIMIT`, `QUOTA_EXCEEDED`, `PAID_VOTING_DISABLED`, `INSUFFICIENT_CREDIT`, `ATTEMPT_ABANDONED`, `ACCESS_DENIED` (a paid vote whose access policy changed after the credit was reserved; the credit is released) | **yes** | replays the same rejection; use a new key |
 | 422 | `IDEMPOTENCY_KEY_REUSED` | — | no: same key, different payload |
 | 429 | `RATE_LIMITED` (+ `Retry-After`) | no | yes, after the delay |
-| 503 | `TEMPORARILY_UNAVAILABLE` | no | yes; a pending paid attempt is resumed |
+| 503 | `TEMPORARILY_UNAVAILABLE`, `CREDIT_UNAVAILABLE` (paid vote only: credit-service keeps failing or is saturated; nothing was reserved; `Retry-After: 5`) | no | yes; a pending paid attempt is resumed |
 
 Replays carry `Idempotent-Replayed: true` and the original status and body.
 
