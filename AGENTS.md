@@ -109,3 +109,16 @@ For each phase:
 
 - List only decisions or missing information that genuinely require user input.
 - Do not make critical business assumptions without clarification.
+
+# Documentation Standards
+
+Applies to every page under `website/docs`. The writing rules live in `website/docs/_style-guide.md`; the page templates are `_template-business.md`, `_template.md` (technical) and `_template-database.md`; the shared example is `_running-example.md`. Read them before creating or editing a page. They take precedence over the generic defaults of the `documentation-engineer` skill.
+
+- **Audience:** newcomers who can code but know nothing about distributed systems or Votee, reading top-down from overview to detail. A concept is never used before it has been taught (concept box on first use).
+- **Explain, do not only list:** for each non-trivial decision, cover the angles that fit the content: the problem and the naive approach, the alternatives and why they were not chosen, why the chosen option fits, the trade-offs, where it is applied, what to take away, and keywords for lookup. Drop harmless inventories (migration file lists, obvious columns).
+- **Business pages:** problem, requirements, scope (in and out), happy path, edge cases, business rules.
+- **Diagrams:** every long or multi-step explanation has a diagram followed by a walkthrough of how to read it. Mermaid for simple diagrams; the `archify` skill for complex ones, exported to `website/static/img/diagrams/`.
+- **Rationale integrity:** a reason must come from code, git history, existing docs or the system owner. A reason inferred from code is marked "Suy luận từ code:" and reported for confirmation. Never invent a reason.
+- **No ADRs in docs:** pages do not cite or link ADRs; the rationale is written in the page itself.
+- **Language:** `website/docs` is written in Vietnamese with a neutral tone and English technical terms (enforced by `npm run check-tone`). This is the explicit exception to the English documentation rule above; `docs/*.md` and code stay in English.
+- **Verification:** run `npm run build`, `npm run check-tone` and `npm run check-paths` in `website`, and report only what was actually run.

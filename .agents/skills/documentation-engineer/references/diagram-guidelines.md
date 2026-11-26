@@ -30,7 +30,7 @@ A diagram is justified only when it explains structure, interaction, or lifecycl
 2. Update it if the implementation changed.
 3. Create a new one only if it materially helps.
 
-Use Mermaid, or whatever diagram syntax the project already uses (check existing docs first). Do not generate or export binary images unless asked.
+Use Mermaid, or whatever diagram syntax the project already uses (check existing docs first). Do not generate or export binary images unless the user or the project's documentation rules ask for them.
 
 ## Final check
 

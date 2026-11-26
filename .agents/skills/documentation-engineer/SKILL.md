@@ -119,7 +119,7 @@ For each important component or decision, make the reader understand: what probl
 
 ### Visuals: where they earn their place
 
-Use a diagram when it explains structure, interaction, or lifecycle better than prose. Do not add one to fill space. Every diagram needs a purpose, one abstraction level, nodes and edges grounded in evidence, and an explanation of what the diagram cannot show. Prefer Mermaid, or whatever diagram syntax the project already uses. Reuse or update existing diagrams before creating new ones. Do not create or export binary image assets unless asked. Details: `references/diagram-guidelines.md`.
+Use a diagram when it explains structure, interaction, or lifecycle better than prose. Do not add one to fill space. Every diagram needs a purpose, one abstraction level, nodes and edges grounded in evidence, and an explanation of what the diagram cannot show. Prefer Mermaid, or whatever diagram syntax the project already uses. Reuse or update existing diagrams before creating new ones. Do not create or export binary image assets unless the user or the project's documentation rules ask for them. Details: `references/diagram-guidelines.md`.
 
 ### Code examples
 
@@ -153,6 +153,7 @@ Read when the task needs them:
 
 - `references/doc-templates.md`: section menus per document type, including ADR and runbook.
 - `references/reasoning-patterns.md`: patterns for explaining decisions, flows, failures, and invariants.
+- `references/newcomer-docs.md`: layered reading path, concept boxes, a running example, decision analysis and keywords for readers new to the system.
 - `references/diagram-guidelines.md`: choosing a diagram type, grounding it, and keeping it readable.
 - `references/writing-style.md`: English and Vietnamese writing rules, terminology, and AI-pattern avoidance.
 - `references/audit-report-format.md`: severity scale and report format for Audit mode.
