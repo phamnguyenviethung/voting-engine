@@ -8,6 +8,10 @@ description: Metric Prometheus, log có cấu trúc và gợi ý alert.
 - Prometheus: voting-api ở internal listener `/metrics`; worker ở `VOTEE_METRICS_ADDR`; Spring ở `/actuator/prometheus`. Các endpoint này nằm trên network riêng của stack và không đi qua gateway. Gateway có access log JSON (`request_id`, `status`, `flags`, `upstream`, `duration_ms`; `request_id` là `X-Request-Id` client nhận được) và bộ đếm Envoy (`make gateway-stats`), chưa có metric Prometheus.
 - Log JSON (`slog` ở Go, mặc định Spring Boot ở Java).
 - Chưa có tracing (OpenTelemetry là bước tiếp theo); envelope đã có `trace_id` để chuẩn bị.
+- **Cần biết trước:** [Runbook](./runbook), [Service communication](../architecture/communication).
+
+*Tình huống:* An thấy vote chậm hơn bình thường. Operator cần biết ngay vote có đang được nhận, ranking có trễ không và thành phần nào có vấn đề.
+- **Từ khoá:** `Prometheus`, `cardinality`, `lag`, `structured log`
 :::
 
 ## Metric (Go)
@@ -42,6 +46,31 @@ Nguồn: `voting-service/internal/platform/metrics/metrics.go`.
 ## Label cardinality
 
 Route dùng `r.Pattern` (template như `POST /v1/campaigns/{campaignID}/votes`), không dùng path thật ⇒ số time series cố định dù có hàng nghìn campaign.
+
+## Phân tích các quyết định chính
+
+#### Quyết định: label theo mẫu route, không theo đường dẫn thật
+
+**Vấn đề.** Có hàng nghìn campaign nên đường dẫn thật chứa `campaign_id` sẽ sinh hàng nghìn chuỗi thời gian cho mỗi metric.
+
+**Phương án khác.** Dùng đường dẫn thật làm label: dễ đọc nhưng số chuỗi thời gian tăng theo dữ liệu và làm quá tải hệ thống metric.
+
+**Lựa chọn.** Label `route` dùng mẫu route (ví dụ `POST /v1/campaigns/{campaignID}/votes`), nên số chuỗi cố định dù có bao nhiêu campaign.
+
+**Đánh đổi.** Không thấy riêng một campaign trong metric; muốn thế phải dùng log.
+
+## Rút ra & từ khoá
+
+Điều đáng nhớ: metric được chọn để trả lời câu hỏi vận hành (vote có được nhận không, downstream có trễ không), và label được giữ có số lượng giá trị cố định.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `Prometheus` | Hệ thống thu và truy vấn metric dạng chuỗi thời gian | [Runbook](./runbook) |
+| `cardinality` | Số chuỗi thời gian khác nhau của một metric | chỉ dùng ở trang này |
+| `lag` | Độ trễ của việc xử lý so với nguồn | [Ranking](../voting-service/ranking) |
+| `structured log` | Log dạng JSON để lọc và tổng hợp | [Runbook](./runbook) |
+
+**Đọc tiếp:** [Performance](./performance), con số đo được khi hệ thống chịu tải.
 
 ## Tham chiếu
 

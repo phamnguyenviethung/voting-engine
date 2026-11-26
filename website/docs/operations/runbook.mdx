@@ -9,6 +9,10 @@ description: Process, thứ tự khởi động, job định kỳ và cách xử
 - Sự cố Redis/Kafka/credit-service **không** làm sai dữ liệu vote. Hệ quả chỉ là lag hoặc paid vote tạm thời trả `503`.
 - Công cụ chính: `ranking-reconcile`, `ranking-rebuild`, `ranking-cache-warm`, endpoint invalidate.
 - **Giải case:** [C10](../business/credit#c10), [C12](../business/credit#c12), [C13](../business/payment#c13), [C16](../business/results#c16), [C17](../business/results#c17), [C19](../business/identity#c19).
+- **Cần biết trước:** [Observability](./observability), [Consistency](../architecture/consistency).
+
+*Tình huống:* Live ranking của Mai đứng yên. Operator cần biết đó là lag hay lỗi, mất bao lâu và sửa thế nào, mà không làm sai kết quả.
+- **Từ khoá:** `reconciliation`, `idempotent job`, `lag vs drift`, `DLQ replay`
 :::
 
 ## Process & scale
@@ -23,6 +27,9 @@ description: Process, thứ tự khởi động, job định kỳ và cách xử
 | finalizer | `voting-worker finalizer` | ≤ số partition |
 | attempt-sweeper | `voting-worker attempt-sweeper` | nhiều (SKIP LOCKED) |
 | idempotency-cleanup | `voting-worker idempotency-cleanup` | một là đủ |
+| outbox-cleanup | `voting-worker outbox-cleanup` | một là đủ |
+| integrity-ingest | `voting-worker integrity-ingest` | ≤ số partition |
+| integrity-scan | `voting-worker integrity-scan` | một là đủ |
 | campaign-service | `java -jar campaign-service.jar` | nhiều (scheduler SKIP LOCKED) |
 | credit-service | `java -jar credit-service.jar` | nhiều |
 | identity-service | `java -jar identity-service.jar` | nhiều (khoá ký trong DB) |
@@ -37,6 +44,8 @@ Thứ tự khởi động (process chạy trên host): `make infra-up` (gồm ga
 | `idempotency-cleanup` | 10 phút, batch 1000 | Xoá record quá 7 ngày | [C1](../business/voting#c1) |
 | `attempt-sweeper` | 30 s, batch 100 | Attempt pending > 2 phút ⇒ `ABANDONED` + release | [C10](../business/credit#c10), [C12](../business/credit#c12) |
 | Reservation expiry (credit) | 5 s, batch 50 | Hỏi resolution cho reservation quá TTL | [C12](../business/credit#c12) |
+| `integrity-scan` | 1 phút (cấu hình của stack) | Chạy detector, mở hoặc làm mới review case, xoá signal cũ hơn 90 ngày | [C18](../business/results#c18) |
+| `outbox-cleanup` | định kỳ | Xoá outbox row đã publish quá 7 ngày | |
 | `ranking-reconcile -campaign ID \| -all` | tay / cron | Lag vs drift; exit 1 khi drift | [C16](../business/results#c16) |
 | Outbox lag | liên tục | `votee_outbox_lag_seconds` |  |
 | Credit invariants | trong test | Số dư = Σ ledger theo (account, campaign) (chưa có job định kỳ) | [C11](../business/credit#c11) |
@@ -53,6 +62,8 @@ Thứ tự khởi động (process chạy trên host): `make infra-up` (gồm ga
 | **`429 RATE_LIMITED` từ gateway** | Một địa chỉ vượt 100 request mỗi giây (burst 200); khác với limiter theo actor của voting-api | Giảm tốc client; số đếm ở `make gateway-stats` (`edge_rate_limit`) | |
 | **`401 INTERNAL_TOKEN_REQUIRED`** | Lời gọi `/internal/**` thiếu hoặc sai `X-Votee-Internal-Token`; service không khởi động khi thiếu `VOTEE_INTERNAL_TOKEN` | Đặt cùng một giá trị cho mọi service | |
 | **Có message trong `.dlq`** | Header `dlq_error`, `dlq_original_*` (Go) hoặc `kafka_dlt-*` (Spring) | Sửa producer/thêm hỗ trợ version, re-publish về topic gốc (consumer idempotent); với projection có thể rebuild thay vì re-publish |  |
+| **Có review case `OPEN` chờ xem** | Detector của `integrity-scan` mở case; auditor đọc ở `GET /v1/audit/campaigns/{id}/cases` | Operator xem bằng chứng rồi `POST /internal/v1/integrity/cases/{id}/decision` với `CONFIRM` hoặc `DISMISS`; quyết định hỏng giữa chừng lặp lại được | [C18](../business/results#c18) |
+| **Client nhận `428 POW_REQUIRED`** | Vote đến từ mạng hosting hoặc mạng gửi quá nhiều vote trong phút; metric `votee_pow_requests_total` | Bình thường: client giải challenge và gửi lại. Chỉ cần xem nếu số lượng bất thường hoặc file ASN cũ (`make asn-download`) | [C20](../business/identity#c20) |
 | **Outbox lag tăng** | Relay down hoặc Kafka không khả dụng | Khởi động lại relay; có thể chạy nhiều relay. Không mất gì |  |
 | **Paid vote trả 503** | credit-service không truy cập được | Attempt giữ pending; client retry cùng key sẽ resume. Sau 2 phút sweeper abandon + release | [C10](../business/credit#c10) |
 | **Reservation kẹt RESERVED** | credit-service không gọi được internal listener của voting-api | Kiểm tra `votee.credit.voting-internal-url`; job hỏi lại mỗi 30 s, không bao giờ tự release | [C12](../business/credit#c12) |
@@ -72,6 +83,31 @@ kafka-consumer-groups.sh --bootstrap-server localhost:19092 --describe --group v
 ## Diễn tập phục hồi (đã kiểm chứng)
 
 Trong load test 30 s: `kill -9` projector (5 s), khởi động lại (10 s), `kill -9` relay (12 s), khởi động lại (16 s), dừng Redis (18 s), bật lại (24 s). Kết quả: 100 % vote accepted, projection và Redis hội tụ đúng ledger. Chi tiết: [Performance & chaos](./performance).
+
+## Phân tích các quyết định chính
+
+#### Quyết định: mọi job idempotent và chạy tay được
+
+**Vấn đề.** Khi sự cố xảy ra, người vận hành cần chạy lại công cụ sửa mà không sợ làm hỏng thêm.
+
+**Phương án khác.** Job một lần, chỉ chạy được theo lịch: nếu chạy lại sai thì phải có quy trình phức tạp để kiểm tra trước.
+
+**Lựa chọn.** Mọi worker và công cụ (`ranking-reconcile`, `ranking-rebuild`, `ranking-cache-warm`, invalidate) idempotent và chạy được từ CLI; sự cố Redis, Kafka hay credit-service chỉ tạo lag hoặc làm paid vote tạm trả `503`, không làm sai dữ liệu vote.
+
+**Đánh đổi.** Mỗi công cụ phải được thiết kế idempotent từ đầu. Đổi lại vận hành có thể thử lại an toàn.
+
+## Rút ra & từ khoá
+
+Điều đáng nhớ: sự cố hạ tầng (Redis, Kafka, credit-service) chỉ gây lag hoặc lỗi tạm thời chứ không làm sai dữ liệu, và mọi công cụ sửa đều idempotent nên chạy lại được.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `reconciliation` | Đối chiếu để phát hiện lệch giữa hai nơi lưu cùng một sự thật | [Payment Service](../payment-service/overview) |
+| `idempotent job` | Job chạy lại bao nhiêu lần kết quả vẫn như một lần | [Outbox](../voting-service/outbox) |
+| `lag vs drift` | Lag là chưa áp dụng (bình thường), drift là áp dụng sai (lỗi) | [Ranking](../voting-service/ranking) |
+| `DLQ replay` | Đưa message trong DLQ trở lại topic gốc sau khi sửa nguyên nhân | [Kafka errors](../platform-common/kafka-errors) |
+
+**Đọc tiếp:** [Glossary](../review/glossary), bảng tra thuật ngữ dùng xuyên suốt tài liệu.
 
 ## Tham chiếu
 

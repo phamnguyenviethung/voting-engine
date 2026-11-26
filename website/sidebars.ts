@@ -71,6 +71,7 @@ const sidebars: SidebarsConfig = {
         },
         'architecture/api-gateway',
         'architecture/deployment',
+        'architecture/code-structure',
       ],
     },
     {
@@ -109,6 +110,7 @@ const sidebars: SidebarsConfig = {
             'voting-service/ranking',
             'voting-service/finalization',
             'voting-service/integrity-review',
+            'voting-service/campaign-integrity-rules',
             'voting-service/http-api',
             'voting-service/platform',
           ],

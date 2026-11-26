@@ -9,6 +9,10 @@ description: Các tầng test của Votee, chúng chứng minh điều gì và v
 - Test concurrency là trọng tâm: 100 goroutine cùng key, 40 request/actor vượt quota, projector chồng lấn, 50 reserve song song.
 - Mọi integration test kết thúc bằng **kiểm tra invariant** trên dữ liệu (không chỉ kiểm response).
 - Mỗi case C1…C20 có ít nhất một test chứng minh; bảng truy vết ở [Bài toán & các case](../business/cases#5-bảng-truy-vết).
+- **Cần biết trước:** [Bài toán & các case](../business/cases), [Concurrency patterns](../database/concurrency-patterns).
+
+*Tình huống:* An vote cho Mai và vote đó đi qua gateway, Voting Core, Kafka và ranking. Test nào chứng minh nó đúng, và đúng cả khi 100 yêu cầu đến cùng lúc?
+- **Từ khoá:** `test pyramid`, `integration test`, `invariant check`, `race detector`, `chaos drill`
 :::
 
 ## Kim tự tháp
@@ -77,3 +81,39 @@ func TestConcurrentRetriesWithSameKeyAcceptExactlyOnce(t *testing.T) {
 
 - [Fixtures & commands](./fixtures)
 - [Suites: test nào chứng minh gì](./suites)
+
+## Phân tích các quyết định chính
+
+#### Quyết định: test trên hạ tầng thật và kiểm invariant trên dữ liệu
+
+**Vấn đề.** Những lỗi nguy hiểm nhất (vượt quota, số dư âm, đếm trùng) chỉ xuất hiện dưới đồng thời và phụ thuộc vào cách cơ sở dữ liệu khoá, ràng buộc và cô lập.
+
+**Phương án khác.** Mock cơ sở dữ liệu: nhanh và đơn giản, nhưng không tái hiện được khoá, constraint và isolation, nên test qua mà bug vẫn còn.
+
+**Lựa chọn.** Mỗi package integration có một PostgreSQL riêng đã migrate, Kafka và Redis thật; test concurrency dùng barrier để mọi goroutine xuất phát cùng lúc (tối đa tranh chấp), luôn chạy `-race`, và kết thúc bằng kiểm invariant trên dữ liệu (tổng điểm vote bằng tổng ledger, số dư bằng tổng delta).
+
+**Đánh đổi.** Test chậm hơn và cần `make infra-up`. Đổi lại test bắt được lỗi mà mock không thấy, và migration được chạy lại ở mỗi lần test.
+
+#### Quyết định: fake ở ranh giới mạng thay cho công cụ gây lỗi
+
+**Vấn đề.** Cần giả lập timeout và lỗi của service khác một cách chính xác và lặp lại được.
+
+**Phương án khác.** Toxiproxy hoặc công cụ gây lỗi mạng thật: sát thực tế hơn nhưng khó cho kết quả xác định.
+
+**Lựa chọn.** Fake ở ranh giới mạng (`fakeCredit`, `httptest`): test điều khiển chính xác khi nào lỗi xảy ra và kết quả luôn xác định.
+
+**Đánh đổi.** Không kiểm tra hành vi mạng thật; phần đó thuộc tầng smoke và chaos.
+
+## Rút ra & từ khoá
+
+Điều đáng nhớ: bug quan trọng của Votee nằm ở locking, constraint và isolation nên phải được kiểm thử trên hạ tầng thật, và một test đúng chưa đủ nếu dữ liệu sau đó lệch.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `test pyramid` | Nhiều test nhỏ và nhanh ở dưới, ít test lớn và chậm ở trên | [Test suites](./suites) |
+| `integration test` | Test chạy trên PostgreSQL, Kafka, Redis thật | [Fixtures & commands](./fixtures) |
+| `invariant check` | Sau test, kiểm điều luôn đúng trên chính dữ liệu | [Test suites](./suites) |
+| `race detector` | Cờ `-race` của Go bắt data race | [Fixtures & commands](./fixtures) |
+| `chaos drill` | Cố ý làm hỏng một thành phần để xem hệ thống hội tụ | [Performance](../operations/performance) |
+
+**Đọc tiếp:** [Fixtures & commands](./fixtures), nơi dựng cơ sở dữ liệu, topic và Redis tạm cho các test này.

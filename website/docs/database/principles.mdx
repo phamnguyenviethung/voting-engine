@@ -96,7 +96,7 @@ Một cơ sở dữ liệu dùng chung bởi nhiều service chỉ giữ đượ
 
 **Không áp dụng cho.** `ranking.*` (dữ liệu dẫn xuất, xoá và dựng lại được), `outbox_event` (cần cập nhật `published_at`), `review_case` (trạng thái đổi khi có quyết định).
 
-**Đánh đổi.** Dữ liệu chỉ lớn lên; sửa nhầm dữ liệu phải làm bằng bút toán đối ứng chứ không phải `UPDATE`.
+**Đánh đổi.** Dữ liệu chỉ lớn lên; sửa nhầm dữ liệu phải làm bằng ledger entry đối ứng chứ không phải `UPDATE`.
 
 ### 2.8 Index một phần cho việc còn dở
 

@@ -1,0 +1,91 @@
+---
+title: Code structure
+sidebar_position: 8
+description: "Cách mọi service chia code thành domain, application và infrastructure, vì sao bất biến cần cơ sở dữ liệu vẫn nằm ở SQL, và cách kiểm thử ép quy tắc đó."
+---
+
+:::tip[TL;DR]
+- **Làm gì:** mỗi service chia code thành ba lớp với phụ thuộc hướng vào trong: **domain** (luật thuần), **application** (một method cho mỗi use case) và **infrastructure** (adapter: HTTP, Kafka, SQL).
+- **Điều luôn đúng:** domain không biết Spring, JPA, HTTP, Kafka hay SQL; các adapter không gọi nhau; bất biến cần cơ sở dữ liệu vẫn là một câu SQL có điều kiện, không bao giờ đọc, sửa trong bộ nhớ rồi ghi lại.
+- **Giải case:** [C5](../business/voting#c5), [C11](../business/credit#c11).
+- **Code:** `voting-service/internal/archtest/arch_test.go`, `campaign-service/src/test/java/io/votee/campaign/ArchitectureTest.java`.
+- **Cần biết trước:** [Bounded contexts](./bounded-contexts), [Consistency](./consistency).
+- **Từ khoá:** `layered architecture`, `ports and adapters`, `domain model`, `ArchUnit`, `dependency rule`.
+:::
+
+## 1. Bối cảnh & case cần giải
+
+*Tình huống:* thêm một luật vào campaign (ví dụ tuổi account tối thiểu) phải sửa đúng một chỗ, kiểm thử được mà không dựng Spring hay cơ sở dữ liệu, và không làm hỏng việc số dư credit không bao giờ âm.
+
+| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
+|---|---|---|---|
+| [C5](../business/voting#c5) | Luật chấp nhận vote phải kiểm thử nhanh và chính xác | Luật xen lẫn SQL và HTTP: mỗi test luật phải dựng cả cơ sở dữ liệu | Domain thuần, test bằng unit test |
+| [C11](../business/credit#c11) | Số dư credit không bao giờ âm dưới đồng thời | Load số dư, đổi trong bộ nhớ rồi lưu (load-modify-save): các thao tác đồng thời cùng thấy "đủ" | Bất biến nằm trong một câu `UPDATE … WHERE` sau cổng repository |
+
+## 2. Thiết kế
+
+```mermaid
+flowchart LR
+  inbound["Inbound adapters<br/>HTTP, Kafka listeners, schedulers"] --> app["Application<br/>one method per use case"]
+  app --> dom["Domain<br/>aggregates, rules, events, ports"]
+  outbound["Outbound adapters<br/>SQL repositories, outbox, HTTP clients"] -. implements .-> dom
+  outbound -. implements .-> app
+```
+
+**Cách đọc.** Mũi tên liền là "gọi"; mũi tên đứt là "hiện thực cổng". Adapter vào (controller, listener, bộ hẹn giờ) gọi application; application nạp aggregate qua cổng, gọi method của domain rồi biến kết quả thành tác dụng phụ qua cổng ra (đồng hồ, audit log, publisher, client của service khác). Adapter ra hiện thực các cổng đó. Domain không phụ thuộc vào bất cứ thứ gì ở ngoài.
+
+**Sơ đồ không cho thấy:** tên package cụ thể. Java dùng `domain/{model,event,exception,repository}`, `application[/port]` và `infrastructure/{persistence,messaging,web,client,scheduling,config}`; Go dùng `internal/voting` (domain), `internal/voting/app` (use case và cổng `TxRunner` và `Tx`) và `internal/voting/pgstore` (adapter).
+
+### Quyết định thiết kế chính
+
+#### Quyết định: domain thuần, tách entity JPA khỏi domain
+
+**Vấn đề.** Domain cần kiểm thử được mà không cần framework, và không nên phụ thuộc vào mô hình lưu trữ.
+
+**Phương án khác.** Đặt annotation JPA lên chính lớp domain: ít code ánh xạ hơn, nhưng domain phụ thuộc vào mô hình lưu trữ (collection lazy, constructor không tham số, trường `@Version`).
+
+**Lựa chọn.** campaign-service giữ một mô hình lưu trữ JPA riêng và ánh xạ sang aggregate `Campaign` Java thuần; ở Go, package `voting` không import gì khác trong repo. Domain nhận thời gian làm tham số nên điều khiển được trong test.
+
+**Đánh đổi.** Có thêm lớp ánh xạ (nhỏ). Đổi lại domain test như unit test thuần.
+
+#### Quyết định: bất biến cần cơ sở dữ liệu vẫn ở trong SQL
+
+**Vấn đề.** Số dư không âm và quota không vượt chỉ đúng nếu kiểm tra và ghi là một thao tác nguyên tử.
+
+**Phương án khác.** Mô hình DDD "sách giáo khoa": load aggregate credit, đổi trong bộ nhớ, lưu lại cùng khoá bi quan. Nó chuyển bất biến từ một câu lệnh có điều kiện sang code ứng dụng cộng một giao thức khoá.
+
+**Lựa chọn.** Domain quyết định thay đổi nào là hợp lệ; cổng repository mở ra một thao tác nguyên tử làm cho nó đúng dưới đồng thời (`UPDATE … WHERE available >= :amount`, `UPDATE … WHERE state = 'RESERVED'`, upsert quota, `FOR UPDATE`, `@Version`). Không bao giờ nạp số dư hay quota vào bộ nhớ rồi lưu lại. Các thao tác đọc và bảo trì theo tập (lịch sử vote, tính final tally, sao chép snapshot, dọn idempotency) là phương thức adapter nằm sau interface do nơi gọi khai báo.
+
+**Đánh đổi.** Cổng repository có những method mang tên thao tác nghiệp vụ thay vì CRUD chung. Đổi lại bất biến nằm ở một chỗ và được kiểm thử đồng thời.
+
+#### Quyết định: chia theo lớp trong mỗi service, không chia theo tính năng
+
+**Lựa chọn.** Mỗi service là một bounded context với vài use case, nên bố cục theo lớp trong service dễ đi tìm hơn là chia theo tính năng.
+
+**Đánh đổi.** Khi một service lớn dần, chia theo tính năng có thể hợp hơn; quyết định này phù hợp với kích thước hiện tại.
+
+## 3. Invariants
+
+| Invariant | Ai đảm bảo | Case |
+|---|---|---|
+| Domain không import Spring, JPA, HTTP, Kafka, SQL | `ArchitectureTest` (ArchUnit) ở mỗi service Spring; `TestDomainIsPure` ở Go | [C5](../business/voting#c5) |
+| Use case chỉ phụ thuộc domain và hợp đồng sự kiện | `TestUseCasesDependOnlyOnDomainAndContracts` ở Go | [C5](../business/voting#c5) |
+| Các adapter không gọi nhau | `TestAdaptersDoNotDependOnEachOther` ở Go | [C5](../business/voting#c5) |
+| Số dư và quota không bao giờ nạp vào bộ nhớ rồi lưu lại | Thiết kế cổng repository, kiểm thử đồng thời | [C11](../business/credit#c11) |
+
+## 4. Rút ra & từ khoá
+
+Điều đáng nhớ: quy tắc kiến trúc chỉ có giá trị khi có test ép nó, và tách "luật" khỏi "cách thực thi nguyên tử" cho phép domain thuần mà vẫn đúng dưới đồng thời.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `layered architecture` | Chia code thành lớp, phụ thuộc một chiều | [Voting Service](../voting-service/overview) |
+| `ports and adapters` | Domain khai báo cổng, adapter hiện thực chúng | [Campaign Service](../campaign-service/overview) |
+| `dependency rule` | Phụ thuộc chỉ trỏ vào trong | [Platform Common](../platform-common/overview) |
+| `ArchUnit` | Thư viện kiểm thử quy tắc kiến trúc của Java | [Campaign Service](../campaign-service/overview) |
+
+## 5. Tham chiếu & đọc tiếp
+
+- `voting-service/internal/archtest/arch_test.go`, `campaign-service/src/test/java/io/votee/campaign/ArchitectureTest.java`
+
+**Đọc tiếp:** [Voting Service: overview](../voting-service/overview) để xem cấu trúc này áp dụng cho Voting Core.

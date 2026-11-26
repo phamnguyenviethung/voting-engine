@@ -7,6 +7,10 @@ description: Bảng tra cứu toàn bộ test theo package, kèm invariant mà m
 
 :::tip[TL;DR]
 Bảng tra cứu: khi sửa một module, chạy các test trong nhóm tương ứng và đọc cột "Chứng minh" để biết thay đổi có thể đang phá invariant nào, và cột "Case" để biết case nghiệp vụ nào bị ảnh hưởng ([danh mục case](../business/cases)).
+- **Cần biết trước:** [Testing strategy](./strategy).
+
+*Tình huống:* Một thay đổi vừa sửa quota hoặc idempotency và cần biết chạy test nào, và test đó đang bảo vệ invariant nào.
+- **Từ khoá:** `invariant`, `traceability`
 :::
 
 ## Go: `internal/voting` (unit)
@@ -140,3 +144,14 @@ Bảng tra cứu: khi sửa một module, chạy các test trong nhóm tương �
 | `captureAndReleaseAreIdempotentAndExclusive` | Settle idempotent, loại trừ nhau | [C12](../business/credit#c12) |
 | `voteEventsSettleReservationsAndPoisonGoesToDlq` | Kafka listener + DLQ | [C12](../business/credit#c12) |
 | `expiredReservationsAreOnlySettledOnADefinitiveAnswer` | Expiry an toàn | [C12](../business/credit#c12) |
+
+## Rút ra & từ khoá
+
+Điều đáng nhớ: mỗi test có tên mô tả hành vi và gắn với một case, nên đọc tên test cũng là đọc đặc tả.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `invariant` | Điều luôn đúng sau mọi thao tác | [Consistency](../architecture/consistency) |
+| `traceability` | Truy từ case tới test chứng minh nó | [Bài toán & các case](../business/cases) |
+
+**Đọc tiếp:** [Observability](../operations/observability), nơi các hành vi này được theo dõi khi hệ thống đang chạy.

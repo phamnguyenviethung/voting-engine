@@ -73,7 +73,7 @@ Hai `CHECK` là lưới an toàn cuối cùng: logic chính là câu `UPDATE …
 
 ### `credit_reservation`
 
-- **Vai trò:** một lần giữ chỗ của saga vote trả phí; `state` là `RESERVED`, `CAPTURED` hoặc `RELEASED`.
+- **Vai trò:** một reservation của saga paid vote; `state` là `RESERVED`, `CAPTURED` hoặc `RELEASED`.
 - **Lựa chọn đáng chú ý:** `reservation_key` là `UNIQUE` và chính là `attempt_id` của Voting Core, nên gửi lại yêu cầu giữ chỗ không tạo reservation thứ hai. **Không có khoá ngoại tới `credit_account`** theo thiết kế: reservation được chèn trước, rồi mới trừ số dư, để các yêu cầu cùng key xếp hàng ở chỉ mục unique trước khi đụng số dư; thiếu credit thì cả transaction rollback.
 
 | Cột | Kiểu | Vì sao chọn |
