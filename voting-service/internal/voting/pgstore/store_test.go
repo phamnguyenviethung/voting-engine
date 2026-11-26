@@ -469,7 +469,7 @@ func TestPoolEnforcesTransactionTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	if v != "5s" {
-		t.Fatalf("transaction_timeout = %q, want 5s (closing barrier, ADR-0005)", v)
+		t.Fatalf("transaction_timeout = %q, want 5s (closing barrier)", v)
 	}
 }
 

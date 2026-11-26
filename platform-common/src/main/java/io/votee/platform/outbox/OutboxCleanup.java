@@ -7,7 +7,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
- * Deletes outbox rows that were published more than the retention period ago (ADR-0007), the same job as
+ * Deletes outbox rows that were published more than the retention period ago, the same job as
  * {@code voting-worker outbox-cleanup}. Kafka holds the published events; the row only has to outlast an operator's wish to
  * inspect it. Rows the relay has not published are never touched. Deletes in small batches so no pass holds many locks.
  */

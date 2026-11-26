@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// guard protects voting-api from a credit-service that is slow or down (ADR-0006). Every paid vote waits for a
+// guard protects voting-api from a credit-service that is slow or down. Every paid vote waits for a
 // reservation, so without a limit a slow credit-service would hold a goroutine and a connection per paid vote until
 // each one times out.
 //

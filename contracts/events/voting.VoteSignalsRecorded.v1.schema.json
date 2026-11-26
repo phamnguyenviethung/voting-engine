@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://votee.local/contracts/events/voting.VoteSignalsRecorded.v1.schema.json",
   "title": "voting.VoteSignalsRecorded v1 payload",
-  "description": "ADR-0017: where an accepted vote came from, coarsely and pseudonymously, for fraud review. Written in the vote's transaction. Topic votee.voting.vote-signals.v1, partition key: campaign_id. Consumers deduplicate on vote_id. Holds no client address: network_key is a keyed hash of the client's IPv4 /24 or IPv6 /64.",
+  "description": "where an accepted vote came from, coarsely and pseudonymously, for fraud review. Written in the vote's transaction. Topic votee.voting.vote-signals.v1, partition key: campaign_id. Consumers deduplicate on vote_id. Holds no client address: network_key is a keyed hash of the client's IPv4 /24 or IPv6 /64.",
   "type": "object",
   "required": [
     "vote_id",
@@ -78,11 +78,11 @@
     "asn": {
       "type": "integer",
       "minimum": 1,
-      "description": "ADR-0018: the client's autonomous system; absent without an ASN database."
+      "description": "the client's autonomous system; absent without an ASN database."
     },
     "hosting_network": {
       "type": "boolean",
-      "description": "ADR-0018: the ASN belongs to a cloud or hosting provider; absent means false."
+      "description": "the ASN belongs to a cloud or hosting provider; absent means false."
     }
   },
   "additionalProperties": false

@@ -1,4 +1,4 @@
-# The whole system in containers (ADR-0014): of the Votee services only the gateway is published; every other
+# The whole system in containers: of the Votee services only the gateway is published; every other
 # service is reachable only on this network. PostgreSQL, Kafka and Redis keep the host ports of the infrastructure
 # file. Use it on top of the infrastructure file:
 #   docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.stack.yml up -d --build --wait   (make stack-up)
@@ -16,11 +16,11 @@ x-go-env: &go-env
   VOTEE_CREDIT_URL: http://credit-service:8082
   VOTEE_AUTH_JWKS_URL: http://identity-service:8083/.well-known/jwks.json
   VOTEE_INTERNAL_HTTP_ADDR: 0.0.0.0:8090   # private network only; every /internal/** call needs the token
-  # Request signals for fraud review (ADR-0017): the secret hashes client networks; the gateway appends the client
+  # Request signals for fraud review: the secret hashes client networks; the gateway appends the client
   # address to X-Forwarded-For, and voting-api takes the last entry.
   VOTEE_SIGNALS_KEY: ${VOTEE_SIGNALS_KEY:-dev-signals-key-change-me}
   VOTEE_CLIENT_IP_HEADER: X-Forwarded-For
-  # Proof of work (ADR-0018) for hosting networks (needs VOTEE_ASN_DB, an ip2asn TSV; `make asn-download`) and for
+  # Proof of work for hosting networks (needs VOTEE_ASN_DB, an ip2asn TSV; `make asn-download`) and for
   # networks sending more than this many votes a minute.
   VOTEE_POW_SECRET: ${VOTEE_POW_SECRET:-dev-pow-secret-change-me}
   VOTEE_POW_NETWORK_VOTES_PER_MIN: ${VOTEE_POW_NETWORK_VOTES_PER_MIN:-300}

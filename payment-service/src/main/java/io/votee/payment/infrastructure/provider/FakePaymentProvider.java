@@ -29,7 +29,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * A stand-in for a real provider (ADR-0011). Webhooks are signed with HMAC-SHA256 over the raw body
+ * A stand-in for a real provider. Webhooks are signed with HMAC-SHA256 over the raw body
  * (header {@code X-Fake-Signature: sha256=<hex>}). Its idea of each charge is kept in memory so
  * reconciliation has something to compare with; {@link #simulate} plays the provider's side.
  * Body: {@code {"event_id","type":"payment.succeeded|payment.failed|payment.disputed","order_id","occurred_at"}}.

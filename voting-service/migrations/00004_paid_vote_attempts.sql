@@ -1,5 +1,5 @@
 -- +goose Up
--- Paid votes: saga state for RESERVE → COMMIT VOTE → CAPTURE (ADR-0006).
+-- Paid votes: saga state for RESERVE → COMMIT VOTE → CAPTURE.
 
 CREATE TABLE voting.vote_attempt (
     attempt_id      uuid        PRIMARY KEY,  -- also the credit reservation_key

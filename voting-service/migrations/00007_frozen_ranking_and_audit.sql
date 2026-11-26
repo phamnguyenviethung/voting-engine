@@ -1,5 +1,5 @@
 -- +goose Up
--- ADR-0016. A frozen ranking is what the public sees during the last ranking_freeze_seconds of a campaign: the ledger
+-- A frozen ranking is what the public sees during the last ranking_freeze_seconds of a campaign: the ledger
 -- as it stood at frozen_at, computed once after the closing barrier of frozen_at. Keyed by frozen_at, because
 -- extending ends_at moves the freeze and needs a new computation. Append-only like the final tally.
 CREATE TABLE voting.frozen_ranking_run (

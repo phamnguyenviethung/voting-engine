@@ -10,7 +10,7 @@ import (
 	"github.com/votee/voting-service/internal/voting"
 )
 
-// Proof-of-work headers on a vote request (ADR-0018).
+// Proof-of-work headers on a vote request.
 const (
 	HeaderPowChallenge = "X-Pow-Challenge"
 	HeaderPowNonce     = "X-Pow-Nonce"

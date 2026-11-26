@@ -9,7 +9,7 @@ import (
 
 // FreezeBarrier is how long after the freeze instant the frozen ranking is computed. It exceeds the vote transaction
 // timeout (5 s), so every vote accepted before the freeze has committed by then: the same closing barrier that
-// finalization waits for at ends_at (ADR-0005, ADR-0016).
+// finalization waits for at ends_at.
 const FreezeBarrier = 10 * time.Second
 
 // Frozen ranking outcomes. ErrRankingNotFrozen means the live ranking is the public one right now.

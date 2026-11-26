@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// QuotaScope names a quota counter type (ADR-0004).
+// QuotaScope names a quota counter type.
 type QuotaScope string
 
 const (
@@ -92,7 +92,7 @@ func Decide(campaign CampaignSnapshot, candidate CandidateSnapshot, cmd CastVote
 			})
 		}
 	case VotePaid:
-		// Paid votes never consume the free allowance (separate budgets, ADR-0004).
+		// Paid votes never consume the free allowance (separate budgets).
 		if !rules.PaidVotingEnabled() {
 			return Decision{Rejection: RejectPaidVotingDisabled}, nil
 		}

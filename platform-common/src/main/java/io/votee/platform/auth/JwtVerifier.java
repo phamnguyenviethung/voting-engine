@@ -17,7 +17,7 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 
 /**
- * Verifies access tokens locally (ADR-0010): RS256 only, a known key id, a valid signature,
+ * Verifies access tokens locally: RS256 only, a known key id, a valid signature,
  * issuer, audience and time window. Any failure is an {@link AuthException}; nothing is trusted
  * before the signature has been checked.
  */

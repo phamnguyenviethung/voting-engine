@@ -11,7 +11,7 @@ import (
 )
 
 // TxRunner runs units of work. Each call is one READ COMMITTED database transaction: every
-// Tx method called inside fn commits or rolls back together (ADR-0002).
+// Tx method called inside fn commits or rolls back together.
 type TxRunner interface {
 	InTx(ctx context.Context, fn func(tx Tx) error) error
 }
@@ -21,7 +21,7 @@ type TxRunner interface {
 // must guarantee (conditional quota upserts, row locks) is stated per method.
 type Tx interface {
 	// Now returns the transaction timestamp: the single clock for window checks, quota
-	// periods and accepted_at (ADR-0005).
+	// periods and accepted_at.
 	Now(ctx context.Context) (time.Time, error)
 
 	// ClaimIdempotencyKey inserts an IN_PROGRESS record. A concurrent transaction holding the
@@ -53,7 +53,7 @@ type Tx interface {
 	// FinishAttempt moves a pending attempt to a terminal non-accepted state.
 	FinishAttempt(ctx context.Context, id uuid.UUID, state voting.AttemptState, code voting.RejectionCode, now time.Time) error
 
-	// AppendOutbox records an integration event in the same transaction (ADR-0007).
+	// AppendOutbox records an integration event in the same transaction.
 	AppendOutbox(ctx context.Context, e OutboxEvent) error
 }
 
@@ -71,7 +71,7 @@ const (
 	IdempotencyCompleted  IdempotencyStatus = "COMPLETED"
 )
 
-// IdempotencyRecord is the stored state of an idempotency key (ADR-0003).
+// IdempotencyRecord is the stored state of an idempotency key.
 type IdempotencyRecord struct {
 	Fingerprint   []byte
 	Status        IdempotencyStatus

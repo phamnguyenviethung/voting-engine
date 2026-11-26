@@ -12,7 +12,7 @@ import (
 	"github.com/votee/voting-service/internal/voting"
 )
 
-// FrozenRanking returns the public ranking while the campaign's ranking is frozen (ADR-0016): the ledger as it stood
+// FrozenRanking returns the public ranking while the campaign's ranking is frozen: the ledger as it stood
 // at the freeze instant. It is computed once, by the first read after the closing barrier of that instant, and stored
 // append-only; concurrent first reads serialize on the run's primary key and compute it once. Before the barrier it
 // answers ErrFreezePending; outside the freeze (no freeze rule, before the instant, or once the result is official)

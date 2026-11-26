@@ -22,7 +22,7 @@ const finalizeLockNamespace int32 = 0x46494e4c // "FINL"
 // Safety: it runs only when (1) the local campaign snapshot is at least as new as the
 // finalization request and closed, so this instance accepts no more votes, and (2) the
 // transaction clock is past ends_at + grace, with grace > transaction_timeout, so no vote
-// transaction that started before ends_at can still commit (ADR-0005).
+// transaction that started before ends_at can still commit.
 //
 // Idempotent: if the latest version already covers the current ledger (same watermark), that
 // version is returned and nothing new is published.
@@ -236,7 +236,7 @@ func (s *Store) InvalidateVote(ctx context.Context, voteID uuid.UUID, reason str
 // invalidationBatch bounds one transaction of InvalidateVotes, which runs under the 5 s vote transaction timeout.
 const invalidationBatch = 500
 
-// InvalidateVotes invalidates votes of one campaign with one reason, as a review decision does (ADR-0017). Each batch
+// InvalidateVotes invalidates votes of one campaign with one reason, as a review decision does. Each batch
 // of up to 500 votes is one transaction with one corrected final tally version, instead of one version per vote.
 // Votes of other campaigns are refused; already invalidated votes are skipped. Returns how many were newly
 // invalidated. A failure leaves earlier batches committed; repeating the call completes the rest.

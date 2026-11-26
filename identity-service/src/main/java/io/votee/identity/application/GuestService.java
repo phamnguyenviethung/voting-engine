@@ -12,7 +12,7 @@ import io.votee.identity.domain.repository.GuestRepository;
 /**
  * Issues guest identities. A guest is anonymous and only as strong as its cookie: the id is
  * unguessable, but a client that drops the cookie gets a new guest, so guest quotas are a rate
- * limit rather than an authority (ADR-0010).
+ * limit rather than an authority.
  */
 public class GuestService {
     /** A guest token and the id to put in the cookie. */

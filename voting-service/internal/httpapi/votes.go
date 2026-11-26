@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	// HeaderIdempotencyKey is required for vote commands (ADR-0003).
+	// HeaderIdempotencyKey is required for vote commands.
 	HeaderIdempotencyKey = "Idempotency-Key"
 	// HeaderReplayed is set to "true" when a response is replayed from an idempotency record.
 	HeaderReplayed = "Idempotent-Replayed"

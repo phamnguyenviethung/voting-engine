@@ -1,5 +1,5 @@
 // Package campaignsync keeps voting.campaign_snapshot in sync with campaign-service events
-// (event-carried state transfer, ADR-0005).
+// (event-carried state transfer).
 package campaignsync
 
 import (

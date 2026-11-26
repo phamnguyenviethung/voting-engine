@@ -6,7 +6,7 @@ import io.votee.campaign.domain.model.Campaign;
 
 /**
  * Integration events for other services. Implementations must write inside the caller's
- * transaction (transactional outbox, ADR-0007), so an event exists iff the change committed.
+ * transaction (transactional outbox), so an event exists iff the change committed.
  */
 public interface CampaignEventPublisher {
 

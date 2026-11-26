@@ -100,7 +100,7 @@
           ]
         },
         "min_identity": {
-          "description": "Access policy (ADR-0010): the weakest identity allowed to vote. Never GUEST when paid_vote_price > 0. Absent in snapshots published before the policy existed; consumers treat absence as ACCOUNT for paid campaigns and GUEST otherwise.",
+          "description": "Access policy: the weakest identity allowed to vote. Never GUEST when paid_vote_price > 0. Absent in snapshots published before the policy existed; consumers treat absence as ACCOUNT for paid campaigns and GUEST otherwise.",
           "enum": [
             "GUEST",
             "ACCOUNT",
@@ -108,19 +108,19 @@
           ]
         },
         "min_account_age_seconds": {
-          "description": "ADR-0016: how old an account must be to vote; 0 or absent means no minimum. Never set together with min_identity GUEST.",
+          "description": "how old an account must be to vote; 0 or absent means no minimum. Never set together with min_identity GUEST.",
           "type": "integer",
           "minimum": 0,
           "maximum": 31536000
         },
         "ranking_freeze_seconds": {
-          "description": "ADR-0016: the public live ranking is frozen this long before ends_at; 0 or absent means never.",
+          "description": "the public live ranking is frozen this long before ends_at; 0 or absent means never.",
           "type": "integer",
           "minimum": 0,
           "maximum": 2592000
         },
         "review_period_seconds": {
-          "description": "ADR-0017: the final result stays provisional this long after the first final tally, then the campaign becomes CERTIFIED; 0 or absent means the first final tally is official.",
+          "description": "the final result stays provisional this long after the first final tally, then the campaign becomes CERTIFIED; 0 or absent means the first final tally is official.",
           "type": "integer",
           "minimum": 0,
           "maximum": 2592000

@@ -9,7 +9,7 @@ import io.votee.platform.PlatformConfiguration;
 import io.votee.platform.auth.AuthConfiguration;
 import io.votee.platform.internal.InternalAuthConfiguration;
 
-/** payment-service: orders, provider webhooks, chargeback debt, and the PaymentConfirmed event (ADR-0011). */
+/** payment-service: orders, provider webhooks, chargeback debt, and the PaymentConfirmed event. */
 @SpringBootApplication
 @ConfigurationPropertiesScan
 @Import({PlatformConfiguration.class, AuthConfiguration.class, InternalAuthConfiguration.class})

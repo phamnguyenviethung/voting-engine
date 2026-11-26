@@ -12,7 +12,7 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * Appends events to the service's {@code outbox_event} table inside the caller's transaction,
- * so an event exists if and only if the business change committed (ADR-0007).
+ * so an event exists if and only if the business change committed.
  */
 public class OutboxWriter {
     private final JdbcClient jdbc;

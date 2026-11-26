@@ -9,7 +9,7 @@ import java.util.List;
  * {@code minAccountAgeSeconds} (0: none) is how old an account must be to vote, against last-minute account
  * farms. {@code rankingFreezeSeconds} (0: never) freezes the public live ranking that long before the end.
  * {@code reviewPeriodSeconds} (0: none) keeps the final tally provisional that long so fraud can be reviewed before
- * the result becomes official (CERTIFIED, ADR-0017).
+ * the result becomes official (CERTIFIED).
  */
 public record Rules(
         int freeVotesPerPeriod,

@@ -5,7 +5,7 @@ JAVA_DIR := .
 DOCS_DIR := website
 JAVA     ?= $(if $(JAVA_HOME),$(JAVA_HOME)/bin/java,java)
 
-# Secret for /internal/** (ADR-0014); every service started from here gets it. Change it outside development.
+# Secret for /internal/**; every service started from here gets it. Change it outside development.
 VOTEE_INTERNAL_TOKEN ?= dev-internal-token-change-me
 export VOTEE_INTERNAL_TOKEN
 
@@ -23,7 +23,7 @@ infra-reset: ## Destroys local data volumes
 infra-ps:
 	$(COMPOSE) ps
 
-stack-up: ## Everything in containers: of the Votee services only the gateway (:8000) is published (ADR-0014)
+stack-up: ## Everything in containers: of the Votee services only the gateway (:8000) is published
 	$(STACK) up -d --build --wait
 
 stack-down:
@@ -101,7 +101,7 @@ run-identity: java-build ## identity-service on :8083; creates the development a
 run-payment: java-build ## payment-service on :8084; VOTEE_PAYMENT_PROVIDER=sepay selects the SePay sandbox (default: fake)
 	cd $(JAVA_DIR) && $(JAVA) -jar payment-service/target/payment-service-0.1.0-SNAPSHOT.jar
 
-asn-download: ## Download the public-domain ip2asn database (iptoasn.com) to deploy/asn/ for VOTEE_ASN_DB (ADR-0018)
+asn-download: ## Download the public-domain ip2asn database (iptoasn.com) to deploy/asn/ for VOTEE_ASN_DB
 	curl -fsSL https://iptoasn.com/data/ip2asn-combined.tsv.gz | gunzip > deploy/asn/ip2asn-combined.tsv
 
 sepay-listen: ## Streams SePay sandbox IPNs to the local payment-service (needs `sepay login`, see docs/operations.md)

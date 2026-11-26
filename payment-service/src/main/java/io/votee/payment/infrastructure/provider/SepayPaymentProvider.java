@@ -35,7 +35,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * SePay Payment Gateway (ADR-0011). Checkout is a form POSTed to SePay's checkout host; its {@code signature} is
+ * SePay Payment Gateway. Checkout is a form POSTed to SePay's checkout host; its {@code signature} is
  * base64(HMAC-SHA256(merchant secret, "name=value" pairs joined by commas, in order, unescaped)). Notifications (IPN)
  * arrive at {@code /v1/webhooks/sepay} and carry the IPN secret in {@code X-Secret-Key}; no body signature exists.
  * Reconciliation reads an order with {@code GET /v1/order/detail/{invoice}} and Basic auth.

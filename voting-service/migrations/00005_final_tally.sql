@@ -1,5 +1,5 @@
 -- +goose Up
--- Final rankings (ADR-0008): computed from the ledger, versioned, never overwritten.
+-- Final rankings: computed from the ledger, versioned, never overwritten.
 
 CREATE TABLE voting.final_tally_run (
     campaign_id      uuid        NOT NULL,

@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * {@code votee.payment.*}. {@code provider} selects the one active adapter ({@code fake} by default, or
- * {@code sepay} for SePay's sandbox; ADR-0011). The fake's secret is a development value. Reconciliation
+ * {@code sepay} for SePay's sandbox). The fake's secret is a development value. Reconciliation
  * compares PENDING orders older than {@code pendingAfter} with the provider and gives up on orders the
  * provider never heard of after {@code abandonAfter}.
  */

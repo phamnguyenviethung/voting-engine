@@ -17,7 +17,7 @@ import io.votee.campaign.domain.repository.CampaignRepository;
 import io.votee.campaign.domain.repository.VotePackageRepository;
 import io.votee.platform.Uuid7;
 
-/** Vote packages of a campaign (ADR-0011). Only campaigns with paid votes sell packages. */
+/** Vote packages of a campaign. Only campaigns with paid votes sell packages. */
 public class VotePackageService {
     /** A package together with the status of its campaign, which decides whether it can still be bought. */
     public record CatalogEntry(VotePackage vote, CampaignStatus campaignStatus) {}

@@ -24,7 +24,7 @@ var ErrPaidVotingUnavailable = errors.New("paid voting is not available")
 
 // ReservationRequest asks the credit service to hold credit for a paid vote attempt.
 // ReservationKey makes the call idempotent: retries return the same reservation. Credit is
-// scoped per campaign (ADR-0012), so the balance is the one of (AccountID, CampaignID).
+// scoped per campaign, so the balance is the one of (AccountID, CampaignID).
 type ReservationRequest struct {
 	ReservationKey uuid.UUID
 	AccountID      string
@@ -45,7 +45,7 @@ type CreditReserver interface {
 	Reserve(ctx context.Context, req ReservationRequest) (Reservation, error)
 }
 
-// AttemptState is the saga state of a paid vote attempt (ADR-0006).
+// AttemptState is the saga state of a paid vote attempt.
 type AttemptState string
 
 const (

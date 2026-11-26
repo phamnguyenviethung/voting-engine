@@ -12,7 +12,7 @@ import (
 	"github.com/votee/voting-service/internal/voting"
 )
 
-// Paid vote saga (ADR-0006):
+// Paid vote saga:
 //
 //	Txn A  claim idempotency key, evaluate rules, create attempt PENDING_RESERVATION
 //	HTTP   reserve credit (idempotent by reservation_key = attempt_id), outside any transaction

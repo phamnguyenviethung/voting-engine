@@ -7,7 +7,7 @@ import java.util.UUID;
 import io.votee.credit.domain.exception.InvalidInputException;
 
 /**
- * Credit held for one paid vote attempt (ADR-0006), taken from one balance (account, campaign).
+ * Credit held for one paid vote attempt, taken from one balance (account, campaign).
  * Idempotent by {@code reservationKey}: the same key must always carry the same balance and amount.
  *
  * <p>State changes are not applied in memory: concurrent capture/release requests are arbitrated

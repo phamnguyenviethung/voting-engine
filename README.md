@@ -9,14 +9,14 @@ recoverable live rankings and auditable final rankings.
 | `voting-service` | Go | Voting Core: vote API, idempotency, quota, ledger, paid vote saga, outbox relay, ranking projector, finalizer, campaign sync |
 | `campaign-service` | Spring Boot | Campaigns, candidates, rules, lifecycle scheduler |
 | `credit-service` | Spring Boot | Credit accounts, reservations, credit ledger |
-| `gateway` | Envoy | one public origin (`:8000`): allowlist routing, CORS, edge rate limit ([ADR-0014](docs/adr/0014-api-gateway.md)) |
+| `gateway` | Envoy | one public origin (`:8000`): allowlist routing, CORS, edge rate limit |
 | PostgreSQL · Kafka · Redis | Docker Compose | source of truth · events · live ranking cache and rate limiting |
 
 Documentation:
 
 - **Study guide** (Vietnamese, Docusaurus): per-service and per-module walkthroughs of design,
   code, database and tests in [`website/`](website/), run with `make docs-install docs-dev`
-- [Architecture](docs/architecture.md) and [decisions (ADRs)](docs/adr/)
+- [Architecture](docs/architecture.md)
 - [HTTP APIs](docs/api.md) (Swagger UI of each service on its port, `/swagger-ui/index.html`) and [event contracts](contracts/events/)
 - [Operations runbook](docs/operations.md)
 - [Measured performance and recovery](docs/performance.md)
@@ -47,7 +47,7 @@ make run-sweeper    # abandoned paid vote attempts
 `make run-identity` and `make run-payment` need the `identity` and `payment` schemas and roles from `deploy/postgres/init/01-schemas.sql`. On a
 database volume created before that file had them, run `make infra-reset` (it destroys local data) or
 create them by hand. Flyway migration V2 of credit-service also refuses to run while the credit tables
-hold rows (see ADR-0012).
+hold rows.
 
 Clients call the gateway on `http://localhost:8000` (`VOTEE_GATEWAY_PORT`). It serves only the public API and answers
 404 for `/internal/**`; every `/internal/**` call between services needs `VOTEE_INTERNAL_TOKEN`

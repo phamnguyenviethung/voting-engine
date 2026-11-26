@@ -16,7 +16,7 @@ import tools.jackson.databind.ObjectMapper;
 /**
  * The vectors in contracts/rules are shared with voting-service, whose Rules.Validate must flag the same fields. A rule
  * set that this side accepts and Voting Core rejects would make campaign-service publish a snapshot that is refused
- * downstream (ADR-0005).
+ * downstream.
  */
 class RulesVectorsTest {
 

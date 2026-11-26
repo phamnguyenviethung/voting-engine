@@ -1,5 +1,5 @@
 -- +goose Up
--- Integrity review (ADR-0017), owned by voting-service in its own schema. The signals are pseudonymous (a keyed hash
+-- Integrity review, owned by voting-service in its own schema. The signals are pseudonymous (a keyed hash
 -- of the client network, a user-agent family) and are purged after a retention period; cases are kept as the audit
 -- trail of every review decision.
 

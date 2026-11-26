@@ -1,4 +1,4 @@
-// Package integrity reviews accepted votes after the fact (ADR-0017): it records pseudonymous request signals, runs
+// Package integrity reviews accepted votes after the fact: it records pseudonymous request signals, runs
 // detectors that open review cases, and turns an operator's decision into invalidations. Voting Core stays the only
 // authority on vote validity: a confirmed case is carried out through the ordinary, audited invalidation.
 package integrity

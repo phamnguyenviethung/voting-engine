@@ -7,7 +7,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Scope keys name one quota counter of one actor (ADR-0004). Voting and the read-only quota view build them with the
+// Scope keys name one quota counter of one actor. Voting and the read-only quota view build them with the
 // same functions, so the view can never read a counter the vote does not write.
 
 // FreeCampaignScopeKey is the counter of an actor's free votes in a campaign.

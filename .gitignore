@@ -13,7 +13,7 @@ coverage.*
 # Java
 target/
 
-# ASN database downloaded by `make asn-download` (ADR-0018)
+# ASN database downloaded by `make asn-download`
 /deploy/asn/*.tsv
 
 # Local env

@@ -9,7 +9,7 @@ import io.votee.payment.domain.model.Order;
 import io.votee.platform.outbox.OutboxWriter;
 
 /**
- * Writes {@code payment.PaymentConfirmed} to the outbox in the caller's transaction (ADR-0007), so the
+ * Writes {@code payment.PaymentConfirmed} to the outbox in the caller's transaction, so the
  * event exists if and only if the order became PAID. Contract: contracts/events/payment.PaymentConfirmed.v1.schema.json.
  */
 @Component

@@ -1,4 +1,4 @@
-// Package integritystore keeps integrity signals and review cases in PostgreSQL (schema integrity, ADR-0017) and
+// Package integritystore keeps integrity signals and review cases in PostgreSQL (schema integrity) and
 // runs the detectors as SQL over the signals.
 package integritystore
 

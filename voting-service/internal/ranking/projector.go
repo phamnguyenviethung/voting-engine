@@ -1,4 +1,4 @@
-// Package ranking maintains the live ranking projection (ADR-0008): a derived, eventually
+// Package ranking maintains the live ranking projection: a derived, eventually
 // consistent tally per candidate that can always be rebuilt from voting.vote_ledger_entry.
 package ranking
 

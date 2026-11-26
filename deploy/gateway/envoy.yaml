@@ -1,9 +1,9 @@
-# Votee API gateway (ADR-0014): one public origin in front of voting-api and the four Spring services.
+# Votee API gateway: one public origin in front of voting-api and the four Spring services.
 #
 # - Routes are an allowlist of method + path. Anything else, including every /internal/** path, is a 404.
-# - Authentication stays in the services (ADR-0010). The gateway does not look at tokens.
+# - Authentication stays in the services. The gateway does not look at tokens.
 # - Only GET is retried. A POST (vote, order, login) is never retried by the gateway: the client owns
-#   the Idempotency-Key and decides when to resend (ADR-0003).
+#   the Idempotency-Key and decides when to resend.
 # - Upstreams are reached by service name: Docker DNS in the stack (deploy/docker-compose.stack.yml), or
 #   extra_hosts that point the names at the host when the services run there (go run, java -jar).
 #
@@ -163,13 +163,13 @@ static_resources:
                           route: { cluster: voting, timeout: 3s }
                         - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/me/quota$' }, headers: *get }
                           route: { cluster: voting, timeout: 5s, retry_policy: *retry_get }
-                        # Read-only audit data; voting-api requires an AUDITOR or ADMIN token (ADR-0016).
+                        # Read-only audit data; voting-api requires an AUDITOR or ADMIN token.
                         - match: { safe_regex: { regex: '^/v1/audit/campaigns/[^/]+/(tallies|invalidations|cases)$' }, headers: *get }
                           route: { cluster: voting, timeout: 15s, retry_policy: *retry_get }
 
                         # ---- payment-service ----
                         # The customer catalog of packages. campaign-service serves the same GET for administrators
-                        # on the same path; the gateway publishes the payment one (ADR-0014).
+                        # on the same path; the gateway publishes the payment one.
                         - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/packages$' }, headers: *get }
                           route: { cluster: payment, timeout: 15s, retry_policy: *retry_get }
                         - match: { safe_regex: { regex: '^/v1/orders$' }, headers: *post }
@@ -190,7 +190,7 @@ static_resources:
 
                         # ---- identity-service ----
                         # Endpoints that create identities, check passwords or send codes get their own, much smaller
-                        # per-client buckets (ADR-0015). A per-route config replaces the listener-wide one for that
+                        # per-client buckets. A per-route config replaces the listener-wide one for that
                         # route, so each repeats the instance ceiling. The services keep their own limits per account
                         # (login lockout, code attempts and send limits); these buckets only slow down one client.
                         - match: { safe_regex: { regex: '^/v1/accounts$' }, headers: *post }

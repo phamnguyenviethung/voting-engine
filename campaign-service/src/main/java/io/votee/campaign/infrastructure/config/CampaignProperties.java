@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
  * @param finalizationGrace wait after ends_at before finalization; must exceed Voting Core's
- *                          transaction_timeout (5 s) so no vote can still commit (ADR-0005)
+ *                          transaction_timeout (5 s) so no vote can still commit
  * @param campaignEventsTopic topic for snapshots and finalization requests
  * @param tallyEventsTopic    topic on which Voting Core publishes final tallies
  */

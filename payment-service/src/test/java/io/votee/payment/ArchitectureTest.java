@@ -12,7 +12,7 @@ import com.tngtech.archunit.lang.ArchRule;
 
 import io.votee.platform.Uuid7;
 
-/** Dependency rules of the layered structure (docs/adr/0013-layered-code-structure.md). */
+/** Dependency rules of the layered structure. */
 @AnalyzeClasses(packages = "io.votee.payment", importOptions = ImportOption.DoNotIncludeTests.class)
 class ArchitectureTest {
 

@@ -14,7 +14,7 @@ import io.votee.platform.events.EventReader;
 import io.votee.platform.events.PoisonEventException;
 
 /**
- * Inbound adapter: the only way credit is created (ADR-0011, ADR-0012). payment.PaymentConfirmed →
+ * Inbound adapter: the only way credit is created. payment.PaymentConfirmed →
  * GRANT to (account, campaign) with reference {@code payment:<order_id>}. The ledger's unique
  * (entry_type, reference) makes at-least-once delivery safe: a redelivered event is a no-op.
  * Contract: contracts/events/payment.PaymentConfirmed.v1.schema.json.

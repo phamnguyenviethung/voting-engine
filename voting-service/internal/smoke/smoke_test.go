@@ -268,7 +268,7 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("free quota: %d %s", r.status, r.raw)
 	}
 
-	// Guests cannot vote in a campaign with paid votes (ADR-0010).
+	// Guests cannot vote in a campaign with paid votes.
 	if r := vote(guestToken(t), "guest-1", alpha, "FREE", 1); r.status != 403 || str(r.body, "error", "code") != "ACCOUNT_REQUIRED" {
 		t.Fatalf("guest in a paid campaign: %d %s", r.status, r.raw)
 	}
@@ -382,7 +382,7 @@ func TestFullFlow(t *testing.T) {
 	if r := call(t, "POST", campaignURL+"/v1/campaigns/"+campaignID+"/end", map[string]any{"reason": "smoke test"}, admin); r.status != 200 {
 		t.Fatalf("end: %d %s", r.status, r.raw)
 	}
-	// A manual END reaches Voting Core asynchronously (ADR-0005): probes may still be accepted
+	// A manual END reaches Voting Core asynchronously: probes may still be accepted
 	// for a moment. Such votes are legitimate and must appear in the final tally.
 	lateAccepted := 0
 	late := newAccount(t) // a single account: a closed campaign answers before its quota is looked at
@@ -406,7 +406,7 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("final ranking %d %s (campaign-service checksum %s)", final.status, final.raw, checksum)
 	}
 
-	// Integrity review (ADR-0017): the votes' signals reach the integrity schema and the detectors run on them.
+	// Integrity review: the votes' signals reach the integrity schema and the detectors run on them.
 	eventually(t, "integrity scan", 30*time.Second, func() bool {
 		r := call(t, "POST", internalURL+"/internal/v1/integrity/campaigns/"+campaignID+"/scan", nil, nil)
 		return r.status == 200

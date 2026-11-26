@@ -15,7 +15,7 @@ import io.votee.payment.infrastructure.config.PaymentProperties;
 import io.votee.platform.internal.InternalAuthFilter;
 import io.votee.platform.internal.InternalAuthProperties;
 
-/** credit-service's internal refund API (ADR-0012). Idempotent by order id. */
+/** credit-service's internal refund API. Idempotent by order id. */
 @Component
 class HttpCreditRefunds implements CreditRefunds {
     record Body(long granted, long refunded) {}

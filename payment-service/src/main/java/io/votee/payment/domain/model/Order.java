@@ -6,7 +6,7 @@ import java.util.UUID;
 
 /**
  * An attempt to pay. The amount, currency and credits are a snapshot of the package taken when the
- * order was created: a later price change never changes this order (ADR-0011).
+ * order was created: a later price change never changes this order.
  */
 public record Order(UUID id, String accountId, UUID campaignId, UUID packageId, OrderKind kind, long amount,
                     String currency, long credits, OrderState state, UUID debtId, CheckoutInstruction checkout,

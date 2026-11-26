@@ -138,8 +138,8 @@ public class Campaign {
     /**
      * Applies time-driven transitions that are due at {@code now}: SCHEDULED → ACTIVE at
      * starts_at, ACTIVE/PAUSED/SCHEDULED → ENDED at ends_at, ENDED → FINALIZING once
-     * {@code grace} has passed (grace must exceed Voting Core's transaction timeout, ADR-0005), and
-     * FINALIZED → CERTIFIED once the review period of the rules has passed since the first final tally (ADR-0017).
+     * {@code grace} has passed (grace must exceed Voting Core's transaction timeout), and
+     * FINALIZED → CERTIFIED once the review period of the rules has passed since the first final tally.
      */
     public void advance(Instant now, Duration grace) {
         if (status == CampaignStatus.SCHEDULED && !now.isBefore(startsAt) && now.isBefore(endsAt)) {

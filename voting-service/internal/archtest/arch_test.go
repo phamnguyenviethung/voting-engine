@@ -1,6 +1,6 @@
-// Package archtest enforces the dependency rules of Voting Core's layered structure
-// (docs/adr/0013-layered-code-structure.md): the domain is pure, use cases depend only on the
-// domain and event contracts, and adapters never depend on each other.
+// Package archtest enforces the dependency rules of Voting Core's layered structure:
+// the domain is pure, use cases depend only on the domain and event contracts, and
+// adapters never depend on each other.
 package archtest
 
 import (
@@ -88,7 +88,7 @@ func TestAdaptersDoNotDependOnEachOther(t *testing.T) {
 	}
 }
 
-// The integrity domain (ADR-0017) is plain Go like the voting domain: it may use the voting domain and the event
+// The integrity domain is plain Go like the voting domain: it may use the voting domain and the event
 // contracts, never an adapter.
 func TestIntegrityDomainIsPure(t *testing.T) {
 	allowed := map[string]bool{module + "internal/voting": true}

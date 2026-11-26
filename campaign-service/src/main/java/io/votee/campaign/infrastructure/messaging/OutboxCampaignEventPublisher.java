@@ -8,7 +8,7 @@ import io.votee.campaign.application.port.CampaignEventPublisher;
 import io.votee.campaign.domain.model.Campaign;
 import io.votee.platform.outbox.OutboxWriter;
 
-/** Writes integration events to the outbox in the caller's transaction (ADR-0007). */
+/** Writes integration events to the outbox in the caller's transaction. */
 @Component
 class OutboxCampaignEventPublisher implements CampaignEventPublisher {
     private static final String AGGREGATE_TYPE = "campaign";

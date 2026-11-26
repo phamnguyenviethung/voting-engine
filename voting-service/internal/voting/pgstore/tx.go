@@ -24,7 +24,7 @@ func (r txRepo) AppendOutbox(ctx context.Context, e app.OutboxEvent) error {
 	return insertOutbox(ctx, r.tx, e)
 }
 
-// ---- idempotency (ADR-0003) ---------------------------------------------------------------
+// ---- idempotency ---------------------------------------------------------------
 
 func (r txRepo) ClaimIdempotencyKey(ctx context.Context, s voting.IdempotencyScope, fingerprint []byte, now, expiresAt time.Time) (bool, error) {
 	tag, err := r.tx.Exec(ctx, `
@@ -131,7 +131,7 @@ func (r txRepo) LoadCampaignAndCandidate(ctx context.Context, campaignID, candid
 	return c, cand, nil
 }
 
-// ClaimQuotas runs the claims inside a savepoint: each claim is a conditional upsert (ADR-0004)
+// ClaimQuotas runs the claims inside a savepoint: each claim is a conditional upsert
 // and if any fails, ROLLBACK TO SAVEPOINT undoes the earlier ones while the enclosing
 // transaction (and its idempotency record) survives.
 func (r txRepo) ClaimQuotas(ctx context.Context, actorID string, campaignID uuid.UUID, claims []voting.QuotaClaim, now time.Time) (bool, error) {

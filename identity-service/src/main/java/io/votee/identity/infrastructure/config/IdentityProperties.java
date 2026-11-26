@@ -7,9 +7,9 @@ import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
- * {@code votee.identity.*}. The access-token TTL is an open question in ADR-0010; 15 minutes is the
+ * {@code votee.identity.*}. The access-token TTL is not settled; 15 minutes is the
  * default. {@code keyOverlap} must exceed the TTL plus the time verifiers cache the JWKS. Verification,
- * login and registration limits are ADR-0015; every value has a default here.
+ * login and registration limits are configurable; every value has a default here.
  */
 @ConfigurationProperties("votee.identity")
 public record IdentityProperties(

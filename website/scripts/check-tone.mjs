@@ -13,7 +13,7 @@ const banned = [
   {re: /study guide|study docs/i, why: 'the site is technical documentation, not a study guide'},
   {re: /mục tiêu học|dự án học|luyện|bài học từ|tự học|học tập|lộ trình học|cách học/i, why: 'learning-oriented wording'},
   {re: /ôn tập/i, why: 'use "câu hỏi thường gặp" / "tham chiếu"'},
-  {re: /đã chốt|đã quyết|quyết định của dự án/i, why: 'conversational record of a decision; use "chính sách thiết kế" or an ADR link'},
+  {re: /đã chốt|đã quyết|quyết định của dự án/i, why: 'conversational record of a decision; use "chính sách thiết kế"'},
   {re: /\bbrief\b/i, why: 'documentation must not refer to the original project brief'},
   {re: /\b(nhé|nha|hãy)\b/i, why: 'conversational tone'},
 ];

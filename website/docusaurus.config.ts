@@ -169,7 +169,6 @@ const config: Config = {
             {label: 'Glossary', to: '/docs/review/glossary'},
             {label: 'Câu hỏi thường gặp', to: '/docs/review/faq'},
             {label: 'Code review checklist', to: '/docs/review/code-review-checklist'},
-            {label: 'ADRs (EN)', to: '/reference/adr/'},
           ],
         },
       ],

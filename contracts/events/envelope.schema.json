@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://votee.local/contracts/events/envelope.schema.json",
   "title": "EventEnvelope",
-  "description": "Envelope shared by all domain events published to Kafka (see docs/adr/0007-transactional-outbox.md).",
+  "description": "Envelope shared by all domain events published to Kafka.",
   "type": "object",
   "required": [
     "event_id",

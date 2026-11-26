@@ -26,7 +26,7 @@ votee:
     access-token-ttl: 15m
     refresh-token-ttl: 30d
     cookie-secure: false      # set true behind TLS
-    # Verification, login and registration limits (ADR-0015). The values below are the defaults.
+    # Verification, login and registration limits. The values below are the defaults.
     mail:
       provider: ${VOTEE_IDENTITY_MAIL_PROVIDER:log}   # log (development) | smtp (spring.mail.*; Mailpit in the stack)
       from: no-reply@votee.local

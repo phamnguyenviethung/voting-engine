@@ -99,7 +99,7 @@ SELECT 'WINDOW:' || s.candidate_id || ':' || to_char(s.win AT TIME ZONE 'UTC', '
   FROM s JOIN m USING (candidate_id) JOIN d USING (candidate_id)
  WHERE s.share - m.med >= $4 AND (d.mad = 0 OR (s.share - m.med) / (1.4826 * d.mad) >= $5)`
 
-// hostingNetworkSQL: hosting ASNs (ADR-0018) from which at least $2 distinct actors voted. Members: those actors.
+// hostingNetworkSQL: hosting ASNs from which at least $2 distinct actors voted. Members: those actors.
 const hostingNetworkSQL = `
 WITH v AS (
     SELECT asn, actor_id, candidate_id, points FROM integrity.vote_signal WHERE campaign_id = $1 AND hosting_network

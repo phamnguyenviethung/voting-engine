@@ -6,7 +6,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Attempt is one paid vote attempt: the instance of the reservation saga (ADR-0006).
+// Attempt is one paid vote attempt: the instance of the reservation saga.
 //
 //	PENDING_RESERVATION → RESERVED → ACCEPTED | REJECTED
 //	any pending state   → ABANDONED (timeout; terminal, so a release never races a late acceptance)

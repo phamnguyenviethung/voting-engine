@@ -1,4 +1,4 @@
-// Package auth verifies identity-service access tokens locally (ADR-0010).
+// Package auth verifies identity-service access tokens locally.
 package auth
 
 import (

@@ -4,7 +4,7 @@ import io.votee.campaign.domain.model.MinIdentity;
 import io.votee.campaign.domain.model.QuotaPeriod;
 import io.votee.campaign.domain.model.Rules;
 
-/** JSON shape of a rule set in the admin API. The ADR-0016 fields are optional; absent means 0 (off). */
+/** JSON shape of a rule set in the admin API. The account age, ranking freeze and review period fields are optional; absent means 0 (off). */
 record RulesDto(
         int freeVotesPerPeriod,
         Integer freeVotesPerCandidatePerPeriod,

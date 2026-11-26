@@ -42,7 +42,7 @@ public record Account(UUID id, Email email, String passwordHash, IdentityLevel l
         return new Account(id, email, passwordHash, level, roles, createdAt, at, phone);
     }
 
-    /** A proven phone makes the account VERIFIED_ACCOUNT (ADR-0010: the level campaigns may require). */
+    /** A proven phone makes the account VERIFIED_ACCOUNT. */
     public Account withPhone(PhoneNumber verified) {
         Objects.requireNonNull(verified);
         return new Account(id, email, passwordHash, IdentityLevel.VERIFIED_ACCOUNT, roles, createdAt, emailVerifiedAt, verified);

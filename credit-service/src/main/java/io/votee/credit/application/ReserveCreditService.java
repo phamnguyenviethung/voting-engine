@@ -22,7 +22,7 @@ import io.votee.credit.domain.repository.ReservationRepository;
 import io.votee.platform.Uuid7;
 
 /**
- * Reserves credit from one (account, campaign) balance for a paid vote attempt (ADR-0006). Idempotent by reservation key: a retry
+ * Reserves credit from one (account, campaign) balance for a paid vote attempt. Idempotent by reservation key: a retry
  * returns the existing reservation. The reservation row is inserted first, so concurrent
  * requests with the same key serialize on its unique index; the balance then moves with a
  * conditional update that can never overdraw. Insufficient credit rolls back the whole

@@ -10,7 +10,7 @@ import (
 
 // The vectors in contracts/rules are shared with campaign-service, whose Rules.violations must flag the same fields.
 // A rule that one side accepts and the other rejects would make campaign-service publish a snapshot that Voting Core
-// refuses (ADR-0005).
+// refuses.
 func TestRulesValidationVectors(t *testing.T) {
 	raw, err := os.ReadFile("../../../contracts/rules/rules-validation.json")
 	if err != nil {

@@ -2,7 +2,7 @@ package io.votee.campaign.domain.model;
 
 /**
  * Campaign lifecycle: DRAFT → SCHEDULED → ACTIVE ⇄ PAUSED → ENDED → FINALIZING → FINALIZED, and FINALIZED → CERTIFIED
- * once the review period of a campaign that has one has passed (ADR-0017).
+ * once the review period of a campaign that has one has passed.
  */
 public enum CampaignStatus {
     DRAFT, SCHEDULED, ACTIVE, PAUSED, ENDED, FINALIZING, FINALIZED, CERTIFIED, CANCELLED;

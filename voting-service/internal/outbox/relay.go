@@ -1,4 +1,4 @@
-// Package outbox publishes rows of voting.outbox_event to Kafka (ADR-0007).
+// Package outbox publishes rows of voting.outbox_event to Kafka.
 //
 // Guarantee: every committed outbox row is published at least once. A crash between the
 // Kafka acknowledgement and marking the row as published causes a re-publication with the

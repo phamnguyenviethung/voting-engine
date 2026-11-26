@@ -9,7 +9,7 @@ import io.votee.platform.auth.AuthConfiguration;
 import io.votee.platform.web.ApiExceptionHandler;
 import io.votee.platform.internal.InternalAuthConfiguration;
 
-/** identity-service: accounts, guests, token issuance and the JWKS (ADR-0010). */
+/** identity-service: accounts, guests, token issuance and the JWKS. */
 @SpringBootApplication
 @ConfigurationPropertiesScan
 @Import({ApiExceptionHandler.class, AuthConfiguration.class, InternalAuthConfiguration.class})

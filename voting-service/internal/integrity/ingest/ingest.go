@@ -1,4 +1,4 @@
-// Package ingest consumes voting.VoteSignalsRecorded events into the integrity schema (ADR-0017).
+// Package ingest consumes voting.VoteSignalsRecorded events into the integrity schema.
 package ingest
 
 import (

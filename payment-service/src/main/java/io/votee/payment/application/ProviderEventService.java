@@ -20,7 +20,7 @@ import io.votee.payment.domain.repository.WebhookEventRepository;
 import io.votee.platform.Uuid7;
 
 /**
- * Applies provider notifications (ADR-0011). Everything happens in one transaction:
+ * Applies provider notifications. Everything happens in one transaction:
  * <ol>
  *   <li>the event id is recorded first, so a redelivery (also a concurrent one) is a no-op;</li>
  *   <li>the order row is locked, so events for one order serialize;</li>

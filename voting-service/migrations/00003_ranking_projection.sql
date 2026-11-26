@@ -1,5 +1,5 @@
 -- +goose Up
--- Live ranking projection (ADR-0008). Derived data: it can be truncated and rebuilt from
+-- Live ranking projection. Derived data: it can be truncated and rebuilt from
 -- voting.vote_ledger_entry at any time. The ranking schema is created by postgres.Migrate.
 
 CREATE TABLE ranking.candidate_tally (

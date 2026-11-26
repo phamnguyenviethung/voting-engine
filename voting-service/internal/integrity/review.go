@@ -26,7 +26,7 @@ const (
 	// RuleCandidateShareSpike: a candidate's share of a 5-minute window far above its usual share (robust z-score on
 	// shares, so a broadcast that lifts every candidate does not count). Informational: the case names no actors.
 	RuleCandidateShareSpike Rule = "CANDIDATE_SHARE_SPIKE"
-	// RuleHostingNetwork: several actors voting from one cloud or hosting provider's autonomous system (ADR-0018).
+	// RuleHostingNetwork: several actors voting from one cloud or hosting provider's autonomous system.
 	// People rarely vote from servers; VPN exits live there too, which is why a reviewer decides.
 	RuleHostingNetwork Rule = "HOSTING_NETWORK"
 )

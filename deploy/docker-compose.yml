@@ -63,7 +63,7 @@ services:
       timeout: 3s
       retries: 20
 
-  # Catches the mail identity-service sends (verification codes, ADR-0015). Nothing leaves the machine.
+  # Catches the mail identity-service sends (verification codes). Nothing leaves the machine.
   # Web UI and API: http://localhost:18025
   mailpit:
     image: axllent/mailpit:v1.27
@@ -76,7 +76,7 @@ services:
       timeout: 3s
       retries: 20
 
-  # API gateway (ADR-0014). Here the Votee services run on the host (go run, java -jar), so their names point at the
+  # API gateway. Here the Votee services run on the host (go run, java -jar), so their names point at the
   # host. docker-compose.stack.yml runs them in containers instead and drops these entries.
   gateway:
     image: envoyproxy/envoy:v1.40.2

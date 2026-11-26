@@ -176,7 +176,7 @@ func TestVoteFlowOverHTTP(t *testing.T) {
 	}
 }
 
-// TestAccessPolicyOverHTTP covers ADR-0010: a campaign with paid votes admits no guests, the policy
+// TestAccessPolicyOverHTTP covers a campaign with paid votes admits no guests, the policy
 // is checked before quota, and a 403 is not stored as the outcome of an idempotency key.
 func TestAccessPolicyOverHTTP(t *testing.T) {
 	store := pgstore.New(pool)
@@ -249,7 +249,7 @@ func TestAccessPolicyOverHTTP(t *testing.T) {
 	}
 }
 
-// TestAccountAgeFreezeAndAuditOverHTTP covers the ADR-0016 rules: a minimum account age, a ranking that freezes before
+// TestAccountAgeFreezeAndAuditOverHTTP covers the account age, ranking freeze and audit rules: a minimum account age, a ranking that freezes before
 // the end (with its closing barrier), and the read-only audit endpoints.
 func TestAccountAgeFreezeAndAuditOverHTTP(t *testing.T) {
 	store := pgstore.New(pool)

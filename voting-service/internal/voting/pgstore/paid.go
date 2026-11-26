@@ -12,7 +12,7 @@ import (
 	"github.com/votee/voting-service/internal/voting"
 )
 
-// Persistence of paid vote attempts (voting.vote_attempt), the saga state of ADR-0006.
+// Persistence of paid vote attempts (voting.vote_attempt), the saga state of the paid vote.
 
 const attemptColumns = `attempt_id, actor_id, campaign_id, candidate_id, vote_count, idempotency_key, state,
 	credit_amount, reservation_id, rejection_code, vote_id, created_at`

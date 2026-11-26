@@ -7,7 +7,7 @@ import org.springframework.stereotype.Repository;
 
 import io.votee.identity.domain.repository.VerificationSendRepository;
 
-/** {@code verification_send_usage}: the conditional upsert of ADR-0004, never a count followed by an insert. */
+/** {@code verification_send_usage}: the conditional upsert also used for quota counters, never a count followed by an insert. */
 @Repository
 class JdbcVerificationSendRepository implements VerificationSendRepository {
     private final JdbcClient jdbc;

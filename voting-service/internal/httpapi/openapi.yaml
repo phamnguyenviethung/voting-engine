@@ -160,7 +160,7 @@ paths:
       summary: A proof-of-work challenge
       description: |
         Votes from a hosting provider's network, or from a network that sent many votes this minute, must carry a
-        solved challenge (ADR-0018): find a `nonce` such that `sha256(challenge + ":" + nonce)` starts with
+        solved challenge: find a `nonce` such that `sha256(challenge + ":" + nonce)` starts with
         `difficulty` zero bits, and send `X-Pow-Challenge` and `X-Pow-Nonce` with the vote. A challenge works once and
         expires at `expires_at`. A `428 POW_REQUIRED` answer carries a fresh challenge too.
       responses:
@@ -226,7 +226,7 @@ paths:
         first 10 seconds after `frozen_at` (the closing barrier) it answers `503 RANKING_FREEZING` with `Retry-After`.
         A token with the AUDITOR or ADMIN role still gets the live ranking.
 
-        A campaign with `review_period_seconds` keeps its final result provisional until it is CERTIFIED (ADR-0017):
+        A campaign with `review_period_seconds` keeps its final result provisional until it is CERTIFIED:
         until then `kind=final` answers `409 RESULT_UNDER_REVIEW` to the public, and auditors and administrators get
         the tally with `official: false`. The freeze lasts until the result is official.
       parameters:
@@ -356,7 +356,7 @@ paths:
       operationId: getReviewCases
       summary: The fraud review queue of a campaign
       description: |
-        Cases the integrity detectors opened, highest score first, with their evidence and decision (ADR-0017). Members
+        Cases the integrity detectors opened, highest score first, with their evidence and decision. Members
         are not listed here. A score orders the queue; it is not a verdict. AUDITOR or ADMIN only.
       security:
         - bearerAuth: []

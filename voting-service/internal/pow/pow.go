@@ -1,4 +1,4 @@
-// Package pow issues and verifies self-hosted proof-of-work challenges (ADR-0018). A client asks for a challenge,
+// Package pow issues and verifies self-hosted proof-of-work challenges. A client asks for a challenge,
 // searches for a nonce whose SHA-256 has enough leading zero bits, and sends both with its request. Challenges are
 // stateless (signed with an HMAC and an expiry); a replay guard makes each one usable once.
 //

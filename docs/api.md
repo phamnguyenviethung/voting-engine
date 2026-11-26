@@ -6,7 +6,7 @@ All services use snake_case JSON and the same error format:
 { "error": { "code": "QUOTA_EXCEEDED", "message": "the voting quota for this period is exhausted" } }
 ```
 
-## Gateway (`:8000`) — [ADR-0014](adr/0014-api-gateway.md)
+## Gateway (`:8000`)
 
 Clients, browsers and payment providers call one origin, `http://localhost:8000` locally; the gateway forwards to
 the service that owns the path. The paths and bodies below are the same through the gateway and on each service's own
@@ -34,7 +34,7 @@ Behavior added by the gateway:
 - **Limits:** 64 KiB request body (`413 PAYLOAD_TOO_LARGE`; 1 MiB for webhooks), 100 requests per second per client
   with a burst of 200 (`429 RATE_LIMITED`, `Retry-After: 1`), and per-route timeouts (`504 UPSTREAM_TIMEOUT`):
   10 s for a vote, 3 s for a ranking, 15 s otherwise. A client is an IPv4 address or an IPv6 /64. Smaller buckets per
-  client on identity routes ([ADR-0015](adr/0015-identity-verification-and-abuse-limits.md)): registration 10 a
+  client on identity routes: registration 10 a
   minute; login, email verification and phone verification 30 a minute each; guest tokens 120 a minute
   (`Retry-After: 60`, or 30 for guests). The vote limit per actor in voting-api and the limits per account in
   identity-service are separate.
@@ -64,8 +64,8 @@ UI; `Authorize` accepts an access token from identity-service.
 
 ## Authentication
 
-Callers send `Authorization: Bearer <access token>`, a short-lived RS256 JWT issued by identity-service
-([ADR-0010](adr/0010-identity-access-and-guests.md)). voting-api, campaign-service and the other services verify
+Callers send `Authorization: Bearer <access token>`, a short-lived RS256 JWT issued by identity-service.
+voting-api, campaign-service and the other services verify
 it **locally** against identity-service's JWKS (`/.well-known/jwks.json`, cached, re-read when a token names an
 unknown key id), so there is no call to identity per request. The verified `sub` is the actor; there are no
 `X-Actor-Id` or `X-Admin-Id` headers any more.
@@ -73,7 +73,7 @@ unknown key id), so there is no call to identity per request. The verified `sub`
 Token claims: `iss` (`votee-identity`), `aud` (`votee`), `sub`, `exp`, `iat`, `jti`, `actor_type` (`ACCOUNT` or
 `GUEST`), `identity_level` (`GUEST`, `ACCOUNT` or `VERIFIED_ACCOUNT`), `roles` (`ADMIN` for administrators,
 `AUDITOR` for read-only auditors), and for accounts `acct_created_at` (seconds since the epoch, when the account
-registered; [ADR-0016](adr/0016-campaign-integrity-rules-and-auditors.md)).
+registered).
 A guest is an anonymous actor issued by identity (`sub` = `g_…`, opaque id kept in an httpOnly cookie). Guests
 vote free only where the campaign allows it; never in a campaign with `paid_vote_price > 0`.
 
@@ -93,7 +93,7 @@ it existed) counts as too new until it is refreshed. The policy is checked befor
 | 403 | `AUDITOR_REQUIRED` | an audit endpoint was called without the AUDITOR or ADMIN role |
 
 The access-token lifetime is 15 minutes by default (`votee.identity.access-token-ttl`); the final value and the
-revocation approach are still open in ADR-0010. A change of level or role reaches existing tokens when they are
+revocation approach are still open. A change of level or role reaches existing tokens when they are
 refreshed.
 
 ## Voting Core (voting-api, public `:8080`)
@@ -134,7 +134,7 @@ campaign**). The access policy is checked before quota and credit.
 
 Replays carry `Idempotent-Replayed: true` and the original status and body.
 
-### Proof of work ([ADR-0018](adr/0018-asn-and-proof-of-work.md))
+### Proof of work
 
 A vote from a hosting provider's network (needs `VOTEE_ASN_DB`), or from a network that sent more than
 `VOTEE_POW_NETWORK_VOTES_PER_MIN` votes this minute, must carry a solved challenge. Otherwise the answer is
@@ -166,7 +166,7 @@ pagination: `{ "votes": [...], "next_cursor": "…" | null }`.
 
 Eventually consistent (typically < 1 s); ties share a rank; `source` is `redis` or `postgres`.
 
-**Freeze** ([ADR-0016](adr/0016-campaign-integrity-rules-and-auditors.md)). A campaign with `ranking_freeze_seconds`
+**Freeze**. A campaign with `ranking_freeze_seconds`
 stops showing changes that long before `ends_at`. From the freeze instant until the official final tally exists, `kind=live`
 answers the ledger as it stood at `frozen_at`; votes are still accepted and counted:
 
@@ -202,7 +202,7 @@ accepted vote is not in the live ranking: take the candidate list from `GET /v1/
 | `GET /v1/audit/campaigns/{id}/tallies` | `{ "campaign_id", "versions": [ { "tally_version", "ledger_watermark", "entry_count", "checksum", "reason", "computed_at" } ] }`, oldest first: every correction is a version with its reason |
 | `GET /v1/audit/campaigns/{id}/invalidations?after=&limit=` | `{ "campaign_id", "invalidations": [ { "ledger_entry_id", "vote_id", "candidate_id", "points_delta", "reason", "invalidated_at" } ], "next_after" }` in ledger order; `limit` 1–1000 (default 100); `reason` is absent for invalidations recorded before reasons were stored |
 
-| `GET /v1/audit/campaigns/{id}/cases?status=` | the fraud review queue (ADR-0017): `{ "campaign_id", "cases": [ { "case_id", "rule", "subject_key", "score", "evidence", "member_count", "status", "decided_by", "decision_reason", "decided_at", "invalidated_votes", … } ] }`, highest score first; `status` is `OPEN`, `CONFIRMED` or `DISMISSED` |
+| `GET /v1/audit/campaigns/{id}/cases?status=` | the fraud review queue: `{ "campaign_id", "cases": [ { "case_id", "rule", "subject_key", "score", "evidence", "member_count", "status", "decided_by", "decision_reason", "decided_at", "invalidated_votes", … } ] }`, highest score first; `status` is `OPEN`, `CONFIRMED` or `DISMISSED` |
 
 `401 UNAUTHENTICATED`, `403 AUDITOR_REQUIRED`. Auditors may also `GET` campaigns and their transitions on
 campaign-service; they change nothing.
@@ -247,7 +247,7 @@ development value `dev-internal-token-change-me` unless `VOTEE_INTERNAL_TOKEN` i
 |---|---|---|
 | `GET /internal/v1/vote-attempts/{attempt_id}/resolution` | credit-service | `{ "outcome": "CAPTURE" \| "RELEASE" \| "PENDING", "reason": … }` for an expired reservation |
 | `POST /internal/v1/votes/{vote_id}/invalidate` `{ "reason": … }` | operators | correction; returns the ledger entry and, if finalized, the new tally version |
-| `GET /internal/v1/integrity/campaigns/{campaign_id}/cases?status=` | operators | the review queue ([ADR-0017](adr/0017-integrity-review-and-certification.md)) |
+| `GET /internal/v1/integrity/campaigns/{campaign_id}/cases?status=` | operators | the review queue |
 | `POST /internal/v1/integrity/campaigns/{campaign_id}/scan` | operators | run the detectors now; `{ "open_cases_touched" }` |
 | `GET /internal/v1/integrity/cases/{case_id}` | operators | a case with its evidence and `members` |
 | `POST /internal/v1/integrity/cases/{case_id}/decision` `{ "decision": "CONFIRM" \| "DISMISS", "reason", "decided_by" }` | operators | `CONFIRM` invalidates every vote of the members in the campaign (one tally version per 500 votes; no credit refund) and closes the case; repeat a call that failed halfway; `409 CASE_ALREADY_DECIDED` with the case once decided |
@@ -287,8 +287,8 @@ Rules: `free_votes_per_period`, `free_votes_per_candidate_per_period` (optional)
 (optional cap), `min_identity` (optional access policy), `min_account_age_seconds` (optional, 0–31536000: how old
 an account must be to vote; needs `min_identity` above `GUEST`), `ranking_freeze_seconds` (optional, 0–2592000: the
 public ranking freezes that long before `ends_at`), `review_period_seconds` (optional, 0–2592000: the final result
-stays provisional that long after the first final tally, then the scheduler moves the campaign to `CERTIFIED`;
-[ADR-0017](adr/0017-integrity-review-and-certification.md)). Every endpoint needs an access token with the `ADMIN`
+stays provisional that long after the first final tally, then the scheduler moves the campaign to `CERTIFIED`).
+Every endpoint needs an access token with the `ADMIN`
 role (`401 UNAUTHENTICATED`, `403 ADMIN_REQUIRED`), except that a token with the `AUDITOR` role may make `GET`
 requests; the token subject is recorded in the audit trail.
 Errors: `400 INVALID_REQUEST`, `409 INVALID_STATE`, `409 CONCURRENT_MODIFICATION`,
@@ -311,7 +311,7 @@ Only a campaign with `paid_vote_price > 0` sells packages. The admin endpoints n
 
 ## credit-service (`:8082`)
 
-Balances are per **(account, campaign)** ([ADR-0012](adr/0012-credit-per-campaign-and-refunds.md)); credit bought
+Balances are per **(account, campaign)**; credit bought
 for one campaign can never be spent in another. `available >= 0` and `reserved >= 0` always hold.
 
 | Endpoint | Effect |
@@ -342,7 +342,7 @@ a `GRANT` with reference `payment:<order_id>`. The ledger's unique `(entry_type,
 no-op. An event that cannot be applied (zero credits, or an order id already granted with different credit) goes to
 the dead-letter topic `votee.payment.payment-events.v1.dlq`.
 
-## identity-service (`:8083`) — [ADR-0010](adr/0010-identity-access-and-guests.md), [ADR-0015](adr/0015-identity-verification-and-abuse-limits.md)
+## identity-service (`:8083`)
 
 | Endpoint | Effect |
 |---|---|
@@ -367,7 +367,7 @@ development administrator `admin@votee.local` and sends mail to Mailpit (`http:/
 `votee.identity.mail.provider=smtp` codes are written to the log. Text messages always go to the log (fake SMS
 provider). The limits are configuration under `votee.identity.{verification,login,registration}`.
 
-## payment-service (`:8084`) — [ADR-0011](adr/0011-payment-and-package-purchase.md)
+## payment-service (`:8084`)
 
 Buyer endpoints need an account-level token (`401 UNAUTHENTICATED`, guests get `403 ACCOUNT_REQUIRED`); the token
 subject is the account, and an order is visible only to its owner (`404 ORDER_NOT_FOUND` otherwise).

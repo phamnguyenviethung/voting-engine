@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 import io.votee.campaign.domain.exception.InvalidInputException;
 
 /**
- * A bundle of credits sold for one campaign (ADR-0011). The price is in minor currency units.
+ * A bundle of credits sold for one campaign. The price is in minor currency units.
  * Packages are campaign configuration: payment-service reads them and snapshots the price into
  * each order, so changing a package never changes an order that already exists.
  */

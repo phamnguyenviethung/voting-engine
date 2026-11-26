@@ -5,7 +5,7 @@ import java.util.UUID;
 
 import io.votee.credit.domain.exception.InvalidInputException;
 
-/** The campaign a credit balance belongs to (ADR-0012). Credit is never shared across campaigns. */
+/** The campaign a credit balance belongs to. Credit is never shared across campaigns. */
 public record CampaignId(UUID value) {
     public CampaignId {
         if (value == null) throw new InvalidInputException("campaign_id is required");

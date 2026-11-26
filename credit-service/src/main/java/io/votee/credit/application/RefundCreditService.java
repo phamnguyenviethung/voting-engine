@@ -14,7 +14,7 @@ import io.votee.credit.domain.repository.CreditAccountRepository;
 import io.votee.credit.domain.repository.LedgerRepository;
 
 /**
- * Takes back the unspent part of a paid order (ADR-0012). The refund is
+ * Takes back the unspent part of a paid order. The refund is
  * min(credits granted by the order, current available balance of that account and campaign):
  * spent and reserved credit is never refunded, and the balance never goes negative because the
  * debit is one conditional statement.

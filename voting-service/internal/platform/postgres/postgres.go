@@ -15,7 +15,7 @@ import (
 )
 
 // TransactionTimeout bounds every transaction opened by voting-service. Campaign finalization
-// waits longer than this after ends_at (closing barrier, ADR-0005). Requires PostgreSQL 17+.
+// waits longer than this after ends_at (closing barrier). Requires PostgreSQL 17+.
 const TransactionTimeout = "5s"
 
 // NewPool opens a connection pool with session settings required by Voting Core, using

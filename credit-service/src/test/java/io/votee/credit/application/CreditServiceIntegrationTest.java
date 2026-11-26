@@ -542,7 +542,7 @@ class CreditServiceIntegrationTest {
         assertLedgerConsistent(account, CAMPAIGN);
         assertLedgerConsistent(account, other);
 
-        // the credit can be refunded again through the order id (ADR-0012)
+        // the credit can be refunded again through the order id
         assertThat(refunds.refund(order).refunded()).isEqualTo(1000);
     }
 

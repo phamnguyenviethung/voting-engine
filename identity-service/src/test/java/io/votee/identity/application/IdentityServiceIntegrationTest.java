@@ -172,7 +172,7 @@ class IdentityServiceIntegrationTest {
         assertThat(caller.level()).isEqualTo(IdentityLevel.ACCOUNT);
         assertThat(caller.roles()).isEmpty();
 
-        // other services can check a minimum account age from the token alone (ADR-0016)
+        // other services can check a minimum account age from the token alone
         JsonNode claims = payload(login.body().get("access_token").asString());
         long createdAt = jdbc.sql("SELECT floor(extract(epoch FROM created_at))::bigint FROM account WHERE email = :e").param("e", email)
                 .query(Long.class).single();
@@ -345,7 +345,7 @@ class IdentityServiceIntegrationTest {
                 """).update()).hasMessageContaining("signing_key_one_active");
     }
 
-    // ---- email verification, canonical emails, disposable domains (ADR-0015) ----
+    // ---- email verification, canonical emails, disposable domains ----
 
     @Test
     void anAccountLogsInOnlyAfterProvingItsMailbox() throws Exception {

@@ -2,11 +2,8 @@
 
 Status: **Implemented** (campaign, voting, ranking, credit per `(account, campaign)` with refunds, identity with
 token verification and the access policy, vote packages and payment with a fake provider). Real settlement with a
-payment provider is not built. The decisions are recorded in
-[ADR-0010](adr/0010-identity-access-and-guests.md), [ADR-0011](adr/0011-payment-and-package-purchase.md) and
-[ADR-0012](adr/0012-credit-per-campaign-and-refunds.md). Decisions are recorded as ADRs in
-[`docs/adr/`](adr/); operations in [`operations.md`](operations.md); measured performance in
-[`performance.md`](performance.md).
+payment provider is not built. Operations are in [`operations.md`](operations.md); measured performance in
+[`performance.md`](performance.md); the reasoning behind the design is on the study site (`website/docs`).
 
 Legend: **[R]** confirmed requirement · **[D]** decision · **[A]** assumption.
 
@@ -36,10 +33,10 @@ provider are out of scope.
 
 - **[D]** `identity-service` issues short-lived JWTs; voting-api verifies them locally against
   JWKS, with no synchronous call to identity per vote. `X-Actor-Id` is replaced by the verified token
-  subject and `X-Admin-Id` by verified admin claims. See [ADR-0010](adr/0010-identity-access-and-guests.md).
+  subject and `X-Admin-Id` by verified admin claims.
 - **[A]** Payment provider integration is a fake provider (HMAC-signed webhooks); a sandbox adapter may follow. Paid votes on
   prize campaigns must stay disabled until a legal review (jurisdiction not decided). This is an operating
-  policy: the system does not enforce it ([ADR-0011](adr/0011-payment-and-package-purchase.md)).
+  policy: the system does not enforce it.
 - **[A]** Learning-scale load target: ~1–5k votes/s on a single machine; single region.
 - **[A]** Default campaign timezone for period-based quotas is `Asia/Ho_Chi_Minh`.
 
@@ -53,7 +50,7 @@ provider are out of scope.
 | `credit-service` | Java / Spring Boot | Credit accounts, reservations, credit ledger, capture/release, reservation expiry, balances per `(account, campaign)`, refunds of unspent credit; grants only by consuming `PaymentConfirmed` |
 | `identity-service` (`:8083`) | Java / Spring Boot | Accounts, credentials, PII, email and phone verification, verification level, login lockout, JWT and refresh tokens, JWKS, guest identities, admin identities |
 | `payment-service` (`:8084`) | Java / Spring Boot | Orders (price snapshot), provider integration, webhooks, reconciliation, chargeback debt; outbox for `PaymentConfirmed` |
-| `gateway` (`:8000`) | Envoy | The one public origin: allowlisted routes to the five services above, CORS, limits and timeouts; `/internal/**` is never forwarded ([ADR-0014](adr/0014-api-gateway.md)). It does not authenticate; services verify tokens themselves |
+| `gateway` (`:8000`) | Envoy | The one public origin: allowlisted routes to the five services above, CORS, limits and timeouts; `/internal/**` is never forwarded. It does not authenticate; services verify tokens themselves |
 | PostgreSQL | — | Source of truth (one instance, one schema per context) |
 | Kafka | — | Domain event distribution |
 | Redis | — | Live ranking cache and rate limiting |
@@ -63,7 +60,7 @@ provider are out of scope.
 separate `cmd/` entry points so that workers can be scaled and restarted independently.
 The Spring services share only infrastructure code (`platform-common`: outbox relay,
 event envelope), never domain code. The new services use the same `domain` / `application` /
-`infrastructure` layering and an `ArchitectureTest` ([ADR-0013](adr/0013-layered-code-structure.md)).
+`infrastructure` layering and an `ArchitectureTest`.
 Ports `:8083` and `:8084` were proposed in the scope change and are in use; confirm them against your local setup.
 
 ## 3. Bounded contexts and ownership
@@ -71,7 +68,7 @@ Ports `:8083` and `:8084` were proposed in the scope change and are in use; conf
 | Context | Owner | Owns | Schema |
 |---|---|---|---|
 | Voting | Go | `vote`, `vote_attempt`, `vote_ledger_entry`, `vote_quota_usage`, `idempotency_record`, `campaign_snapshot` (read model), `final_tally`, `frozen_ranking`, `outbox_event` | `voting` |
-| Integrity review | Go worker (voting-service) | `vote_signal` (pseudonymous, purged after 90 days), `review_case`, `review_case_member` ([ADR-0017](adr/0017-integrity-review-and-certification.md)) | `integrity` |
+| Integrity review | Go worker (voting-service) | `vote_signal` (pseudonymous, purged after 90 days), `review_case`, `review_case_member` | `integrity` |
 | Ranking projection | Go worker | `candidate_tally`, `applied_ledger_entry`, Redis sorted sets | `ranking` |
 | Campaign & Rules | campaign-service | `campaign` (with embedded current rules), `candidate`, `rule_set_history`, `campaign_transition`, `outbox_event`; the access policy is part of the rule set, `vote_package` | `campaign` |
 | Credit | credit-service | `credit_account`, `credit_reservation`, `credit_ledger_entry` (append-only, unique per operation); all keyed by `(account_id, campaign_id)` (migration V2) | `credit` |
@@ -116,7 +113,7 @@ transactional outbox, idempotent consumers, and reconciliation.
 
 ## 5. Core designs
 
-### 5.1 Vote acceptance — [ADR-0002](adr/0002-single-transaction-vote-acceptance.md)
+### 5.1 Vote acceptance
 
 - One PostgreSQL transaction at `READ COMMITTED`; correctness comes from atomic conditional
   statements and unique constraints, not from isolation level.
@@ -126,7 +123,7 @@ transactional outbox, idempotent consumers, and reconciliation.
   requires PostgreSQL 17+. Workers that hold locks across network calls (outbox relay) use
   their own pool with a longer timeout.
 
-### 5.2 Idempotency — [ADR-0003](adr/0003-idempotency.md)
+### 5.2 Idempotency
 
 - `idempotency_record` primary key: `(actor_id, campaign_id, operation, idempotency_key)`.
 - `request_fingerprint` = SHA-256 of the canonical request payload.
@@ -150,7 +147,7 @@ transactional outbox, idempotent consumers, and reconciliation.
   `voting-worker idempotency-cleanup`; after deletion the key is a fresh attempt again.
   `vote.idempotency_key` keeps the audit trail.
 
-### 5.3 Quota — [ADR-0004](adr/0004-quota-counters.md)
+### 5.3 Quota
 
 - Never `SELECT COUNT(*)` followed by `INSERT`.
 - Counter rows in `vote_quota_usage`, keyed by scope. Free and paid votes use **separate**
@@ -178,7 +175,7 @@ transactional outbox, idempotent consumers, and reconciliation.
 - Contention: counter rows are hot only per actor. Per-candidate totals and campaign-wide
   totals are **not** maintained synchronously; they are projections.
 
-### 5.4 Campaign lifecycle and time semantics — [ADR-0005](adr/0005-campaign-snapshot-and-time-semantics.md)
+### 5.4 Campaign lifecycle and time semantics
 
 ```
 DRAFT → SCHEDULED → ACTIVE ⇄ PAUSED → ENDED → FINALIZING → FINALIZED [→ CERTIFIED]
@@ -233,8 +230,8 @@ DRAFT | SCHEDULED → CANCELLED
   VERIFIED_ACCOUNT`), versioned like the other rules. If `paid_vote_price > 0`, guests are blocked
   entirely. campaign-service rejects such a rule set on write and voting-api re-checks it from the
   snapshot; both implementations must change together. The policy is enforced **before** quota and
-  credit checks. See [ADR-0010](adr/0010-identity-access-and-guests.md).
-- Two more rules ([ADR-0016](adr/0016-campaign-integrity-rules-and-auditors.md)):
+  credit checks.
+- Two more rules:
   - `min_account_age_seconds`: the account must be that old. voting-api compares it with the token claim
     `acct_created_at`, so there is still no call to identity per vote. A missing claim fails closed.
   - `ranking_freeze_seconds`: the public live ranking freezes that long before `ends_at`. The frozen ranking is the
@@ -247,7 +244,7 @@ DRAFT | SCHEDULED → CANCELLED
 - Evaluation in Go is split into stateless rules (pure functions) and quota rules (mapped to
   counter scopes). A rule engine/DSL is deliberately not used yet.
 
-### 5.6 Paid vote: credit reservation saga — [ADR-0006](adr/0006-paid-vote-reservation-saga.md)
+### 5.6 Paid vote: credit reservation saga
 
 Voting Core orchestrates; credit-service owns balances.
 
@@ -285,7 +282,7 @@ per reservation — so retries and duplicate events can never apply twice. Invar
 by the tests: `available = Σ available_delta`, `reserved = Σ reserved_delta = Σ open
 reservations`. Capture of a released reservation (or the reverse) is refused and logged.
 
-#### Per-campaign credit, purchase and refunds — [ADR-0011](adr/0011-payment-and-package-purchase.md), [ADR-0012](adr/0012-credit-per-campaign-and-refunds.md)
+#### Per-campaign credit, purchase and refunds
 
 - **Scope** *(implemented)*. The balance key is `(account_id, campaign_id)`. Ledger rows and reservations carry
   `campaign_id`. The saga above is unchanged: only the key scope changed, and voting reserves credit by
@@ -311,7 +308,7 @@ reservations`. Capture of a released reservation (or the reverse) is refused and
   stand, and credit already granted stays spendable (an operator can refund the unspent part with
   `POST /internal/v1/orders/{id}/refund`).
 
-### 5.7 Ranking — [ADR-0008](adr/0008-ranking-projection.md)
+### 5.7 Ranking
 
 - **Live ranking (Phase 2, PostgreSQL):** `voting-worker ranking-projector` consumes vote events
   and, in one transaction, inserts `ranking.applied_ledger_entry` rows and updates
@@ -350,7 +347,7 @@ reservations`. Capture of a released reservation (or the reverse) is refused and
   applied) separately from *drift* (tally ≠ sum of the entries it claims to have applied);
   only drift is an error, fixed by a rebuild.
 
-### 5.8 Events and reliability — [ADR-0007](adr/0007-transactional-outbox.md)
+### 5.8 Events and reliability
 
 - Transactional outbox per service. `voting-worker outbox-relay` locks a batch with
   `FOR UPDATE SKIP LOCKED` (several relays may run), produces with the idempotent producer and
@@ -377,7 +374,7 @@ reservations`. Capture of a released reservation (or the reverse) is refused and
   (snapshots, finalization requests; key `campaign_id`), `votee.voting.tally-events.v1`
   (FinalTallyComputed; key `campaign_id`), `votee.payment.payment-events.v1` (PaymentConfirmed; key `campaign_id`; contract
   `contracts/events/payment.PaymentConfirmed.v1.schema.json`). Go and Java use the same murmur2 key partitioner.
-- `votee.voting.vote-signals.v1` (VoteSignalsRecorded; key `campaign_id`; ADR-0017) carries the pseudonymous request
+- `votee.voting.vote-signals.v1` (VoteSignalsRecorded; key `campaign_id`) carries the pseudonymous request
   signals of accepted votes, written in the vote's transaction, to `voting-worker integrity-ingest`.
 - Consumer groups: `votee-ranking-projector`, `votee-voting-campaign-sync`,
   `votee-voting-finalizer`, `votee-voting-integrity-ingest`, `votee-credit-service`, `votee-credit-service-payments`, `votee-campaign-service`. The Java services
@@ -388,7 +385,7 @@ reservations`. Capture of a released reservation (or the reverse) is refused and
 - Envelope: `event_id` (UUIDv7), `event_type`, `schema_version`, `aggregate_id`,
   `occurred_at`, `trace_id`, `payload`. JSON validated by JSON Schema in `contracts/`.
 
-### 5.9 Code structure and layering — [ADR-0013](adr/0013-layered-code-structure.md)
+### 5.9 Code structure and layering
 
 Each service has three layers; dependencies point inward and are checked by tests (ArchUnit in
 the Spring services, `voting-service/internal/archtest` in Go).
@@ -439,7 +436,7 @@ Deviations from the initial plan:
   does need one: it reuses `OutboxWriter` / `OutboxRelay` from `platform-common` to publish
   `payment.PaymentConfirmed.v1`, and credit-service gains a consumer for it (not a producer).
 - **Java internal endpoints share the public port.** `/internal/**` of the Spring services is served on the same port
-  as their public API. It is closed twice ([ADR-0014](adr/0014-api-gateway.md)): the gateway never forwards it, and
+  as their public API. It is closed twice: the gateway never forwards it, and
   every `/internal/**` request needs the shared `X-Votee-Internal-Token` (the services do not start without
   `votee.internal.token`; voting-api's internal listener checks the same header). In the `stack` deployment
   (`make stack-up`) only the gateway publishes a port among the Votee services; PostgreSQL, Kafka and Redis keep the host ports that
@@ -481,7 +478,7 @@ Each job is idempotent and runnable manually from the CLI.
 
 | Phase | Status | Scope | Exit criteria |
 |---|---|---|---|
-| 0 | Done | Repository, docs, ADRs, local infrastructure, Go skeleton, CI workflow | `make infra-up` healthy, `make test` passes |
+| 0 | Done | Repository, docs, local infrastructure, Go skeleton, CI workflow | `make infra-up` healthy, `make test` passes |
 | 1 | Done | Voting Core free votes: schema, vote API, idempotency (+ cleanup), quota, append-only ledger, outbox writes, vote history | Same key ×100 → 1 vote; 5 actors × 40 parallel with quota 10 → 10 each; ledger/quota/outbox invariants; HTTP end-to-end test |
 | 2 | Done | Outbox relay, Kafka, idempotent ranking projector, rebuild/reconcile, DLQ | Duplicates, relay crash after produce, concurrent relays/projectors, rebuild during applies, replay |
 | 3 | Done | campaign-service, credit-service, campaign-sync, paid vote saga, resolution, sweeper | State machine and scheduler tests; 50 concurrent reservations never overdraw; saga failure cases; expiry never releases without a definitive answer |
@@ -490,10 +487,10 @@ Each job is idempotent and runnable manually from the CLI.
 | 6 | Done | Credit per campaign: `(account, campaign)` keys, non-negative conditional debit, refund entry type idempotent by order id | Concurrent reservations never overdraw a balance; a refund never exceeds the available balance; spends in campaign A never affect campaign B |
 | 7 | Done | identity-service: accounts, verification levels, JWT and JWKS, guest tokens, admin claims; voting-api verifies locally and enforces `min_identity` | Expired and tampered tokens rejected; guest blocked in a paid campaign; signing-key rotation |
 | 8 | Done | payment-service: orders, fake provider first, webhook endpoint, outbox for `PaymentConfirmed`, reconciliation, chargeback debt | Duplicate webhook grants once; out-of-order webhook converges; chargeback blocks purchase but keeps accepted votes; price snapshot survives a later price change |
-| 9 | Done | Identity hardening ([ADR-0015](adr/0015-identity-verification-and-abuse-limits.md)): email verification, canonical email, disposable domains, login lockout, phone verification to `VERIFIED_ACCOUNT` with SMS limits and quarantine; gateway buckets per IPv6 /64 and per identity route | Unverified accounts cannot log in; Gmail aliases are one account; parallel guesses never exceed the login or code limits; one phone binds to one account, even when two race for it; refused sends claim nothing |
-| 10 | Done | Campaign integrity rules ([ADR-0016](adr/0016-campaign-integrity-rules-and-auditors.md)): minimum account age, ranking freeze, AUDITOR role and audit reads | A young account or a token without `acct_created_at` gets `ACCOUNT_TOO_NEW`; the frozen ranking holds only votes before the freeze, is computed once after the barrier, and ends at finalization; auditors read but change nothing |
-| 11 | Done | Integrity review and certified results ([ADR-0017](adr/0017-integrity-review-and-certification.md)): pseudonymous request signals, four detectors, review cases with batch invalidation, `review_period_seconds` and `CERTIFIED` | Signals hold no address; detectors open cases and never invalidate; a confirmation invalidates the members' votes with one tally version per batch and cannot be decided twice; the public sees the final result only once certified |
-| 12 | Done | ASN lookup and proof of work ([ADR-0018](adr/0018-asn-and-proof-of-work.md)): offline ip2asn table, hosting flag in signals, `HOSTING_NETWORK` detector, self-hosted challenges for hosting and busy networks | A vote from a hosting or busy network needs a solved, unexpired, unused challenge; others never do; the ASN travels with the signals |
+| 9 | Done | Identity hardening: email verification, canonical email, disposable domains, login lockout, phone verification to `VERIFIED_ACCOUNT` with SMS limits and quarantine; gateway buckets per IPv6 /64 and per identity route | Unverified accounts cannot log in; Gmail aliases are one account; parallel guesses never exceed the login or code limits; one phone binds to one account, even when two race for it; refused sends claim nothing |
+| 10 | Done | Campaign integrity rules: minimum account age, ranking freeze, AUDITOR role and audit reads | A young account or a token without `acct_created_at` gets `ACCOUNT_TOO_NEW`; the frozen ranking holds only votes before the freeze, is computed once after the barrier, and ends at finalization; auditors read but change nothing |
+| 11 | Done | Integrity review and certified results: pseudonymous request signals, four detectors, review cases with batch invalidation, `review_period_seconds` and `CERTIFIED` | Signals hold no address; detectors open cases and never invalidate; a confirmation invalidates the members' votes with one tally version per batch and cannot be decided twice; the public sees the final result only once certified |
+| 12 | Done | ASN lookup and proof of work: offline ip2asn table, hosting flag in signals, `HOSTING_NETWORK` detector, self-hosted challenges for hosting and busy networks | A vote from a hosting or busy network needs a solved, unexpired, unused challenge; others never do; the ASN travels with the signals |
 
-Phases 6–8 follow the scope change of 2026-11-20 and the three ADRs above. Not in scope: CMS, an
+Phases 6–8 follow the scope change of 2026-11-20 (identity, payment and per-campaign credit). Not in scope: CMS, an
 admin UI, eKYC, real settlement with a provider, and any change to the ranking or finalization protocol.

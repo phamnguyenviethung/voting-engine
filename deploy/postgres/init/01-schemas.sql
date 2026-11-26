@@ -1,5 +1,5 @@
 -- One database, one schema per bounded context. Each service connects with its own role and
--- owns only its schema (see docs/adr/0001-system-decomposition.md).
+-- owns only its schema.
 -- Development credentials only.
 
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
@@ -15,7 +15,7 @@ CREATE ROLE payment_service  LOGIN PASSWORD 'payment_service';
 
 CREATE SCHEMA voting   AUTHORIZATION voting_service;
 CREATE SCHEMA ranking  AUTHORIZATION voting_service;
-CREATE SCHEMA integrity AUTHORIZATION voting_service;  -- fraud review (ADR-0017)
+CREATE SCHEMA integrity AUTHORIZATION voting_service;  -- fraud review
 CREATE SCHEMA campaign AUTHORIZATION campaign_service;
 CREATE SCHEMA credit   AUTHORIZATION credit_service;
 CREATE SCHEMA identity AUTHORIZATION identity_service;

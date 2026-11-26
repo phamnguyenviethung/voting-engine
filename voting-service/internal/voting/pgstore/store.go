@@ -3,9 +3,9 @@
 // plus the set-based read and maintenance operations that are inherently SQL: snapshot
 // replication, vote history, finalization and corrections.
 //
-// A vote is accepted in a single transaction (ADR-0002) that writes the idempotency record
-// (ADR-0003), quota counters (ADR-0004), the vote, its ledger entry and the outbox event
-// (ADR-0007); the orchestration lives in package app.
+// A vote is accepted in a single transaction that writes the idempotency record,
+// quota counters, the vote, its ledger entry and the outbox event; the orchestration
+// lives in package app.
 package pgstore
 
 import (
@@ -43,7 +43,7 @@ func (s *Store) InTx(ctx context.Context, fn func(app.Tx) error) error {
 }
 
 // txNow returns the transaction timestamp: the single clock for window checks, quota periods
-// and accepted_at (ADR-0005).
+// and accepted_at.
 func txNow(ctx context.Context, tx pgx.Tx) (time.Time, error) {
 	var now time.Time
 	if err := tx.QueryRow(ctx, `SELECT now()`).Scan(&now); err != nil {

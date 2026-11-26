@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// TestGateway checks what only the gateway decides (ADR-0014): what is public, what is closed and the CORS answers.
+// TestGateway checks what only the gateway decides: what is public, what is closed and the CORS answers.
 // That each public route reaches the right service is covered by TestFullFlow, which goes through the gateway when
 // SMOKE_GATEWAY_URL is set.
 //
@@ -99,7 +99,7 @@ func TestGateway(t *testing.T) {
 		}
 	})
 
-	// Routes that check credentials or send codes have a per-client bucket of 30 a minute (ADR-0015). The phone route
+	// Routes that check credentials or send codes have a per-client bucket of 30 a minute. The phone route
 	// is used here because the rest of the smoke test does not need it: each route has its own bucket.
 	t.Run("credential routes have a small per-client bucket", func(t *testing.T) {
 		limited := false

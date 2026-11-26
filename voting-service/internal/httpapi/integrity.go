@@ -16,7 +16,7 @@ import (
 	"github.com/votee/voting-service/internal/voting"
 )
 
-// IntegrityReview is the review queue (ADR-0017): cases opened by the detectors and operators' decisions on them.
+// IntegrityReview is the review queue: cases opened by the detectors and operators' decisions on them.
 type IntegrityReview interface {
 	Scan(ctx context.Context, campaignID uuid.UUID) (int, error)
 	ListCases(ctx context.Context, campaignID uuid.UUID, status integrity.CaseStatus) ([]integrity.Case, error)
@@ -26,7 +26,7 @@ type IntegrityReview interface {
 
 // SignalSource derives the pseudonymous signals of a vote request.
 type SignalSource struct {
-	ASN            *asn.DB // optional offline ASN database (ADR-0018)
+	ASN            *asn.DB // optional offline ASN database
 	Secret         []byte  // hashes client networks; nil records no signals
 	ClientIPHeader string  // header the gateway sets with the client address (the last entry of a list); empty: the TCP peer
 }

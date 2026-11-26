@@ -49,7 +49,7 @@ func (l *countingLimiter) Allow(_ context.Context, key string) (bool, time.Durat
 	return l.n[key] <= l.limit, time.Minute, nil
 }
 
-// TestProofOfWorkOverHTTP covers ADR-0018: votes from a hosting provider's network, or from a network that is busy
+// TestProofOfWorkOverHTTP covers votes from a hosting provider's network, or from a network that is busy
 // this minute, must carry a solved challenge; a challenge works once; the ASN travels with the signals.
 func TestProofOfWorkOverHTTP(t *testing.T) {
 	db, err := asn.LoadFile("../asn/testdata/ip2asn-sample.tsv", asn.DefaultClassifier())

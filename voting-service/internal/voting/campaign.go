@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// CampaignStatus mirrors the lifecycle owned by campaign-service (ADR-0005).
+// CampaignStatus mirrors the lifecycle owned by campaign-service.
 type CampaignStatus string
 
 const (
@@ -20,7 +20,7 @@ const (
 	CampaignEnded      CampaignStatus = "ENDED"
 	CampaignFinalizing CampaignStatus = "FINALIZING"
 	CampaignFinalized  CampaignStatus = "FINALIZED"
-	CampaignCertified  CampaignStatus = "CERTIFIED" // the review period has passed: the result is official (ADR-0017)
+	CampaignCertified  CampaignStatus = "CERTIFIED" // the review period has passed: the result is official
 	CampaignCancelled  CampaignStatus = "CANCELLED"
 )
 
@@ -51,7 +51,7 @@ const (
 	QuotaPeriodCampaign QuotaPeriod = "CAMPAIGN"
 )
 
-// IdentityLevel is how well an actor is known (ADR-0010). Levels are ordered: a higher level
+// IdentityLevel is how well an actor is known. Levels are ordered: a higher level
 // satisfies a lower requirement.
 type IdentityLevel string
 
@@ -97,17 +97,17 @@ type Rules struct {
 	// ACCOUNT for a campaign with paid votes and GUEST otherwise; guests never vote in a paid campaign.
 	MinIdentity IdentityLevel `json:"min_identity,omitempty"`
 	// MinAccountAgeSeconds is how old an account must be to vote (0: no minimum), against accounts created in bulk
-	// just before the end. It needs MinIdentity above GUEST: a guest has no account age (ADR-0016).
+	// just before the end. It needs MinIdentity above GUEST: a guest has no account age.
 	MinAccountAgeSeconds int `json:"min_account_age_seconds,omitempty"`
 	// RankingFreezeSeconds freezes the public live ranking that long before EndsAt (0: never). Votes are still
-	// accepted and counted; only what the public sees stops changing until the final tally (ADR-0016).
+	// accepted and counted; only what the public sees stops changing until the final tally.
 	RankingFreezeSeconds int `json:"ranking_freeze_seconds,omitempty"`
 	// ReviewPeriodSeconds keeps the final result provisional that long after the first final tally, so fraud can be
-	// reviewed and invalidated before it is official (0: the first final tally is official; ADR-0017).
+	// reviewed and invalidated before it is official (0: the first final tally is official).
 	ReviewPeriodSeconds int `json:"review_period_seconds,omitempty"`
 }
 
-// Limits of the ADR-0016 rules, identical in campaign-service.
+// Limits of the account age and ranking freeze rules, identical in campaign-service.
 const (
 	MaxMinAccountAgeSeconds = 31_536_000 // one year
 	MaxRankingFreezeSeconds = 2_592_000  // thirty days
@@ -246,7 +246,7 @@ func (c CampaignSnapshot) Validate() error {
 // ResultOfficial reports whether a final tally of the campaign, once one exists, is official: always without a
 // review period, and from CERTIFIED with one. It does not wait for FINALIZED: the tally is computed in Voting Core
 // while its snapshot still says FINALIZING, and campaign-service's FINALIZED reaches the snapshot only later. Before
-// that the public sees neither the final tally nor, during a freeze, the live ranking (ADR-0016, ADR-0017).
+// that the public sees neither the final tally nor, during a freeze, the live ranking.
 func (c CampaignSnapshot) ResultOfficial() bool {
 	switch c.Status {
 	case CampaignCertified:
@@ -267,7 +267,7 @@ func (c CampaignSnapshot) RankingFreezeAt() (time.Time, bool) {
 
 // AcceptsVotesAt reports whether the campaign accepts votes at instant now.
 // The window is [StartsAt, EndsAt). SCHEDULED is accepted so that a delayed lifecycle
-// transition never blocks a vote inside the window (ADR-0005).
+// transition never blocks a vote inside the window.
 func (c CampaignSnapshot) AcceptsVotesAt(now time.Time) bool {
 	if c.Status != CampaignScheduled && c.Status != CampaignActive {
 		return false

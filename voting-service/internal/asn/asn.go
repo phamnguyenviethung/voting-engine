@@ -1,5 +1,5 @@
 // Package asn maps client addresses to their autonomous system from an offline database, so voting-api can tell a
-// hosting provider's network (where vote farms rent servers) from a consumer ISP without calling anyone (ADR-0018).
+// hosting provider's network (where vote farms rent servers) from a consumer ISP without calling anyone.
 //
 // The format is the tab-separated ip2asn file of iptoasn.com (public domain): range_start, range_end, as_number,
 // country_code, as_description, one range per line, IPv4 and IPv6 mixed.

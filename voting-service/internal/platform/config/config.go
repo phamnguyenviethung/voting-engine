@@ -24,14 +24,14 @@ type Config struct {
 	TopicVoteEvents    string
 	TopicCampaign      string
 	TopicTally         string
-	TopicVoteSignals   string // ADR-0017: pseudonymous request signals of accepted votes
+	TopicVoteSignals   string // pseudonymous request signals of accepted votes
 	// SignalsKey is the secret that hashes client networks into network keys (VOTEE_SIGNALS_KEY). Empty: voting-api
 	// records no signals and integrity review has nothing to work on.
 	SignalsKey string
 	// ClientIPHeader names the header that carries the client address set by the gateway (Envoy:
 	// X-Envoy-External-Address). Empty: the TCP peer address. Never a header a client can set unchecked.
 	ClientIPHeader string
-	// ASNDatabase is the path of an ip2asn TSV file (VOTEE_ASN_DB); empty: no ASN lookups (ADR-0018).
+	// ASNDatabase is the path of an ip2asn TSV file (VOTEE_ASN_DB); empty: no ASN lookups.
 	ASNDatabase string
 	// PowSecret signs proof-of-work challenges (VOTEE_POW_SECRET); empty disables proofs of work.
 	PowSecret string

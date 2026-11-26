@@ -1,5 +1,5 @@
 // Package app holds Voting Core's write-side use cases: casting votes (free votes in one
-// transaction, ADR-0002; paid votes through the credit reservation saga, ADR-0006) and
+// transaction; paid votes through the credit reservation saga) and
 // resolving paid vote attempts. It orchestrates the pure domain package voting through ports;
 // storage and the credit service are adapters (pgstore, creditclient).
 package app

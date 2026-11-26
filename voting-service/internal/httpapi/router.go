@@ -47,7 +47,7 @@ type FinalTallyService interface {
 	ResultOfficial(ctx context.Context, campaignID uuid.UUID) (bool, error)
 }
 
-// FrozenRankingService serves the public ranking while a campaign's ranking is frozen (ADR-0016).
+// FrozenRankingService serves the public ranking while a campaign's ranking is frozen.
 type FrozenRankingService interface {
 	FrozenRanking(ctx context.Context, campaignID uuid.UUID, limit int) (voting.FrozenRanking, error)
 }
@@ -83,7 +83,7 @@ type Pinger interface {
 	Ping(ctx context.Context) error
 }
 
-// Authenticator verifies access tokens locally (ADR-0010).
+// Authenticator verifies access tokens locally.
 type Authenticator interface {
 	Verify(ctx context.Context, token string) (auth.Principal, error)
 }
@@ -99,9 +99,9 @@ type Deps struct {
 	Audit   AuditReader          // nil disables /v1/audit/**
 	// Integrity serves the read-only review queue to auditors; nil disables /v1/audit/campaigns/{id}/cases.
 	Integrity IntegrityReview
-	// Signals derives pseudonymous request signals for accepted votes (ADR-0017); nil records none.
+	// Signals derives pseudonymous request signals for accepted votes; nil records none.
 	Signals *SignalSource
-	// Pow asks risky vote requests for a proof of work (ADR-0018); nil never does.
+	// Pow asks risky vote requests for a proof of work; nil never does.
 	Pow     *PowGate
 	Names   NameDirectory // optional: without it rankings carry ids only
 	Quota   QuotaReader   // nil disables /me/quota

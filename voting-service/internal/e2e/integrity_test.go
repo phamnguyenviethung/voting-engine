@@ -20,7 +20,7 @@ import (
 	"github.com/votee/voting-service/internal/voting/pgstore"
 )
 
-// TestIntegrityReviewAndCertificationOverHTTP follows ADR-0017 end to end: votes carry pseudonymous signals, a scan
+// TestIntegrityReviewAndCertificationOverHTTP follows the integrity review end to end: votes carry pseudonymous signals, a scan
 // opens a case, a confirmation invalidates the case's votes and corrects the provisional final tally, and the public
 // sees the result only once the campaign is CERTIFIED.
 func TestIntegrityReviewAndCertificationOverHTTP(t *testing.T) {

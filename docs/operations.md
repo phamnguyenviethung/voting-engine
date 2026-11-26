@@ -79,7 +79,7 @@ before the others.
 
 ## Gateway
 
-Envoy forwards the public API of the five services on one port and closes everything else ([ADR-0014](adr/0014-api-gateway.md)).
+Envoy forwards the public API of the five services on one port and closes everything else.
 The routes, CORS origins, limits and timeouts are in `deploy/gateway/envoy.yaml`; after editing it run
 `make gateway-validate`, then `docker compose -f deploy/docker-compose.yml restart gateway` (a restart drops open connections).
 
@@ -145,7 +145,7 @@ logs.
 {"reason": "..."}`. Idempotent. A finalized campaign gets a new tally version automatically;
 earlier versions remain for audit.
 
-**Reviewing fraud cases** ([ADR-0017](adr/0017-integrity-review-and-certification.md)). The detectors open cases;
+**Reviewing fraud cases**. The detectors open cases;
 nothing is invalidated until a person confirms one.
 1. `GET 127.0.0.1:8090/internal/v1/integrity/campaigns/{id}/cases?status=OPEN` lists the queue, highest score first.
    `POST …/campaigns/{id}/scan` runs the detectors now instead of waiting for `integrity-scan`.

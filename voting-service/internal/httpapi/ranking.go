@@ -50,7 +50,7 @@ type frozenRankingResponse struct {
 type finalRankingResponse struct {
 	Kind         string `json:"kind"`
 	CampaignName string `json:"campaign_name,omitempty"`
-	// Official is false while the campaign's review period runs (ADR-0017); only auditors see such a result.
+	// Official is false while the campaign's review period runs; only auditors see such a result.
 	Official bool `json:"official"`
 	voting.FinalTally
 	Standings []finalStanding `json:"standings"` // shadows FinalTally.Standings: same fields plus the name

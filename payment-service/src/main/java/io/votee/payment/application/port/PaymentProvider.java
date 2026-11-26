@@ -9,7 +9,7 @@ import io.votee.payment.domain.model.Order;
 import io.votee.payment.domain.model.ProviderEvent;
 import io.votee.payment.domain.model.ProviderEventType;
 
-/** A payment provider (ADR-0011). Implementations: the fake (development) and SePay's sandbox. */
+/** A payment provider. Implementations: the fake (development) and SePay's sandbox. */
 public interface PaymentProvider {
     String name();
 

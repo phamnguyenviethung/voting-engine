@@ -374,7 +374,7 @@ func runIdempotencyCleanup(ctx context.Context, log *slog.Logger, cfg config.Con
 	})
 }
 
-// runOutboxCleanup deletes outbox rows the relay published more than -retention ago (ADR-0007). Without it the table
+// runOutboxCleanup deletes outbox rows the relay published more than -retention ago. Without it the table
 // grows with every vote for as long as the system runs.
 func runOutboxCleanup(ctx context.Context, log *slog.Logger, cfg config.Config, args []string) error {
 	fs := flag.NewFlagSet("outbox-cleanup", flag.ExitOnError)
@@ -425,7 +425,7 @@ func runPeriodic(ctx context.Context, log *slog.Logger, name string, once bool, 
 	}
 }
 
-// runIntegrityIngest stores the request signals of accepted votes in the integrity schema (ADR-0017).
+// runIntegrityIngest stores the request signals of accepted votes in the integrity schema.
 func runIntegrityIngest(ctx context.Context, log *slog.Logger, cfg config.Config, args []string) error {
 	fs := flag.NewFlagSet("integrity-ingest", flag.ExitOnError)
 	group := fs.String("group", "votee-voting-integrity-ingest", "consumer group")
@@ -446,7 +446,7 @@ func runIntegrityIngest(ctx context.Context, log *slog.Logger, cfg config.Config
 }
 
 // runIntegrityScan runs the detectors over every campaign that received votes within -lookback, every -interval, and
-// purges signals older than -retention. Detectors only open cases; operators decide them (ADR-0017).
+// purges signals older than -retention. Detectors only open cases; operators decide them.
 func runIntegrityScan(ctx context.Context, log *slog.Logger, cfg config.Config, args []string) error {
 	fs := flag.NewFlagSet("integrity-scan", flag.ExitOnError)
 	interval := fs.Duration("interval", 5*time.Minute, "time between passes")

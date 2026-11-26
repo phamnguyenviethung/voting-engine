@@ -108,7 +108,7 @@ type FinalTallyComputedV1 struct {
 	Standings       []FinalStanding `json:"standings"`
 }
 
-// VoteSignalsRecordedV1 is the payload of voting.VoteSignalsRecorded, schema version 1 (ADR-0017): where an accepted
+// VoteSignalsRecordedV1 is the payload of voting.VoteSignalsRecorded, schema version 1: where an accepted
 // vote came from, coarsely and pseudonymously, for fraud review. Written in the vote's transaction; topic
 // votee.voting.vote-signals.v1, partition key campaign_id. Consumers deduplicate on VoteID.
 type VoteSignalsRecordedV1 struct {
@@ -124,6 +124,6 @@ type VoteSignalsRecordedV1 struct {
 	AcceptedAt       time.Time  `json:"accepted_at"`
 	NetworkKey       string     `json:"network_key,omitempty"`
 	UserAgentFamily  string     `json:"user_agent_family"`
-	ASN              uint32     `json:"asn,omitempty"` // ADR-0018; absent without an ASN database
+	ASN              uint32     `json:"asn,omitempty"` // absent without an ASN database
 	HostingNetwork   bool       `json:"hosting_network,omitempty"`
 }
