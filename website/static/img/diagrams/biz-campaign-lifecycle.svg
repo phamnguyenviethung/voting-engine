@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="biz-campaign-lifecycle-title biz-campaign-lifecycle-desc" id="biz-campaign-lifecycle-root">
+<svg width="1280" height="640" viewBox="0 0 1280 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="biz-campaign-lifecycle-title biz-campaign-lifecycle-desc" id="biz-campaign-lifecycle-root">
         <title id="biz-campaign-lifecycle-title">Campaign lifecycle state machine</title>
         <desc id="biz-campaign-lifecycle-desc">State machine showing all nine campaign states and twelve transitions from DRAFT through SCHEDULED, ACTIVE, PAUSED, ENDED, FINALIZING, and FINALIZED to CERTIFIED, including CANCELLED.</desc>
         <defs>

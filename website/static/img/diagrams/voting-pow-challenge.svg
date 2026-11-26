@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-pow-challenge-title voting-pow-challenge-desc" id="voting-pow-challenge-root">
+<svg width="1280" height="640" viewBox="0 0 1280 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-pow-challenge-title voting-pow-challenge-desc" id="voting-pow-challenge-root">
         <title id="voting-pow-challenge-title">Proof of work vote challenge sequence</title>
         <desc id="voting-pow-challenge-desc">Sequence showing voting-api returning 428 POW_REQUIRED with a signed challenge, the client searching for an 18-bit leading-zero SHA-256 nonce, and voting-api verifying signature, expiry, work, and single-use replay via Redis SET NX before running the vote transaction.</desc>
         <defs>

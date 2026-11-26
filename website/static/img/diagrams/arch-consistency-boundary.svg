@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-consistency-boundary-title arch-consistency-boundary-desc" id="arch-consistency-boundary-root">
+<svg width="1280" height="720" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-consistency-boundary-title arch-consistency-boundary-desc" id="arch-consistency-boundary-root">
         <title id="arch-consistency-boundary-title">Strong vs. eventual consistency boundary</title>
         <desc id="arch-consistency-boundary-desc">Architecture boundary showing vote, points ledger, quota, idempotency, and outbox event committed inside one strong PostgreSQL transaction, propagating asynchronously via outbox relay and Kafka to eventual consumers.</desc>
         <defs>

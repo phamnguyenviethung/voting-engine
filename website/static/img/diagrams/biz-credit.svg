@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 656" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="biz-credit-title biz-credit-desc" id="biz-credit-root">
+<svg width="1280" height="656" viewBox="0 0 1280 656" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="biz-credit-title biz-credit-desc" id="biz-credit-root">
         <title id="biz-credit-title">Paid vote credit reservation and capture</title>
         <desc id="biz-credit-desc">Sequence showing An sending a paid vote to voting-api, synchronous credit reservation at credit-service, recording the vote and event, returning Success, and asynchronously capturing reserved credits on VoteAccepted.</desc>
         <defs>

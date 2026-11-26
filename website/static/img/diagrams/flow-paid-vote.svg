@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="flow-paid-vote-title flow-paid-vote-desc" id="flow-paid-vote-root">
+<svg width="1280" height="720" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="flow-paid-vote-title flow-paid-vote-desc" id="flow-paid-vote-root">
         <title id="flow-paid-vote-title">Paid vote saga sequence diagram</title>
         <desc id="flow-paid-vote-desc">Eleven-step sequence showing paid vote orchestration across Client, voting-api, PostgreSQL, credit-service, and Kafka using Txn A, HTTP reservation, Txn B with an ALT accept or reject branch, and asynchronous capture or release.</desc>
         <defs>

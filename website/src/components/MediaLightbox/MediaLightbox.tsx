@@ -379,7 +379,12 @@ export function MediaLightbox(): ReactNode {
               data-lightbox-content=""
               src={activeItem.src}
               alt={activeItem.alt ?? ''}
-              className={styles.image}
+              className={`${styles.image}${activeItem.isSvg ? ` ${styles.imageSvg}` : ''}`}
+              style={
+                activeItem.aspectRatio
+                  ? ({'--img-ratio': String(activeItem.aspectRatio)} as CSSProperties)
+                  : undefined
+              }
               draggable={false}
             />
           ) : (

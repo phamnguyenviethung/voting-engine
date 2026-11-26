@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="schema-payment-title schema-payment-desc" id="schema-payment-root">
+<svg width="1280" height="560" viewBox="0 0 1280 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="schema-payment-title schema-payment-desc" id="schema-payment-root">
         <title id="schema-payment-title">Payment schema entity-relationship model</title>
         <desc id="schema-payment-desc">Entity-relationship model showing payment_order as the root entity with bidirectional zero-or-one relationships to payment_debt, alongside standalone webhook_event.</desc>
         <defs>

@@ -14,6 +14,8 @@ export type LightboxItem =
       kind: 'image';
       src: string;
       alt?: string;
+      aspectRatio?: number;
+      isSvg?: boolean;
     }
   | {
       kind: 'svg';
@@ -114,10 +116,29 @@ function extractLightboxItem(container: HTMLElement): LightboxItem | null {
     if (!img) return null;
     const src = img.currentSrc || img.getAttribute('src');
     if (!src) return null;
+    const isSvg = /\.svg(?:[?#]|$)/i.test(src) || src.startsWith('data:image/svg+xml');
+    let aspectRatio: number | undefined;
+    const style = window.getComputedStyle(img);
+    const rect = img.getBoundingClientRect();
+    const padX = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+    const padY = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom) + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+    const contentW = rect.width - (Number.isFinite(padX) ? padX : 0);
+    const contentH = rect.height - (Number.isFinite(padY) ? padY : 0);
+    if (
+      img.naturalWidth > 0 &&
+      img.naturalHeight > 0 &&
+      (!isSvg || !(img.naturalWidth === 300 && img.naturalHeight === 150))
+    ) {
+      aspectRatio = img.naturalWidth / img.naturalHeight;
+    } else if (contentW > 0 && contentH > 0) {
+      aspectRatio = contentW / contentH;
+    }
     return {
       kind: 'image',
       src,
       alt: img.alt?.trim() || undefined,
+      aspectRatio,
+      isSvg,
     };
   }
   if (kind === 'mermaid') {

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 668" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="schema-credit-title schema-credit-desc" id="schema-credit-root">
+<svg width="1280" height="668" viewBox="0 0 1280 668" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="schema-credit-title schema-credit-desc" id="schema-credit-root">
         <title id="schema-credit-title">Credit schema entity-relationship model</title>
         <desc id="schema-credit-desc">Entity-relationship model showing credit_account keyed by account and campaign with logical one-to-many relationships to credit_ledger_entry and credit_reservation.</desc>
         <defs>

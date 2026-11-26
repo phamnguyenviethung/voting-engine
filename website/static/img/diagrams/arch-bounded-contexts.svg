@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-bounded-contexts-title arch-bounded-contexts-desc" id="arch-bounded-contexts-root">
+<svg width="1280" height="720" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-bounded-contexts-title arch-bounded-contexts-desc" id="arch-bounded-contexts-root">
         <title id="arch-bounded-contexts-title">Bounded contexts context map</title>
         <desc id="arch-bounded-contexts-desc">Context map across six bounded contexts showing Identity JWKS verification, Campaign snapshot and tally exchange with Voting core, Credit saga calls and Payment grants, and downstream Ranking projection.</desc>
         <defs>

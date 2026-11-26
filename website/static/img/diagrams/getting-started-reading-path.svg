@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="getting-started-reading-path-title getting-started-reading-path-desc" id="getting-started-reading-path-root">
+<svg width="1280" height="520" viewBox="0 0 1280 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="getting-started-reading-path-title getting-started-reading-path-desc" id="getting-started-reading-path-root">
         <title id="getting-started-reading-path-title">Recommended documentation reading path</title>
         <desc id="getting-started-reading-path-desc">Six progressive reading stages from system overview and business rules through single-transaction vote intake, Kafka projection, campaign lifecycle, the cross-service paid-vote saga, and finalization.</desc>
 

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="flow-finalization-title flow-finalization-desc" id="flow-finalization-root">
+<svg width="1280" height="720" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="flow-finalization-title flow-finalization-desc" id="flow-finalization-root">
         <title id="flow-finalization-title">Campaign finalization sequence diagram</title>
         <desc id="flow-finalization-desc">Sequence showing campaign scheduler advancing ENDED to FINALIZING after the 10-second closing barrier, finalizer locking PostgreSQL and retrying via ALT until snapshot version and barrier pass, then computing the tally and emitting FinalTallyComputed to campaign-service.</desc>
         <defs>

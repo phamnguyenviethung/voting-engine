@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 752" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="db-schema-ownership-title db-schema-ownership-desc" id="db-schema-ownership-root">
+<svg width="1280" height="752" viewBox="0 0 1280 752" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="db-schema-ownership-title db-schema-ownership-desc" id="db-schema-ownership-root">
         <title id="db-schema-ownership-title">PostgreSQL 17 schemas and service ownership</title>
         <desc id="db-schema-ownership-desc">Architecture diagram showing exclusive schema write boundaries between five application services on the left and seven PostgreSQL 17 schemas on the right.</desc>
         <defs>

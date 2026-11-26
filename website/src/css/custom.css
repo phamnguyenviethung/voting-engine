@@ -31,11 +31,11 @@
   --votee-radius: 12px;
 
   /* Reading fonts. <html data-font="..."> (navbar picker) overrides these three groups. */
-  --votee-font-body: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --votee-font-heading: 'Source Serif 4 Variable', Georgia, 'Times New Roman', serif;
-  --votee-h1-weight: 450;
-  --votee-h2-weight: 500;
-  --votee-h3-weight: 550;
+  --votee-font-body: 'Google Sans Variable', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  --votee-font-heading: var(--votee-font-body);
+  --votee-h1-weight: 650;
+  --votee-h2-weight: 600;
+  --votee-h3-weight: 600;
 
   --ifm-color-primary: #4f46e5;
   --ifm-color-primary-dark: #4338ca;
@@ -121,6 +121,13 @@
 }
 
 /* Reading font choices. Sans options style headings too, so their weights replace the serif ones. */
+[data-font='inter-serif'] {
+  --votee-font-body: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --votee-font-heading: 'Source Serif 4 Variable', Georgia, 'Times New Roman', serif;
+  --votee-h1-weight: 450;
+  --votee-h2-weight: 500;
+  --votee-h3-weight: 550;
+}
 [data-font='inter'],
 [data-font='be-vietnam-pro'],
 [data-font='roboto'],
@@ -596,13 +603,16 @@ div[class*='codeBlockTitle'] {
   border-radius: var(--votee-radius);
   border: 1px solid var(--votee-card-border);
   background: var(--votee-surface);
-  padding: 0.2rem 1rem;
+  padding: 0.35rem 1rem;
   margin-bottom: 0.7rem;
   --docusaurus-details-decoration-color: var(--ifm-color-primary);
 }
 .markdown details > summary {
   font-weight: 600;
-  padding: 0.4rem 0;
+  padding: 0.4rem 0 0.4rem 1.35rem;
+}
+.markdown details > summary::before {
+  top: 0.85rem;
 }
 
 /* Small badges used in tables ("MUST", "Eventual", ...). */

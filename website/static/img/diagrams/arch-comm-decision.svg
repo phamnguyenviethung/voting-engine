@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-comm-decision-title arch-comm-decision-desc" id="arch-comm-decision-root">
+<svg width="1280" height="600" viewBox="0 0 1280 600" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-comm-decision-title arch-comm-decision-desc" id="arch-comm-decision-root">
         <title id="arch-comm-decision-title">Communication pattern decision tree</title>
         <desc id="arch-comm-decision-desc">Decision flowchart routing inter-service interactions to synchronous HTTP with timeout and idempotency key, outbox and Kafka events, or keeping data in its owner.</desc>
         <defs>

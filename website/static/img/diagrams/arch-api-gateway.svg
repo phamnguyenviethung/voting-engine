@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-api-gateway-title arch-api-gateway-desc" id="arch-api-gateway-root">
+<svg width="1280" height="720" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-api-gateway-title arch-api-gateway-desc" id="arch-api-gateway-root">
         <title id="arch-api-gateway-title">API gateway and network isolation topology</title>
         <desc id="arch-api-gateway-desc">Architecture diagram showing external clients and dev browsers entering Envoy gateway on ports 8000 and 8001, forwarding inside a private stack network to five services that call each other over /internal endpoints with tokens.</desc>
         <defs>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-idempotency-race-title voting-idempotency-race-desc" id="voting-idempotency-race-root">
+<svg width="1280" height="640" viewBox="0 0 1280 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-idempotency-race-title voting-idempotency-race-desc" id="voting-idempotency-race-root">
         <title id="voting-idempotency-race-title">Concurrent idempotency key race sequence diagram</title>
         <desc id="voting-idempotency-race-desc">Sequence showing Request A and Request B racing on the same idempotency key k where Request B blocks on the PostgreSQL unique index until Request A commits and Request B replays A's vote.</desc>
         <defs>

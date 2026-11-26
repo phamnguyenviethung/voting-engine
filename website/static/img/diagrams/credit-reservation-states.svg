@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 512" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="credit-reservation-states-title credit-reservation-states-desc" id="credit-reservation-states-root">
+<svg width="1280" height="512" viewBox="0 0 1280 512" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="credit-reservation-states-title credit-reservation-states-desc" id="credit-reservation-states-root">
         <title id="credit-reservation-states-title">Credit reservation state machine</title>
         <desc id="credit-reservation-states-desc">State machine showing credit_reservation entering RESERVED on reserve (available -= amt, reserved += amt), then transitioning exclusively to CAPTURED on capture (reserved -= amt) or RELEASED on release (reserved -= amt, available += amt) before terminating.</desc>
         <defs>

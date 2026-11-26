@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 552" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="biz-results-title biz-results-desc" id="biz-results-root">
+<svg width="1280" height="552" viewBox="0 0 1280 552" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="biz-results-title biz-results-desc" id="biz-results-root">
         <title id="biz-results-title">Live ranking and final tally flow</title>
         <desc id="biz-results-desc">Flowchart tracing accepted votes into the points ledger, deriving live ranking and versioned final tally at campaign close, branching through optional review period to official result or creating a new version when fraud is found.</desc>
         <defs>

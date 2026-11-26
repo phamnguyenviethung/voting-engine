@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="credit-saga-participant-title credit-saga-participant-desc" id="credit-saga-participant-root">
+<svg width="1280" height="720" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="credit-saga-participant-title credit-saga-participant-desc" id="credit-saga-participant-root">
         <title id="credit-saga-participant-title">Credit service saga participant flows</title>
         <desc id="credit-saga-participant-desc">Flowchart showing how credit-service handles VoteAccepted and CreditReleaseRequested Kafka events and settles expired reservations by querying Voting Core resolution.</desc>
         <defs>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 1040" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="flow-free-vote-title flow-free-vote-desc" id="flow-free-vote-root">
+<svg width="1280" height="1040" viewBox="0 0 1280 1040" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="flow-free-vote-title flow-free-vote-desc" id="flow-free-vote-root">
         <title id="flow-free-vote-title">Free vote sequence diagram</title>
         <desc id="flow-free-vote-desc">Nineteen-step sequence showing a free vote from Client through gateway and voting-api into one PostgreSQL transaction with idempotency ALT branching, followed by outbox-relay, Kafka, and ranking-projector updating PostgreSQL and Redis.</desc>
         <defs>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 476" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="schema-integrity-title schema-integrity-desc" id="schema-integrity-root">
+<svg width="1280" height="476" viewBox="0 0 1280 476" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="schema-integrity-title schema-integrity-desc" id="schema-integrity-root">
         <title id="schema-integrity-title">Integrity schema entity-relationship model</title>
         <desc id="schema-integrity-desc">Entity-relationship model showing standalone vote_signal records alongside review_case as the aggregate root covering review_case_member actors.</desc>
         <defs>

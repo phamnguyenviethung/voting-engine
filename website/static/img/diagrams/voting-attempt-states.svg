@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 648" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-attempt-states-title voting-attempt-states-desc" id="voting-attempt-states-root">
+<svg width="1280" height="648" viewBox="0 0 1280 648" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-attempt-states-title voting-attempt-states-desc" id="voting-attempt-states-root">
         <title id="voting-attempt-states-title">Paid vote attempt state machine</title>
         <desc id="voting-attempt-states-desc">State machine showing paid vote_attempt lifecycle from PENDING_RESERVATION through RESERVED to terminal ACCEPTED, REJECTED, or ABANDONED outcomes.</desc>
         <defs>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 532" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="campaign-scheduler-snapshot-title campaign-scheduler-snapshot-desc" id="campaign-scheduler-snapshot-root">
+<svg width="1280" height="532" viewBox="0 0 1280 532" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="campaign-scheduler-snapshot-title campaign-scheduler-snapshot-desc" id="campaign-scheduler-snapshot-root">
         <title id="campaign-scheduler-snapshot-title">Campaign scheduler SKIP LOCKED sequence</title>
         <desc id="campaign-scheduler-snapshot-desc">Five-step sequence showing Instance 1 scheduler claiming due campaigns with FOR UPDATE SKIP LOCKED while Instance 2 skips locked rows, then advancing state and committing campaign_transition and outbox snapshot events.</desc>
         <defs>

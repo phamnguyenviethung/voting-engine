@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 656" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="biz-voting-title biz-voting-desc" id="biz-voting-root">
+<svg width="1280" height="656" viewBox="0 0 1280 656" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="biz-voting-title biz-voting-desc" id="biz-voting-root">
         <title id="biz-voting-title">Free vote acceptance sequence</title>
         <desc id="biz-voting-desc">Sequence showing An tapping Vote in App, App sending the request with its unique key to Votee, Votee running four atomic steps in one transaction, and returning 201.</desc>
         <defs>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 624" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="campaign-architecture-title campaign-architecture-desc" id="campaign-architecture-root">
+<svg width="1280" height="624" viewBox="0 0 1280 624" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="campaign-architecture-title campaign-architecture-desc" id="campaign-architecture-root">
         <title id="campaign-architecture-title">Campaign service package dependency architecture</title>
         <desc id="campaign-architecture-desc">Layered dependency diagram showing campaign-service infrastructure adapters calling application and domain, persistence and messaging implementing ports, and web and messaging calling platform-common.</desc>
         <defs>

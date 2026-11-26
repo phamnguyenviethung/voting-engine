@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 680" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-package-deps-title voting-package-deps-desc" id="voting-package-deps-root">
+<svg width="1280" height="680" viewBox="0 0 1280 680" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-package-deps-title voting-package-deps-desc" id="voting-package-deps-root">
         <title id="voting-package-deps-title">Voting Service Go package dependency graph</title>
         <desc id="voting-package-deps-desc">Layered dependency graph of the 10 Go packages in Voting Core showing entrypoints and workers importing pgstore and ranking while converging on the pure voting domain, events contract, and platform/kafka helper.</desc>
         <defs>

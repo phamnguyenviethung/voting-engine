@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 616" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="flow-correction-title flow-correction-desc" id="flow-correction-root">
+<svg width="1280" height="616" viewBox="0 0 1280 616" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="flow-correction-title flow-correction-desc" id="flow-correction-root">
         <title id="flow-correction-title">Vote invalidation sequence diagram</title>
         <desc id="flow-correction-desc">Sequence showing Operator calling internal voting-api to acquire an advisory lock, append a negative VOTE_INVALIDATED ledger entry, publish VoteInvalidated, optionally recompute a correction final tally version, and propagate changes via Kafka.</desc>
         <defs>

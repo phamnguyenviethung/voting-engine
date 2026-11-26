@@ -109,6 +109,13 @@
   pointer-events: auto;
 }
 
+/* SVGs exported with viewBox only (no width/height attrs) collapse to 0px inside flex in Chrome. */
+.imageSvg {
+  width: min(92vw, 1280px, calc((100dvh - 10rem) * var(--img-ratio, 1.7778)));
+  max-width: none;
+  aspect-ratio: var(--img-ratio, auto);
+}
+
 .svgCard {
   width: min(90vw, 1180px, calc((100dvh - 10.5rem) * var(--svg-ratio, 1.6)));
   aspect-ratio: var(--svg-ratio, 1.6);
@@ -202,6 +209,10 @@
   }
   .image {
     max-width: 94vw;
+  }
+  .imageSvg {
+    width: min(94vw, calc((100dvh - 10rem) * var(--img-ratio, 1.7778)));
+    max-width: none;
   }
   .navBtn {
     position: fixed;

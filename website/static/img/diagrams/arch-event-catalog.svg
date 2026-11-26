@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 760" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-event-catalog-title arch-event-catalog-desc" id="arch-event-catalog-root">
+<svg width="1280" height="760" viewBox="0 0 1280 760" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-event-catalog-title arch-event-catalog-desc" id="arch-event-catalog-root">
         <title id="arch-event-catalog-title">Kafka event catalog: producers, topics, consumers</title>
         <desc id="arch-event-catalog-desc">Event-flow map connecting Voting Core, payment-service, and campaign-service across five Kafka topics (vote-signals, vote-events, tally-events, payment-events, campaign-events) to five downstream consumers plus the tally-events return to campaign-service.</desc>
         <defs>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 480" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-integrity-pipeline-title voting-integrity-pipeline-desc" id="voting-integrity-pipeline-root">
+<svg width="1280" height="480" viewBox="0 0 1280 480" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-integrity-pipeline-title voting-integrity-pipeline-desc" id="voting-integrity-pipeline-root">
         <title id="voting-integrity-pipeline-title">Post-vote integrity review pipeline</title>
         <desc id="voting-integrity-pipeline-desc">Architecture showing anonymous vote signals flowing outbox-to-Kafka into integrity-ingest and integrity-scan to open review cases for Auditor read access and human Operator decisions via ordinary audited invalidation.</desc>
         <defs>

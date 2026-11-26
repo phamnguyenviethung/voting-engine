@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 1120" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-container-topology-title arch-container-topology-desc" id="arch-container-topology-root">
+<svg width="1280" height="1120" viewBox="0 0 1280 1120" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-container-topology-title arch-container-topology-desc" id="arch-container-topology-root">
         <title id="arch-container-topology-title">Process-level container topology</title>
         <desc id="arch-container-topology-desc">Process-level architecture connecting Clients and Payment provider through Envoy gateway to Voting Core Go processes, four Spring Boot services, PostgreSQL, Kafka, and Redis.</desc>
         <defs>

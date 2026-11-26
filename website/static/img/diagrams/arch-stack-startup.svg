@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-stack-startup-title arch-stack-startup-desc" id="arch-stack-startup-root">
+<svg width="1280" height="720" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-stack-startup-title arch-stack-startup-desc" id="arch-stack-startup-root">
         <title id="arch-stack-startup-title">Stack startup dependency graph</title>
         <desc id="arch-stack-startup-desc">Left-to-right dependency graph showing PostgreSQL, Kafka, and Redis healthchecks gating one-shot migrate and kafka-topics jobs, Go and Spring services, and finally the Envoy gateway accepting requests.</desc>
         <defs>

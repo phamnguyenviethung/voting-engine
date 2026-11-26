@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 680" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="biz-identity-title biz-identity-desc" id="biz-identity-root">
+<svg width="1280" height="680" viewBox="0 0 1280 680" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="biz-identity-title biz-identity-desc" id="biz-identity-root">
         <title id="biz-identity-title">Registration, login, and local JWT verification</title>
         <desc id="biz-identity-desc">Sequence showing An registering, verifying email, and logging in at identity-service, then voting at voting-api where signatures are verified locally using the cached public key.</desc>
         <defs>

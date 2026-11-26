@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="biz-payment-title biz-payment-desc" id="biz-payment-root">
+<svg width="1280" height="720" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="biz-payment-title biz-payment-desc" id="biz-payment-root">
         <title id="biz-payment-title">Vote package payment and credit grant sequence</title>
         <desc id="biz-payment-desc">Sequence showing An creating a 20-vote order in payment-service, paying through Payment provider, webhook confirmation moving the order to PAID, and asynchronous PaymentConfirmed event granting 20 credits in credit-service.</desc>
         <defs>

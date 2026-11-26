@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-ranking-projector-title voting-ranking-projector-desc" id="voting-ranking-projector-root">
+<svg width="1280" height="520" viewBox="0 0 1280 520" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-ranking-projector-title voting-ranking-projector-desc" id="voting-ranking-projector-root">
         <title id="voting-ranking-projector-title">Ranking projector and rebuild architecture</title>
         <desc id="voting-ranking-projector-desc">Architecture flow showing vote-events decoded and applied in one PostgreSQL transaction using shared campaign advisory locks, sorted ledger entry deduplication, and sorted candidate tally upserts before Redis Lua version-guarded ZADD, alongside exclusive-locked single-CTE ranking rebuild.</desc>
         <defs>

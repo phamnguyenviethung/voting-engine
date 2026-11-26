@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-ranking-freeze-title voting-ranking-freeze-desc" id="voting-ranking-freeze-root">
+<svg width="1280" height="720" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-ranking-freeze-title voting-ranking-freeze-desc" id="voting-ranking-freeze-root">
         <title id="voting-ranking-freeze-title">Public ranking freeze sequence diagram</title>
         <desc id="voting-ranking-freeze-desc">Sequence diagram showing Public reader requesting live ranking during the freeze window across voting-api and PostgreSQL with three ALT branches for pre-barrier 503, first-read compute and append-only store, and subsequent cached frozen reads.</desc>
         <defs>

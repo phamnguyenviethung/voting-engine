@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 584" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="schema-identity-title schema-identity-desc" id="schema-identity-root">
+<svg width="1280" height="584" viewBox="0 0 1280 584" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="schema-identity-title schema-identity-desc" id="schema-identity-root">
         <title id="schema-identity-title">Identity schema entity-relationship model</title>
         <desc id="schema-identity-desc">Entity-relationship model showing account as the root entity owning refresh_token, verification_challenge, and phone_release, alongside standalone signing_key and guest tables.</desc>
         <defs>

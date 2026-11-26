@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 568" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="identity-jwks-sequence-title identity-jwks-sequence-desc" id="identity-jwks-sequence-root">
+<svg width="1280" height="568" viewBox="0 0 1280 568" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="identity-jwks-sequence-title identity-jwks-sequence-desc" id="identity-jwks-sequence-root">
         <title id="identity-jwks-sequence-title">Identity JWKS login and verification sequence</title>
         <desc id="identity-jwks-sequence-desc">Sequence diagram showing Client logging in with identity-service to receive an RS256 access token and refresh token, then calling voting-api which verifies the token locally with cached JWKS and refreshes only on an unknown kid.</desc>
         <defs>

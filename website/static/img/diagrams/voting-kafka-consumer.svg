@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-kafka-consumer-title voting-kafka-consumer-desc" id="voting-kafka-consumer-root">
+<svg width="1280" height="720" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-kafka-consumer-title voting-kafka-consumer-desc" id="voting-kafka-consumer-root">
         <title id="voting-kafka-consumer-title">BatchConsumer Kafka poll loop flowchart</title>
         <desc id="voting-kafka-consumer-desc">Top-down flowchart showing PollRecords up to 1000 records branching at decode(record) into poison DeadLetter to topic.dlq, handle(batch) with unbounded retry, or skip, before CommitRecords(all) and AllowRebalance().</desc>
         <defs>

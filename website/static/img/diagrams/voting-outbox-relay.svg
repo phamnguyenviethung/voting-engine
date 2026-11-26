@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-outbox-relay-title voting-outbox-relay-desc" id="voting-outbox-relay-root">
+<svg width="1280" height="640" viewBox="0 0 1280 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-outbox-relay-title voting-outbox-relay-desc" id="voting-outbox-relay-root">
         <title id="voting-outbox-relay-title">Transactional outbox and polling relay sequence</title>
         <desc id="voting-outbox-relay-desc">Sequence diagram showing Business txn writing to outbox_event and outbox-relay polling batches with FOR UPDATE SKIP LOCKED, publishing synchronously to Kafka, and marking published_at before commit.</desc>
         <defs>

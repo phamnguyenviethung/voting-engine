@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 416" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="schema-ranking-title schema-ranking-desc" id="schema-ranking-root">
+<svg width="1280" height="416" viewBox="0 0 1280 416" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="schema-ranking-title schema-ranking-desc" id="schema-ranking-root">
         <title id="schema-ranking-title">Ranking schema entity-relationship model</title>
         <desc id="schema-ranking-desc">Entity-relationship model showing cross-schema logical reference from voting.vote_ledger_entry to applied_ledger_entry and derived candidate_tally projection.</desc>
         <defs>

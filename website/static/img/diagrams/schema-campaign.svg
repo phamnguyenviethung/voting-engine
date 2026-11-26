@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="schema-campaign-title schema-campaign-desc" id="schema-campaign-root">
+<svg width="1280" height="720" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="schema-campaign-title schema-campaign-desc" id="schema-campaign-root">
         <title id="schema-campaign-title">Campaign schema entity-relationship model</title>
         <desc id="schema-campaign-desc">Entity-relationship model showing campaign as the aggregate root with one-to-many relationships to candidate, campaign_transition, rule_set_history, and vote_package.</desc>
         <defs>

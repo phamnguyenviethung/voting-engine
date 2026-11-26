@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 544" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="flow-campaign-sync-title flow-campaign-sync-desc" id="flow-campaign-sync-root">
+<svg width="1280" height="544" viewBox="0 0 1280 544" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="flow-campaign-sync-title flow-campaign-sync-desc" id="flow-campaign-sync-root">
         <title id="flow-campaign-sync-title">Campaign change sync sequence diagram</title>
         <desc id="flow-campaign-sync-desc">Sequence showing Admin pausing a campaign in campaign-service, committing the transition and outbox snapshot in PostgreSQL, publishing CampaignSnapshotPublished via Kafka, and campaign-sync applying a version-guarded upsert into Voting Core PostgreSQL.</desc>
         <defs>

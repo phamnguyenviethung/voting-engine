@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-closing-barrier-title arch-closing-barrier-desc" id="arch-closing-barrier-root">
+<svg width="1280" height="720" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-closing-barrier-title arch-closing-barrier-desc" id="arch-closing-barrier-root">
         <title id="arch-closing-barrier-title">Closing barrier sequence diagram</title>
         <desc id="arch-closing-barrier-desc">Sequence diagram showing a vote transaction starting before ends_at with a 5-second transaction_timeout, committing at most at ends_at + 5s, and Scheduler / Finalizer waiting until ends_at + grace (10s > 5s) before computing final tally.</desc>
         <defs>

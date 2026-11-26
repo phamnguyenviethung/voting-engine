@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 624" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="biz-scope-actors-title biz-scope-actors-desc" id="biz-scope-actors-root">
+<svg width="1280" height="624" viewBox="0 0 1280 624" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="biz-scope-actors-title biz-scope-actors-desc" id="biz-scope-actors-root">
         <title id="biz-scope-actors-title">Votee actors and system capabilities</title>
         <desc id="biz-scope-actors-desc">Overview mapping six actors and external systems (Binh guest, An voter, Payment provider, Chi campaign admin, Dung operator, and Auditor) to the five Votee capabilities they trigger.</desc>
         <defs>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 500" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="getting-started-vote-journey-title getting-started-vote-journey-desc" id="getting-started-vote-journey-root">
+<svg width="1280" height="500" viewBox="0 0 1280 500" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="getting-started-vote-journey-title getting-started-vote-journey-desc" id="getting-started-vote-journey-root">
         <title id="getting-started-vote-journey-title">End-to-end journey of a vote</title>
         <desc id="getting-started-vote-journey-desc">Left-to-right flowchart showing An tapping Vote through Gateway to voting-api, reserving credit with credit-service for paid votes, writing the Outbox and publishing via Kafka to ranking-projector and Live ranking, and computing the Final result when the campaign closes.</desc>
         <defs>

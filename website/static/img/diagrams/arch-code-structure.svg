@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-code-structure-title arch-code-structure-desc" id="arch-code-structure-root">
+<svg width="1280" height="720" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-code-structure-title arch-code-structure-desc" id="arch-code-structure-root">
         <title id="arch-code-structure-title">Code structure hexagonal layers</title>
         <desc id="arch-code-structure-desc">Architecture diagram showing Inbound adapters calling Application, Application calling the pure Domain core, and Outbound adapters implementing ports defined by both Application and Domain.</desc>
         <defs>

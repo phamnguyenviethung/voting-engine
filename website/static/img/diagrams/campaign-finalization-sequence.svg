@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="campaign-finalization-sequence-title campaign-finalization-sequence-desc" id="campaign-finalization-sequence-root">
+<svg width="1280" height="720" viewBox="0 0 1280 720" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="campaign-finalization-sequence-title campaign-finalization-sequence-desc" id="campaign-finalization-sequence-root">
         <title id="campaign-finalization-sequence-title">Campaign finalization handshake sequence</title>
         <desc id="campaign-finalization-sequence-desc">Sequence diagram showing Scheduler requesting finalization via outbox and Kafka, Voting Core finalizer returning FinalTallyComputed, and TallyListener handling FINALIZING, newer-version FINALIZED correction, and older or duplicate no-op branches inside an ALT fragment.</desc>
         <defs>

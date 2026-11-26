@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 824" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="schema-voting-title schema-voting-desc" id="schema-voting-root">
+<svg width="1280" height="824" viewBox="0 0 1280 824" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="schema-voting-title schema-voting-desc" id="schema-voting-root">
         <title id="schema-voting-title">Voting schema entity-relationship model</title>
         <desc id="schema-voting-desc">Entity-relationship model showing ten tables across authoritative vote, ledger, idempotency, and saga tables, campaign read-model snapshots, and versioned final tally and frozen ranking outputs.</desc>
         <defs>
