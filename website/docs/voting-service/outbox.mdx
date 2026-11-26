@@ -9,9 +9,13 @@ description: Ghi event cùng transaction nghiệp vụ, relay publish lên Kafka
 - **Làm gì:** event được INSERT vào `voting.outbox_event` trong cùng transaction với thay đổi nghiệp vụ; `outbox-relay` khoá batch bằng `FOR UPDATE SKIP LOCKED`, produce (`acks=all`), chờ ack, đánh dấu `published_at`, commit.
 - **Invariant chính:** mọi outbox row đã commit được publish **ít nhất một lần**; không có event cho thay đổi bị rollback.
 - **Code:** `voting-service/internal/outbox/relay.go`, `insertOutbox` trong `voting-service/internal/voting/pgstore/store.go` (sự kiện do use case trong `voting-service/internal/voting/app` dựng, ghi qua port `Tx.AppendOutbox`).
+- **Cần biết trước:** [Service communication](../architecture/communication), [Vote acceptance](./vote-acceptance).
+- **Từ khoá:** `dual-write problem`, `transactional outbox`, `polling relay`, `FOR UPDATE SKIP LOCKED`, `at-least-once`
 :::
 
 ## 1. Bối cảnh & yêu cầu
+
+*Tình huống:* Vote của An đã commit, nhưng ranking và credit chỉ biết nhờ sự kiện. Sự kiện không được mất nếu service chết ngay sau commit.
 
 **Dual-write problem:** ghi DB và publish Kafka là hai hệ thống. Mọi thứ tự đều có cửa sổ lỗi:
 
@@ -32,11 +36,11 @@ sequenceDiagram
   participant PG as outbox_event
   participant R as outbox-relay
   participant K as Kafka
-  Tx->>PG: INSERT event (cùng txn với vote) → COMMIT
-  loop mỗi batch
+  Tx->>PG: INSERT event (same txn as the vote), COMMIT
+  loop per batch
     R->>PG: BEGIN, SELECT … WHERE published_at IS NULL<br/>ORDER BY id LIMIT 500 FOR UPDATE SKIP LOCKED
     R->>K: ProduceSync(records) idempotent, acks=all
-    K-->>R: ack tất cả
+    K-->>R: ack all
     R->>PG: UPDATE published_at = now(), COMMIT
   end
 ```
@@ -52,6 +56,26 @@ sequenceDiagram
 | Partition key theo **nhu cầu thứ tự**: `candidate_id` cho vote | Tally chỉ cần thứ tự theo candidate; tránh dồn một campaign lớn vào một partition |
 
 **Thứ tự:** row publish theo `id` trong một batch, nhưng `id` cấp **trước** commit và nhiều relay có thể xen kẽ batch ⇒ consumer **không được** dựa vào thứ tự giữa các batch. Tally là phép cộng giao hoán nên không cần.
+
+### Quyết định thiết kế chính
+
+#### Quyết định: outbox với polling relay thay cho gửi trực tiếp hoặc CDC
+
+**Vấn đề.** Ghi cơ sở dữ liệu và gửi Kafka là hai hệ thống; thứ tự nào cũng có khoảng hở: commit rồi gửi thì crash làm mất sự kiện, gửi rồi commit thì crash tạo sự kiện cho vote không tồn tại.
+
+**Phương án khác.** CDC (Debezium) đọc log của PostgreSQL: không cần polling nhưng thêm Kafka Connect, nặng so với quy mô hiện tại.
+
+**Lựa chọn.** Sự kiện được INSERT vào `outbox_event` trong cùng transaction với vote. `outbox-relay` khoá một batch bằng `FOR UPDATE SKIP LOCKED`, gửi Kafka với `acks=all` và idempotent producer, chờ ack rồi mới đánh dấu `published_at` và commit.
+
+**Đánh đổi.** Độ trễ của polling và sự kiện có thể đến trùng. Relay chạy trên pool riêng với `transaction_timeout` 30 giây vì nó giữ khoá qua lời gọi mạng, khác với transaction vote (5 giây).
+
+#### Quyết định: không dựa vào thứ tự giữa các batch
+
+**Vấn đề.** `id` của outbox được cấp trước commit, và nhiều relay có thể xen kẽ các batch.
+
+**Lựa chọn.** Consumer không được dựa vào thứ tự giữa các batch. Tally là phép cộng giao hoán nên không cần thứ tự; khoá chia partition (`candidate_id`) chỉ giữ thứ tự theo thí sinh.
+
+**Đánh đổi.** Consumer nào cần thứ tự phải tự bảo đảm. Đổi lại relay chạy song song được.
 
 ## 3. Invariants
 
@@ -162,6 +186,20 @@ Relay giữ row lock trong lúc chờ Kafka ack (network). 5 s có thể quá ng
 
 </details>
 
-## 10. Tham chiếu
+## 10. Rút ra & từ khoá
+
+Điều đáng nhớ: không thể ghi hai hệ thống nguyên tử, nên ghi sự kiện cùng transaction nghiệp vụ và để một tác vụ gửi đi cho tới khi thành công; đổi lại bên nhận phải chịu được trùng.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `dual-write problem` | Ghi hai hệ thống thì luôn có khoảng hở lỗi giữa hai lần ghi | [Platform Common: outbox](../platform-common/outbox) |
+| `transactional outbox` | Ghi sự kiện vào bảng cùng transaction, gửi đi sau | [Platform Common: outbox](../platform-common/outbox) |
+| `polling relay` | Tác vụ nền đọc outbox định kỳ rồi gửi Kafka | [Platform Common: outbox](../platform-common/outbox) |
+| `FOR UPDATE SKIP LOCKED` | Khoá các dòng chưa ai khoá, bỏ qua dòng đã bị khoá | [Campaign: scheduler](../campaign-service/scheduler-snapshot) |
+| `at-least-once` | Mỗi sự kiện đến một lần hoặc hơn | [Event catalog](../architecture/event-catalog) |
+
+## 11. Tham chiếu & đọc tiếp
 
 - [Event catalog](../architecture/event-catalog) · [Platform: BatchConsumer](./platform)
+
+**Đọc tiếp:** [Ranking](./ranking), consumer chính của các sự kiện này.

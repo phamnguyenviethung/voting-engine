@@ -10,9 +10,13 @@ description: Trách nhiệm, cấu trúc package, process, config và danh sách
 - Domain rules nằm trong **aggregate `Campaign`** (Java thuần, nhận `now` làm tham số) ⇒ unit test không cần Spring.
 - Concurrency: **optimistic lock** (`@Version`) cho lệnh admin, **`FOR UPDATE SKIP LOCKED`** cho scheduler chạy nhiều instance.
 - **Giải case:** [C6](../business/campaign#c6), [C7](../business/campaign#c7), [C9](../business/campaign#c9), [C17](../business/results#c17).
+- **Cần biết trước:** [Campaign](../business/campaign), [Bounded contexts](../architecture/bounded-contexts).
+- **Từ khoá:** `aggregate`, `state machine`, `optimistic locking`, `SKIP LOCKED`, `layered architecture`
 :::
 
 ## 1. Trách nhiệm & ranh giới
+
+*Tình huống:* Chi tạo campaign **Giọng ca của năm**, thêm Mai, Nam, Oanh và đặt rule set. Từ đó campaign tự sống theo giờ mà không ai phải bấm gì.
 
 | Làm | Không làm |
 |---|---|
@@ -21,7 +25,7 @@ description: Trách nhiệm, cấu trúc package, process, config và danh sách
 | Scheduler chuyển trạng thái theo thời gian (DB clock) | Gọi HTTP sang Voting Core |
 | Audit transition, lịch sử rule set | |
 | **Access policy** `min_identity` trong rule set (campaign có paid vote không cho guest) | Xác thực token (filter dùng chung của `platform-common`, yêu cầu role `ADMIN`) |
-| **Gói vote** (`vote_package`: giá, tiền tệ, số credit) và endpoint nội bộ cho payment-service | Bán gói, giữ đơn hàng (payment-service) |
+| **Vote package** (`vote_package`: giá, tiền tệ, số credit) và endpoint nội bộ cho payment-service | Bán gói, giữ order (payment-service) |
 | Publish `CampaignSnapshotPublished`, `FinalizationRequested` | |
 | Ghi nhận `FinalTallyComputed` (FINALIZED, correction) | |
 
@@ -63,6 +67,18 @@ flowchart LR
 
 `domain` là Java thuần (không Spring, không JPA): entity JPA nằm ở `infrastructure/persistence` và được map qua `CampaignMapper` ⇒ `CampaignTest` chạy như unit test thuần. Luật phụ thuộc được kiểm tra bằng ArchUnit (`campaign-service/src/test/java/io/votee/campaign/ArchitectureTest.java`).
 
+### Quyết định thiết kế chính
+
+#### Quyết định: luật vòng đời nằm trong aggregate Java thuần
+
+**Vấn đề.** Vòng đời campaign có nhiều luật (lệnh nào hợp lệ ở trạng thái nào, sau khi bắt đầu chỉ được kéo dài, candidate cố định…). Nếu rải trong controller và service, luật bị lặp và khó kiểm thử.
+
+**Phương án khác.** Dùng entity JPA làm domain model: ít code ánh xạ hơn, nhưng luật gắn với framework và đồng hồ hệ thống.
+
+**Lựa chọn.** Luật nằm trong `Campaign` (Java thuần, không Spring, không JPA), mỗi method nhận `now` làm tham số. Entity JPA nằm riêng ở infrastructure, nối với domain bằng mapper. `ArchitectureTest` (ArchUnit) bảo đảm chiều phụ thuộc.
+
+**Đánh đổi.** Có thêm lớp ánh xạ giữa domain và entity JPA. Đổi lại unit test của aggregate chạy không cần Spring và thời gian điều khiển được.
+
 ## 3. Process & port
 
 | Thành phần | Giá trị |
@@ -96,3 +112,17 @@ Spring Boot 4.2 (Jackson 3 `tools.jackson`), Spring Data JPA (aggregate + `@Vers
 | [Lifecycle & Rules](./lifecycle) | Trạng thái nào được chuyển sang trạng thái nào, ai kiểm tra? | [C9](../business/campaign#c9) |
 | [Scheduler & snapshot publishing](./scheduler-snapshot) | Chuyển trạng thái theo thời gian thế nào khi chạy nhiều instance? Voting Core thấy thay đổi ra sao? | [C6](../business/campaign#c6), [C7](../business/campaign#c7) |
 | [Finalization handshake](./finalization-handshake) | `FINALIZING → FINALIZED` và correction được ghi nhận thế nào? | [C17](../business/results#c17), [C18](../business/results#c18) |
+
+## 7. Rút ra & từ khoá
+
+Điều đáng nhớ: đặt luật nghiệp vụ trong một aggregate Java thuần nhận thời gian làm tham số giúp kiểm thử không cần Spring hay cơ sở dữ liệu, và là chỗ duy nhất giữ luật vòng đời.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `aggregate` | Cụm đối tượng được sửa cùng nhau và bảo vệ bất biến của chúng | [Lifecycle & Rules](./lifecycle) |
+| `state machine` | Mô hình các trạng thái và chuyển trạng thái hợp lệ | [Lifecycle & Rules](./lifecycle) |
+| `optimistic locking` | Phát hiện ghi chồng bằng cột phiên bản | [Credit Service](../credit-service/overview) |
+| `SKIP LOCKED` | Bỏ qua dòng đang bị khoá để nhiều instance chia việc | [Outbox](../voting-service/outbox) |
+| `layered architecture` | Tách domain, application, infrastructure theo hướng phụ thuộc một chiều | [Voting Service](../voting-service/overview) |
+
+**Đọc tiếp:** [Lifecycle & Rules](./lifecycle) để xem state machine và luật của từng lệnh.

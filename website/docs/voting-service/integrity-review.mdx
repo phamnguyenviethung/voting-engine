@@ -1,0 +1,235 @@
+---
+title: Integrity review, ASN & proof of work
+sidebar_label: Integrity review
+sidebar_position: 9
+description: Phát hiện vote farm sau khi vote được nhận (signal, detector, review case do người quyết định) và làm vote từ mạng đáng ngờ tốn thêm công bằng proof of work.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** mỗi vote ghi thêm các **signal ẩn danh** (mạng đã băm, loại trình duyệt, tuổi account). Các **detector** chạy định kỳ trên signal và mở **review case**; một operator `CONFIRM` hoặc `DISMISS`. Vote đến từ mạng hosting hoặc mạng gửi quá nhiều vote phải kèm lời giải **proof of work**.
+- **Điều luôn đúng:** hệ thống không bao giờ tự huỷ vote và không bao giờ "shadow ban"; signal không tham gia quyết định vote hợp lệ; signal không chứa địa chỉ IP gốc.
+- **Giải case:** [C18](../business/results#c18), [C20](../business/identity#c20).
+- **Code:** `voting-service/internal/integrity/`, `voting-service/internal/asn/`, `voting-service/internal/pow/`, `voting-service/internal/httpapi/integrity.go`.
+- **Cần biết trước:** [Vote acceptance](./vote-acceptance), [Outbox](./outbox), [Finalization](./finalization).
+- **Từ khoá:** `pseudonymization`, `detector`, `review case`, `proof of work`, `ASN`, `fail open`, `shadow ban`.
+:::
+
+## 1. Bối cảnh & case cần giải
+
+Hơn ba mươi account được tạo trong cùng mười phút, sát giờ đóng của campaign, và cùng dồn vote cho Mai. Từng vote riêng lẻ đều qua mọi kiểm tra đồng bộ: mỗi account còn quota, mỗi vote hợp lệ. Chỉ khi nhìn nhiều vote cùng lúc mới thấy bất thường, và transaction của một vote không thể nhìn thấy điều đó. Hệ thống còn thiếu hai thứ: một nơi nhìn xuyên qua nhiều vote, và một cách làm vote từ server thuê tốn kém hơn vote từ điện thoại.
+
+| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
+|---|---|---|---|
+| [C18](../business/results#c18) | Vote gian lận chỉ lộ ra khi nhìn nhiều vote cùng lúc, và phát hiện sau khi final tally đã công bố là một đính chính công khai | Chỉ kiểm tra từng vote lúc nhận: low-and-slow attack qua được mọi kiểm tra đồng bộ | Detector chạy ngoài đường vote, trên signal đã ghi |
+| [C18](../business/results#c18) | Một detector có thể báo nhầm: fan club vote cùng nhau từ một văn phòng hoặc một mạng di động dùng chung NAT trông giống vote farm | Tự huỷ vote khi điểm vượt ngưỡng: một lần báo nhầm là huỷ vote của fan thật, công khai | Detector chỉ mở case, người quyết định |
+| [C18](../business/results#c18) | Vote gian lận bị phát hiện: không được báo thành công rồi âm thầm không tính | "Shadow ban": phá cam kết "`201` nghĩa là vote đã được lưu và tính", làm API quota và lịch sử nói dối, và lấy tiền paid vote mà không giao | Huỷ vote bằng invalidation có audit, công khai |
+| [C20](../business/identity#c20) | Vote farm thuê server và proxy, nhiều vote đi qua cùng một mạng | Chặn hẳn mạng hosting: chặn cả người dùng VPN và chỉ đẩy farm sang proxy dân cư | Proof of work chỉ hỏi ở nơi rủi ro cao hơn, người dùng thường không bao giờ phải giải |
+
+## 2. Thiết kế
+
+### 2.1 Từ vote đến quyết định của người
+
+```mermaid
+flowchart LR
+  V["voting-api<br/>vote txn"] -->|"VoteSignalsRecorded<br/>same outbox txn"| T(["vote-signals topic"])
+  T --> I["integrity-ingest"]
+  I --> S[("integrity.vote_signal")]
+  SC["integrity-scan<br/>periodic"] --> S
+  SC --> RC[("integrity.review_case")]
+  O(["Operator"]) -->|"CONFIRM or DISMISS"| API["voting-api internal"]
+  API -->|"batch invalidation"| INV["ordinary invalidation<br/>(audited)"]
+  A(["Auditor"]) -->|"read the queue"| RC
+```
+
+**Cách đọc.** `voting-api` dẫn xuất signal từ chính request vote và ghi sự kiện `VoteSignalsRecorded` vào outbox trong **cùng transaction** với vote, trên topic riêng. `integrity-ingest` lưu signal vào `integrity.vote_signal`. `integrity-scan` chạy các detector theo chu kỳ (stack cấu hình mỗi phút) trên các campaign có vote gần đây và upsert các case vào `integrity.review_case`. Một operator xem case rồi quyết định qua cổng nội bộ; `CONFIRM` đi qua **cùng đường invalidation có audit** như mọi lần huỷ vote khác. Auditor đọc hàng đợi case ở chế độ chỉ đọc.
+
+**Sơ đồ không cho thấy:** proof of work và ASN (xem 2.3), và cách final tally nhận phiên bản mới sau khi huỷ (xem [Finalization](./finalization)).
+
+### 2.2 Signal và detector
+
+Signal gồm: `network_key` (HMAC-SHA256 với `VOTEE_SIGNALS_KEY` của dải IPv4 /24 hoặc IPv6 /64, cắt còn 128 bit), `user_agent_family` (`chrome`, `safari`, `firefox`, `edge`, `curl`, `script`, `other`, `none`), loại actor, `acct_created_at` của token, và tuỳ chọn `asn` cùng cờ `hosting_network`. Signal **không bao giờ** tham gia quyết định vote hay idempotency fingerprint; không có khoá `VOTEE_SIGNALS_KEY` thì `voting-api` không ghi signal nào.
+
+Năm detector, viết bằng SQL, mỗi detector upsert case theo khoá `(campaign, rule, subject)` và gán điểm 0 đến 100 để sắp hàng đợi:
+
+| Rule | Tìm gì | Ngưỡng mặc định | Thành viên của case |
+|---|---|---|---|
+| `NETWORK_CONCENTRATION` | Nhiều actor trên một mạng dồn gần hết điểm cho một candidate | ít nhất 10 actor, từ 90% điểm trở lên cho một candidate | các actor đó |
+| `REGULAR_INTERVAL` | Một actor vote đều đặn như script chạy theo lịch | ít nhất 9 khoảng cách, trung bình từ 5 giây, hệ số biến thiên dưới 0,1 | actor đó |
+| `NEW_ACCOUNT_COHORT` | Nhiều account tạo trong cùng khoảng 10 phút, vote ngay sau khi đăng ký và dồn cho một candidate | ít nhất 10 account, vote đầu trong 1 giờ sau đăng ký, từ 90% cho một candidate | các account đó |
+| `CANDIDATE_SHARE_SPIKE` | Tỷ trọng của một candidate trong cửa sổ 5 phút vọt lên so với mức thường | cao hơn trung vị từ 0,2, robust z-score (MAD) từ 5 | không có (chỉ thông tin) |
+| `HOSTING_NETWORK` | Nhiều actor vote từ cùng một ASN của nhà cung cấp hosting | ít nhất 3 actor | các actor đó |
+
+Detector so **tỷ trọng**, không so số đếm: một đợt truyền thông khiến mọi người cùng vote làm tăng mọi candidate, và tỷ trọng không đổi. Quét lại chỉ làm mới các case `OPEN`, không bao giờ đụng case đã có quyết định.
+
+### 2.3 ASN và proof of work
+
+`voting-api` nạp bảng ip2asn (iptoasn.com, public domain) từ `VOTEE_ASN_DB` vào một bảng khoảng đã sắp xếp và tra bằng tìm kiếm nhị phân, không gọi dịch vụ ngoài (`make asn-download` tải file). Một bộ phân loại đánh dấu ASN của nhà cung cấp hosting theo số ASN hoặc từ khoá trong mô tả. Kết quả vào signal và nuôi detector `HOSTING_NETWORK`.
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant API as voting-api
+  C->>API: POST votes (from a hosting network or a busy network)
+  API-->>C: 428 POW_REQUIRED + a fresh challenge
+  C->>C: find a nonce so sha256(challenge:nonce) has 18 leading zero bits
+  C->>API: POST votes + X-Pow-Challenge, X-Pow-Nonce
+  API->>API: verify signature, expiry, work, replay (Redis SET NX)
+  API-->>C: 201 (the vote transaction runs after this check)
+```
+
+**Cách đọc.** Proof of work chỉ được hỏi khi vote đến từ mạng hosting, hoặc từ mạng gửi nhiều hơn `VOTEE_POW_NETWORK_VOTES_PER_MIN` vote trong phút này (đếm bằng Redis). Thiếu lời giải hợp lệ, client nhận `428 POW_REQUIRED` kèm một challenge mới. Challenge là chuỗi không lưu trạng thái: 16 byte ngẫu nhiên, thời điểm hết hạn và độ khó, ký HMAC bằng `VOTEE_POW_SECRET`; client tìm nonce sao cho `sha256(challenge ":" nonce)` có đủ bit 0 đầu (mặc định 18). Mỗi challenge chỉ dùng một lần, bảo đảm bằng Redis `SET NX` cho tới khi hết hạn. Việc kiểm tra chạy **trước** transaction vote và không bao giờ được lưu dưới idempotency key.
+
+**Sơ đồ không cho thấy:** nhánh Redis lỗi (fail open: thiếu Redis thì không đếm được mạng đông và challenge có thể dùng lại tới khi hết hạn) và chỉ số `votee_pow_requests_total{reason, outcome}`.
+
+### Quyết định thiết kế chính
+
+#### Quyết định: detector chỉ mở case, người quyết định
+
+**Vấn đề.** Không có dữ liệu gán nhãn, không ngưỡng nào đủ chính xác để huỷ vote một cách tự động, trong khi huỷ nhầm là huỷ vote của fan thật.
+
+**Phương án khác.** Tự huỷ vote khi điểm vượt ngưỡng: nhanh nhưng điểm chưa được hiệu chuẩn, và một báo nhầm là huỷ vote thật một cách công khai. Shadow ban (trả `201` cho vote thực ra vô giá trị): bị loại vì phá cam kết "thành công nghĩa là vote đã được lưu và tính", làm API quota và lịch sử sai, và lấy tiền paid vote mà không giao.
+
+**Lựa chọn.** Detector mặc định thiên về ít case nhưng mạnh, vì mỗi case tốn thời gian của người xem. `CONFIRM` huỷ mọi vote (miễn phí và trả phí) mà các thành viên của case đã gửi trong campaign, theo cùng đường invalidation có audit; huỷ theo lô tối đa 500 vote, mỗi lô một phiên bản final tally. Việc huỷ chạy **trước** khi đóng case, nên quyết định hỏng giữa chừng để case vẫn `OPEN` và lặp lại được; quyết định lần hai nhận `409 CASE_ALREADY_DECIDED`.
+
+**Đánh đổi.** Gian lận chỉ bị chặn sau khi người xem xong, nên cần thời gian xem xét trước khi kết quả chính thức (`review_period_seconds`, xem [Finalization](./finalization)). Một case lớn trên mạng đông có thể huỷ nhiều vote trong một quyết định, nên người xem phải thấy `member_count` và bằng chứng trước. Credit của paid vote bị huỷ không được hoàn, như mọi invalidation khác.
+
+Quyết định được gửi tới cổng nội bộ của `voting-api` (không đi qua gateway):
+
+```bash
+curl -s -X POST localhost:8090/internal/v1/integrity/cases/<case_id>/decision \
+  -H "X-Votee-Internal-Token: $VOTEE_INTERNAL_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"decision": "CONFIRM", "reason": "30 accounts from one cohort", "decided_by": "dung"}'
+```
+
+`decision` là `CONFIRM` hoặc `DISMISS`. Lặp lại một quyết định đã hỏng giữa chừng là an toàn; với case đã có quyết định, phản hồi `409 CASE_ALREADY_DECIDED` kèm trạng thái hiện tại của case.
+
+#### Quyết định: signal ẩn danh, ghi trong transaction, trên topic riêng
+
+**Vấn đề.** Detector cần biết vote đến từ đâu, nhưng địa chỉ IP là dữ liệu cá nhân cần cơ sở pháp lý và thời hạn lưu.
+
+**Phương án khác.** Lưu IP gốc để gom nhóm tốt hơn: dữ liệu cá nhân phải bảo vệ (cơ sở pháp lý cần kiểm tra trước khi dùng production). Dấu vân tay thiết bị: do client chọn nên script đổi mỗi request. Thêm signal vào `VoteAccepted`: đổi hợp đồng mà ranking và credit đang dùng, và để dữ liệu ẩn danh trên topic chính có thời gian lưu dài hơn.
+
+**Lựa chọn.** `network_key` là giá trị băm có khoá của dải mạng, đủ để gom nhóm mà không giữ địa chỉ. Địa chỉ client lấy từ header `VOTEE_CLIENT_IP_HEADER` (phần tử cuối do gateway thêm). Sự kiện đi trong cùng outbox transaction với vote, trên topic `votee.voting.vote-signals.v1`. Signal cũ hơn 90 ngày bị xoá; case giữ bằng chứng của nó nên quyết định vẫn giải thích được sau khi signal biến mất.
+
+**Đánh đổi.** Có thêm một bí mật (`VOTEE_SIGNALS_KEY`); đổi khoá làm network key cũ không còn khớp với key mới. Gom theo dải /24 hoặc /64 thô hơn gom theo địa chỉ.
+
+#### Quyết định: worker trong voting-service, không tạo service Spring thứ năm
+
+**Vấn đề.** Cần một nơi chạy detector và giữ case.
+
+**Phương án khác.** Một `integrity-service` Spring riêng: thêm service thứ năm với bản sao vote của riêng nó, trong khi detector là SQL tập hợp chạy cạnh dữ liệu mà voting-service đã sở hữu, và quyết định vẫn phải đi qua invalidation của Voting Core.
+
+**Lựa chọn.** Hai worker `integrity-ingest` và `integrity-scan` trong `voting-worker`, schema `integrity` riêng (`vote_signal`, `review_case`, `review_case_member`) trong cùng PostgreSQL.
+
+**Đánh đổi.** Voting Core gánh thêm một bounded context. Đổi lại không có bản sao dữ liệu vote và không có thêm service để vận hành.
+
+#### Quyết định: proof of work chỉ hỏi ở nơi rủi ro cao
+
+**Vấn đề.** Làm vote từ server thuê tốn hơn vote từ điện thoại, mà không chặn người dùng thật.
+
+**Phương án khác.** Chặn ASN hosting: rẻ nhưng chặn người dùng VPN và chỉ đẩy farm sang proxy dân cư. Captcha bên thứ ba: cần dịch vụ ngoài và frontend, và script cùng các farm giải captcha giải được chúng. Proof of work cho mọi vote: làm chậm mọi điện thoại đúng lúc cao điểm, trong khi kẻ tấn công đã có server. API tra ASN hoặc danh tiếng cho từng vote: thêm độ trễ và phụ thuộc vào đường nóng. Dấu vân tay TLS (JA3/JA4): TLS kết thúc ở gateway và các công cụ như `curl-impersonate` sao chép trình duyệt.
+
+**Lựa chọn.** Proof of work tự lưu trữ, chỉ hỏi với mạng hosting hoặc mạng đông; mạng di động dùng chung NAT bị làm chậm khi bận, không bao giờ bị chặn.
+
+**Đánh đổi.** Proof of work chỉ nâng giá của một cuộc flood, không chặn được kẻ tấn công có đủ tiền; hậu kiểm vẫn là lớp dự phòng. Client phải xử lý `428` và giải challenge (WebCrypto trong trình duyệt). Có hai bí mật (`VOTEE_POW_SECRET`, `VOTEE_SIGNALS_KEY`) và một file dữ liệu cần làm mới: ASN đổi chủ, và file cũ phân loại sai mạng.
+
+## 3. Invariants
+
+| Invariant | Ai đảm bảo | Case |
+|---|---|---|
+| Signal không chứa địa chỉ IP gốc | `network_key` là HMAC của dải mạng; không có cột địa chỉ | [C20](../business/identity#c20) |
+| Signal không ảnh hưởng quyết định vote hay idempotency fingerprint | Signal chỉ được ghi sau quyết định, trong outbox | [C18](../business/results#c18) |
+| Một vote có đúng một signal | `vote_id` là khoá chính của `vote_signal`, ingest idempotent | [C18](../business/results#c18) |
+| Không có vote nào bị huỷ mà không có người xác nhận | Detector chỉ ghi `review_case`; chỉ `decideCase` gọi invalidation | [C18](../business/results#c18) |
+| Case đã có quyết định thì quét lại không đổi nó | Quét chỉ làm mới case `OPEN` | [C18](../business/results#c18) |
+| Mỗi challenge proof of work chỉ dùng một lần (khi có Redis) | `SET NX` theo id challenge tới khi hết hạn | [C20](../business/identity#c20) |
+
+## 4. Data model
+
+Schema `integrity` có ba bảng (migration `00009_integrity.sql`, thêm cột ASN ở `00010_integrity_asn.sql`).
+
+| Bảng | Vai trò | Lựa chọn đáng chú ý |
+|---|---|---|
+| `integrity.vote_signal` | Signal của từng vote, bị xoá sau 90 ngày | Khoá chính `vote_id`: ingest chạy lại không tạo trùng. `network_key` là `text`, rỗng khi không biết, vì chỉ so bằng nhau |
+| `integrity.review_case` | Một phát hiện của một detector về một đối tượng (mạng, actor, cohort, cửa sổ) | `score` giới hạn 0 đến 100 bằng `CHECK`; `status` chỉ `OPEN`, `CONFIRMED`, `DISMISSED`; `evidence` là `jsonb` vì mỗi rule có bằng chứng khác dạng |
+| `integrity.review_case_member` | Các actor mà `CONFIRM` sẽ huỷ vote | Khoá chính `(case_id, actor_id)`; cases như `CANDIDATE_SHARE_SPIKE` không có thành viên |
+
+## 5. Code walkthrough
+
+| File | Vai trò |
+|---|---|
+| `voting-service/internal/integrity/signals.go` | Dẫn xuất `network_key` và `user_agent_family` từ request |
+| `voting-service/internal/integrity/thresholds.go` | Ngưỡng mặc định của detector, kèm lý do thiên về ít case mạnh |
+| `voting-service/internal/integrity/review.go` | Tên rule, trạng thái case, cấu trúc `Case` |
+| `voting-service/internal/integrity/ingest/ingest.go` | Consumer của topic vote-signals |
+| `voting-service/internal/integrity/integritystore/detectors.go` | Các detector viết bằng SQL |
+| `voting-service/internal/integrity/integritystore/store.go` | Lưu signal, upsert case, xoá signal cũ, ghi quyết định |
+| `voting-service/internal/asn/asn.go` | Nạp bảng ip2asn, tra ASN, phân loại hosting |
+| `voting-service/internal/pow/pow.go` | Phát và kiểm tra challenge |
+| `voting-service/internal/pow/redisguard.go` | Bảo vệ challenge dùng lại bằng Redis |
+| `voting-service/internal/httpapi/integrity.go` | Các cổng nội bộ liệt kê, quét, quyết định case; cổng đọc cho auditor |
+
+## 6. Failure modes
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| Redis lỗi khi kiểm tra proof of work | Fail open: bỏ qua đếm mạng đông; challenge có thể dùng lại tới khi hết hạn | Khôi phục Redis |
+| File ASN thiếu hoặc cũ | Không đánh dấu hosting hoặc phân loại sai mạng | `make asn-download` |
+| Quyết định `CONFIRM` hỏng giữa chừng | Việc huỷ chạy trước khi đóng case, nên case vẫn `OPEN` | Lặp lại quyết định |
+| Hai operator quyết định cùng một case | Quyết định thứ hai nhận `409 CASE_ALREADY_DECIDED` | Không cần thao tác |
+| Lỗi tạm thời khi quyết định (ví dụ cơ sở dữ liệu) | `503 TEMPORARILY_UNAVAILABLE`; quyết định idempotent nên gửi lại an toàn | Gửi lại cùng quyết định |
+| Signal đến `integrity-ingest` hai lần | Bỏ qua theo `vote_id` | Không cần thao tác |
+| Đổi `VOTEE_SIGNALS_KEY` | Network key cũ không khớp key mới nữa | Chấp nhận mất liên kết hoặc quét lại sau khi đổi |
+
+## 7. Testing
+
+| Test | Chứng minh điều gì |
+|---|---|
+| `TestNetworkKeyGroupsANetworkWithoutKeepingTheAddress` | Cùng một mạng cho cùng một khoá mà không giữ địa chỉ |
+| `TestUserAgentFamily` | Phân loại họ trình duyệt |
+| `TestDetectorsOpenCasesAndKeepDecidedOnes` | Detector mở case và không đụng case đã có quyết định |
+| `TestHostingNetworksOpenACase` | Detector `HOSTING_NETWORK` mở case khi đủ actor từ cùng một ASN hosting |
+| `TestPurgeDeletesOnlyOldSignals` | Chỉ xoá signal quá hạn |
+| `TestLookupClassifiesHostingNetworks` | Tra ASN và phân loại mạng hosting |
+| `TestChallengesAreSignedExpireAndNeedWork` | Challenge cần chữ ký đúng, còn hạn và đủ công việc |
+| `TestRedisGuardAcceptsAChallengeOnce` | Mỗi challenge chỉ dùng một lần |
+
+## 8. Observability
+
+Chỉ số `votee_pow_requests_total{reason, outcome}` cho biết proof of work được hỏi vì lý do nào (mạng hosting hay mạng đông) và kết quả.
+
+## 9. Câu hỏi thường gặp
+
+<details>
+<summary>Vì sao vote từ mạng hosting không bị chặn hẳn?</summary>
+
+Người dùng VPN cũng đi ra từ mạng hosting, và chặn chỉ đẩy farm sang proxy dân cư. Proof of work chỉ làm vote từ đó tốn thêm CPU; hậu kiểm quyết định có huỷ hay không.
+
+</details>
+
+<details>
+<summary>Detector có thấy địa chỉ IP của người vote không?</summary>
+
+Không. Detector chỉ thấy `network_key`, giá trị băm có khoá của dải mạng, nên gom được các actor cùng mạng mà không biết địa chỉ.
+
+</details>
+
+## 10. Rút ra & từ khoá
+
+Ba điều đáng nhớ: phát hiện gian lận low-and-slow cần nhìn nhiều vote cùng lúc, nên làm ngoài đường vote; thiếu dữ liệu gán nhãn thì máy chỉ nên đề xuất, người mới quyết định; và cách phòng thủ tốt là làm kẻ tấn công tốn thêm công thay vì chặn thẳng người dùng.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `pseudonymization` | Thay dữ liệu định danh bằng giá trị băm để vẫn gom nhóm được | [Identity & access](../business/identity) |
+| `detector` | Quy tắc tìm mẫu bất thường trên nhiều vote | chỉ dùng ở trang này |
+| `review case` | Một phát hiện chờ người xem và quyết định | [Ranking & final tally](../business/results) |
+| `proof of work` | Bắt client tính một bài toán để làm yêu cầu tốn công | [API gateway](../architecture/api-gateway) |
+| `ASN` | Số hiệu của một mạng tự quản trên Internet | chỉ dùng ở trang này |
+| `shadow ban` | Báo thành công nhưng âm thầm không tính, bị loại bỏ ở đây | [Ranking & final tally](../business/results) |
+
+## 11. Tham chiếu & đọc tiếp
+
+- `voting-service/migrations/00009_integrity.sql`, `voting-service/migrations/00010_integrity_asn.sql`
+- [Finalization](./finalization): thời gian xem xét và trạng thái `CERTIFIED`.
+
+**Đọc tiếp:** [HTTP API](./http-api), nơi các cổng của trang này (`/v1/pow/challenge`, cổng audit) được mở ra cho client.

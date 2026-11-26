@@ -2,18 +2,22 @@
 title: "Payment Service: overview"
 sidebar_label: Payment
 sidebar_position: 0
-description: Đơn hàng với giá snapshot, webhook idempotent và chịu out-of-order, nợ chargeback, reconciliation và sự kiện PaymentConfirmed của payment-service.
+description: Order với giá snapshot, webhook idempotent và chịu out-of-order, nợ chargeback, reconciliation và sự kiện PaymentConfirmed của payment-service.
 ---
 
 :::tip[TL;DR]
-- **payment-service** bán **gói vote** (cấu hình của campaign): tạo order **snapshot giá**, nhận webhook của provider, và khi order thành `PAID` ghi `payment.PaymentConfirmed` vào **outbox cùng transaction**. credit-service cộng credit từ event này, không có đường nào khác.
+- **payment-service** bán **vote package** (cấu hình của campaign): tạo order **snapshot giá**, nhận webhook của provider, và khi order thành `PAID` ghi `payment.PaymentConfirmed` vào **outbox cùng transaction**. credit-service cộng credit từ event này, không có đường nào khác.
 - Webhook: kiểm chữ ký → ghi `(provider, event_id)` → khoá order → áp transition bằng **một hàm thuần** (`OrderPlan`). Giao lại, đồng thời hay sai thứ tự đều hội tụ về cùng một trạng thái.
 - **Chargeback** ⇒ **nợ** của (account, campaign) chặn mua tiếp ở campaign đó; không bao giờ là số dư âm; vote đã nhận vẫn giữ.
 - **Code:** `payment-service/src/main/java/io/votee/payment/`.
 - **Giải case:** [C13](../business/payment#c13), [C15](../business/payment#c15), [C14](../business/credit#c14).
+- **Cần biết trước:** [Payment](../business/payment), [Flow: credit purchase](../architecture/flows/credit-purchase).
+- **Từ khoá:** `webhook`, `price snapshot`, `pure function`, `reconciliation`, `chargeback debt`, `payment provider port`
 :::
 
 ## 1. Bối cảnh & case cần giải
+
+*Tình huống:* An mua vote package 20 vote, và cổng thanh toán báo kết quả hai lần.
 
 payment-service là cửa vào duy nhất của credit: tiền đã thu phải khớp với credit đã cấp, dù provider gửi webhook theo thứ tự nào.
 
@@ -33,13 +37,13 @@ payment-service là cửa vào duy nhất của credit: tiền đã thu phải k
 
 ```mermaid
 stateDiagram-v2
-  [*] --> PENDING: POST /v1/orders (snapshot giá)
+  [*] --> PENDING: POST /v1/orders (price snapshot)
   PENDING --> PAID: succeeded (+ PaymentConfirmed)
   PENDING --> FAILED: failed
-  FAILED --> PAID: succeeded (sửa failure cũ)
-  PAID --> REFUNDED: operator refund phần credit chưa dùng
-  PAID --> DISPUTED: disputed (+ mở nợ)
-  PENDING --> DISPUTED: disputed đến trước succeeded (xác nhận rồi mở nợ)
+  FAILED --> PAID: succeeded (fixes the earlier failure)
+  PAID --> REFUNDED: operator refund unspent credit
+  PAID --> DISPUTED: disputed (+ open a debt)
+  PENDING --> DISPUTED: disputed arrives before succeeded (confirm, then open a debt)
 ```
 
 | Quyết định | Vì sao | Case |
@@ -52,7 +56,29 @@ stateDiagram-v2
 | Trả nợ bằng **settlement order** đúng số tiền nợ, không cấp credit | Trả bằng mua gói thường sẽ để buyer giữ credit mới mua mà chưa trả nợ | [C15](../business/payment#c15) |
 | Credit đã cấp **không bị thu hồi** khi chargeback | Vote đã nhận giữ nguyên; operator có thể refund phần chưa dùng | [C15](../business/payment#c15), [C14](../business/credit#c14) |
 | Reconciliation đi qua **cùng đường** với webhook (event id tổng hợp) | Idempotent, không thể mâu thuẫn với webhook đến muộn | [C13](../business/payment#c13) |
-| Provider là port; hiện chỉ có `FakePaymentProvider` (HMAC-SHA256 trên raw body) | Chưa có tiền thật; adapter sandbox thêm sau không đổi domain | [C13](../business/payment#c13) |
+| Provider là port (`PaymentProvider`) với hai adapter: `FakePaymentProvider` (HMAC-SHA256 trên raw body) và `SepayPaymentProvider` (SePay sandbox, chọn bằng `VOTEE_PAYMENT_PROVIDER=sepay`, chỉ dùng khi phát triển) | Chưa có tiền thật; thêm adapter không đổi domain | [C13](../business/payment#c13) |
+
+### Quyết định thiết kế chính
+
+#### Quyết định: trạng thái order là hàm thuần của (trạng thái hiện tại, sự kiện)
+
+**Vấn đề.** Cổng thanh toán gửi thông báo ít nhất một lần, không đảm bảo thứ tự: success đến hai lần, failure đến sau success, dispute đến trước success.
+
+**Phương án khác.** Áp dụng theo thứ tự đến: failure ghi đè success và success hai lần cấp credit hai lần.
+
+**Lựa chọn.** Mỗi thông báo được ghi vào `webhook_event (provider, event_id)` trước, trong cùng transaction với khoá order. Trạng thái mới tính bằng `OrderPlan.of(state, event)`, hàm thuần nên mọi hoán vị đều hội tụ (được kiểm thử). Reconciliation đi qua cùng đường với webhook.
+
+**Đánh đổi.** Mọi loại sự kiện phải được liệt kê trong hàm thuần. Đổi lại thứ tự và số lần đến không còn ảnh hưởng.
+
+#### Quyết định: chargeback là khoản nợ, không thu hồi credit
+
+**Vấn đề.** Ngân hàng có thể đòi lại tiền sau khi credit đã được cấp và dùng; merchant không từ chối được.
+
+**Phương án khác.** Thu hồi credit đã cấp (có thể làm số dư âm) hoặc cho số dư âm; hoặc bỏ qua khoản nợ.
+
+**Lựa chọn.** `payment_debt` ghi khoản nợ của (account, campaign) và chặn mua tiếp tới khi tất toán bằng một order riêng đúng số tiền nợ, không cấp credit. Credit đã cấp và vote đã chấp nhận giữ nguyên.
+
+**Đánh đổi.** Thiệt hại được ghi nhận như nợ thay vì thu hồi. Đổi lại số dư không bao giờ âm và vote không bị sửa.
 
 ## 3. Invariants
 
@@ -78,8 +104,9 @@ Schema `payment`, role `payment_service`, Flyway `V1__payment.sql`: `payment_ord
 | `payment-service/src/main/java/io/votee/payment/application/ProviderEventService.java` | dedupe, khoá order, áp `OrderPlan`, outbox, mở/đóng nợ |
 | `payment-service/src/main/java/io/votee/payment/application/CreateOrderService.java` | order mua (kiểm nợ, package, campaign còn bán) và settlement order |
 | `payment-service/src/main/java/io/votee/payment/application/ReconcileOrdersService.java` | so order `PENDING` với provider |
-| `payment-service/src/main/java/io/votee/payment/application/RefundOrderService.java` | refund phần credit chưa dùng qua credit-service |
+| `payment-service/src/main/java/io/votee/payment/application/RefundOrderService.java` | refund unspent credit qua credit-service |
 | `payment-service/src/main/java/io/votee/payment/infrastructure/provider/FakePaymentProvider.java` | provider giả: ký, parse, trạng thái giả lập |
+| `payment-service/src/main/java/io/votee/payment/infrastructure/provider/SepayPaymentProvider.java` | adapter SePay sandbox: ký form checkout, nhận IPN xác thực bằng header `X-Secret-Key` |
 | `payment-service/src/main/java/io/votee/payment/infrastructure/messaging/OutboxPaymentEventPublisher.java` | ghi `PaymentConfirmed` vào outbox |
 | `payment-service/src/main/java/io/votee/payment/infrastructure/client/HttpPackageCatalog.java` | đọc package của campaign-service |
 | `credit-service/src/main/java/io/votee/credit/infrastructure/messaging/PaymentEventsListener.java` | phía credit: `PaymentConfirmed` ⇒ GRANT idempotent |
@@ -168,9 +195,24 @@ Số dư âm phá invariant `available ≥ 0` mà đường reserve dựa vào, 
 | Chủ đề | Trạng thái |
 |---|---|
 | Lựa chọn provider | Chưa chọn provider thật |
-| Cổng pháp lý | Vote trả phí ở campaign **có giải thưởng** phải tắt cho tới khi có review pháp lý; jurisdiction chưa được xác định và quy định tại Việt Nam chưa được kiểm tra. **Đây là chính sách vận hành, hệ thống không enforce**: campaign-service không có khái niệm campaign có giải và nhận `paid_vote_price > 0` ở mọi campaign. Nếu cần enforce, quy tắc thuộc phần validate rule set của campaign-service (chưa thực hiện) |
+| Cổng pháp lý | Paid vote ở campaign **có giải thưởng** phải tắt cho tới khi có review pháp lý; jurisdiction chưa được xác định và quy định tại Việt Nam chưa được kiểm tra. **Đây là chính sách vận hành, hệ thống không enforce**: campaign-service không có khái niệm campaign có giải và nhận `paid_vote_price > 0` ở mọi campaign. Nếu cần enforce, quy tắc thuộc phần validate rule set của campaign-service (chưa thực hiện) |
 
-## 10. Tham chiếu
+## 10. Rút ra & từ khoá
+
+Điều đáng nhớ: với thông báo từ bên ngoài, đừng phụ thuộc vào thứ tự hay số lần đến; tính trạng thái bằng hàm thuần từ trạng thái hiện tại cộng sự kiện, và có đường đối soát cho thông báo không bao giờ đến.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `webhook` | Lời gọi ngược từ bên ngoài báo kết quả | [Flow: credit purchase](../architecture/flows/credit-purchase) |
+| `price snapshot` | Chụp giá lúc tạo order | [Payment](../business/payment) |
+| `pure function` | Hàm không I/O, cùng đầu vào cùng kết quả | [Vote acceptance](../voting-service/vote-acceptance) |
+| `reconciliation` | Đối soát để phát hiện thông báo bị mất | [Runbook](../operations/runbook) |
+| `chargeback debt` | Khoản nợ khi ngân hàng đòi lại tiền, chặn mua tiếp | [Credit: accounts](../credit-service/accounts-ledger-reservations) |
+| `payment provider port` | Giao diện trừu tượng để thay cổng thanh toán | [Platform Common](../platform-common/overview) |
+
+## 11. Tham chiếu & đọc tiếp
 
 -  · 
 - [Credit Service](../credit-service/overview) · [Identity Service](../identity-service/overview)
+
+**Đọc tiếp:** [Credit Service](../credit-service/overview), nơi nhận `PaymentConfirmed` và cộng credit.

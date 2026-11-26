@@ -11,9 +11,13 @@ description: Tài khoản, guest, access token RS256, JWKS và xoay khoá của 
 - Campaign có **access policy** `min_identity` (`GUEST | ACCOUNT | VERIFIED_ACCOUNT`); campaign có paid vote **không bao giờ** cho guest.
 - **Code:** `identity-service/src/main/java/io/votee/identity/`; phía verify dùng chung: `platform-common/src/main/java/io/votee/platform/auth/`, Go: `voting-service/internal/auth/`.
 - **Giải case:** [C8](../business/identity#c8), [C19](../business/identity#c19).
+- **Cần biết trước:** [Identity & access](../business/identity), [Bounded contexts](../architecture/bounded-contexts).
+- **Từ khoá:** `access token`, `JWKS`, `refresh token rotation`, `key rotation`, `bcrypt`, `rate limiting`
 :::
 
 ## 1. Bối cảnh & case cần giải
+
+*Tình huống:* An mở ứng dụng và đăng nhập; Bình chỉ ghé qua với một cookie guest. Mọi vote sau đó cần biết người gửi là ai, nhưng không được hỏi lại identity-service cho từng vote.
 
 Mọi service cần biết ai đang gọi, campaign có paid vote cần chủ sở hữu bền vững cho số dư, và vote ẩn danh là mục tiêu tấn công thật.
 
@@ -22,9 +26,9 @@ Mọi service cần biết ai đang gọi, campaign có paid vote cần chủ s�
 | [C19](../business/identity#c19) | Hot path vote không được phụ thuộc identity (2.500 req/s, p99 12 ms **đã gồm** verify token, xem [runbook](../operations/runbook)) | Gọi identity-service mỗi request để introspect token: thêm latency và biến identity thành điểm chết | Verify cục bộ bằng JWKS, cache 5 phút |
 | [C19](../business/identity#c19) | Xoay khoá ký mà không làm token đang dùng bị lỗi | Đổi khoá rồi restart mọi service: token cũ chết hàng loạt | Refresh JWKS khi gặp `kid` lạ; khoá `RETIRED` vẫn verify trong thời gian chồng lấn |
 | [C19](../business/identity#c19) | Refresh token bị đánh cắp | Cho dùng nhiều lần: kẻ trộm và chủ token cùng dùng được, không ai biết | Refresh token dùng một lần, lưu SHA-256; dùng lại thì thu hồi cả family |
-| [C8](../business/identity#c8) | Vote ẩn danh bị tấn công (poll Time 100 năm 2009 bị script vượt reCAPTCHA); quota của guest chỉ là rate limit | Coi guest như account: đổi cookie là có quota mới và vote trả phí | Guest là id ngẫu nhiên trong cookie `httpOnly`; campaign có paid vote chặn guest qua `min_identity` |
+| [C8](../business/identity#c8) | Vote ẩn danh bị tấn công (poll Time 100 năm 2009 bị script vượt reCAPTCHA); quota của guest chỉ là rate limit | Coi guest như account: đổi cookie là có quota mới và paid vote | Guest là id ngẫu nhiên trong cookie `httpOnly`; campaign có paid vote chặn guest qua `min_identity` |
 | [C8](../business/identity#c8) | Paid vote cần chủ sở hữu bền vững cho số dư, refund, chargeback | Dùng email (một người nhiều email) hoặc instrument thanh toán làm định danh | Account riêng với `identity_level` và `roles` trong claim |
-| [C20](../business/identity#c20) | Một hộp thư đăng ký nhiều tài khoản qua alias Gmail (`a.b+1@gmail.com`) | `UNIQUE (lower(email))`: mỗi alias là một tài khoản mới với hạn mức mới | Xác minh email bằng OTP; `email_canonical UNIQUE` theo quy tắc từng provider; chặn domain mail rác |
+| [C20](../business/identity#c20) | Một hộp thư đăng ký nhiều tài khoản qua alias Gmail (`a.b+1@gmail.com`) | `UNIQUE (lower(email))`: mỗi alias là một tài khoản mới với quota mới | Xác minh email bằng OTP; `email_canonical UNIQUE` theo quy tắc từng provider; chặn domain mail rác |
 | [C20](../business/identity#c20) | Dò mật khẩu song song | Đếm lần sai sau khi so mật khẩu: 100 request song song đều qua bước kiểm tra trước khi ai kịp tăng bộ đếm | Giành một lượt bằng `UPDATE` có điều kiện **trước** khi so mật khẩu; 5 lượt không thành công ⇒ khoá 15 phút |
 | [C20](../business/identity#c20) | Một SĐT xác minh hàng loạt tài khoản; SMS pumping | Cấm gỡ SĐT "khi campaign đang chạy": identity phải biết trạng thái campaign | `phone UNIQUE`, quarantine 30 ngày sau khi gỡ; giới hạn gửi theo tài khoản/số/ngày, cooldown 60 s, ngân sách SMS, chỉ `+84` |
 
@@ -42,8 +46,8 @@ sequenceDiagram
   C->>I: POST /v1/auth/login
   I-->>C: access token (RS256, kid) + refresh token
   C->>V: POST /votes  Authorization: Bearer …
-  V->>V: verify chữ ký bằng JWKS đã cache
-  Note over V,I: Chỉ khi gặp kid lạ: GET /.well-known/jwks.json (tối đa 10 s/lần)
+  V->>V: verify the signature with the cached JWKS
+  Note over V,I: Only on an unknown kid: GET /.well-known/jwks.json (at most once per 10 s)
   V-->>C: 201 / 403 ACCOUNT_REQUIRED / 401
 ```
 
@@ -56,19 +60,51 @@ sequenceDiagram
 | Guest = id ngẫu nhiên 128 bit trong cookie `httpOnly`; id chưa từng cấp bị bỏ qua | Không thể "chọn" subject của người khác | [C8](../business/identity#c8) |
 | Khoá ký lưu DB (dev), đúng một khoá `ACTIVE` (partial unique index) | Nhiều instance cùng khởi động: một bên thắng. Production dùng KMS/HSM | [C19](../business/identity#c19) |
 | Admin = account có role `ADMIN` trong claim `roles` | campaign-service chỉ cần verify token, không có `X-Admin-Id` tự khai | [C8](../business/identity#c8), [C9](../business/campaign#c9) |
-| Role `AUDITOR` chỉ đọc; token tài khoản mang `acct_created_at` | Kiểm toán không cần quyền quản trị; voting-api kiểm tuổi tài khoản tối thiểu mà không gọi identity (ADR-0016) | [C8](../business/identity#c8), [C20](../business/identity#c20) |
+| Role `AUDITOR` chỉ đọc; token tài khoản mang `acct_created_at` | Kiểm toán không cần quyền quản trị; voting-api kiểm tuổi tài khoản tối thiểu mà không gọi identity | [C8](../business/identity#c8), [C20](../business/identity#c20) |
 | bcrypt cost 12; so sánh với hash "mồi" khi email không tồn tại | Email lạ và mật khẩu sai không phân biệt được (cả thời gian) | [C19](../business/identity#c19) |
 | Email chưa xác minh ⇒ login `403 EMAIL_NOT_VERIFIED`, **chỉ sau khi** mật khẩu đúng | Không lộ trạng thái tài khoản cho người không biết mật khẩu | [C20](../business/identity#c20) |
 | Quy tắc canonical nằm ở `Email.canonical()`; backfill dữ liệu cũ là Java migration gọi cùng hàm | Một quy tắc, một chỗ; không chép logic sang SQL | [C20](../business/identity#c20) |
-| Đăng ký chưa xác minh quá 24 h bị đăng ký mới thay thế | Không ai giữ chỗ hộp thư của người khác | [C20](../business/identity#c20) |
+| Đăng ký chưa xác minh quá 24 h bị đăng ký mới thay thế | Không ai reserve hộp thư của người khác | [C20](../business/identity#c20) |
 | Tài khoản bị khoá trả lời giống hệt mật khẩu sai | Không biến endpoint login thành công cụ dò tài khoản | [C20](../business/identity#c20) |
 | Mã 6 số, lưu `SHA-256(challenge_id:code)`, 10 phút, 5 lần đoán (giành trước khi so), dùng một lần, chỉ mã mới nhất có hiệu lực | Sức mạnh của mã đến từ giới hạn số lần đoán, không từ độ dài | [C20](../business/identity#c20) |
 | Bộ đếm gửi mã dùng upsert có điều kiện (như quota); lần gửi bị từ chối rollback phần đã giành | Đếm chính xác khi gửi song song, không bị "ăn" lượt oan | [C20](../business/identity#c20) |
 | `resend` luôn trả `202` | Không lộ tài khoản hay giới hạn | [C20](../business/identity#c20) |
-| Xác minh SĐT ⇒ `VERIFIED_ACCOUNT`; gỡ SĐT ⇒ về `ACCOUNT` | Mức xác minh không tồn tại lâu hơn bằng chứng của nó | [C8](../business/identity#c8), [C20](../business/identity#c20) |
+| Xác minh SĐT ⇒ `VERIFIED_ACCOUNT`; gỡ SĐT ⇒ về `ACCOUNT` | Identity level không tồn tại lâu hơn bằng chứng của nó | [C8](../business/identity#c8), [C20](../business/identity#c20) |
 | Gateway: bucket theo IPv4 hoặc IPv6 /64; bucket nhỏ riêng cho đăng ký (10/phút), login và xác minh (30/phút), guest (120/phút) | IPv6 không vượt giới hạn bằng cách đổi địa chỉ; không gom dải IPv4 lớn vì CGNAT | [C20](../business/identity#c20) |
 
 Claim của token: `iss` `votee-identity`, `aud` `votee`, `sub`, `exp`, `iat`, `jti`, `actor_type` (`ACCOUNT`/`GUEST`), `identity_level`, `roles`.
+
+### Quyết định thiết kế chính
+
+#### Quyết định: verify token tại chỗ bằng JWKS thay vì hỏi identity-service
+
+**Vấn đề.** Mỗi vote cần biết người gửi là ai, ở mức vài nghìn vote mỗi giây. Nếu mỗi vote gọi sang identity-service để hỏi "token này có hợp lệ không" (introspection), identity-service thành điểm nghẽn và điểm chết của đường vote.
+
+**Phương án khác.** Introspection mỗi yêu cầu: luôn nhận thông tin mới nhất, nhưng thêm một lời gọi mạng vào mọi vote.
+
+**Lựa chọn.** identity-service ký access token RS256 sống ngắn (mặc định 15 phút) và công bố khoá công khai (JWKS). `voting-api`, `campaign-service` và `payment-service` kiểm tra chữ ký tại chỗ, lưu JWKS 5 phút, chỉ lấy lại khi gặp `kid` lạ (tối đa mỗi 10 giây). Nếu lấy lại thất bại, giữ khoá cũ để identity chết không làm vote dừng.
+
+**Đánh đổi.** Không thu hồi tức thì được: token bị lộ hay đổi quyền chỉ hết tác dụng khi token hết hạn (tối đa 15 phút) hoặc khi làm mới. Đổi lại identity-service không nằm trên đường vote.
+
+#### Quyết định: refresh token dùng một lần, thu hồi cả phiên khi bị dùng lại
+
+**Vấn đề.** Refresh token sống lâu hơn access token nên là mục tiêu bị đánh cắp.
+
+**Phương án khác.** Cho dùng nhiều lần: đơn giản, nhưng kẻ trộm và chủ token cùng dùng được mà không ai biết.
+
+**Lựa chọn.** Mỗi refresh token chỉ dùng một lần và chỉ lưu SHA-256 của nó. Việc đánh dấu "đã dùng" là một `UPDATE … WHERE used_at IS NULL … RETURNING`, nên hai lần làm mới đồng thời chỉ một lần thắng. Nếu một token đã dùng bị trình lại, cả họ token (family) bị thu hồi.
+
+**Đánh đổi.** Suy luận từ code: một client làm mới hai lần đồng thời bằng cùng một token (ví dụ hai tab) có thể bị đăng xuất. Đổi lại việc đánh cắp token bị phát hiện ngay.
+
+#### Quyết định: giành lượt thử trước khi so mật khẩu
+
+**Vấn đề.** Kẻ tấn công thử hàng loạt mật khẩu, kể cả song song.
+
+**Phương án khác.** Đếm số lần sai sau khi so mật khẩu: 100 yêu cầu song song đều qua bước kiểm tra trước khi bộ đếm kịp tăng.
+
+**Lựa chọn.** Hệ thống giành một lượt bằng `UPDATE` có điều kiện **trước** khi so mật khẩu; 5 lần không thành công liên tiếp thì khoá 15 phút. Cùng mẫu này dùng cho mã xác minh và bộ đếm gửi mã.
+
+**Đánh đổi.** Suy luận từ code: khoá theo tài khoản cho phép kẻ khác cố ý làm khoá tài khoản của người thật trong 15 phút; đổi lại số lần đoán có giới hạn cứng.
 
 ## 3. Invariants
 
@@ -87,7 +123,7 @@ Claim của token: `iss` `votee-identity`, `aud` `votee`, `sub`, `exp`, `iat`, `
 
 ## 4. Data model / DB
 
-Schema `identity`, role `identity_service`, Flyway `V1__identity.sql`: `account` (email, `password_hash`, `identity_level`, `roles`), `guest`, `refresh_token` (chỉ hash), `signing_key`. `V2__verification_and_lockout.sql` thêm `email_canonical`, `email_verified_at`, `login_attempts`, `locked_until`, `phone` vào `account`, và các bảng `verification_challenge` (chỉ hash), `verification_send_usage`, `phone_release`. Migration 3 là Java (`CanonicalEmailBackfill`) tính `email_canonical` cho dữ liệu cũ; `V4__canonical_email_unique.sql` đặt `NOT NULL` + `UNIQUE`.
+Schema `identity` gồm `account` (email, hash mật khẩu, `identity_level`, vai trò, `email_canonical` unique, trạng thái khoá đăng nhập, số điện thoại), `guest`, `refresh_token` (chỉ lưu hash), `signing_key`, và các bảng xác minh: `verification_challenge` (chỉ lưu hash), `verification_send_usage`, `phone_release`. `email_canonical` luôn được tính bằng cùng hàm `Email.canonical()`, kể cả với dữ liệu cũ (một migration Java gọi lại hàm đó), rồi mới đặt `NOT NULL` và `UNIQUE`; nhờ vậy quy tắc chuẩn hoá chỉ có một nơi.
 
 ## 5. Code walkthrough
 
@@ -98,7 +134,7 @@ Schema `identity`, role `identity_service`, Flyway `V1__identity.sql`: `account`
 | `identity-service/src/main/java/io/votee/identity/domain/model/Email.java` | chuẩn hoá email, `canonical()` theo provider |
 | `identity-service/src/main/java/io/votee/identity/application/VerificationCodes.java` | phát và kiểm mã cho cả email và SĐT: cooldown, bộ đếm, số lần đoán |
 | `identity-service/src/main/java/io/votee/identity/application/EmailVerificationService.java` | xác minh email, gửi lại mã không lộ tài khoản |
-| `identity-service/src/main/java/io/votee/identity/application/PhoneVerificationService.java` | gắn/gỡ SĐT, quarantine, nâng/hạ mức xác minh |
+| `identity-service/src/main/java/io/votee/identity/application/PhoneVerificationService.java` | gắn/gỡ SĐT, quarantine, nâng/hạ identity level |
 | `identity-service/src/main/java/io/votee/identity/infrastructure/persistence/JdbcAccountRepository.java` | các `UPDATE` có điều kiện: lượt login, gắn SĐT |
 | `deploy/gateway/envoy.yaml` | bucket theo client và bucket riêng cho các route identity |
 | `identity-service/src/main/java/io/votee/identity/application/SigningKeyService.java` | đảm bảo có khoá, xoay khoá, danh sách khoá phải publish |
@@ -187,6 +223,21 @@ Mọi claim (kể cả `alg` trong header) do client kiểm soát cho tới khi 
 |---|---|
 | Decree 147/2024 | Chưa kiểm tra mức độ áp dụng đối với hệ thống bình chọn. eKYC nằm ngoài phạm vi và không có thành phần nào phụ thuộc vào kết luận này |
 
-## 10. Tham chiếu
+## 10. Rút ra & từ khoá
+
+Ba điều đáng nhớ: kiểm tra token tại chỗ bằng khoá công khai giúp identity-service không nằm trên đường vote; thu hồi bị trễ tối đa bằng thời hạn token; và mọi giới hạn chống lạm dụng phải được giành bằng một câu lệnh có điều kiện trước khi làm việc tốn kém hay nhạy cảm.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `access token` | Token ngắn hạn chứng minh người gọi là ai | [Service communication](../architecture/communication) |
+| `JWKS` | Tập khoá công khai để kiểm tra chữ ký token tại chỗ | [Voting Service: HTTP API](../voting-service/http-api) |
+| `refresh token rotation` | Mỗi refresh token chỉ dùng một lần, dùng lại thì thu hồi cả phiên | [Platform Common](../platform-common/overview) |
+| `key rotation` | Đổi khoá ký định kỳ mà không làm token đang dùng chết | [API gateway](../architecture/api-gateway) |
+| `bcrypt` | Hàm băm mật khẩu cố ý chậm | chỉ dùng ở trang này |
+| `rate limiting` | Giới hạn số lần thử theo tài khoản, số điện thoại và địa chỉ | [API gateway](../architecture/api-gateway) |
+
+## 11. Tham chiếu & đọc tiếp
 
 - [Payment Service](../payment-service/overview) · [Voting Service: HTTP API](../voting-service/http-api)
+
+**Đọc tiếp:** [Campaign Service](../campaign-service/overview), service tiếp theo theo thứ tự luồng nghiệp vụ: nơi định nghĩa campaign mà người vừa đăng nhập sẽ vote.

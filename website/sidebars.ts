@@ -108,6 +108,7 @@ const sidebars: SidebarsConfig = {
             'voting-service/outbox',
             'voting-service/ranking',
             'voting-service/finalization',
+            'voting-service/integrity-review',
             'voting-service/http-api',
             'voting-service/platform',
           ],

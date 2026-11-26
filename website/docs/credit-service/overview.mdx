@@ -11,13 +11,17 @@ description: Trách nhiệm, cấu trúc package, process, config và danh sách
 - Credit chỉ được tạo từ event `payment.PaymentConfirmed` (không có endpoint grant); refund chỉ phần chưa dùng.
 - Viết bằng `JdbcClient` + SQL tường minh (conditional update), không JPA: mọi thay đổi số dư là một statement atomic.
 - **Giải case:** [C10](../business/credit#c10), [C11](../business/credit#c11), [C12](../business/credit#c12), [C14](../business/credit#c14).
+- **Cần biết trước:** [Credit & paid vote](../business/credit), [Flow: paid vote](../architecture/flows/paid-vote).
+- **Từ khoá:** `credit balance`, `conditional update`, `participant`, `append-only ledger`, `JdbcClient`
 :::
 
 ## 1. Trách nhiệm & ranh giới
 
+*Tình huống:* An có 20 credit cho **Giọng ca của năm**. Mọi thay đổi số dư phải đúng dù có nhiều thao tác cùng lúc.
+
 | Làm | Không làm |
 |---|---|
-| Grant credit khi nhận `PaymentConfirmed`, idempotent theo order id | Xử lý payment, giữ giá hay đơn hàng (việc của payment-service) |
+| Grant credit khi nhận `PaymentConfirmed`, idempotent theo order id | Xử lý payment, giữ giá hay order (việc của payment-service) |
 | Refund phần credit chưa dùng của một order (`min(granted, available)`) | Quyết định có refund hay không, hoàn tiền thật |
 | Reserve / capture / release | Biết giá vote hay rules (giá do Voting Core cố định) |
 | Ledger cho mọi thay đổi số dư | Tự release khi reservation hết hạn |
@@ -46,6 +50,18 @@ src/main/resources/
 ├── application.yml
 └── db/migration/    # V1__credit.sql, V2__credit_per_campaign.sql
 ```
+
+### Quyết định thiết kế chính
+
+#### Quyết định: SQL có điều kiện, không dùng JPA cho số dư
+
+**Vấn đề.** Số dư credit có bất biến "không âm" và bị tranh chấp bởi nhiều thao tác đồng thời.
+
+**Phương án khác.** Dùng JPA đọc, sửa trong bộ nhớ rồi ghi lại (load-modify-save): các thao tác đồng thời cùng thấy "đủ credit" và số dư âm.
+
+**Lựa chọn.** Mọi thay đổi số dư là một câu `UPDATE … WHERE available >= :amount` qua `JdbcClient`, đứng sau cổng repository; bất biến nằm trong câu lệnh chứ không trong code ứng dụng, và có `CHECK` ở cơ sở dữ liệu làm lưới an toàn.
+
+**Đánh đổi.** Phải viết SQL tường minh và kiểm thử đồng thời. Đổi lại mỗi đảm bảo nằm trong một câu lệnh đọc được.
 
 ## 3. Process & port
 
@@ -79,3 +95,17 @@ Spring Boot 4.2, `JdbcClient`, Flyway, Spring Kafka, `RestClient` (dựng bằng
 |---|---|---|
 | [Accounts, ledger & reservations](./accounts-ledger-reservations) | Làm sao số dư theo campaign không bao giờ âm, không trừ hai lần, refund đúng phần chưa dùng? | [C11](../business/credit#c11), [C14](../business/credit#c14) |
 | [Saga participant](./saga-participant) | Capture/release theo event và expiry an toàn thế nào? | [C12](../business/credit#c12) |
+
+## 7. Rút ra & từ khoá
+
+Điều đáng nhớ: mọi thay đổi số dư là một câu lệnh có điều kiện nguyên tử, không bao giờ đọc, sửa trong bộ nhớ rồi ghi lại.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `credit balance` | Số dư credit theo (account, campaign) | [Credit & paid vote](../business/credit) |
+| `conditional update` | Một câu UPDATE vừa kiểm tra vừa ghi | [Quota](../voting-service/quota) |
+| `participant` | Bên tham gia saga, làm theo lệnh của orchestrator | [Paid vote saga](../voting-service/paid-vote-saga) |
+| `append-only ledger` | Sổ ghi chỉ thêm, không sửa | [Finalization](../voting-service/finalization) |
+| `JdbcClient` | Truy cập SQL tường minh của Spring, không qua JPA | chỉ dùng ở trang này |
+
+**Đọc tiếp:** [Accounts, ledger & reservations](./accounts-ledger-reservations) để xem các câu lệnh đó.

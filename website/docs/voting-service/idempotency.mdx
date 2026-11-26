@@ -9,9 +9,13 @@ description: Idempotency record commit cùng vote, fingerprint, replay theo outc
 - **Invariant chính:** cùng `(actor, campaign, operation, key)` ⇒ tối đa một vote, kể cả khi 100 request đến cùng lúc.
 - **Code:** `claimKey`, `replay` trong `voting-service/internal/voting/app/service.go` (quyết định); `ClaimIdempotencyKey`, `ReadIdempotency` trong `voting-service/internal/voting/pgstore/tx.go` (SQL); `Fingerprint`, `IdempotencyScope` trong `voting-service/internal/voting/vote.go`.
 - **Giải case:** [C1](../business/voting#c1), [C2](../business/voting#c2).
+- **Cần biết trước:** [Vote acceptance](./vote-acceptance), [Nhận vote](../business/voting#c1).
+- **Từ khoá:** `idempotency key`, `replay`, `fingerprint`, `ON CONFLICT DO NOTHING`
 :::
 
 ## 1. Bối cảnh & case cần giải
+
+*Tình huống:* An mất mạng và bấm Vote hai lần; ứng dụng còn gửi lại một lần nữa nhưng đã đổi sang Nam.
 
 Client retry khi timeout, gateway có thể gửi trùng, người dùng bấm hai lần. Một `Idempotency-Key` xác định **một lần thử**, và kết quả của lần thử đó phải giống nhau với mọi lần gửi lại.
 
@@ -31,10 +35,10 @@ sequenceDiagram
   participant PG as PostgreSQL
   A->>PG: INSERT idempotency (IN_PROGRESS) → 1 row
   B->>PG: INSERT idempotency … ON CONFLICT DO NOTHING
-  Note over B,PG: B CHỜ trên unique index<br/>tới khi A commit/abort
+  Note over B,PG: B WAITS on the unique index<br/>until A commits or aborts
   A->>PG: … vote … UPDATE → COMPLETED/ACCEPTED, COMMIT
   PG-->>B: 0 row (conflict)
-  B->>PG: SELECT record → fingerprint khớp → replay vote của A
+  B->>PG: SELECT record, fingerprint matches, replay A's vote
 ```
 
 | Quyết định | Vì sao | Case |
@@ -58,6 +62,28 @@ func (c CastVoteCommand) Fingerprint() []byte {
 ```
 
 Tiền tố `v1|` cho phép đổi cách canonical hoá sau này mà không va chạm với fingerprint cũ.
+
+### Quyết định thiết kế chính
+
+#### Quyết định: chiếm idempotency key ngay đầu transaction
+
+**Vấn đề.** Hai yêu cầu cùng key đến cùng lúc không được cùng tạo vote.
+
+**Phương án khác.** Đọc xem key đã dùng chưa rồi mới ghi: cả hai cùng thấy "chưa dùng".
+
+**Lựa chọn.** `INSERT … ON CONFLICT DO NOTHING` ở đầu transaction: yêu cầu thứ hai chờ ở chỉ mục unique tới khi yêu cầu đầu commit rồi nhận lại kết quả đó.
+
+**Đánh đổi.** Yêu cầu thứ hai bị chặn trong lúc chờ. Đổi lại không cần khoá riêng và không có khoảng hở.
+
+#### Quyết định: mọi lời từ chối nghiệp vụ là kết quả cuối cùng của key
+
+**Vấn đề.** Một lần bấm không được có hai kết quả khác nhau tuỳ thời điểm gửi lại.
+
+**Phương án khác.** Xử lý lại từ đầu mỗi lần gửi: lời từ chối vì hết quota hôm qua có thể thành chấp nhận hôm nay cho cùng một lần bấm.
+
+**Lựa chọn.** Lưu outcome (`ACCEPTED` kèm `vote_id` hoặc `REJECTED` kèm mã) và replay nó. Không lưu lỗi tạm thời (`400`, `404`, `503`) vì gửi lại có thể thành công.
+
+**Đánh đổi.** Muốn thử lại sau một lời từ chối phải dùng key mới. Đổi lại kết quả của một key luôn xác định.
 
 ## 3. Invariants
 
@@ -90,7 +116,7 @@ CREATE TABLE voting.idempotency_record (
 CREATE INDEX idempotency_record_expires_idx ON voting.idempotency_record (expires_at);
 ```
 
-Migration 00004 thêm `attempt_id`, trạng thái `PENDING` cho paid vote và đổi constraint thành `completed_has_outcome`.
+Trạng thái `PENDING` và cột `attempt_id` được thêm cho paid vote (khi đó constraint trở thành `completed_has_outcome`).
 
 Key được scope theo actor và campaign: hai actor dùng cùng chuỗi key không đụng nhau.
 
@@ -185,7 +211,20 @@ Không. Primary key gồm `actor_id` và `campaign_id`, nên key chỉ có nghĩ
 
 </details>
 
-## 10. Tham chiếu
+## 10. Rút ra & từ khoá
+
+Điều đáng nhớ: nhận ra bản gửi lại bằng cách chiếm khoá ngay đầu transaction thay vì kiểm tra rồi mới ghi; và một lời từ chối nghiệp vụ là kết quả cuối cùng của key đó.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `idempotency key` | Mã riêng của một lần thử để nhận ra bản gửi lại | [Paid vote saga](./paid-vote-saga) |
+| `replay` | Trả lại kết quả đã lưu cho yêu cầu lặp | [HTTP API](./http-api) |
+| `fingerprint` | SHA-256 của payload gắn với key để phát hiện đổi nội dung | chỉ dùng ở trang này |
+| `ON CONFLICT DO NOTHING` | Chèn nếu chưa có, chờ nếu đang có transaction khác giữ khoá | [Outbox](./outbox) |
+
+## 11. Tham chiếu & đọc tiếp
 
 - [HTTP APIs: bảng status/retry (EN)](/reference/api)
 - Trang liên quan: [Vote acceptance](./vote-acceptance), [Paid vote saga](./paid-vote-saga) (trạng thái `PENDING`)
+
+**Đọc tiếp:** [Quota](./quota), cơ chế giữ quota đúng khi nhiều yêu cầu cùng lúc.

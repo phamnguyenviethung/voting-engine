@@ -8,9 +8,13 @@ description: Chính sách lỗi consumer chung giữa Go và Java. Poison đi DL
 - **Làm gì:** `KafkaErrorHandling.deadLetterOnPoison(template)` tạo `DefaultErrorHandler`: `PoisonEventException` ⇒ `<topic>.dlq` ngay; mọi lỗi khác ⇒ exponential backoff 200 ms…10 s, **không giới hạn**.
 - **Invariant chính:** không message hợp lệ nào bị bỏ qua vì dependency tạm thời lỗi; message hỏng không bao giờ chặn partition.
 - **Code:** `platform-common/src/main/java/io/votee/platform/kafka/KafkaErrorHandling.java`; bản Go: `voting-service/internal/platform/kafka/consumer.go`.
+- **Cần biết trước:** [Event envelope & reader](./events), [Platform (Voting)](../voting-service/platform).
+- **Từ khoá:** `DLQ`, `DefaultErrorHandler`, `exponential backoff`, `unbounded retry`
 :::
 
 ## 1. Bối cảnh & yêu cầu
+
+*Tình huống:* Cơ sở dữ liệu tạm lỗi trong lúc consumer đang xử lý. Message hợp lệ không được bị bỏ qua.
 
 Mặc định của Spring Kafka retry vài lần rồi log và bỏ qua (mất dữ liệu), còn mặc định "retry mãi" thì một message hỏng sẽ chặn partition mãi. Cần phân loại.
 
@@ -37,6 +41,16 @@ public static DefaultErrorHandler deadLetterOnPoison(KafkaTemplate<?, ?> templat
 ```
 
 Partition `-1` ⇒ để producer tự chọn partition theo key của record gốc.
+
+### Quyết định thiết kế chính
+
+#### Quyết định: poison đi DLQ ngay, lỗi khác thử lại không giới hạn
+
+**Vấn đề.** Mặc định của Spring Kafka thử vài lần rồi log và bỏ qua (mất dữ liệu); mặc định "thử mãi" thì một message hỏng chặn partition vĩnh viễn.
+
+**Lựa chọn.** `KafkaErrorHandling.deadLetterOnPoison` tạo `DefaultErrorHandler`: `PoisonEventException` đi `<topic>.dlq` ngay, mọi lỗi khác thử lại với backoff luỹ thừa từ 200 ms đến 10 giây, không giới hạn.
+
+**Đánh đổi.** Dependency lỗi lâu thì consumer đứng chờ và cần người vận hành xem DLQ. Đổi lại không có message hợp lệ nào bị bỏ qua.
 
 ## 3. Invariants
 
@@ -79,6 +93,19 @@ Kẹt có chủ đích: lỗi transient nghĩa là dependency down; bỏ qua mes
 
 </details>
 
-## 10. Tham chiếu
+## 10. Rút ra & từ khoá
+
+Điều đáng nhớ: cùng một chính sách lỗi ở cả Go và Java: lỗi vĩnh viễn thì DLQ ngay, lỗi tạm thời thì thử mãi với backoff.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `DLQ` | Topic `.dlq` đi kèm mỗi topic, chứa message không xử lý được | [Event catalog](../architecture/event-catalog) |
+| `DefaultErrorHandler` | Bộ xử lý lỗi consumer của Spring Kafka | chỉ dùng ở trang này |
+| `exponential backoff` | Chờ tăng dần giữa các lần thử lại | [Platform (Voting)](../voting-service/platform) |
+| `unbounded retry` | Thử lại không giới hạn cho lỗi tạm thời | [Platform (Voting)](../voting-service/platform) |
+
+## 11. Tham chiếu & đọc tiếp
 
 - [Platform (Go): BatchConsumer](../voting-service/platform) · [Runbook: messages in a .dlq topic](../operations/runbook)
+
+**Đọc tiếp:** [API errors](./api-errors), định dạng lỗi chung ở phía HTTP.

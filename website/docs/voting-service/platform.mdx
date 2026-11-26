@@ -9,9 +9,13 @@ description: "Hạ tầng dùng chung của voting-service: BatchConsumer at-lea
 - **Làm gì:** `internal/platform` gom hạ tầng mà mọi worker dùng: config từ env, pool Postgres (`transaction_timeout`), Kafka client + **`BatchConsumer[T]`** generic, Prometheus metrics, và helper test (DB/topic/Redis tạm).
 - **Invariant chính:** consumer commit offset **chỉ sau khi** side effect đã commit; poison ⇒ DLQ; lỗi tạm thời ⇒ retry vô hạn (không bao giờ bỏ qua).
 - **Code:** `voting-service/internal/platform/` (`config`, `postgres`, `kafka`, `metrics`, `testdb`, `testkafka`, `testredis`, `testfixture`).
+- **Cần biết trước:** [Outbox & relay](./outbox), [Kafka errors](../platform-common/kafka-errors).
+- **Từ khoá:** `at-least-once consumer`, `poison message`, `consumer group rebalance`, `DLQ`
 :::
 
 ## 1. Bối cảnh & yêu cầu
+
+*Tình huống:* Ba consumer cùng nhận sự kiện kiểu at-least-once, và một sự kiện hỏng không được chặn cả partition.
 
 - Ba consumer (projector, campaign-sync, finalizer) cần cùng chính sách at-least-once; viết lặp ba lần là ba chỗ có thể sai.
 - Rebalance giữa batch có thể khiến commit offset cho partition đã chuyển sang member khác.
@@ -22,9 +26,9 @@ description: "Hạ tầng dùng chung của voting-service: BatchConsumer at-lea
 ```mermaid
 flowchart TD
   P["PollRecords (≤1000)"] --> D{"decode(record)"}
-  D -- "err (poison)" --> DLQ["DeadLetter → topic.dlq<br/>Retry tới khi publish được"]
-  D -- "ok" --> H["handle(batch)<br/>Retry backoff 100ms…10s, vô hạn"]
-  D -- "skip" --> S[bỏ qua]
+  D -- "err (poison)" --> DLQ["DeadLetter → topic.dlq<br/>Retry until it is published"]
+  D -- "ok" --> H["handle(batch)<br/>Retry with backoff 100ms to 10s, unbounded"]
+  D -- "skip" --> S[skip]
   DLQ --> C["CommitRecords(all)"]
   H --> C
   S --> C
@@ -40,6 +44,18 @@ flowchart TD
 | Generic `BatchConsumer[T]` với `Decoder[T]` + `Handler[T]` | Một implementation cho mọi consumer, chỉ khác decode/handle |
 | Murmur2 key partitioner (`StickyKeyPartitioner(nil)`) | Cùng partition với Java client cho cùng key |
 | Mỗi test package một database `votee_test_<random>` đã migrate | Chạy song song, không dọn dẹp chéo |
+
+### Quyết định thiết kế chính
+
+#### Quyết định: commit offset sau khi xử lý, phân loại poison và transient
+
+**Vấn đề.** Ba consumer (projector, campaign-sync, finalizer) cần cùng chính sách at-least-once; viết lặp là ba chỗ có thể sai.
+
+**Phương án khác.** Bỏ qua lỗi sau vài lần thử: mất dữ liệu. Thử mãi mọi lỗi: một message hỏng chặn partition vĩnh viễn.
+
+**Lựa chọn.** `BatchConsumer[T]` tắt auto-commit và commit sau khi xử lý, chặn rebalance trong lúc xử lý một batch. Lỗi giải mã (poison, không bao giờ thành công) chuyển sang `<topic>.dlq`; lỗi của handler (tạm thời) thử lại với backoff 100 ms đến 10 giây, không giới hạn.
+
+**Đánh đổi.** Dependency lỗi lâu thì consumer đứng chờ (đúng hơn là mất dữ liệu). Cần người vận hành xem DLQ.
 
 ## 3. Invariants
 
@@ -134,7 +150,20 @@ Nếu rebalance xảy ra giữa batch, partition có thể chuyển sang member 
 
 </details>
 
-## 10. Tham chiếu
+## 10. Rút ra & từ khoá
+
+Điều đáng nhớ: một consumer chung với chính sách lỗi rõ ràng (poison thì DLQ, lỗi tạm thời thì thử mãi) thay cho ba bản viết lặp, mỗi bản có thể sai một kiểu.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `at-least-once consumer` | Commit offset chỉ sau khi side effect đã commit | [Event catalog](../architecture/event-catalog) |
+| `poison message` | Message không bao giờ xử lý được, đi DLQ | [Kafka errors](../platform-common/kafka-errors) |
+| `consumer group rebalance` | Chia lại partition khi consumer vào hoặc ra | [Deployment](../architecture/deployment) |
+| `DLQ` | Topic chứa message lỗi không xử lý được | [Kafka errors](../platform-common/kafka-errors) |
+
+## 11. Tham chiếu & đọc tiếp
 
 - [Kafka error handling (Java)](../platform-common/kafka-errors): cùng chính sách
 - [Testing: fixtures & commands](../testing/fixtures)
+
+**Đọc tiếp:** [Payment Service](../payment-service/overview), service tiếp theo trong luồng nghiệp vụ.

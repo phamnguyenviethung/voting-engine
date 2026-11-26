@@ -10,9 +10,13 @@ description: Router public/internal, mapping lỗi domain ra HTTP, header idempo
 - **Invariant chính:** mọi lỗi mà client có thể retry an toàn đều trả `503` kèm thông điệp "retrying with the same Idempotency-Key is safe"; rejection nghiệp vụ là `409` và được replay.
 - **Code:** `voting-service/internal/httpapi/` (`router.go`, `votes.go`, `ranking.go`), `voting-service/internal/ratelimit/ratelimit.go`.
 - **Giải case:** [C8](../business/identity#c8), [C19](../business/identity#c19), [C1](../business/voting#c1).
+- **Cần biết trước:** [Vote acceptance](./vote-acceptance), [API gateway](../architecture/api-gateway).
+- **Từ khoá:** `fail open`, `rate limiting`, `error mapping`, `internal listener`
 :::
 
 ## 1. Bối cảnh & case cần giải
+
+*Tình huống:* Client của An gửi lại yêu cầu sau khi nhận lỗi, và cần biết việc gửi lại có an toàn không.
 
 Tầng HTTP là nơi client quyết định có retry hay không, nên cách trả lỗi là một phần của correctness. Đồng thời đây là cửa vào cần chặn abuse mà không phụ thuộc vào Redis.
 
@@ -51,6 +55,28 @@ Tầng HTTP là nơi client quyết định có retry hay không, nên cách tr�
 | `ErrIdempotencyKeyReused` | 422 | `IDEMPOTENCY_KEY_REUSED` | — | [C2](../business/voting#c2) |
 | Rate limited | 429 | `RATE_LIMITED` + `Retry-After` | không | [C3](../business/voting#c3) |
 | Mọi lỗi khác | 503 | `TEMPORARILY_UNAVAILABLE` | không |  |
+
+### Quyết định thiết kế chính
+
+#### Quyết định: rate limit theo actor và fail open
+
+**Vấn đề.** Một actor spam vote cần bị chặn, nhưng không được để thành phần chặn trở thành điểm chết.
+
+**Phương án khác.** Dùng Redis để chặn mọi thứ: Redis down thì cả hệ thống ngừng nhận vote.
+
+**Lựa chọn.** Giới hạn theo `sub` của token (fixed window, `INCR` và `PEXPIRE` trong Lua nên không kẹt key không TTL), kiểm trước khi đọc body, và cho đi qua khi Redis lỗi. Đúng đắn nằm ở PostgreSQL; gateway thêm giới hạn riêng theo địa chỉ.
+
+**Đánh đổi.** Khi Redis lỗi, spam không bị chặn ở lớp này (vẫn bị chặn bởi quota và gateway). Đổi lại Redis không phải điểm chết.
+
+#### Quyết định: phân biệt lỗi lưu cho key và lỗi retry an toàn
+
+**Vấn đề.** Client quyết định gửi lại dựa vào mã lỗi, nên mã lỗi quyết định tính đúng của idempotency.
+
+**Phương án khác.** Lưu mọi lỗi theo key: gửi lại nhận đúng lỗi tạm thời cũ và không bao giờ thành công.
+
+**Lựa chọn.** Chỉ lời từ chối nghiệp vụ (`409`) được lưu và replay. Lỗi tạm thời trả `503` kèm thông điệp "retrying with the same Idempotency-Key is safe"; thiếu token trả `401`; identity quá thấp trả `403` và không lưu gì.
+
+**Đánh đổi.** Client phải phân biệt hai nhóm mã. Đổi lại gửi lại luôn an toàn.
 
 ## 3. Invariants
 
@@ -156,7 +182,20 @@ Mỗi `campaign_id` sinh một time series mới ⇒ cardinality bùng nổ tron
 
 </details>
 
-## 10. Tham chiếu
+## 10. Rút ra & từ khoá
+
+Điều đáng nhớ: cách trả lỗi là một phần của đúng đắn vì nó quyết định client có gửi lại hay không; và giới hạn tốc độ không được làm Redis thành điểm chết của việc vote.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `fail open` | Khi thành phần phụ lỗi thì cho đi qua thay vì chặn | [Flow: free vote](../architecture/flows/free-vote) |
+| `rate limiting` | Giới hạn số yêu cầu theo người hoặc địa chỉ | [API gateway](../architecture/api-gateway) |
+| `error mapping` | Quy ước ánh xạ lỗi nội bộ sang mã HTTP | [API errors](../platform-common/api-errors) |
+| `internal listener` | Cổng riêng cho endpoint nội bộ, bind vào loopback | [API gateway](../architecture/api-gateway) |
+
+## 11. Tham chiếu & đọc tiếp
 
 - [HTTP APIs (EN)](/reference/api)
 - [Idempotency](./idempotency) · [Ranking](./ranking)
+
+**Đọc tiếp:** [Platform](./platform), hạ tầng chung mà các worker dùng.

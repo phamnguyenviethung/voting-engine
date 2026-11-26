@@ -9,9 +9,13 @@ description: Scheduler chuyển trạng thái theo DB clock với SKIP LOCKED, v
 - **Invariant chính:** mọi thay đổi đã commit đều có đúng một snapshot event mô tả **chính xác** trạng thái đã commit; nhiều instance không xử lý trùng một campaign.
 - **Code:** `advanceDueCampaigns`, `dispatch` trong `campaign-service/src/main/java/io/votee/campaign/application/CampaignCommandService.java`; query khoá trong `infrastructure/persistence/JpaCampaignRepository.java`; `CampaignScheduler.java`, `DbClock.java`, `OutboxCampaignEventPublisher.java`, `SnapshotPayloads.java`.
 - **Giải case:** [C6](../business/campaign#c6), [C7](../business/campaign#c7).
+- **Cần biết trước:** [Lifecycle & Rules](./lifecycle), [Consistency](../architecture/consistency).
+- **Từ khoá:** `SKIP LOCKED`, `DB clock`, `event-carried state transfer`, `transactional outbox`, `scheduler`
 :::
 
 ## 1. Bối cảnh & case cần giải
+
+*Tình huống:* Đến 00:00 campaign tự mở và đến 20:00 tự đóng, dù campaign-service chạy hai instance. Voting Core phải thấy từng thay đổi đó đúng như đã commit.
 
 Trạng thái campaign thay đổi theo thời gian mà không cần ai thao tác, và Voting Core phải thấy mọi thay đổi đó.
 
@@ -31,7 +35,7 @@ sequenceDiagram
   participant S2 as Instance 2 scheduler
   participant PG as campaign schema
   S1->>PG: SELECT campaign_id … due … LIMIT 50 FOR UPDATE SKIP LOCKED
-  S2->>PG: (cùng query) → bỏ qua row S1 đang khoá
+  S2->>PG: (same query) skips the row S1 has locked
   S1->>S1: c.advance(now, grace) → domain events
   S1->>PG: save + campaign_transition + outbox snapshot (+ FinalizationRequested)
   S1->>PG: COMMIT
@@ -57,6 +61,28 @@ SELECT campaign_id FROM campaign
 | `FinalizationRequested` mang `snapshot_version` | Finalizer biết phải chờ Voting Core bắt kịp tới version nào | [C17](../business/results#c17) |
 | Partition key `campaign_id` | Snapshot của cùng campaign theo thứ tự trong một partition | [C7](../business/campaign#c7) |
 | Index partial `campaign_due_idx` | Query scheduler chỉ quét campaign còn sống | [C6](../business/campaign#c6) |
+
+### Quyết định thiết kế chính
+
+#### Quyết định: chia việc theo giờ cho nhiều instance bằng SKIP LOCKED
+
+**Vấn đề.** Campaign đổi trạng thái theo giờ mà không ai thao tác. Khi chạy nhiều instance, hai instance không được cùng chuyển trạng thái một campaign.
+
+**Phương án khác.** Suy luận từ code: bầu một instance làm trưởng (leader election) cho bộ hẹn giờ; cần thêm cơ chế phối hợp và có độ trễ khi trưởng chết.
+
+**Lựa chọn.** Mỗi giây mỗi instance chạy cùng một truy vấn chọn campaign đến hạn với `FOR UPDATE SKIP LOCKED`: instance nào khoá được dòng nào thì xử lý dòng đó, instance khác bỏ qua. Hàm `advance()` có thể sinh nhiều chuyển trạng thái trong một lần, nên service chết qua cả khung giờ vẫn bắt kịp trong một tick.
+
+**Đánh đổi.** Mọi instance đều truy vấn mỗi giây (polling), được giảm tải bằng index một phần chỉ quét campaign còn sống. Đổi lại không cần bầu chọn và không có điểm chết đơn lẻ.
+
+#### Quyết định: mỗi thay đổi mang toàn bộ trạng thái, ghi cùng transaction
+
+**Vấn đề.** Voting Core phải thấy mọi thay đổi đúng như đã commit, dù sự kiện trùng hoặc sai thứ tự.
+
+**Phương án khác.** Gửi sự kiện thay đổi từng phần (delta) sau khi commit: mất sự kiện hoặc áp dụng sai thứ tự làm bản sao lệch mà không phát hiện được.
+
+**Lựa chọn.** Mỗi thay đổi ghi vào outbox một snapshot đầy đủ kèm `snapshot_version` trong cùng transaction với thay đổi. Nếu transaction rollback thì không có sự kiện. Bên nhận chỉ cần giữ bản có phiên bản lớn nhất.
+
+**Đánh đổi.** Sự kiện lớn hơn một delta. Đổi lại bên nhận đơn giản và idempotent.
 
 ## 3. Invariants
 
@@ -132,7 +158,21 @@ Full state + version làm consumer idempotent và chịu out-of-order: chỉ c�
 
 </details>
 
-## 10. Tham chiếu
+## 10. Rút ra & từ khoá
+
+Điều đáng nhớ: việc chạy theo giờ nên được chia cho nhiều instance bằng khoá không chờ (SKIP LOCKED) thay vì chọn một instance làm trưởng, và mỗi thay đổi phải mô tả đúng trạng thái đã commit.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `SKIP LOCKED` | Bỏ qua dòng đang bị khoá để nhiều instance chia việc | [Outbox](../voting-service/outbox) |
+| `DB clock` | Dùng now() của cơ sở dữ liệu làm đồng hồ duy nhất | [Consistency](../architecture/consistency) |
+| `event-carried state transfer` | Sự kiện mang toàn bộ trạng thái, bên nhận giữ bản mới nhất | [Event catalog](../architecture/event-catalog) |
+| `transactional outbox` | Ghi sự kiện cùng transaction nghiệp vụ | [Outbox](../voting-service/outbox) |
+| `scheduler` | Tác vụ chạy theo chu kỳ để chuyển trạng thái theo giờ | [Credit: saga participant](../credit-service/saga-participant) |
+
+## 11. Tham chiếu & đọc tiếp
 
 -  · 
 - [Event catalog](../architecture/event-catalog)
+
+**Đọc tiếp:** [Finalization handshake](./finalization-handshake) để xem campaign và Voting Core phối hợp khi chốt final tally.

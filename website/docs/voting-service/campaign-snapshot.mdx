@@ -10,9 +10,13 @@ description: Read model campaign trong Voting Core, áp dụng snapshot theo ver
 - **Invariant chính:** vote được accept ⇔ status ∈ `SCHEDULED`/`ACTIVE` **và** `starts_at ≤ now() < ends_at` (clock của DB).
 - **Code:** `voting-service/internal/campaignsync/campaignsync.go`, `voting-service/internal/voting/pgstore/snapshot.go`, `AcceptsVotesAt` trong `voting-service/internal/voting/campaign.go`.
 - **Giải case:** [C6](../business/campaign#c6), [C7](../business/campaign#c7).
+- **Cần biết trước:** [Flow: campaign change](../architecture/flows/campaign-sync), [Event catalog](../architecture/event-catalog).
+- **Từ khoá:** `read model`, `snapshot version`, `half-open interval`, `event-carried state transfer`
 :::
 
 ## 1. Bối cảnh & case cần giải
+
+*Tình huống:* Chi tạm dừng campaign. Voting Core không hỏi campaign-service cho mỗi vote mà đọc bản sao cấu hình của chính nó.
 
 campaign-service sở hữu campaign, nhưng Voting Core cần rules, candidate và window ngay trên đường nhận vote.
 
@@ -61,6 +65,18 @@ func (c CampaignSnapshot) AcceptsVotesAt(now time.Time) bool {
 	return !now.Before(c.StartsAt) && now.Before(c.EndsAt)
 }
 ```
+
+### Quyết định thiết kế chính
+
+#### Quyết định: nhận SCHEDULED và dùng khung giờ nửa mở
+
+**Vấn đề.** Bộ hẹn giờ có thể chuyển `SCHEDULED` sang `ACTIVE` trễ vài giây; vote hợp lệ trong khung giờ không được bị chặn vì trễ đó.
+
+**Phương án khác.** Chỉ nhận vote khi status là `ACTIVE`: vote hợp lệ bị chặn tuỳ độ trễ của bộ hẹn giờ.
+
+**Lựa chọn.** `AcceptsVotesAt` nhận khi status là `SCHEDULED` hoặc `ACTIVE` **và** `starts_at <= now() < ends_at`. Cận dưới bao gồm, cận trên loại trừ, nên không có thời điểm thuộc hai khung giờ.
+
+**Đánh đổi.** Một vote đến sát lệnh tạm dừng thủ công vẫn được nhận trong vài trăm mili giây trễ. Đổi lại giờ mở và đóng theo lịch luôn chính xác.
 
 ## 3. Invariants
 
@@ -137,6 +153,19 @@ Vote đã được accept trong khoảng sẽ bị cắt bỏ, trở thành vote
 
 </details>
 
-## 10. Tham chiếu
+## 10. Rút ra & từ khoá
+
+Điều đáng nhớ: giữ bản sao có phiên bản và tính biên thời gian bằng đồng hồ của cơ sở dữ liệu giúp việc nhận vote không phụ thuộc campaign-service và không phụ thuộc độ trễ của sự kiện.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `read model` | Bản sao dữ liệu của context khác để đọc tại chỗ | [Bounded contexts](../architecture/bounded-contexts) |
+| `snapshot version` | Số tăng dần cho phép bỏ qua bản cũ | [Campaign: scheduler & snapshot](../campaign-service/scheduler-snapshot) |
+| `half-open interval` | Khoảng bao đầu, loại trừ cuối: [starts_at, ends_at) | [Consistency](../architecture/consistency) |
+| `event-carried state transfer` | Sự kiện mang toàn bộ trạng thái | [Event catalog](../architecture/event-catalog) |
+
+## 11. Tham chiếu & đọc tiếp
 
 - [Campaign lifecycle](../campaign-service/lifecycle) · [Scheduler & snapshot publishing](../campaign-service/scheduler-snapshot)
+
+**Đọc tiếp:** [Paid vote saga](./paid-vote-saga), nơi vote chạm thêm một service nữa.

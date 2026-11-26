@@ -9,9 +9,13 @@ description: OutboxWriter bắt buộc chạy trong transaction có sẵn; Outbo
 - **Làm gì:** `OutboxWriter.append` INSERT event vào `outbox_event` của service, **bắt buộc** trong transaction hiện tại; `OutboxRelay.publishBatch` khoá batch `SKIP LOCKED`, gửi Kafka, chờ mọi ack (30 s), mark published, commit.
 - **Invariant chính:** event tồn tại ⇔ thay đổi nghiệp vụ commit; mọi row đã commit được publish ít nhất một lần.
 - **Code:** `platform-common/src/main/java/io/votee/platform/outbox/`.
+- **Cần biết trước:** [Outbox & relay (Voting)](../voting-service/outbox).
+- **Từ khoá:** `OutboxWriter`, `OutboxRelay`, `Propagation.MANDATORY`, `at-least-once`
 :::
 
 ## 1. Bối cảnh & yêu cầu
+
+*Tình huống:* Một service Spring ghi sự kiện cùng thay đổi nghiệp vụ. Gọi `append` ngoài transaction phải là lỗi, không được âm thầm sai.
 
 Giống [Outbox Go](../voting-service/outbox): dual-write DB + Kafka. Thêm một rủi ro riêng của Spring: gọi `append` ngoài `@Transactional` sẽ tự commit ngay ⇒ event có thể tồn tại khi thay đổi nghiệp vụ rollback.
 
@@ -25,6 +29,18 @@ Giống [Outbox Go](../voting-service/outbox): dual-write DB + Kafka. Thêm mộ
 | `CompletableFuture.allOf(acks).get(30s)` | Chỉ mark khi **mọi** record được ack |
 | `drain()` lặp khi batch đầy; lỗi chỉ log | Bắt kịp nhanh; lỗi ⇒ rollback, tick sau thử lại |
 | Header `event_id`, `event_type` | Giống Go |
+
+### Quyết định thiết kế chính
+
+#### Quyết định: append bắt buộc chạy trong transaction có sẵn
+
+**Vấn đề.** Gọi `append` ngoài `@Transactional` sẽ tự commit ngay: sự kiện có thể tồn tại khi thay đổi nghiệp vụ bị rollback.
+
+**Phương án khác.** Cho `append` tự mở transaction nếu thiếu: tiện hơn nhưng che mất lỗi và vi phạm "sự kiện tồn tại ⇔ thay đổi commit".
+
+**Lựa chọn.** `OutboxWriter.append` đòi transaction đang chạy (bắt buộc), nên dùng sai thì lỗi ngay lúc phát triển. `OutboxRelay.publishBatch` cùng thuật toán với relay Go: khoá batch `SKIP LOCKED`, gửi Kafka, chờ mọi ack (30 giây), đánh dấu đã gửi, commit.
+
+**Đánh đổi.** Người gọi phải đặt đúng ranh giới transaction. Đổi lại lỗi dùng sai lộ ngay thay vì mất dữ liệu về sau.
 
 ## 3. Invariants
 
@@ -98,6 +114,19 @@ Log `outbox relay pass failed; rows stay unpublished and are retried`. Lag = tu�
 
 </details>
 
-## 10. Tham chiếu
+## 10. Rút ra & từ khoá
+
+Điều đáng nhớ: một công cụ dễ dùng sai (ghi sự kiện ngoài transaction) nên được thiết kế để dùng sai bị lỗi ngay thay vì âm thầm sai.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `OutboxWriter` | Ghi sự kiện vào bảng outbox, bắt buộc trong transaction hiện có | [Outbox (Voting)](../voting-service/outbox) |
+| `OutboxRelay` | Tác vụ gửi các dòng outbox ra Kafka | [Outbox (Voting)](../voting-service/outbox) |
+| `Propagation.MANDATORY` | Bắt buộc phải có transaction đang chạy, nếu không thì lỗi | chỉ dùng ở trang này |
+| `at-least-once` | Mỗi sự kiện đến một lần hoặc hơn | [Event catalog](../architecture/event-catalog) |
+
+## 11. Tham chiếu & đọc tiếp
 
 -  · [Outbox (Go)](../voting-service/outbox)
+
+**Đọc tiếp:** [Event envelope & reader](./events), lớp bọc mà outbox ghi và consumer đọc.

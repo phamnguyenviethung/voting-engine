@@ -10,9 +10,13 @@ description: Một free vote được nhận trong đúng một PostgreSQL trans
 - **Invariant chính:** `201` chỉ trả sau `COMMIT`; vote, ledger entry, quota, idempotency record và outbox event cùng tồn tại hoặc cùng không tồn tại.
 - **Code:** `voting-service/internal/voting/app/service.go` (`CastVote`, `castFreeVote`: use case), `voting-service/internal/voting/pgstore/tx.go` (SQL adapter), `voting-service/internal/voting/decision.go` (`Decide`).
 - **Giải case:** [C5](../business/voting#c5), [C6](../business/campaign#c6).
+- **Cần biết trước:** [Flow: free vote](../architecture/flows/free-vote), [Nhận vote](../business/voting).
+- **Từ khoá:** `transaction`, `READ COMMITTED`, `pure function`, `transaction_timeout`
 :::
 
 ## 1. Bối cảnh & case cần giải
+
+*Tình huống:* Vote của An cho Mai phải được lưu cùng ledger entry, quota và sự kiện, hoặc không gì cả.
 
 Vote là dữ liệu durable và auditable: client chỉ được biết "thành công" khi dữ liệu đã commit, trong khi hàng nghìn request/giây có thể đến cùng lúc, kể cả nhiều request của cùng một actor.
 
@@ -30,10 +34,10 @@ Vote là dữ liệu durable và auditable: client chỉ được biết "thành
 
 ```mermaid
 flowchart TD
-  A[Validate command<br/>không cần DB] --> B[BEGIN READ COMMITTED]
+  A[Validate command<br/>no DB needed] --> B[BEGIN READ COMMITTED]
   B --> C["now := SELECT now()"]
   C --> D{"claim idempotency key<br/>INSERT … ON CONFLICT DO NOTHING"}
-  D -- "0 row" --> R[đọc record → replay]
+  D -- "0 row" --> R[read the record, replay]
   D -- "1 row" --> E["load campaign + candidate<br/>(1 statement)"]
   E --> F{"Decide(campaign, candidate, cmd, now)"}
   F -- rejection --> G[store REJECTED]
@@ -51,13 +55,35 @@ Quyết định chính:
 | Quyết định | Vì sao | Case |
 |---|---|---|
 | Một transaction, READ COMMITTED | Correctness đến từ unique constraint + conditional statement; không cần trả giá retry của SERIALIZABLE | [C5](../business/voting#c5) |
-| Tách **domain thuần** (`Decide`) khỏi **store** | Rules test bằng unit test, không cần DB; store chỉ lo thứ tự statement và locking | [C5](../business/voting#c5) |
+| Tách **domain thuần** (`Decide`) khỏi **store** | Rules test bằng unit test, no DB needed; store chỉ lo thứ tự statement và locking | [C5](../business/voting#c5) |
 | `now()` của DB là clock duy nhất | Window check, quota period, `accepted_at` nhất quán giữa mọi instance | [C6](../business/campaign#c6) |
 | Đọc campaign + candidate trong **một** statement | Dưới READ COMMITTED mỗi statement có snapshot riêng; hai statement có thể thấy hai phiên bản snapshot khác nhau | [C6](../business/campaign#c6), [C7](../business/campaign#c7) |
 | Outbox trong cùng transaction | Event tồn tại khi và chỉ khi vote commit, xem [Outbox](./outbox) | [C5](../business/voting#c5) |
 | `transaction_timeout = 5s` trên pool của voting-api | Chặn trên thời gian một vote txn có thể commit sau `ends_at` → [closing barrier](../architecture/consistency#closing-barrier) | [C5](../business/voting#c5), [C17](../business/results#c17) |
 
-Alternatives bị loại: Redis-first rồi ghi DB async (nhanh nhưng mất tính authoritative); SERIALIZABLE (đúng nhưng abort nhiều dưới tải); gọi Kafka trực tiếp sau commit (mất event nếu crash giữa commit và produce). Xem .
+Alternatives bị loại: Redis-first rồi ghi DB async (nhanh nhưng mất tính authoritative); SERIALIZABLE (đúng nhưng abort nhiều dưới tải); gọi Kafka trực tiếp sau commit (mất event nếu crash giữa commit và produce).
+
+### Quyết định thiết kế chính
+
+#### Quyết định: một transaction READ COMMITTED, không gọi mạng trong transaction
+
+**Vấn đề.** Vote, ledger entry, quota, idempotency và sự kiện phải cùng tồn tại hoặc cùng không, trong khi hàng nghìn yêu cầu đến cùng lúc.
+
+**Phương án khác.** Ghi Redis trước rồi đồng bộ vào database sau: nhanh nhưng mất tính authoritative. SERIALIZABLE: luôn đúng nhưng huỷ nhiều transaction dưới tải. Gọi Kafka trực tiếp sau commit: mất sự kiện nếu crash giữa commit và gửi.
+
+**Lựa chọn.** Một transaction READ COMMITTED có outbox bên trong; đúng đắn đến từ unique constraint và câu lệnh có điều kiện. Không có lời gọi mạng nào trong transaction, và `transaction_timeout` 5 giây trên pool của `voting-api`.
+
+**Đánh đổi.** Người viết code phải nhớ dùng mẫu câu lệnh có điều kiện (đọc rồi ghi vẫn chạy được nhưng sai). Đổi lại không có retry của SERIALIZABLE và khoá không bị giữ qua lời gọi mạng.
+
+#### Quyết định: tách Decide() thuần khỏi store
+
+**Vấn đề.** Luật chấp nhận vote (giờ, candidate, quota cần claim) phức tạp, nhưng test chúng không nên cần cơ sở dữ liệu.
+
+**Phương án khác.** Viết luật xen lẫn SQL: ít lớp hơn nhưng mỗi test luật phải dựng DB.
+
+**Lựa chọn.** `Decide(campaign, candidate, cmd, now)` là hàm thuần trả `Decision{Rejection, Points, Claims}`; store chỉ lo thứ tự câu lệnh và khoá.
+
+**Đánh đổi.** Hai lớp phải khớp nhau về `Claims`. Đổi lại luật test bằng unit test nhanh.
 
 ## 3. Invariants
 
@@ -78,7 +104,6 @@ Alternatives bị loại: Redis-first rồi ghi DB async (nhanh nhưng mất tí
 | `voting.vote_ledger_entry` | Thay đổi điểm theo candidate | `entry_id` identity (dùng làm watermark), `UNIQUE (vote_id, entry_type)`, `points_delta <> 0` |
 | `voting.outbox_event` | Event chờ publish | partial index `WHERE published_at IS NULL` |
 
-Migration: `voting-service/migrations/00001_voting_core.sql`, `00002_append_only_audit.sql`.
 
 ## 5. Code walkthrough
 
@@ -217,6 +242,19 @@ Không. Hoặc transaction đã rollback (không có record, retry là lần đ�
 
 </details>
 
-## 10. Tham chiếu
+## 10. Rút ra & từ khoá
+
+Điều đáng nhớ: một transaction ngắn, không gọi mạng, quyết định bằng hàm thuần và chống tranh chấp bằng câu lệnh có điều kiện; đây là mẫu mà mọi phần khác của Voting Core lặp lại.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `transaction` | Nhóm thao tác cùng thành công hoặc cùng không | [Consistency](../architecture/consistency) |
+| `READ COMMITTED` | Mỗi câu lệnh thấy dữ liệu đã commit tại lúc nó chạy | [Concurrency patterns](../database/concurrency-patterns) |
+| `pure function` | Hàm không I/O, cùng đầu vào cùng kết quả | [Idempotency](./idempotency) |
+| `transaction_timeout` | Giới hạn thời gian của cả transaction | [Consistency](../architecture/consistency) |
+
+## 11. Tham chiếu & đọc tiếp
 
 - Trang liên quan: [Idempotency](./idempotency), [Quota](./quota), [Concurrency patterns](../database/concurrency-patterns)
+
+**Đọc tiếp:** [Idempotency](./idempotency), cơ chế làm cho gửi lại không tạo thêm vote.

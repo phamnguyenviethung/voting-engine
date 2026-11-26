@@ -10,11 +10,15 @@ description: Final tally tính từ ledger sau closing barrier, version append-o
 - **Invariant chính:** final tally không bỏ sót vote nào được accept; không version nào bị sửa; correction tạo version mới có lý do.
 - **Code:** `voting-service/internal/voting/pgstore/final.go`, `voting-service/internal/finalizer/finalizer.go`.
 - **Giải case:** [C17](../business/results#c17), [C18](../business/results#c18).
+- **Cần biết trước:** [Flow: finalization](../architecture/flows/finalization), [Ranking & final tally](../business/results).
+- **Từ khoá:** `closing barrier`, `final tally`, `tally version`, `watermark`, `advisory lock`, `certification`
 :::
 
 ## 1. Bối cảnh & case cần giải
 
-Kết quả cuối cùng phải đúng, chứng minh được và vẫn sửa được khi phát hiện gian lận, mà không làm mất lịch sử.
+*Tình huống:* 20:00:00, vote cuối của An vừa kịp commit. Final tally không được bỏ sót vote đó.
+
+Final tally phải đúng, chứng minh được và vẫn sửa được khi phát hiện gian lận, mà không làm mất lịch sử.
 
 | Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
 |---|---|---|---|
@@ -22,7 +26,7 @@ Kết quả cuối cùng phải đúng, chứng minh được và vẫn sửa đ
 | [C17](../business/results#c17) | Kết thúc thủ công là eventual: campaign-service đã `ENDED` nhưng Voting Core có thể vẫn đang nhận vote | Tin trạng thái từ campaign-service | Chờ snapshot của chính Voting Core |
 | [C17](../business/results#c17) | Phải chứng minh tally khớp dữ liệu | Tính từ projection: lag hoặc drift làm kết quả sai mà không phát hiện được | Tính từ ledger trong một statement, kèm watermark và checksum |
 | [C18](../business/results#c18) | Vote gian lận được phát hiện sau khi campaign `FINALIZED` | `UPDATE`/`DELETE` vote: mất lịch sử, kết quả đã công bố bị đổi âm thầm | Correction là ledger entry âm và tally version mới |
-| [C18](../business/results#c18) | Huỷ hàng trăm phiếu của một vụ gian lận | Gọi invalidate từng phiếu: mỗi phiếu một tally version, auditor phải đọc hàng trăm phiên bản | `InvalidateVotes`: mỗi lô 500 phiếu một transaction, một tally version (ADR-0017) |
+| [C18](../business/results#c18) | Huỷ hàng trăm vote của một vụ gian lận | Gọi invalidate từng vote: mỗi vote một tally version, auditor phải đọc hàng trăm phiên bản | `InvalidateVotes`: mỗi lô 500 vote một transaction, một tally version |
 | [C18](../business/results#c18) | Gian lận lộ ra ngay sau khi chốt kết quả | Công bố ngay khi `FINALIZED`: mọi phát hiện sau đó thành đính chính công khai | `review_period_seconds`: kết quả tạm thời (`409 RESULT_UNDER_REVIEW` với công chúng) cho tới `CERTIFIED` |
 
 ## 2. Thiết kế
@@ -69,6 +73,28 @@ SELECT checksum, computed_at FROM run, (SELECT count(*) FROM rows) r
 | Correction = ledger entry **âm** + tally version mới | Vote row bất biến; lịch sử đầy đủ | [C18](../business/results#c18) |
 | Advisory lock dùng chung cho finalize và invalidate | Correction và tính tally không xen kẽ | [C18](../business/results#c18) |
 
+### Quyết định thiết kế chính
+
+#### Quyết định: tính final tally từ ledger trong một câu lệnh, kèm watermark và checksum
+
+**Vấn đề.** Final tally phải đúng, chứng minh được và không bỏ sót vote nào.
+
+**Phương án khác.** Tính từ projection ranking: nhanh nhưng lag hoặc drift lọt thẳng vào kết quả mà không phát hiện được.
+
+**Lựa chọn.** Một câu lệnh tổng hợp từ ledger, lưu thành một phiên bản append-only kèm `ledger_watermark` và `checksum`. Chỉ tính khi snapshot của chính Voting Core đã bắt kịp, campaign đã đóng và đã qua `ends_at + grace`.
+
+**Đánh đổi.** Phải chờ `grace` sau giờ đóng. Đổi lại final tally khớp dữ liệu gốc và đối chiếu được giữa hai service.
+
+#### Quyết định: huỷ theo lô và thời gian xem xét
+
+**Vấn đề.** Một vụ gian lận gồm hàng trăm vote, và gian lận có thể lộ ngay sau khi chốt.
+
+**Phương án khác.** Huỷ từng vote một: mỗi vote một tally version và auditor phải đọc hàng trăm phiên bản. Công bố ngay khi `FINALIZED`: mọi phát hiện sau đó thành đính chính công khai.
+
+**Lựa chọn.** `InvalidateVotes` huỷ theo lô (mỗi lô tối đa 500 vote một transaction, một tally version). Campaign có thể đặt `review_period_seconds`: final tally chỉ tạm thời (`409 RESULT_UNDER_REVIEW` với công chúng) cho tới `CERTIFIED`.
+
+**Đánh đổi.** Kết quả chính thức đến muộn hơn. Đổi lại gian lận lộ ra trong thời gian xem xét không thành đính chính công khai.
+
 ## 3. Invariants
 
 | Invariant | Ai đảm bảo | Case |
@@ -86,7 +112,6 @@ SELECT checksum, computed_at FROM run, (SELECT count(*) FROM rows) r
 | `voting.final_tally_run` | `(campaign_id, tally_version)` | `ledger_watermark`, `entry_count`, `checksum`, `reason`, `computed_at` |
 | `voting.final_tally` | `(campaign_id, tally_version, candidate_id)` | `rank`, `points`, `vote_count`; FK tới run |
 
-Migration: `voting-service/migrations/00005_final_tally.sql`.
 
 ## 5. Code walkthrough
 
@@ -159,6 +184,21 @@ Kết quả đã công bố là dữ kiện lịch sử; sửa nó làm mất kh
 
 </details>
 
-## 10. Tham chiếu
+## 10. Rút ra & từ khoá
+
+Điều đáng nhớ: final tally được tính từ dữ liệu gốc (ledger), chỉ sau khi chắc không còn vote nào đang commit, và mọi điều chỉnh là phiên bản mới thay vì sửa phiên bản cũ.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `closing barrier` | Khoảng chờ sau giờ đóng để mọi transaction vote kịp kết thúc | [Consistency](../architecture/consistency) |
+| `final tally` | Kết quả cuối cùng có phiên bản và checksum | [Campaign: finalization handshake](../campaign-service/finalization-handshake) |
+| `tally version` | Phiên bản của kết quả, mỗi điều chỉnh tạo phiên bản mới | [Flow: vote invalidation](../architecture/flows/correction) |
+| `watermark` | Mốc ledger lớn nhất đã được tính | [Ranking](./ranking) |
+| `advisory lock` | Khoá logic theo khoá số | [Ranking](./ranking) |
+| `certification` | Kết quả chính thức sau thời gian xem xét | [Ranking & final tally](../business/results) |
+
+## 11. Tham chiếu & đọc tiếp
 
 - [Finalization handshake (campaign-service)](../campaign-service/finalization-handshake) · [Flow: finalization](../architecture/flows/finalization)
+
+**Đọc tiếp:** [HTTP API](./http-api), cách các kết quả này và các lệnh vote được mở ra cho client.

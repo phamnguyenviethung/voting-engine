@@ -8,9 +8,13 @@ description: Error format chung giữa Go và Java, ApiException và ApiExceptio
 - **Làm gì:** mọi service trả lỗi dạng `{"error": {"code": "…", "message": "…"}}` với `code` ổn định để client switch.
 - **Invariant chính:** client không cần biết service viết bằng ngôn ngữ nào để xử lý lỗi.
 - **Code:** `platform-common/src/main/java/io/votee/platform/web/` (`ApiException`, `ApiExceptionHandler`); Go: `writeError` trong `voting-service/internal/httpapi/router.go`.
+- **Cần biết trước:** [HTTP API (Voting)](../voting-service/http-api).
+- **Từ khoá:** `error format`, `ApiException`, `stable error code`
 :::
 
 ## 1. Bối cảnh & yêu cầu
+
+*Tình huống:* Client của An gọi `voting-api` (Go) và `payment-service` (Java). Lỗi của cả hai phải đọc được theo cùng một cách.
 
 Ba service, hai ngôn ngữ, một client. Format lỗi khác nhau buộc client viết ba bộ parser và dễ sai khi quyết định retry.
 
@@ -25,6 +29,16 @@ Ba service, hai ngôn ngữ, một client. Format lỗi khác nhau buộc client
 | Advice riêng của service (`DomainErrorAdvice`: map exception của domain) | 400/404/409/422 | ví dụ `INVALID_REQUEST`, `INVALID_STATE`, `INSUFFICIENT_CREDIT` |
 
 Helper `ApiException.notFound(…)`, `invalid(…)`, `conflict(code, …)`; `ApiExceptionHandler.body(status, code, message)` là `public static` để advice của service tái sử dụng.
+
+### Quyết định thiết kế chính
+
+#### Quyết định: một định dạng lỗi chung cho Go và Java
+
+**Vấn đề.** Ba service, hai ngôn ngữ, một client. Định dạng lỗi khác nhau buộc client viết ba bộ parser và dễ sai khi quyết định gửi lại.
+
+**Lựa chọn.** Mọi service trả `{"error": {"code": "…", "message": "…"}}` với `code` ổn định; Java qua `ApiException` và `ApiExceptionHandler`, Go qua `writeError`.
+
+**Đánh đổi.** Mọi service phải theo đúng định dạng. Đổi lại client chỉ cần một bộ xử lý lỗi.
 
 ## 3. Invariants
 
@@ -66,6 +80,18 @@ Cùng `409` có thể là `QUOTA_EXCEEDED` (dùng key mới) hoặc `CONCURRENT_
 
 </details>
 
-## 10. Tham chiếu
+## 10. Rút ra & từ khoá
+
+Điều đáng nhớ: một định dạng lỗi chung với mã lỗi ổn định để client không phải biết service nào viết bằng ngôn ngữ nào.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `error format` | Định dạng lỗi chung gồm `code` và `message` trong đối tượng `error` | [HTTP API (Voting)](../voting-service/http-api) |
+| `ApiException` | Ngoại lệ mang mã lỗi ổn định của dịch vụ Spring | chỉ dùng ở trang này |
+| `stable error code` | Mã lỗi không đổi để client dựa vào | [HTTP API (Voting)](../voting-service/http-api) |
+
+## 11. Tham chiếu & đọc tiếp
 
 - [HTTP APIs (EN)](/reference/api) · [Voting Service: HTTP API](../voting-service/http-api)
+
+**Đọc tiếp:** [Testing strategy](../testing/strategy), phần tiếp theo sau các service.
