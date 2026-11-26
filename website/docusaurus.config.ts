@@ -12,7 +12,10 @@ const config: Config = {
     v4: true,
   },
 
-  url: 'http://localhost',
+  // VERCEL_PROJECT_PRODUCTION_URL is set by Vercel at build time (no protocol); local builds keep localhost.
+  url: process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : 'http://localhost',
   baseUrl: '/',
 
   onBrokenLinks: 'throw',
