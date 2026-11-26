@@ -1,0 +1,93 @@
+---
+title: Schema ranking
+sidebar_label: ranking
+sidebar_position: 2
+description: "Projection của live ranking: điểm theo candidate và bút toán đã áp dụng, dựng lại được từ ledger bất cứ lúc nào."
+---
+
+:::tip[TL;DR]
+- **Schema này giữ gì:** `candidate_tally` (điểm và số vote theo candidate) và `applied_ledger_entry` (các ledger entry đã được cộng vào đó). Đây là **projection**: dữ liệu dẫn xuất, xoá và dựng lại được từ `voting.vote_ledger_entry`.
+- **Ai ghi:** `ranking-projector` của Voting Core, role `voting_service`.
+- **Ràng buộc quan trọng nhất:** `applied_ledger_entry.entry_id` là khoá chính, nên mỗi ledger entry chỉ được cộng đúng một lần.
+- **Giải case:** [C16](../../business/results#c16).
+- **Cần biết trước:** [Voting schema](./voting), [Ranking](../../voting-service/ranking).
+- **Từ khoá:** `projection`, `idempotent apply`, `rebuild`, `derived data`.
+:::
+
+## 1. Vai trò của schema
+
+Live ranking phải đọc nhanh và có thể trễ, nhưng không bao giờ là nguồn sự thật. Vì vậy nó nằm trong schema riêng (`ranking`) tách khỏi `voting`: khác biệt về bản chất dữ liệu (dẫn xuất) được thể hiện thành khác biệt về nơi lưu, và không có trigger append-only ở đây vì dữ liệu này được phép xoá rồi dựng lại.
+
+*Tình huống:* hàng nghìn người cùng xem Mai đứng thứ mấy. Điểm của Mai được đọc từ một dòng `candidate_tally`, không phải tính `SUM` trên toàn ledger mỗi lần.
+
+## 2. Sơ đồ tổng quan
+
+```mermaid
+erDiagram
+  vote_ledger_entry ||--o| applied_ledger_entry : "counted once"
+  applied_ledger_entry }o--|| candidate_tally : "contributes to"
+  candidate_tally {
+    uuid campaign_id PK
+    uuid candidate_id PK
+    bigint points
+    bigint vote_count
+    bigint entries_applied
+  }
+  applied_ledger_entry {
+    bigint entry_id PK
+    uuid campaign_id
+    timestamptz applied_at
+  }
+```
+
+**Cách đọc.** Mỗi ledger entry của schema `voting` được cộng vào `candidate_tally` và đồng thời đánh dấu ở `applied_ledger_entry`, trong cùng một transaction. Mũi tên "counted once" là quan hệ logic (không có khoá ngoại xuyên schema, xem [Nguyên tắc](../principles)).
+
+**Sơ đồ không cho thấy:** cache Redis (không nằm trong PostgreSQL) và advisory lock của projector và rebuild.
+
+## 3. Từng bảng
+
+### `candidate_tally`
+
+- **Vai trò:** điểm hiện tại của từng candidate, phục vụ đọc xếp hạng.
+
+| Cột | Kiểu | Vì sao chọn | Ràng buộc |
+|---|---|---|---|
+| `(campaign_id, candidate_id)` | `uuid`, `uuid` | Mỗi candidate trong mỗi campaign một dòng | khoá chính |
+| `points`, `vote_count` | `bigint` | Suy luận từ DDL: tổng cộng dồn có thể vượt `integer` ở quy mô lớn | không null |
+| `entries_applied` | `bigint` | Phiên bản của dòng: Redis dùng nó làm version guard để không lùi | không null |
+
+- **Index:** `(campaign_id, points DESC, candidate_id)` phục vụ trả bảng xếp hạng theo điểm; Suy luận từ DDL: `candidate_id` đứng cuối để thứ tự ổn định khi đồng điểm.
+- **Concurrency:** mỗi dòng nhận tối đa một lần cập nhật mỗi batch (gom delta theo candidate), và các dòng được cập nhật theo thứ tự `(campaign, candidate)` để hai projector chồng lấn không deadlock (xem [Concurrency patterns](../concurrency-patterns)).
+
+### `applied_ledger_entry`
+
+- **Vai trò:** danh sách ledger entry đã được cộng, để chống cộng trùng.
+- **Phương án thiết kế đã xét:** chống trùng theo `event_id` của sự kiện sẽ bỏ lọt một sự kiện được tạo lại cho cùng entry; khoá theo chính `entry_id` (identity của sự thật) thì sự kiện nào mang entry đã áp dụng cũng bị bỏ qua.
+
+| Cột | Kiểu | Vì sao chọn |
+|---|---|---|
+| `entry_id` | `bigint` | Khoá chính, trùng với `entry_id` của ledger |
+| `campaign_id` | `uuid` | Để rebuild và đối soát theo campaign (có index) |
+| `applied_at` | `timestamptz` | Mặc định `now()`, phục vụ điều tra |
+
+Bảng này không có khoá ngoại tới ledger (hai schema độc lập). Suy luận từ DDL: nhờ đó rebuild xoá được cả hai bảng của schema `ranking` mà không đụng `voting`.
+
+## 4. Quyết định xuyên các bảng
+
+Rebuild xoá và tính lại cả hai bảng bằng **một câu CTE** (đánh dấu entry và cộng điểm cùng một snapshot), để không có entry nào được cộng mà không được đánh dấu hoặc ngược lại. Final tally không dùng schema này mà tính trực tiếp từ ledger (xem [Finalization](../../voting-service/finalization)).
+
+## 5. Rút ra & từ khoá
+
+Điều đáng nhớ: dữ liệu dẫn xuất cần khoá chống trùng theo chính sự thật nó dẫn xuất từ, và cần một đường dựng lại khi nghi ngờ nó sai.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `projection` | Dữ liệu dẫn xuất từ sự kiện hoặc ledger | [Bounded contexts](../../architecture/bounded-contexts) |
+| `idempotent apply` | Áp dụng lại một entry không đổi kết quả | [Event catalog](../../architecture/event-catalog) |
+| `rebuild` | Xoá và tính lại từ nguồn | [Ranking](../../voting-service/ranking) |
+
+## 6. Tham chiếu & đọc tiếp
+
+- [Ranking](../../voting-service/ranking)
+
+**Đọc tiếp:** [Campaign schema](./campaign), nơi các luật và trạng thái mà Voting Core sao chép được định nghĩa.

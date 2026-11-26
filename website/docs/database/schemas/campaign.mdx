@@ -1,0 +1,137 @@
+---
+title: Schema campaign
+sidebar_label: campaign
+sidebar_position: 3
+description: "Schema của campaign-service: campaign với rule set hiện hành, candidate, lịch sử chuyển trạng thái, lịch sử rule set, vote package và outbox."
+---
+
+:::tip[TL;DR]
+- **Schema này giữ gì:** campaign (kèm rule set hiện hành dưới dạng cột), candidate, bản ghi mọi lần chuyển trạng thái, lịch sử mọi phiên bản rule set, vote package và outbox.
+- **Ai ghi:** campaign-service, role `campaign_service`, migration bằng Flyway.
+- **Ràng buộc quan trọng nhất:** các `CHECK` mã hoá luật nghiệp vụ (ví dụ campaign có paid vote không cho guest) để cơ sở dữ liệu không nhận cấu hình mâu thuẫn.
+- **Giải case:** [C6](../../business/campaign#c6), [C7](../../business/campaign#c7), [C9](../../business/campaign#c9).
+- **Cần biết trước:** [Nguyên tắc thiết kế schema](../principles), [Campaign](../../business/campaign).
+- **Từ khoá:** `rule set`, `optimistic locking`, `audit trail`, `partial index`, `keyset pagination`.
+:::
+
+## 1. Vai trò của schema
+
+campaign-service sở hữu campaign và rule set. Schema này vừa là nơi cấu hình được lưu, vừa là nguồn của các snapshot mà Voting Core sao chép. Dữ liệu ở đây đều là authoritative.
+
+*Tình huống:* Chi tạo campaign **Giọng ca của năm** với ba candidate và rule set "10 free vote mỗi ngày". Mỗi lần Chi hoặc bộ hẹn giờ đổi nó, một dòng được thêm vào `campaign_transition`, `snapshot_version` tăng, và một snapshot đầy đủ vào outbox.
+
+## 2. Sơ đồ tổng quan
+
+```mermaid
+erDiagram
+  campaign ||--o{ candidate : has
+  campaign ||--o{ campaign_transition : audited
+  campaign ||--o{ rule_set_history : versions
+  campaign ||--o{ vote_package : sells
+  campaign {
+    uuid campaign_id PK
+    text status
+    timestamptz starts_at
+    timestamptz ends_at
+    text timezone
+    bigint snapshot_version
+    int rule_set_version
+    text min_identity
+    bigint version "optimistic lock"
+    int final_tally_version
+    text final_tally_checksum
+  }
+  candidate {
+    uuid candidate_id PK
+    uuid campaign_id FK
+    text name "UNIQUE per campaign"
+    text status
+    int position
+  }
+  rule_set_history {
+    uuid campaign_id PK
+    int rule_set_version PK
+    jsonb rules
+  }
+  vote_package {
+    uuid package_id PK
+    uuid campaign_id FK
+    bigint price
+    text currency
+    bigint credits
+    boolean active
+  }
+```
+
+**Cách đọc.** `campaign` là gốc: mọi bảng khác trỏ về nó bằng khoá ngoại vì cùng một service sở hữu. Rule set hiện hành nằm **ngay trong** `campaign` (dạng cột), còn mọi phiên bản từng có được ghi vào `rule_set_history` (dạng `jsonb`) để kiểm toán.
+
+**Sơ đồ không cho thấy:** `outbox_event` (cấu trúc chung, xem [Outbox](../../platform-common/outbox)) và các index một phần.
+
+## 3. Từng bảng
+
+### `campaign`
+
+- **Vai trò:** một dòng cho mỗi campaign, mang trạng thái, khung giờ, rule set hiện hành và kết quả cuối đã ghi nhận.
+- **Phương án thiết kế đã xét:** lưu rule set hiện hành dạng `jsonb` ở một cột thì thêm luật không cần migration, nhưng không áp được `CHECK` và khó lọc. Dạng cột cho phép `CHECK`, nên được chọn cho bản hiện hành (Suy luận từ DDL: lý do chính là các `CHECK` bên dưới); lịch sử dùng `jsonb` vì chỉ được đọc nguyên khối.
+
+| Cột | Kiểu | Vì sao chọn | Ràng buộc |
+|---|---|---|---|
+| `status` | `text` | Tập đóng, đổi theo thời gian | `CHECK` danh sách trạng thái, thay constraint khi thêm `CERTIFIED` |
+| `starts_at`, `ends_at`, `timezone` | `timestamptz`, `text` | Khung giờ tuyệt đối; múi giờ riêng để tính "một ngày" | `CHECK (ends_at > starts_at)` |
+| `snapshot_version` | `bigint` | Tăng mỗi thay đổi, để Voting Core chỉ áp dụng bản mới hơn | `> 0` |
+| `rule_set_version` | `integer` | Tăng mỗi lần rule set đổi | `> 0` |
+| `min_identity` | `text` | Mức identity tối thiểu để vote | `IN ('GUEST', 'ACCOUNT', 'VERIFIED_ACCOUNT')`; `CHECK`: `paid_vote_price = 0 OR min_identity <> 'GUEST'` |
+| `min_account_age_seconds`, `ranking_freeze_seconds`, `review_period_seconds` | `integer` | Rule chống tài khoản tạo hàng loạt, đóng băng ranking, thời gian xem xét; mặc định 0 là tắt | có trần (1 năm, 30 ngày) và `CHECK`: tuổi account chỉ khi `min_identity <> 'GUEST'` |
+| `final_tally_version`, `final_tally_checksum` | `integer`, `text` | Đối chiếu với kết quả của Voting Core | nullable cho tới khi có kết quả |
+| `finalized_at` | `timestamptz` | Mốc bắt đầu thời gian xem xét | nullable |
+| `version` | `bigint` | Cột khoá lạc quan (`@Version`) | không null |
+
+- **Index:** `campaign_due_idx` một phần chỉ chứa campaign còn sống (`SCHEDULED`, `ACTIVE`, `PAUSED`, `ENDED`) cho bộ hẹn giờ; `campaign_public_idx` một phần loại `DRAFT` và `CANCELLED` và sắp theo `(starts_at DESC, campaign_id DESC)` cho trang công khai phân trang theo keyset; `campaign_review_due_idx` chỉ chứa campaign `FINALIZED` có thời gian xem xét.
+- **Concurrency:** hai thay đổi đồng thời được xử lý bằng cột `version` (lạc quan), còn bộ hẹn giờ dùng `FOR UPDATE SKIP LOCKED` (xem [Lifecycle](../../campaign-service/lifecycle)).
+- **Rút ra:** những luật cần `CHECK` thì đặt thành cột; những gì chỉ cần đọc nguyên khối thì đặt thành `jsonb`.
+
+### `candidate`
+
+- **Vai trò:** candidate của campaign. `UNIQUE (campaign_id, name)` chặn tên trùng trong một campaign; `status` chỉ `ACTIVE` hoặc `WITHDRAWN` (Suy luận từ DDL: rút candidate không xoá dòng để các vote đã có vẫn trỏ tới được); `position` giữ thứ tự hiển thị.
+
+### `campaign_transition`
+
+- **Vai trò:** nhật ký chỉ thêm mọi lần chuyển trạng thái, kèm ai làm, khi nào và vì sao (`reason` bắt buộc). `id` là `bigint` identity để giữ thứ tự; `from_status` nullable cho lần tạo đầu.
+
+### `rule_set_history`
+
+- **Vai trò:** mọi phiên bản rule set từng có. Khoá `(campaign_id, rule_set_version)`; `rules` là `jsonb` vì chỉ đọc nguyên khối khi kiểm toán.
+
+### `vote_package`
+
+- **Vai trò:** các gói vote bán cho một campaign.
+
+| Cột | Kiểu | Vì sao chọn | Ràng buộc |
+|---|---|---|---|
+| `price` | `bigint` | Đơn vị tiền tệ nhỏ nhất | `> 0` |
+| `currency` | `text` | Mã ba chữ cái | `~ '^[A-Z]{3}$'` |
+| `credits` | `bigint` | Số credit nhận được | `> 0` |
+| `active` | `boolean` | Ngừng bán mà không xoá | mặc định `true` |
+
+Giá nằm ở campaign chứ không ở payment: payment chụp giá vào từng order, nên đổi gói không đổi order cũ.
+
+## 4. Quyết định xuyên các bảng
+
+Kiểu id, thời gian, enum, outbox và index một phần theo [Nguyên tắc](../principles). Khoá ngoại tồn tại ở đây (không như giữa các schema) vì mọi bảng cùng thuộc campaign-service.
+
+## 5. Rút ra & từ khoá
+
+Điều đáng nhớ: đặt luật cần ràng buộc thành cột có `CHECK`, giữ lịch sử ở dạng nguyên khối, và dùng index một phần cho các truy vấn chỉ quan tâm dòng còn sống.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `optimistic locking` | Cột phiên bản phát hiện ghi chồng | [Lifecycle](../../campaign-service/lifecycle) |
+| `keyset pagination` | Phân trang theo giá trị khoá cuối thay vì offset | [HTTP API](../../voting-service/http-api) |
+| `audit trail` | Nhật ký chỉ thêm ai làm gì, khi nào, vì sao | [Finalization](../../voting-service/finalization) |
+| `rule set history` | Mọi phiên bản luật từng có | [Campaign snapshot](../../voting-service/campaign-snapshot) |
+
+## 6. Tham chiếu & đọc tiếp
+
+- [Lifecycle & Rules](../../campaign-service/lifecycle), [Scheduler & snapshot](../../campaign-service/scheduler-snapshot)
+
+**Đọc tiếp:** [Credit schema](./credit), nơi số dư credit gắn với từng campaign được lưu.

@@ -1,0 +1,113 @@
+---
+title: Schema payment
+sidebar_label: payment
+sidebar_position: 6
+description: "Schema của payment-service: order với giá chụp lúc tạo, khoản nợ chargeback, bản ghi webhook để chống trùng và outbox."
+---
+
+:::tip[TL;DR]
+- **Schema này giữ gì:** `payment_order` (order, giá chụp lúc tạo), `payment_debt` (khoản nợ chargeback), `webhook_event` (mỗi lần cổng thanh toán gọi, để chống trùng) và `outbox_event`.
+- **Ai ghi:** payment-service, role `payment_service`, migration bằng Flyway.
+- **Ràng buộc quan trọng nhất:** khoá chính `(provider, event_id)` của `webhook_event` làm thông báo giao lại không có tác dụng; `CHECK` ghép chặn một order ở tổ hợp trạng thái vô lý.
+- **Giải case:** [C13](../../business/payment#c13), [C15](../../business/payment#c15).
+- **Cần biết trước:** [Nguyên tắc thiết kế schema](../principles), [Payment Service](../../payment-service/overview).
+- **Từ khoá:** `price snapshot`, `webhook dedup`, `chargeback debt`, `minor units`, `json vs jsonb`.
+:::
+
+## 1. Vai trò của schema
+
+payment-service là cửa vào duy nhất của credit: tiền đã thu phải khớp với credit đã cấp, dù cổng thanh toán báo kết quả theo thứ tự nào. Schema chụp giá vào order, ghi nhận mọi thông báo bằng khoá chống trùng, và biểu diễn chargeback thành khoản nợ chứ không thành số dư âm.
+
+*Tình huống:* An mua vote package 20 vote với giá hiện tại. Giá gói đổi sau đó không ảnh hưởng order của An, và cổng thanh toán báo thành công hai lần chỉ cấp credit một lần.
+
+## 2. Sơ đồ tổng quan
+
+```mermaid
+erDiagram
+  payment_order ||--o| payment_debt : "disputed order opens"
+  payment_debt ||--o| payment_order : "settled by"
+  payment_order {
+    uuid order_id PK
+    text account_id
+    uuid campaign_id
+    uuid package_id
+    text kind "PURCHASE or DEBT_SETTLEMENT"
+    bigint amount
+    text currency
+    bigint credits
+    text state "PENDING, PAID, FAILED, REFUNDED, DISPUTED"
+    uuid debt_id
+    bigint refunded_credits
+    json checkout_fields
+  }
+  payment_debt {
+    uuid debt_id PK
+    uuid order_id UK
+    text state "OPEN or SETTLED"
+    uuid settled_by_order_id
+    bigint amount
+  }
+  webhook_event {
+    text provider PK
+    text event_id PK
+    uuid order_id
+    text event_type
+  }
+```
+
+**Cách đọc.** `payment_order` là gốc. Một order bị khiếu nại (`DISPUTED`) mở một `payment_debt` (một nợ cho mỗi order, ép bằng `order_id UNIQUE`). Nợ được tất toán bằng một order khác loại `DEBT_SETTLEMENT`, nên hai bảng trỏ vào nhau. `webhook_event` đứng riêng: nó chỉ để chống trùng.
+
+**Sơ đồ không cho thấy:** `outbox_event` (cấu trúc chung) và các index một phần.
+
+## 3. Từng bảng
+
+### `payment_order`
+
+- **Vai trò:** một lần mua (hoặc một lần trả nợ).
+- **Phương án thiết kế đã xét:** tính giá lúc thanh toán thì tiền đã thu và số credit được cấp có thể thuộc hai mức giá. Order lưu `amount`, `currency` và `credits` ngay lúc tạo, không đọc lại từ campaign.
+
+| Cột | Kiểu | Vì sao chọn | Ràng buộc |
+|---|---|---|---|
+| `account_id` | `text` | Cùng kiểu với actor ở các service khác | không null |
+| `kind` | `text` | `PURCHASE` hoặc `DEBT_SETTLEMENT`; hai loại có quy tắc khác nhau | `CHECK` |
+| `amount` | `bigint` | Đơn vị tiền tệ nhỏ nhất | `> 0` |
+| `currency` | `text` | Mã ba chữ cái | `~ '^[A-Z]{3}$'` |
+| `credits` | `bigint` | Số credit sẽ cấp; 0 với đơn trả nợ | `>= 0` |
+| `state` | `text` | `PENDING`, `PAID`, `FAILED`, `REFUNDED`, `DISPUTED` | `CHECK` |
+| `refunded_credits` | `bigint` | Số credit đã hoàn của order này | `>= 0` |
+| `checkout_fields` | `json` | Các trường form gửi cổng thanh toán | mặc định `{}` |
+
+- **`CHECK` ghép:** `PURCHASE` phải có `package_id`, `credits > 0` và không có `debt_id`; `DEBT_SETTLEMENT` phải có `debt_id` và `credits = 0`. Cơ sở dữ liệu nhờ đó chặn một order mang tổ hợp trường vô lý.
+- **`json` chứ không phải `jsonb`:** `jsonb` không giữ thứ tự khoá, mà cổng thanh toán ký các trường theo đúng thứ tự (migration ghi rõ).
+- **Index:** `payment_order_pending_idx` một phần cho các order `PENDING` (cho đối soát), `payment_order_account_idx (account_id, campaign_id)` cho danh sách order của người mua, `payment_order_debt_idx` một phần cho đơn trả nợ.
+
+### `payment_debt`
+
+- **Vai trò:** khoản nợ của (account, campaign) sau một chargeback; chặn mua tiếp ở campaign đó. Không bao giờ là số dư credit âm.
+- **Lựa chọn đáng chú ý:** `order_id UNIQUE` (một nợ cho mỗi order bị khiếu nại); `state` chỉ `OPEN` hoặc `SETTLED`; `settled_by_order_id` trỏ tới order trả nợ. Index một phần `(account_id, campaign_id) WHERE state = 'OPEN'` để kiểm tra "còn nợ không" khi tạo order mới chỉ quét nợ đang mở.
+
+### `webhook_event`
+
+- **Vai trò:** mỗi lần cổng thanh toán gọi, theo `event_id` của chính cổng đó. Khoá chính `(provider, event_id)` làm thông báo giao lại hoặc giao đồng thời xếp hàng ở khoá chính, chỉ một lần được áp dụng.
+- **Lựa chọn đáng chú ý:** bản ghi được chèn **đầu tiên** trong transaction xử lý, cùng khoá order; sự kiện cho order không tồn tại thì transaction rollback để cổng thanh toán gửi lại.
+
+## 4. Quyết định xuyên các bảng
+
+Số tiền là `bigint` đơn vị nhỏ nhất, và id, thời gian, outbox, enum theo [Nguyên tắc](../principles). Trạng thái order là hàm thuần của (trạng thái hiện tại, sự kiện) ở code; schema chỉ giữ các ràng buộc chặn trạng thái vô lý.
+
+## 5. Rút ra & từ khoá
+
+Điều đáng nhớ: với thông báo từ bên ngoài, một khoá chính theo định danh của bên ngoài (`provider`, `event_id`) làm chống trùng gần như miễn phí; và `CHECK` ghép biến các quy tắc theo loại thành ràng buộc.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `webhook dedup` | Chống trùng thông báo bằng khoá chính | [Flow: credit purchase](../../architecture/flows/credit-purchase) |
+| `price snapshot` | Chụp giá lúc tạo order | [Payment](../../business/payment) |
+| `minor units` | Số tiền tính bằng đơn vị nhỏ nhất | [Nguyên tắc](../principles) |
+| `chargeback debt` | Khoản nợ sau khiếu nại ngân hàng | [Credit schema](./credit) |
+
+## 6. Tham chiếu & đọc tiếp
+
+- [Payment Service](../../payment-service/overview)
+
+**Đọc tiếp:** [Integrity schema](./integrity), schema cuối cùng, nơi signal và case hậu kiểm gian lận được lưu.

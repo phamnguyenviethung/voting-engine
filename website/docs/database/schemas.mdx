@@ -1,294 +1,76 @@
 ---
 title: Schemas & ownership
 sidebar_position: 1
-description: Sáu schema trên một PostgreSQL instance, ER diagram và vai trò của từng bảng.
+description: Bảy schema trên một PostgreSQL instance, ai sở hữu schema nào, ba loại dữ liệu và thứ tự đọc các trang database.
 ---
 
 :::tip[TL;DR]
-- Một PostgreSQL 17 instance, **sáu schema**: `voting`, `ranking` (Go), `campaign`, `credit`, `identity`, `payment` (mỗi Spring service một schema). Mỗi schema thuộc một role riêng.
-- Ba loại bảng: **authoritative** (vote, ledger, credit, campaign), **replica/read model** (`campaign_snapshot`), **derived** (`ranking.*`, rebuild được).
-- Bảng lịch sử (`vote`, `vote_ledger_entry`, `final_tally*`, `credit_ledger_entry`) là **append-only**, được DB enforce bằng trigger.
+- **Làm gì:** một PostgreSQL 17 instance, **bảy schema**: `voting`, `ranking`, `integrity` (Go), `campaign`, `credit`, `identity`, `payment` (mỗi Spring service một schema). Mỗi schema thuộc một role riêng.
+- **Điều luôn đúng:** một service chỉ ghi vào schema của mình; bảng lịch sử (vote, ledger, kết quả) chỉ thêm, không sửa, và cơ sở dữ liệu thực thi điều đó bằng trigger.
+- **Giải case:** [C1](../business/voting#c1), [C5](../business/voting#c5), [C7](../business/campaign#c7), [C11](../business/credit#c11), [C13](../business/payment#c13), [C16](../business/results#c16), [C18](../business/results#c18).
+- **Cần biết trước:** [Bounded contexts](../architecture/bounded-contexts).
+- **Từ khoá:** `schema per service`, `authoritative`, `replica`, `derived data`, `role`, `append-only`.
 :::
 
-## Tổng quan
+## 1. Bố cục dữ liệu
 
-| Schema | Owner role | Migration tool | Bảng | Case |
+*Tình huống:* một vote của An chạm nhiều schema: ghi vào `voting`, được ranking cộng vào `ranking`, tiêu credit ở `credit` nếu là paid vote, và có thể thành một `review_case` ở `integrity`. Biết schema nào thuộc ai giúp biết nên đọc ở đâu và không được ghi vào đâu.
+
+```mermaid
+flowchart LR
+  VC["Voting Core (Go)"] --> S1[("voting")]
+  VC --> S2[("ranking")]
+  VC --> S3[("integrity")]
+  CA["campaign-service"] --> S4[("campaign")]
+  CR["credit-service"] --> S5[("credit")]
+  ID["identity-service"] --> S6[("identity")]
+  PY["payment-service"] --> S7[("payment")]
+```
+
+**Cách đọc.** Mỗi mũi tên là quyền ghi: Voting Core ghi vào ba schema, còn mỗi service Spring ghi vào đúng một schema của mình. Không có đường nào đi từ service này sang schema của service khác.
+
+**Sơ đồ không cho thấy:** quan hệ logic giữa các schema (ví dụ `voting.vote.campaign_id` trỏ tới campaign), vốn chỉ là một `uuid` không có khoá ngoại.
+
+| Schema | Role | Công cụ migration | Loại dữ liệu | Trang |
 |---|---|---|---|---|
-| `voting` | `voting_service` | goose (`voting-service/migrations`) | 10 bảng + `goose_db_version` | [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5), [C10](../business/credit#c10), [C17](../business/results#c17), [C18](../business/results#c18) |
-| `ranking` | `voting_service` | goose | `candidate_tally`, `applied_ledger_entry` | [C16](../business/results#c16) |
-| `campaign` | `campaign_service` | Flyway (`V1__campaign.sql`, `V2__campaign_access_policy.sql`, `V3__vote_package.sql`) | `campaign` (kèm `min_identity`), `candidate`, `campaign_transition`, `rule_set_history`, `vote_package`, `outbox_event` | [C6](../business/campaign#c6), [C7](../business/campaign#c7), [C9](../business/campaign#c9), [C17](../business/results#c17) |
-| `credit` | `credit_service` | Flyway (`V1__credit.sql`, `V2__credit_per_campaign.sql`) | `credit_account`, `credit_reservation`, `credit_ledger_entry` (khoá `(account_id, campaign_id)`) | [C11](../business/credit#c11), [C12](../business/credit#c12), [C14](../business/credit#c14) |
-| `identity` | `identity_service` | Flyway (`V1__identity.sql`) | `account`, `guest`, `refresh_token`, `signing_key` | [C8](../business/identity#c8), [C19](../business/identity#c19) |
-| `payment` | `payment_service` | Flyway (`V1__payment.sql`) | `payment_order`, `payment_debt`, `webhook_event`, `outbox_event` | [C13](../business/payment#c13), [C15](../business/payment#c15) |
+| `voting` | `voting_service` | goose | authoritative, kèm replica (`campaign_snapshot`) | [voting](./schemas/voting) |
+| `ranking` | `voting_service` | goose | derived | [ranking](./schemas/ranking) |
+| `integrity` | `voting_service` | goose | signal có thời hạn và case | [integrity](./schemas/integrity) |
+| `campaign` | `campaign_service` | Flyway | authoritative | [campaign](./schemas/campaign) |
+| `credit` | `credit_service` | Flyway | authoritative | [credit](./schemas/credit) |
+| `identity` | `identity_service` | Flyway | authoritative (có thông tin cá nhân) | [identity](./schemas/identity) |
+| `payment` | `payment_service` | Flyway | authoritative | [payment](./schemas/payment) |
 
-## Schema `voting`
+## 2. Ba loại dữ liệu
 
-```mermaid
-erDiagram
-  campaign_snapshot ||--o{ candidate_snapshot : has
-  vote ||--|{ vote_ledger_entry : "ACCEPTED (+ INVALIDATED)"
-  vote ||--o| idempotency_record : "outcome ACCEPTED"
-  vote_attempt |o--o| vote : "paid: ACCEPTED"
-  idempotency_record |o--o| vote_attempt : "PENDING"
-  final_tally_run ||--|{ final_tally : rows
-
-  campaign_snapshot {
-    uuid campaign_id PK
-    text status
-    timestamptz starts_at
-    timestamptz ends_at
-    text timezone
-    bigint snapshot_version
-    int rule_set_version
-    jsonb rules
-  }
-  candidate_snapshot {
-    uuid campaign_id PK
-    uuid candidate_id PK
-    text status
-  }
-  vote {
-    uuid vote_id PK
-    uuid campaign_id
-    uuid candidate_id
-    text actor_id
-    text vote_type
-    int vote_count
-    int points
-    timestamptz accepted_at
-    text idempotency_key
-    bigint campaign_snapshot_version
-    uuid attempt_id
-    uuid credit_reservation_id
-  }
-  vote_ledger_entry {
-    bigint entry_id PK
-    uuid vote_id FK
-    uuid candidate_id
-    text entry_type "UNIQUE(vote_id, entry_type)"
-    int points_delta
-  }
-  vote_quota_usage {
-    text scope_key PK
-    timestamptz period_start PK
-    text scope_type
-    int used "CHECK used >= 0"
-  }
-  idempotency_record {
-    text actor_id PK
-    uuid campaign_id PK
-    text operation PK
-    text idempotency_key PK
-    bytea request_fingerprint
-    text status "IN_PROGRESS|PENDING|COMPLETED"
-    text outcome
-    uuid vote_id FK
-    uuid attempt_id
-    timestamptz expires_at
-  }
-  vote_attempt {
-    uuid attempt_id PK "= reservation_key"
-    text state
-    bigint credit_amount
-    uuid reservation_id
-    uuid vote_id FK
-  }
-  final_tally_run {
-    uuid campaign_id PK
-    int tally_version PK
-    bigint ledger_watermark
-    text checksum
-    text reason
-  }
-  final_tally {
-    uuid campaign_id PK
-    int tally_version PK
-    uuid candidate_id PK
-    bigint rank
-    bigint points
-  }
-  outbox_event {
-    bigint id PK
-    uuid event_id UK
-    text event_type
-    text partition_key
-    jsonb payload
-    timestamptz published_at
-  }
-```
-
-| Bảng | Loại | Trang |
+| Loại | Nghĩa | Hệ quả khi sai |
 |---|---|---|
-| `campaign_snapshot`, `candidate_snapshot` | <span className="badge-eventual">replica</span> | [Campaign snapshot](../voting-service/campaign-snapshot) |
-| `vote`, `vote_ledger_entry` | <span className="badge-strong">authoritative, append-only</span> | [Vote acceptance](../voting-service/vote-acceptance) |
-| `vote_quota_usage` | <span className="badge-strong">authoritative</span> | [Quota](../voting-service/quota) |
-| `idempotency_record` | <span className="badge-strong">authoritative, TTL 7 ngày</span> | [Idempotency](../voting-service/idempotency) |
-| `vote_attempt` | <span className="badge-strong">saga state</span> | [Paid vote saga](../voting-service/paid-vote-saga) |
-| `final_tally_run`, `final_tally` | <span className="badge-strong">append-only</span> | [Finalization](../voting-service/finalization) |
-| `outbox_event` | <span className="badge-strong">transactional outbox</span> | [Outbox](../voting-service/outbox) |
+| **Authoritative** | Nguồn sự thật của một loại dữ liệu | Sai kết quả hoặc sai tiền; được bảo vệ bằng constraint, trigger append-only và câu lệnh có điều kiện |
+| **Replica (read model)** | Bản sao dữ liệu của context khác để đọc tại chỗ | Trễ một khoảng ngắn; chỉ áp dụng bản có phiên bản lớn hơn |
+| **Derived (projection)** | Dữ liệu dẫn xuất, dựng lại được | Dựng lại từ nguồn; không cần bảo vệ như dữ liệu gốc |
 
-## Schema `ranking`
+Phân loại này quyết định mức cẩn trọng: ví dụ `ranking` không có trigger append-only vì được phép xoá rồi dựng lại, còn `voting.vote` thì bị chặn mọi `UPDATE` và `DELETE`.
 
-```mermaid
-erDiagram
-  candidate_tally {
-    uuid campaign_id PK
-    uuid candidate_id PK
-    bigint points
-    bigint vote_count
-    bigint entries_applied "version cho cache"
-  }
-  applied_ledger_entry {
-    bigint entry_id PK "dedup key"
-    uuid campaign_id
-  }
-```
+## 3. Thứ tự đọc
 
-<span className="badge-derived">derived</span> Có thể xoá và rebuild từ `voting.vote_ledger_entry` bất kỳ lúc nào. Xem [Ranking](../voting-service/ranking).
+1. [Nguyên tắc thiết kế schema](./principles): các lựa chọn lặp lại ở mọi bảng, để các trang sau chỉ nêu ngoại lệ.
+2. Các schema theo luồng nghiệp vụ: [voting](./schemas/voting), [ranking](./schemas/ranking), [campaign](./schemas/campaign), [credit](./schemas/credit), [identity](./schemas/identity), [payment](./schemas/payment), [integrity](./schemas/integrity).
+3. [Concurrency patterns](./concurrency-patterns): các kỹ thuật PostgreSQL giữ đúng dưới tải.
+4. [Migrations](./migrations): cách schema thay đổi an toàn.
 
-## Schema `campaign`
+## 4. Rút ra & từ khoá
 
-```mermaid
-erDiagram
-  campaign ||--|{ candidate : has
-  campaign ||--o{ campaign_transition : audit
-  campaign ||--|{ rule_set_history : versions
-  campaign {
-    uuid campaign_id PK
-    text status
-    timestamptz starts_at
-    timestamptz ends_at
-    bigint snapshot_version
-    int rule_set_version
-    int free_votes_per_period
-    int paid_vote_price
-    int final_tally_version
-    bigint version "optimistic lock"
-  }
-  candidate {
-    uuid candidate_id PK
-    uuid campaign_id FK
-    text name "UNIQUE(campaign_id, name)"
-    text status
-    int position
-  }
-  campaign_transition {
-    bigint id PK
-    uuid campaign_id FK
-    text from_status
-    text to_status
-    text reason
-    text actor
-  }
-  rule_set_history {
-    uuid campaign_id PK
-    int rule_set_version PK
-    jsonb rules
-  }
-```
+Điều đáng nhớ: quyền ghi theo schema là ranh giới thật (role cơ sở dữ liệu), và phân loại dữ liệu (authoritative, replica, derived) cho biết cần bảo vệ nó đến đâu.
 
-Cộng thêm `outbox_event` cùng cấu trúc với Voting Core. Xem [Lifecycle](../campaign-service/lifecycle).
-
-## Schema `credit`
-
-```mermaid
-erDiagram
-  credit_account ||--o{ credit_reservation : "(account_id, campaign_id) không FK"
-  credit_account ||--o{ credit_ledger_entry : "(account_id, campaign_id)"
-  credit_account {
-    text account_id PK
-    uuid campaign_id PK
-    bigint available "CHECK >= 0"
-    bigint reserved "CHECK >= 0"
-  }
-  credit_reservation {
-    uuid reservation_id PK
-    uuid reservation_key UK "= attempt_id"
-    text account_id
-    uuid campaign_id
-    bigint amount
-    text state "RESERVED|CAPTURED|RELEASED"
-    timestamptz expires_at
-    timestamptz next_check_at
-  }
-  credit_ledger_entry {
-    bigint entry_id PK
-    text account_id
-    uuid campaign_id
-    text entry_type "GRANT|RESERVE|CAPTURE|RELEASE|REFUND, UNIQUE(entry_type, reference)"
-    bigint available_delta
-    bigint reserved_delta
-    text reference
-  }
-```
-
-Xem [Accounts, ledger & reservations](../credit-service/accounts-ledger-reservations).
-
-## Schema `identity`
-
-```mermaid
-erDiagram
-  account ||--o{ refresh_token : "account_id"
-  account {
-    uuid id PK
-    text email UK "lower-case, PII"
-    text password_hash "bcrypt"
-    text identity_level "ACCOUNT|VERIFIED_ACCOUNT"
-    text roles "ADMIN"
-  }
-  guest {
-    text id PK "g_ + 128 bit"
-  }
-  refresh_token {
-    text token_hash PK "SHA-256"
-    uuid family_id
-    timestamptz used_at
-    timestamptz revoked_at
-  }
-  signing_key {
-    text kid PK
-    text status "ACTIVE|RETIRED, đúng một ACTIVE"
-    timestamptz valid_until "hết overlap thì rời JWKS"
-  }
-```
-
-Xem [Identity Service](../identity-service/overview).
-
-## Schema `payment`
-
-```mermaid
-erDiagram
-  payment_order ||--o| payment_debt : "order_id UNIQUE"
-  payment_order {
-    uuid order_id PK
-    text account_id
-    uuid campaign_id
-    text kind "PURCHASE|DEBT_SETTLEMENT"
-    bigint amount "snapshot giá"
-    bigint credits "snapshot"
-    text state "PENDING|PAID|FAILED|REFUNDED|DISPUTED"
-  }
-  payment_debt {
-    uuid debt_id PK
-    uuid order_id UK
-    text state "OPEN|SETTLED"
-  }
-  webhook_event {
-    text provider PK
-    text event_id PK
-    uuid order_id
-  }
-```
-
-Cộng thêm `outbox_event`. `campaign` có thêm `vote_package` và cột `min_identity`. Xem [Payment Service](../payment-service/overview).
-
-## Ghi chú thiết kế chung
-
-| Quy ước | Ví dụ | Vì sao |
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
 |---|---|---|
-| ID nghiệp vụ là **UUIDv7** | `vote_id`, `event_id`, `campaign_id` | Sinh ở app, tăng theo thời gian ⇒ B-tree insert gọn |
-| ID ledger/outbox là **identity bigint** | `entry_id`, `outbox_event.id` | Thứ tự tăng dùng làm watermark/cursor |
-| `timestamptz` khắp nơi, giá trị từ `now()` | `accepted_at` | Một clock, không mơ hồ timezone |
-| CHECK constraint cho state machine | `state IN (…)`, `ACCEPTED ⇒ vote_id NOT NULL` | Lưới an toàn khi code sai |
-| Partial index cho hàng đợi | `WHERE published_at IS NULL`, `WHERE state = 'RESERVED'` | Index nhỏ, query worker luôn nhanh |
-| Trigger `forbid_mutation` | `vote`, ledger, final tally, credit ledger | Lịch sử không sửa được kể cả bằng SQL tay |
+| `schema per service` | Mỗi service một schema, không ghi vào schema khác | [Bounded contexts](../architecture/bounded-contexts) |
+| `authoritative` | Nguồn sự thật của dữ liệu | [Consistency](../architecture/consistency) |
+| `replica` | Bản sao để đọc tại chỗ | [Campaign snapshot](../voting-service/campaign-snapshot) |
+| `derived data` | Dữ liệu dẫn xuất, dựng lại được | [Ranking](../voting-service/ranking) |
+
+## 5. Tham chiếu & đọc tiếp
+
+- `deploy/postgres/init/01-schemas.sql`: tạo role và schema cho mỗi context.
+
+**Đọc tiếp:** [Nguyên tắc thiết kế schema](./principles).

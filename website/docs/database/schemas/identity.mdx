@@ -1,0 +1,122 @@
+---
+title: Schema identity
+sidebar_label: identity
+sidebar_position: 5
+description: "Schema của identity-service: account, guest, refresh token, khoá ký, mã xác minh, bộ đếm gửi mã và số điện thoại đã gỡ."
+---
+
+:::tip[TL;DR]
+- **Schema này giữ gì:** tài khoản (nơi duy nhất lưu thông tin cá nhân), guest, refresh token (chỉ băm), khoá ký token, mã xác minh (chỉ băm), bộ đếm số mã gửi và số điện thoại đang bị cách ly.
+- **Ai ghi:** identity-service, role `identity_service`, migration bằng Flyway (một bước là migration Java).
+- **Ràng buộc quan trọng nhất:** `email_canonical UNIQUE` (một hộp thư một account), `phone UNIQUE`, và chỉ một khoá ký `ACTIVE`.
+- **Giải case:** [C8](../../business/identity#c8), [C19](../../business/identity#c19), [C20](../../business/identity#c20).
+- **Cần biết trước:** [Nguyên tắc thiết kế schema](../principles), [Identity Service](../../identity-service/overview).
+- **Từ khoá:** `email canonicalization`, `token hash`, `single active key`, `quarantine`, `conditional upsert`.
+:::
+
+## 1. Vai trò của schema
+
+identity-service là nơi duy nhất giữ thông tin cá nhân (email, số điện thoại). Schema được thiết kế để lộ dữ liệu cũng không lộ bí mật, và để các giới hạn chống lạm dụng (đoán mật khẩu, gửi mã, tạo account hàng loạt) được ép bằng ràng buộc chứ không chỉ bằng code.
+
+*Tình huống:* An đăng ký bằng `an.nguyen+1@gmail.com`. Cùng hộp thư đó với cách viết khác (`ann.guyen@gmail.com`) phải bị coi là cùng một account, và mã xác minh gửi cho An chỉ được đoán một số lần giới hạn.
+
+## 2. Sơ đồ tổng quan
+
+```mermaid
+erDiagram
+  account ||--o{ refresh_token : owns
+  account ||--o{ verification_challenge : verifies
+  account ||--o{ phone_release : "let go of"
+  account {
+    uuid id PK
+    text email
+    text email_canonical "UNIQUE"
+    text password_hash
+    text identity_level
+    text roles
+    timestamptz email_verified_at
+    int login_attempts
+    timestamptz locked_until
+    text phone "UNIQUE"
+  }
+  refresh_token {
+    text token_hash PK
+    uuid family_id
+    uuid account_id FK
+    timestamptz used_at
+    timestamptz revoked_at
+  }
+  signing_key {
+    text kid PK
+    text status "ACTIVE or RETIRED"
+    timestamptz valid_until
+  }
+  guest {
+    text id PK
+    timestamptz last_seen_at
+  }
+```
+
+**Cách đọc.** `account` là gốc: refresh token, mã xác minh và số điện thoại đã gỡ đều thuộc về một account (khoá ngoại, cùng service). `guest` và `signing_key` đứng riêng: guest chỉ là một id ngẫu nhiên, không có gì cá nhân; khoá ký không thuộc người dùng nào. `verification_send_usage` (bộ đếm số mã gửi theo phạm vi và ngày) không có khoá ngoại.
+
+**Sơ đồ không cho thấy:** các index và cách `email_canonical` được tính.
+
+## 3. Từng bảng
+
+### `account`
+
+| Cột | Kiểu | Vì sao chọn | Ràng buộc |
+|---|---|---|---|
+| `id` | `uuid` | Là `sub` của token | khoá chính |
+| `email` | `text` | Địa chỉ gõ vào, giữ chữ thường | không null |
+| `email_canonical` | `text` | Hộp thư thật sau khi chuẩn hoá theo quy tắc từng nhà cung cấp (alias Gmail `+1`, dấu chấm) | `NOT NULL UNIQUE`; thay cho `UNIQUE (email)` |
+| `password_hash` | `text` | Chỉ lưu băm (bcrypt) | không null |
+| `identity_level` | `text` | `ACCOUNT` hoặc `VERIFIED_ACCOUNT` (guest không có dòng ở đây) | `CHECK` |
+| `roles` | `text` | Danh sách vai trò cách nhau bằng dấu phẩy (`ADMIN`, `AUDITOR`) | mặc định rỗng |
+| `email_verified_at` | `timestamptz` | Null nghĩa là chưa đăng nhập được; chưa xác minh thì không dùng được | nullable |
+| `login_attempts`, `locked_until` | `integer`, `timestamptz` | Đếm lần đăng nhập sai và thời hạn khoá | `login_attempts >= 0` |
+| `phone` | `text` | Số E.164, chỉ ghi sau khi xác minh | `UNIQUE` |
+
+- **Phương án thiết kế đã xét:** `UNIQUE (email)` cho phép mỗi bí danh Gmail là một account mới với quota mới. Cột `email_canonical` được tính bằng cùng hàm `Email.canonical()` cho cả dữ liệu cũ (một migration Java tính lại) rồi mới đặt `NOT NULL UNIQUE` và bỏ ràng buộc cũ, nên quy tắc chuẩn hoá có đúng một nơi.
+- **Concurrency:** lượt đăng nhập được giành bằng một `UPDATE … WHERE locked_until IS NULL OR locked_until <= now()` trước khi so mật khẩu, và số điện thoại được gắn bằng một câu `UPDATE` kiểm tra cả `phone_release`, nên song song không vượt giới hạn.
+
+### `refresh_token`
+
+- **Vai trò:** chỉ lưu băm (`token_hash` là khoá chính), mỗi token dùng một lần (`used_at`), thu hồi cả họ (`family_id`, `revoked_at`) khi một token đã dùng bị trình lại.
+- **Lựa chọn:** đánh dấu dùng một lần là một `UPDATE … WHERE used_at IS NULL … RETURNING`, nên hai lần làm mới đồng thời chỉ một lần thắng. Index `(family_id)` phục vụ thu hồi cả họ.
+
+### `signing_key`
+
+- **Vai trò:** khoá ký access token. `status` là `ACTIVE` hoặc `RETIRED`, `valid_until` đặt khi nghỉ hưu: hết thời gian chồng lấn trong JWKS. Khoá riêng lưu trong cơ sở dữ liệu chỉ để phát triển; môi trường thật dùng KMS hoặc HSM.
+- **Lựa chọn đáng chú ý:** `signing_key_one_active ON ((true)) WHERE status = 'ACTIVE'` là index unique **một phần trên hằng số**: đúng một dòng được `ACTIVE`. Khi nhiều instance cùng khởi động và cùng sinh khoá, một bên thắng ở ràng buộc này.
+
+### `verification_challenge`, `verification_send_usage`, `phone_release`
+
+- `verification_challenge`: mã dùng một lần, chỉ lưu `code_hash`; `attempts` đếm số lần đoán; chỉ mã mới nhất của (account, kênh) có hiệu lực (index `(account_id, channel, created_at DESC)`). `ON DELETE CASCADE` theo account.
+- `verification_send_usage`: bộ đếm số mã gửi theo phạm vi và ngày, khoá `(scope_key, day)`, tăng bằng conditional upsert giống `vote_quota_usage`; `day` là `date` vì đó là bộ đếm theo ngày.
+- `phone_release`: số điện thoại một account đã gỡ; account khác không gắn được số đó cho tới khi hết thời gian cách ly. Index `(phone, released_at DESC)` để kiểm tra lần gỡ gần nhất.
+
+### `guest`
+
+- **Vai trò:** chỉ có id ngẫu nhiên (`text`, dạng `g_…`), `created_at` và `last_seen_at`; không chứa gì cá nhân.
+
+## 4. Quyết định xuyên các bảng
+
+Mọi bí mật và mã chỉ lưu băm; thông tin cá nhân chỉ ở schema này; các giới hạn chống lạm dụng được giành bằng một câu lệnh có điều kiện **trước** khi làm việc tốn kém hoặc nhạy cảm. Quy ước chung theo [Nguyên tắc](../principles).
+
+## 5. Rút ra & từ khoá
+
+Điều đáng nhớ: chuẩn hoá dữ liệu về dạng canonical rồi đặt unique trên dạng đó mới chặn được bí danh; và dùng unique có điều kiện để một invariant kiểu "đúng một khoá `ACTIVE`" do cơ sở dữ liệu giữ.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `email canonicalization` | Đưa các cách viết của cùng một hộp thư về một dạng | [Identity & access](../../business/identity) |
+| `single active key` | Unique một phần đảm bảo đúng một khoá `ACTIVE` | [Identity Service](../../identity-service/overview) |
+| `token hash` | Chỉ lưu băm của token | [Identity Service](../../identity-service/overview) |
+| `quarantine` | Thời gian cách ly trước khi một số điện thoại gắn được vào account khác | [Identity & access](../../business/identity) |
+
+## 6. Tham chiếu & đọc tiếp
+
+- [Identity Service](../../identity-service/overview)
+
+**Đọc tiếp:** [Payment schema](./payment), nơi đơn hàng của account được lưu.

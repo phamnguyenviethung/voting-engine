@@ -1,0 +1,118 @@
+---
+title: Schema credit
+sidebar_label: credit
+sidebar_position: 4
+description: "Schema của credit-service: số dư theo (account, campaign), reservation và ledger chỉ thêm, với khoá chống trùng cho mọi thao tác."
+---
+
+:::tip[TL;DR]
+- **Schema này giữ gì:** số dư credit theo từng cặp (account, campaign), các reservation của saga vote trả phí và ledger chỉ thêm ghi mọi thay đổi số dư.
+- **Ai ghi:** credit-service, role `credit_service`, migration bằng Flyway.
+- **Ràng buộc quan trọng nhất:** `available >= 0` và `reserved >= 0` (`CHECK`), và `UNIQUE (entry_type, reference)` trên ledger làm mỗi thao tác chỉ áp dụng một lần.
+- **Giải case:** [C11](../../business/credit#c11), [C12](../../business/credit#c12), [C14](../../business/credit#c14).
+- **Cần biết trước:** [Nguyên tắc thiết kế schema](../principles), [Accounts, ledger & reservations](../../credit-service/accounts-ledger-reservations).
+- **Từ khoá:** `balance`, `reservation_key`, `ledger`, `idempotent grant`, `no foreign key by design`.
+:::
+
+## 1. Vai trò của schema
+
+Số dư credit có bất biến "không âm" và bị tranh chấp bởi nhiều thao tác đồng thời, nên nó có schema riêng và các thao tác trên nó là các câu lệnh có điều kiện (xem [Concurrency patterns](../concurrency-patterns)). Mọi dữ liệu ở đây là authoritative.
+
+*Tình huống:* An có 20 credit cho **Giọng ca của năm**. Mỗi lần vote trả phí, 20 reservation có thể đến cùng lúc; số dư không bao giờ âm và mỗi reservation chỉ được giữ một lần.
+
+## 2. Sơ đồ tổng quan
+
+```mermaid
+erDiagram
+  credit_account ||--o{ credit_ledger_entry : "every balance change"
+  credit_account ||--o{ credit_reservation : "holds"
+  credit_account {
+    text account_id PK
+    uuid campaign_id PK
+    bigint available "CHECK >= 0"
+    bigint reserved "CHECK >= 0"
+  }
+  credit_reservation {
+    uuid reservation_id PK
+    uuid reservation_key UK "= attempt_id"
+    text account_id
+    uuid campaign_id
+    bigint amount
+    text state "RESERVED, CAPTURED, RELEASED"
+    timestamptz next_check_at
+  }
+  credit_ledger_entry {
+    bigint entry_id PK
+    text account_id
+    uuid campaign_id
+    text entry_type
+    bigint available_delta
+    bigint reserved_delta
+    text reference "UNIQUE with entry_type"
+  }
+```
+
+**Cách đọc.** Số dư nằm ở `credit_account`, khoá theo (account, campaign). Mỗi thay đổi số dư ghi một dòng `credit_ledger_entry` mô tả `available_delta` và `reserved_delta`. `credit_reservation` là trạng thái của từng lần giữ chỗ. Các đường nối là quan hệ logic: ở bảng reservation và ledger không có khoá ngoại tới tài khoản (xem dưới).
+
+**Sơ đồ không cho thấy:** trigger append-only của ledger và các index.
+
+## 3. Từng bảng
+
+### `credit_account`
+
+- **Vai trò:** số dư của một người trong một campaign.
+- **Phương án thiết kế đã xét:** một ví cho mỗi account (khoá chỉ `account_id`) đơn giản hơn, nhưng doanh thu các sự kiện lẫn vào nhau và hoàn tiền phức tạp. Schema chuyển sang khoá `(account_id, campaign_id)`; migration `V2` từ chối chạy nếu các bảng credit còn dữ liệu cũ, vì dòng cũ không có campaign và ledger chỉ thêm nên không gán lại được.
+
+| Cột | Kiểu | Vì sao chọn | Ràng buộc |
+|---|---|---|---|
+| `(account_id, campaign_id)` | `text`, `uuid` | Credit chỉ dùng trong campaign đã mua | khoá chính |
+| `available` | `bigint` | Số credit có thể dùng | `>= 0` |
+| `reserved` | `bigint` | Số credit đang giữ cho một reservation | `>= 0` |
+
+Hai `CHECK` là lưới an toàn cuối cùng: logic chính là câu `UPDATE … WHERE available >= :amount`, và `CHECK` bảo vệ khi một đường code nào đó quên điều kiện.
+
+### `credit_reservation`
+
+- **Vai trò:** một lần giữ chỗ của saga vote trả phí; `state` là `RESERVED`, `CAPTURED` hoặc `RELEASED`.
+- **Lựa chọn đáng chú ý:** `reservation_key` là `UNIQUE` và chính là `attempt_id` của Voting Core, nên gửi lại yêu cầu giữ chỗ không tạo reservation thứ hai. **Không có khoá ngoại tới `credit_account`** theo thiết kế: reservation được chèn trước, rồi mới trừ số dư, để các yêu cầu cùng key xếp hàng ở chỉ mục unique trước khi đụng số dư; thiếu credit thì cả transaction rollback.
+
+| Cột | Kiểu | Vì sao chọn |
+|---|---|---|
+| `expires_at`, `next_check_at` | `timestamptz` | Hạn của reservation và lần hỏi lại Voting Core kế tiếp |
+| `resolution` | `text` | Câu trả lời cuối của Voting Core (khi có) |
+
+Index một phần `credit_reservation_due_idx (next_check_at) WHERE state = 'RESERVED'` chỉ chứa reservation chưa xong cho tác vụ expiry; `claimDue` đẩy `next_check_at` lên trước khi gọi HTTP (xem [Saga participant](../../credit-service/saga-participant)).
+
+### `credit_ledger_entry`
+
+- **Vai trò:** mọi thay đổi số dư, chỉ thêm (trigger chặn sửa, xoá, truncate).
+
+| Cột | Kiểu | Vì sao chọn | Ràng buộc |
+|---|---|---|---|
+| `entry_id` | `bigint` identity | Thứ tự tăng dần của các thay đổi | khoá chính |
+| `entry_type` | `text` | `GRANT`, `RESERVE`, `CAPTURE`, `RELEASE`, `REFUND` (thêm `REFUND` ở `V2`) | `CHECK` |
+| `available_delta`, `reserved_delta` | `bigint` | Thay đổi của từng phần số dư, có thể âm | không null |
+| `reference` | `text` | Định danh của thao tác gốc (`payment:<order_id>`, `refund:<order_id>`, mã reservation) | `UNIQUE (entry_type, reference)` |
+
+`UNIQUE (entry_type, reference)` làm mỗi thao tác idempotent: một `GRANT` cho mỗi khoản thanh toán, một `REFUND` cho mỗi order, một `CAPTURE` hoặc `RELEASE` cho mỗi reservation. Số dư luôn bằng tổng các delta theo từng (account, campaign), nên có thể đối chiếu số dư với ledger.
+
+## 4. Quyết định xuyên các bảng
+
+Số dư thay đổi bằng một câu `UPDATE` có điều kiện đi kèm một dòng ledger trong cùng transaction; không bao giờ đọc số dư vào bộ nhớ rồi ghi lại. Các quy ước chung theo [Nguyên tắc](../principles).
+
+## 5. Rút ra & từ khoá
+
+Điều đáng nhớ: một khoá unique đặt đúng chỗ (`reservation_key`, `(entry_type, reference)`) thay thế cả một cơ chế khoá và chống trùng; và đôi khi bỏ khoá ngoại là lựa chọn có chủ đích để đổi thứ tự thao tác.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `reservation_key` | Mã duy nhất của một lần giữ chỗ | [Paid vote saga](../../voting-service/paid-vote-saga) |
+| `idempotent grant` | Cấp credit chỉ một lần cho mỗi khoản thanh toán | [Payment Service](../../payment-service/overview) |
+| `ledger` | Sổ ghi chỉ thêm | [Voting schema](./voting) |
+| `claim then work` | Đánh dấu việc đã nhận trước khi làm | [Saga participant](../../credit-service/saga-participant) |
+
+## 6. Tham chiếu & đọc tiếp
+
+- [Accounts, ledger & reservations](../../credit-service/accounts-ledger-reservations)
+
+**Đọc tiếp:** [Identity schema](./identity), nơi `account_id` được tạo ra.

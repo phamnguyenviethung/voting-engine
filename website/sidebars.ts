@@ -143,7 +143,25 @@ const sidebars: SidebarsConfig = {
         slug: '/database',
         description: 'Schema, migration và các pattern concurrency của PostgreSQL dùng trong Votee.',
       },
-      items: ['database/schemas', 'database/migrations', 'database/concurrency-patterns'],
+      items: [
+        'database/schemas',
+        'database/principles',
+        {
+          type: 'category',
+          label: 'Schemas',
+          items: [
+            'database/schemas/voting',
+            'database/schemas/ranking',
+            'database/schemas/campaign',
+            'database/schemas/credit',
+            'database/schemas/identity',
+            'database/schemas/payment',
+            'database/schemas/integrity',
+          ],
+        },
+        'database/concurrency-patterns',
+        'database/migrations',
+      ],
     },
     {
       type: 'category',

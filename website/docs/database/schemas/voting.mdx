@@ -1,0 +1,192 @@
+---
+title: Schema voting
+sidebar_label: voting
+sidebar_position: 1
+description: "Schema của Voting Core: vote, ledger, quota, idempotency, lần thử vote trả phí, final tally, frozen ranking, outbox và bản sao campaign."
+---
+
+:::tip[TL;DR]
+- **Schema này giữ gì:** nguồn sự thật của mọi vote đã được chấp nhận, ledger điểm, quota, mã idempotency, trạng thái saga của paid vote, final tally có phiên bản và outbox; kèm một bản sao (read model) của campaign.
+- **Ai ghi:** Voting Core (`voting-api` và `voting-worker`), role `voting_service`.
+- **Ràng buộc quan trọng nhất:** `vote` và ledger không bao giờ bị sửa (trigger); `UNIQUE (vote_id, entry_type)` bảo đảm mỗi vote có đúng một ledger entry cho mỗi loại.
+- **Giải case:** [C1](../../business/voting#c1), [C3](../../business/voting#c3), [C5](../../business/voting#c5), [C10](../../business/credit#c10), [C17](../../business/results#c17), [C18](../../business/results#c18).
+- **Cần biết trước:** [Nguyên tắc thiết kế schema](../principles), [Vote acceptance](../../voting-service/vote-acceptance).
+- **Từ khoá:** `ledger`, `idempotency_record`, `vote_attempt`, `final_tally`, `read model`, `append-only`.
+:::
+
+## 1. Vai trò của schema
+
+Schema `voting` là nơi quyết định "vote này có hợp lệ không" được ghi lại và bảo vệ. Có ba loại dữ liệu trong đó:
+
+- **Authoritative:** `vote`, `vote_ledger_entry`, `vote_quota_usage`, `idempotency_record`, `vote_attempt`, `final_tally_run` và `final_tally`, `frozen_ranking_run` và `frozen_ranking`, `outbox_event`.
+- **Replica (read model):** `campaign_snapshot` và `candidate_snapshot`, bản sao của campaign để Voting Core không phải hỏi `campaign-service` cho mỗi vote.
+- **Việc nền:** `outbox_event` giữ sự kiện chờ gửi.
+
+*Tình huống:* An vote 2 vote cho Mai. Một dòng `vote` được thêm, một `vote_ledger_entry` ghi +2 điểm cho Mai, `vote_quota_usage` tăng 2, `idempotency_record` đánh dấu lần bấm này đã xong, và một dòng `outbox_event` chờ báo cho ranking.
+
+## 2. Sơ đồ tổng quan
+
+```mermaid
+erDiagram
+  campaign_snapshot ||--o{ candidate_snapshot : has
+  vote ||--|{ vote_ledger_entry : "ACCEPTED (+ INVALIDATED)"
+  vote ||--o| idempotency_record : "outcome ACCEPTED"
+  vote_attempt |o--o| vote : "paid: ACCEPTED"
+  final_tally_run ||--|{ final_tally : rows
+  frozen_ranking_run ||--|{ frozen_ranking : rows
+
+  vote {
+    uuid vote_id PK
+    uuid campaign_id
+    uuid candidate_id
+    text actor_id
+    text vote_type "FREE or PAID"
+    int vote_count
+    int points
+    timestamptz accepted_at
+    text idempotency_key
+    bigint campaign_snapshot_version
+    int rule_set_version
+    uuid attempt_id
+    uuid credit_reservation_id
+  }
+  vote_ledger_entry {
+    bigint entry_id PK
+    uuid vote_id FK
+    text entry_type "VOTE_ACCEPTED or VOTE_INVALIDATED"
+    int points_delta
+    text reason
+  }
+  idempotency_record {
+    text actor_id PK
+    uuid campaign_id PK
+    text operation PK
+    text idempotency_key PK
+    bytea request_fingerprint
+    text status "IN_PROGRESS, PENDING, COMPLETED"
+    text outcome
+    uuid vote_id FK
+  }
+  vote_attempt {
+    uuid attempt_id PK
+    text state
+    bigint credit_amount
+    uuid reservation_id
+    uuid vote_id FK
+  }
+```
+
+**Cách đọc.** `vote` ở giữa. Mỗi vote có một ledger entry `VOTE_ACCEPTED` và, nếu bị huỷ, thêm một entry `VOTE_INVALIDATED` với điểm âm; vote gốc không đổi. `idempotency_record` trỏ tới vote đã được chấp nhận (hoặc giữ mã từ chối). `vote_attempt` chỉ có với paid vote và nối với `vote` khi lần thử được chấp nhận. Final tally và frozen ranking mỗi loại gồm một bảng "lần tính" và một bảng "các dòng kết quả".
+
+**Sơ đồ không cho thấy:** trigger append-only, các index một phần, và `vote_quota_usage` và `outbox_event` vì chúng không có khoá ngoại tới bảng khác.
+
+## 3. Từng bảng
+
+### `vote`
+
+- **Vai trò:** một dòng cho mỗi hành động vote được chấp nhận; chỉ thêm, không bao giờ sửa hoặc xoá.
+- **Phương án thiết kế đã xét:** gộp điểm vào một bảng tổng theo candidate sẽ bị tranh chấp ở dòng của candidate nổi nhất; vì vậy vote và điểm tách thành hai bảng (`vote` và ledger), còn tổng theo candidate là projection ở schema `ranking`.
+
+| Cột | Kiểu | Vì sao chọn | Ràng buộc |
+|---|---|---|---|
+| `vote_id` | `uuid` | Sinh ở ứng dụng, dùng làm khoá nối với ledger và idempotency | khoá chính |
+| `actor_id` | `text` | Là `sub` của token: `uuid` của account hoặc `g_…` của guest | không null |
+| `vote_type` | `text` | Tập đóng, đổi theo thời gian (xem [Nguyên tắc](../principles)) | `IN ('FREE', 'PAID')` |
+| `vote_count`, `points` | `integer` | `points = vote_count × points_per_vote` được tính và lưu lại lúc nhận | `> 0` |
+| `accepted_at` | `timestamptz` | Giờ của cơ sở dữ liệu lúc chấp nhận | không null |
+| `campaign_snapshot_version`, `rule_set_version` | `bigint`, `integer` | Giải trình vote được quyết định theo phiên bản nào | không null |
+| `attempt_id`, `credit_reservation_id` | `uuid` | Chỉ có với paid vote, nối tới saga và credit | `CHECK`: vote `PAID` phải có cả hai |
+
+Các cột `campaign_id` và `candidate_id` không có khoá ngoại: campaign thuộc service khác, và bản sao ở `campaign_snapshot` có thể trễ.
+
+- **Index:** `(actor_id, accepted_at DESC, vote_id DESC)` phục vụ lịch sử vote của một người (keyset theo thời gian); `(campaign_id, candidate_id)` phục vụ đếm theo candidate.
+- **Concurrency:** không có tranh chấp ghi trên một dòng vote vì mỗi vote là một dòng mới.
+- **Rút ra:** lưu `points` ngay lúc nhận thay vì tính lại theo luật hiện hành, vì luật có thể đổi sau đó.
+
+### `vote_ledger_entry`
+
+- **Vai trò:** sổ ghi thay đổi điểm theo candidate: `VOTE_ACCEPTED` (điểm dương) và `VOTE_INVALIDATED` (điểm âm, kèm lý do). Là dữ liệu mà ranking và final tally được dẫn xuất từ đó.
+
+| Cột | Kiểu | Vì sao chọn | Ràng buộc |
+|---|---|---|---|
+| `entry_id` | `bigint` identity | Tăng dần nên dùng làm watermark: "đã tính tới entry nào" | khoá chính |
+| `entry_type` | `text` | Tập đóng | `IN ('VOTE_ACCEPTED', 'VOTE_INVALIDATED')`, `UNIQUE (vote_id, entry_type)` |
+| `points_delta` | `integer` | Dương khi nhận, âm khi huỷ | `<> 0` |
+| `reason` | `text` | Auditor đọc vì sao một vote bị huỷ | chỉ có khi `VOTE_INVALIDATED` |
+
+`UNIQUE (vote_id, entry_type)` làm việc huỷ một vote chỉ thực hiện được một lần: chèn lần hai không có tác dụng. Index một phần `(campaign_id, entry_id) WHERE entry_type = 'VOTE_INVALIDATED'` phục vụ trang audit chỉ quan tâm các lần huỷ.
+
+### `vote_quota_usage`
+
+- **Vai trò:** bộ đếm quota. `scope_key` mã hoá loại phạm vi và định danh (ví dụ `FREE_ACTOR_CAMPAIGN:<campaign>:<actor>`), `period_start` là đầu kỳ theo múi giờ campaign.
+- **Phương án thiết kế đã xét:** đếm bằng `SELECT COUNT` trên `vote` sẽ gặp check-then-act, và giữ tổng theo candidate sẽ tạo hot row. Bộ đếm theo actor chỉ tranh chấp giữa các yêu cầu của cùng một người.
+
+| Cột | Kiểu | Vì sao chọn | Ràng buộc |
+|---|---|---|---|
+| `scope_key`, `period_start` | `text`, `timestamptz` | Khoá của counter row: một dòng cho mỗi (phạm vi, kỳ) | khoá chính ghép |
+| `used` | `integer` | Số đã dùng | `>= 0` |
+
+Cột `scope_type`, `campaign_id`, `actor_id` lặp lại những gì có trong `scope_key` (Suy luận từ DDL: để truy vấn và dọn dẹp không phải tách chuỗi). Cách tăng `used` có điều kiện nằm ở [Quota](../../voting-service/quota).
+
+### `idempotency_record`
+
+- **Vai trò:** mỗi lần bấm một dòng; kết quả cuối cùng (chấp nhận hoặc từ chối nghiệp vụ) được giữ để replay.
+
+| Cột | Kiểu | Vì sao chọn | Ràng buộc |
+|---|---|---|---|
+| khoá chính ghép `(actor_id, campaign_id, operation, idempotency_key)` | | Cùng chuỗi key của hai actor không đụng nhau | |
+| `request_fingerprint` | `bytea` | SHA-256 của payload, so sánh nhị phân | không null |
+| `status` | `text` | `IN_PROGRESS`, `PENDING` (paid vote chờ), `COMPLETED` | `CHECK` |
+| `outcome`, `rejection_code`, `vote_id` | | Kết quả đã lưu | `COMPLETED` phải có `outcome`; `ACCEPTED` phải có `vote_id`; `REJECTED` phải có `rejection_code`; `PENDING` phải có `attempt_id` |
+| `expires_at` | `timestamptz` | Dòng bị dọn sau TTL | index `idempotency_record_expires_idx` |
+
+Phần lớn các cột này tồn tại để `CHECK` kiểm tra tổ hợp trạng thái hợp lệ, nên một dòng không thể ở trạng thái mâu thuẫn dù code có lỗi.
+
+### `vote_attempt`
+
+- **Vai trò:** trạng thái saga của một paid vote: `PENDING_RESERVATION`, `RESERVED`, `ACCEPTED`, `REJECTED`, `ABANDONED`.
+- **Lựa chọn đáng chú ý:** `attempt_id` chính là `reservation_key` gửi sang credit-service, nên sinh trước khi gọi. `credit_amount` được cố định ngay trên lần thử (credit không cần biết luật). Index một phần `WHERE state IN ('PENDING_RESERVATION', 'RESERVED')` chỉ chứa lần thử chưa xong cho tác vụ bỏ dở. `CHECK`: `ACCEPTED` phải có `vote_id` và `reservation_id`; `REJECTED` và `ABANDONED` phải có `rejection_code`.
+
+### `final_tally_run`, `final_tally` và `frozen_ranking_run`, `frozen_ranking`
+
+- **Vai trò:** kết quả cuối (và bảng đóng băng) có phiên bản, không bao giờ ghi đè. Một "lần tính" (`*_run`) và các dòng kết quả của nó.
+- **Phương án thiết kế đã xét:** cập nhật một dòng kết quả duy nhất mất lịch sử phiên bản; mỗi lần điều chỉnh thành một phiên bản mới (`tally_version`), nên phiên bản cũ vẫn xem lại được.
+
+| Cột | Kiểu | Vì sao chọn |
+|---|---|---|
+| `tally_version` (final) hoặc `frozen_at` (frozen) | `integer`, `timestamptz` | Khoá của lần tính. Bảng đóng băng khoá theo `frozen_at` vì kéo dài `ends_at` dời mốc đóng băng và cần tính lại |
+| `ledger_watermark`, `entry_count`, `checksum` | `bigint`, `bigint`, `text` | Mốc ledger đã tính, số entry, mã đối chiếu |
+| `reason` | `text` | Vì sao có phiên bản này (ví dụ `correction`) |
+
+Cả bốn bảng có trigger append-only; khoá ngoại ghép nối dòng kết quả với lần tính của nó.
+
+### `campaign_snapshot` và `candidate_snapshot`
+
+- **Vai trò:** bản sao campaign để quyết định vote tại chỗ. `rules` là `jsonb` vì rule set đổi hình dạng theo phiên bản và Voting Core chỉ đọc nguyên khối. `snapshot_version` chỉ tăng: chỉ áp dụng bản có phiên bản lớn hơn bản đang lưu. `CHECK (ends_at > starts_at)` và `CHECK` trạng thái khớp với campaign-service. `candidate_snapshot` có khoá ngoại tới `campaign_snapshot` kèm `ON DELETE CASCADE`: nó là một phần của cùng bản sao.
+
+### `outbox_event`
+
+- **Vai trò:** sự kiện chờ gửi. Cấu trúc giống nhau ở mọi service có outbox (xem [Outbox](../../voting-service/outbox)).
+- **Lựa chọn đáng chú ý:** `id` identity là thứ tự quét của relay; `event_id` `uuid` duy nhất; `partition_key` quyết định partition Kafka; `payload` là `jsonb`. Index một phần chưa gửi (`WHERE published_at IS NULL`) giữ việc quét nhỏ, và index "đã gửi" (`WHERE published_at IS NOT NULL`) chỉ phục vụ dọn dẹp, chỉ relay trả giá khi đánh dấu đã gửi.
+
+## 4. Quyết định xuyên các bảng
+
+Kiểu id, thời gian, enum, trigger append-only và index một phần theo [Nguyên tắc thiết kế schema](../principles). Ngoại lệ của schema này: `campaign_id` và `candidate_id` trong `vote` không có khoá ngoại (campaign thuộc service khác).
+
+## 5. Rút ra & từ khoá
+
+Điều đáng nhớ: tách "sự kiện đã xảy ra" (`vote`, ledger, bất biến) khỏi "tổng hợp" (ranking, final tally, dẫn xuất và có phiên bản), và để `CHECK` giữ các tổ hợp trạng thái hợp lệ.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `ledger` | Sổ ghi thay đổi, chỉ thêm | [Credit schema](./credit) |
+| `watermark` | Mốc ledger đã tính tới | [Ranking schema](./ranking) |
+| `read model` | Bản sao dữ liệu của context khác | [Campaign snapshot](../../voting-service/campaign-snapshot) |
+| `tally version` | Phiên bản của kết quả | [Finalization](../../voting-service/finalization) |
+| `saga state` | Trạng thái của một workflow nhiều bước | [Paid vote saga](../../voting-service/paid-vote-saga) |
+
+## 6. Tham chiếu & đọc tiếp
+
+- [Vote acceptance](../../voting-service/vote-acceptance), [Idempotency](../../voting-service/idempotency), [Quota](../../voting-service/quota), [Finalization](../../voting-service/finalization)
+
+**Đọc tiếp:** [Ranking schema](./ranking), nơi dữ liệu dẫn xuất từ ledger này.
