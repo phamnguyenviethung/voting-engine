@@ -1,0 +1,76 @@
+.frame {
+  position: relative;
+}
+
+.imageFrame {
+  display: block;
+}
+
+.diagramFrame {
+  display: block;
+}
+
+.imageScroll {
+  display: block;
+}
+
+.imageScroll img {
+  cursor: zoom-in;
+}
+
+.diagramFrame :global(.docusaurus-mermaid-container) {
+  margin: 0;
+  cursor: zoom-in;
+}
+
+.zoomButton {
+  position: absolute;
+  top: 0.65rem;
+  right: 0.65rem;
+  z-index: 2;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.15rem;
+  height: 2.15rem;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--votee-card-border);
+  background: color-mix(in srgb, var(--votee-surface) 90%, transparent);
+  color: var(--votee-muted);
+  cursor: zoom-in;
+  opacity: 0.78;
+  transition: opacity 0.15s ease, color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+
+.frame:hover .zoomButton,
+.zoomButton:focus-visible {
+  opacity: 1;
+  color: var(--ifm-color-primary);
+  border-color: color-mix(in srgb, var(--votee-accent) 50%, transparent);
+  background: var(--votee-surface);
+}
+
+.zoomButton:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+
+.diagramFrame:not(:has(svg)) .zoomButton {
+  display: none;
+}
+
+@media (max-width: 996px) {
+  .imageScroll:has(> img[src$='.svg']) {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .zoomButton {
+    width: 2.4rem;
+    height: 2.4rem;
+    opacity: 0.9;
+  }
+}

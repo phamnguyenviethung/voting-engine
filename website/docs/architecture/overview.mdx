@@ -16,7 +16,7 @@ description: Toàn bộ hệ thống trong một hình, từng thành phần là
 
 An bấm "Vote" trong ứng dụng. Yêu cầu đi qua một cổng duy nhất, tới đúng thành phần xử lý, ghi vào cơ sở dữ liệu, rồi sự kiện lan sang các thành phần khác để cập nhật ranking và credit. Hình dưới đây là sơ đồ tổng thể (system diagram) của hệ thống: có những service nào, ai gọi ai, dữ liệu nằm ở đâu.
 
-[![Tổng quan kiến trúc Votee: voter, admin và payment provider đi qua gateway Envoy; gateway chuyển request tới voting-api (Go) và bốn service Spring Boot; voting-worker và các service trao đổi event qua Kafka; mọi service ghi vào PostgreSQL, voting-core dùng thêm Redis.](/img/diagrams/architecture-overview.svg)](/img/diagrams/architecture-overview.svg)
+![Tổng quan kiến trúc Votee: voter, admin và payment provider đi qua gateway Envoy; gateway chuyển request tới voting-api (Go) và bốn service Spring Boot; voting-worker và các service trao đổi event qua Kafka; mọi service ghi vào PostgreSQL, voting-core dùng thêm Redis.](/img/diagrams/architecture-overview.svg)
 
 *Hình 1. Tổng quan kiến trúc (bấm vào hình để mở cỡ đầy đủ). Nguồn: `website/diagrams/architecture-overview.drawio`.*
 

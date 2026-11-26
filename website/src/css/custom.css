@@ -639,6 +639,9 @@ div[class*='codeBlockTitle'] {
 }
 
 /* Diagrams: centered, and scrollable instead of shrunk to illegibility on narrow screens. */
+.markdown [data-lightbox-item='mermaid'] {
+  margin: 1.2rem 0 1.6rem;
+}
 .docusaurus-mermaid-container {
   display: flex;
   justify-content: flex-start;
@@ -653,8 +656,7 @@ div[class*='codeBlockTitle'] {
 .docusaurus-mermaid-container svg {
   margin-inline: auto;
 }
-.markdown p > img[src$='.svg'],
-.markdown p > a > img[src$='.svg'] {
+.markdown p img[src$='.svg'] {
   background: var(--votee-surface);
   border: 1px solid var(--votee-card-border);
   padding: 0.5rem;
@@ -760,11 +762,11 @@ div[class*='codeBlockTitle'] {
     min-height: 3.25rem;
   }
   /* Wide diagrams keep a readable size and scroll sideways. */
-  .markdown p:has(> img[src$='.svg']) {
+  .markdown p:has(> a > img[src$='.svg']) {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
   }
-  .markdown p > img[src$='.svg'] {
+  .markdown p img[src$='.svg'] {
     width: max(100%, 720px);
     max-width: none;
   }

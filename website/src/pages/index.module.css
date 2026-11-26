@@ -175,7 +175,13 @@
   border: 1px solid var(--votee-card-border);
   border-radius: 16px;
   padding: 1rem;
-  overflow-x: auto;
+}
+
+.diagram :global(.docusaurus-mermaid-container) {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
 }
 
 @media (min-width: 601px) and (max-width: 996px) {
