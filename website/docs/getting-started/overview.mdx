@@ -1,83 +1,157 @@
 ---
 title: Tổng quan Votee
 sidebar_position: 1
-description: Votee là gì, giải quyết bài toán nào, gồm những thành phần nào.
+description: Votee là gì, vì sao bài toán bình chọn khó, hệ thống gồm những thành phần nào và ba nguyên tắc thiết kế xuyên suốt.
 ---
 
 :::tip[TL;DR]
-- **Votee** là voting engine kiểu award show: mỗi actor có free vote quota theo kỳ và có thể mua thêm paid vote bằng credit.
-- **Trọng tâm kỹ thuật:** correctness dưới concurrency, idempotency, quota, saga xuyên service, transactional outbox, projection có thể rebuild, final ranking có audit.
-- **Nguyên tắc số 1:** PostgreSQL là source of truth. Kafka và Redis không bao giờ quyết định một vote có hợp lệ hay không.
+- **Votee** là hệ thống bình chọn kiểu award show: mỗi người có một số vote miễn phí mỗi ngày và có thể mua thêm vote.
+- **Khó ở đâu:** kết quả phải đúng và giải trình được ngay cả khi ứng dụng gửi lại yêu cầu, hàng nghìn yêu cầu đến cùng lúc, một bước xử lý hỏng giữa chừng, hoặc có tiền thật tham gia.
+- **Ba nguyên tắc xuyên suốt:** PostgreSQL là nguồn sự thật; không có transaction xuyên service; dữ liệu đã ghi không bị sửa, chỉ ghi thêm.
+- **Cần biết trước:** không có. Đây là trang đầu tiên.
+- **Từ khoá:** `multi-vote`, `quota`, `credit`, `source of truth`, `eventual consistency`, `append-only`.
 :::
 
-## Votee giải quyết bài toán gì?
+## 1. Votee là gì
 
-Một chương trình bình chọn lớn có hàng nghìn request/giây dồn vào vài candidate, client retry khi mạng chập chờn, và người dùng có thể trả tiền để vote thêm. Kết quả phải đúng và giải thích được dù có retry, concurrency, lỗi từng phần và tiền thật.
+Chương trình **Giọng ca của năm** có ba thí sinh: Mai, Nam và Oanh. An mở ứng dụng, chọn Mai và bấm "Vote". Mỗi ngày An có 10 vote miễn phí. Khi dùng hết, An có thể mua gói 20 vote để tiếp tục ủng hộ Mai. Đến giờ đóng, hệ thống công bố thứ hạng cuối cùng.
 
-Các tình huống khó nhất được gom thành **20 case** có mã cố định (C1…C20) ở [Bài toán & các case](../business/cases). Một số case tiêu biểu:
+Đó là toàn bộ sản phẩm. Phần khó nằm ở chỗ làm cho nó **luôn đúng** khi có hàng nghìn người cùng bấm.
 
-| Case | Tình huống | Hậu quả nếu làm sai |
-|---|---|---|
-| [C1](../business/voting#c1) | Client timeout rồi gửi lại cùng một vote | Vote bị đếm hai lần |
-| [C3](../business/voting#c3) | 40 request song song của cùng actor, hạn mức 10 | 13 vote được chấp nhận |
-| [C5](../business/voting#c5) | Trả thành công nhưng DB rollback | Vote "biến mất" sau khi người dùng đã được báo thành công |
-| [C6](../business/campaign#c6) | Vote đến đúng lúc `ends_at` | Vote sau giờ kết thúc vẫn được tính |
-| [C10](../business/credit#c10) | Vote trả phí đi qua hai service | Credit bị trừ nhưng vote bị từ chối mà không hoàn lại |
-| [C16](../business/results#c16) | Redis mất dữ liệu | Bảng xếp hạng sai vĩnh viễn |
-| [C18](../business/results#c18) | Vote gian lận bị huỷ sau khi campaign `FINALIZED` | Không giải thích được vì sao kết quả thay đổi |
+:::info[Khái niệm: Vote miễn phí, vote trả phí và credit]
+**Vote miễn phí** dùng hạn mức (quota) mà chương trình cấp cho mỗi người theo ngày hoặc theo cả chương trình, giống vé xem phim tặng mỗi tuần. **Vote trả phí** dùng **credit**, đơn vị tiền ảo người dùng mua trước bằng tiền thật, giống đổi tiền sang xu để chơi game; mỗi vote tiêu một số credit cố định. Hai loại vote có hạn mức riêng: mua thêm không làm mất lượt miễn phí. Bình chọn "mỗi người một phiếu" chỉ là trường hợp riêng có quota bằng 1.
+Chi tiết ở [Nhận vote](../business/voting) và [Credit & vote trả phí](../business/credit).
+:::
 
-Ngoài phạm vi: tiền thật với payment provider (hiện có provider giả), CMS, admin UI, eKYC. Danh tính, thanh toán và credit theo campaign **đã nằm trong phạm vi**: xem [Identity Service](../identity-service/overview) và [Payment Service](../payment-service/overview).
+## 2. Vì sao bài toán này khó
 
-## Hành trình một vote
+Nếu mỗi người vote một lần, thong thả, thì một bảng và một câu `INSERT` là đủ. Bài toán trở nên khó vì năm điều dưới đây xảy ra cùng lúc ở quy mô lớn.
 
-Mỗi chặng dưới đây nêu case nảy sinh và trang giải thích cách xử lý. Đọc theo thứ tự này cho thấy vì sao hệ thống được chia thành các thành phần như hiện tại.
-
-| Chặng | Điều xảy ra | Case nảy sinh | Trang giải |
+| Yếu tố | Điều xảy ra | Ví dụ với An | Case |
 |---|---|---|---|
-| 1. Đến cổng API | Xác thực token, kiểm tra access policy, giới hạn tốc độ | [C8](../business/identity#c8), [C19](../business/identity#c19) | [Identity](../identity-service/overview), [HTTP API](../voting-service/http-api) |
-| 2. Được chấp nhận | Một transaction duy nhất ghi idempotency, quota, vote, ledger, outbox | [C1](../business/voting#c1), [C2](../business/voting#c2), [C3](../business/voting#c3), [C4](../business/voting#c4), [C5](../business/voting#c5), [C6](../business/campaign#c6), [C7](../business/campaign#c7) | [Vote acceptance](../voting-service/vote-acceptance), [Idempotency](../voting-service/idempotency), [Quota](../voting-service/quota), [Campaign snapshot](../voting-service/campaign-snapshot) |
-| 3. Trả bằng credit | Reservation ở credit-service, capture hoặc release theo kết quả | [C10](../business/credit#c10), [C11](../business/credit#c11), [C12](../business/credit#c12) | [Paid vote saga](../voting-service/paid-vote-saga), [Credit](../credit-service/overview) |
-| 4. Phát event | Outbox đưa event ra Kafka, consumer xử lý at-least-once | không đặt thành case | [Outbox](../voting-service/outbox), [Kafka errors](../platform-common/kafka-errors) |
-| 5. Lên bảng xếp hạng | Projection cập nhật tally và cache | [C16](../business/results#c16) | [Ranking](../voting-service/ranking) |
-| 6. Đóng và chốt | Campaign kết thúc, tally cuối được tính, hiệu chỉnh sau đó | [C17](../business/results#c17), [C18](../business/results#c18) | [Finalization](../voting-service/finalization), [Handshake](../campaign-service/finalization-handshake) |
+| Gửi lại | Mạng chậm làm ứng dụng gửi lại yêu cầu | An bấm hai lần vì không thấy phản hồi; vote không được tính hai lần | [C1](../business/voting#c1), [C2](../business/voting#c2) |
+| Đồng thời | Nhiều yêu cầu của cùng một người đến sát nhau | Một công cụ tự động gửi 40 yêu cầu cùng lúc; hạn mức 10 vote vẫn phải đúng | [C3](../business/voting#c3), [C4](../business/voting#c4) |
+| Lỗi từng phần | Một bước hỏng khi các bước khác đã xong | Credit đã bị giữ nhưng vote chưa được ghi, hoặc ngược lại | [C5](../business/voting#c5), [C10](../business/credit#c10), [C12](../business/credit#c12) |
+| Tiền thật | Thông báo từ cổng thanh toán đến trùng, trễ, sai thứ tự; ngân hàng đòi lại tiền | An mua gói vote, cổng thanh toán báo thành công hai lần | [C13](../business/payment#c13), [C14](../business/credit#c14), [C15](../business/payment#c15) |
+| Thời gian và gian lận | Phiếu đến sát giờ đóng; phiếu gian lận bị phát hiện sau khi đã công bố | Dũng huỷ một loạt phiếu giả sau khi kết quả được công bố | [C6](../business/campaign#c6), [C17](../business/results#c17), [C18](../business/results#c18), [C20](../business/identity#c20) |
 
-Hai nhánh chạy song song với hành trình trên:
+Các tình huống này được gom thành **20 case** có mã cố định (C1 đến C20), liệt kê ở [Bài toán & các case](../business/cases). Mã case là sợi chỉ nối toàn bộ tài liệu: mỗi trang kỹ thuật cho biết nó giải case nào.
 
-- **Mua credit:** order, webhook, cấp credit, hoàn tiền, chargeback: [C13](../business/payment#c13), [C14](../business/credit#c14), [C15](../business/payment#c15) tại [Payment](../payment-service/overview).
-- **Vận hành campaign:** tạo, sửa, chuyển trạng thái theo thời gian: [C9](../business/campaign#c9), [C6](../business/campaign#c6) tại [Campaign](../campaign-service/overview).
+## 3. Hành trình một vote
 
-## Thành phần
+Cách nhanh nhất để thấy các thành phần của hệ thống là đi theo một vote của An từ lúc bấm đến lúc lên bảng xếp hạng.
 
-| Thành phần | Stack | Trách nhiệm | Trang |
+```mermaid
+flowchart LR
+  A([An taps Vote]) --> G[Gateway]
+  G --> V["voting-api<br/>validates and records the vote<br/>in one transaction"]
+  V -->|"paid vote:<br/>reserve credit first"| C[credit-service]
+  V --> O[(Outbox)]
+  O -->|Kafka| P[ranking-projector]
+  P --> R[Live ranking]
+  V -.->|when the campaign closes| F[Final result]
+```
+
+**Cách đọc.** An gửi yêu cầu qua gateway, cổng vào duy nhất. `voting-api` quyết định vote có hợp lệ hay không và ghi vote cùng một bản ghi sự kiện (outbox) trong một transaction. Với vote trả phí, credit được giữ chỗ trước khi ghi. Sự kiện đi qua Kafka đến `ranking-projector`, nơi cập nhật bảng xếp hạng. Bảng xếp hạng chậm vài giây so với vote, và điều đó không ảnh hưởng việc vote được chấp nhận. Khi chương trình đóng, kết quả cuối cùng được tính từ sổ ghi vote.
+
+**Sơ đồ không cho thấy:** đường mua credit (thanh toán), đường đồng bộ cấu hình chương trình từ campaign-service sang `voting-api`, và những gì xảy ra khi một bước thất bại hoặc bị gửi lại.
+
+| Chặng | Điều xảy ra | Case nảy sinh | Trang giải thích |
 |---|---|---|---|
-| `gateway` | Envoy | Cổng vào duy nhất `:8000`: allowlist route, CORS, limit; `/internal/**` không bao giờ đi qua | [API gateway](../architecture/api-gateway) |
-| `voting-api` | Go | Public API `:8080` (vote, history, ranking, quota còn lại); internal API `127.0.0.1:8090` (resolution, invalidate, metrics) cần token nội bộ | [Voting Service](../voting-service/overview) |
-| `voting-worker` | Go | outbox-relay, ranking-projector, campaign-sync, finalizer, attempt-sweeper, idempotency-cleanup + lệnh vận hành | [Voting Service](../voting-service/overview) |
-| `campaign-service` | Spring Boot | Campaign, candidate, rule set, lifecycle, scheduler | [Campaign Service](../campaign-service/overview) |
-| `identity-service` | Spring Boot | Tài khoản, guest, access token RS256, JWKS, xoay khoá | [Identity Service](../identity-service/overview) |
-| `payment-service` | Spring Boot | Order (snapshot giá), webhook, chargeback, reconciliation, `PaymentConfirmed` | [Payment Service](../payment-service/overview) |
-| `credit-service` | Spring Boot | Credit theo (account, campaign), reservation, ledger, refund; credit chỉ đến từ `PaymentConfirmed` | [Credit Service](../credit-service/overview) |
-| `platform-common` | Java | Outbox, event envelope, Kafka error policy, error format | [Platform Common](../platform-common/overview) |
-| PostgreSQL 17 | — | Source of truth, mỗi context một schema | [Database](../database/schemas) |
-| Kafka (KRaft) | — | Phân phối domain event, replay | [Event catalog](../architecture/event-catalog) |
-| Redis 7 | — | Cache live ranking, rate limiting | [Ranking](../voting-service/ranking) |
+| 1. Đến cổng | Xác thực người gửi, kiểm tra quyền vote, giới hạn tốc độ | [C8](../business/identity#c8), [C19](../business/identity#c19) | [Identity](../identity-service/overview), [HTTP API](../voting-service/http-api) |
+| 2. Được chấp nhận | Một transaction ghi mã gửi lại, hạn mức, vote, sổ điểm và sự kiện | [C1](../business/voting#c1) đến [C7](../business/campaign#c7) | [Vote acceptance](../voting-service/vote-acceptance), [Idempotency](../voting-service/idempotency), [Quota](../voting-service/quota), [Campaign snapshot](../voting-service/campaign-snapshot) |
+| 3. Trả bằng credit | Giữ chỗ credit, ghi vote, trừ hẳn hoặc trả lại | [C10](../business/credit#c10), [C11](../business/credit#c11), [C12](../business/credit#c12) | [Paid vote saga](../voting-service/paid-vote-saga), [Credit](../credit-service/overview) |
+| 4. Phát sự kiện | Sự kiện rời hệ thống an toàn, có thể đến trùng | không đặt thành case | [Outbox](../voting-service/outbox), [Kafka errors](../platform-common/kafka-errors) |
+| 5. Lên bảng xếp hạng | Cập nhật điểm từng thí sinh, có cache | [C16](../business/results#c16) | [Ranking](../voting-service/ranking) |
+| 6. Đóng và chốt | Chương trình kết thúc, tính kết quả cuối cùng, điều chỉnh khi cần | [C17](../business/results#c17), [C18](../business/results#c18) | [Finalization](../voting-service/finalization), [Handshake](../campaign-service/finalization-handshake) |
+
+Hai nhánh chạy song song với hành trình này:
+
+- **Mua credit:** đơn hàng, thông báo thanh toán, cấp credit, hoàn tiền, khiếu nại ngân hàng ([C13](../business/payment#c13), [C14](../business/credit#c14), [C15](../business/payment#c15)) tại [Payment](../payment-service/overview).
+- **Vận hành chương trình:** tạo, sửa, chuyển trạng thái theo giờ ([C6](../business/campaign#c6), [C9](../business/campaign#c9)) tại [Campaign](../campaign-service/overview).
+
+## 4. Các thành phần
 
 ![Tổng quan kiến trúc Votee: voter, admin và payment provider đi qua gateway Envoy; gateway chuyển request tới voting-api (Go) và bốn service Spring Boot; voting-worker và các service trao đổi event qua Kafka; mọi service ghi vào PostgreSQL, Voting Core dùng thêm Redis.](/img/diagrams/architecture-overview.svg)
 
-*Hình 1. Tổng quan hệ thống. Giải thích từng thành phần và đường giao tiếp: [Architecture overview](../architecture/overview). Nguồn: `website/diagrams/architecture-overview.drawio`.*
+*Hình 1. Tổng quan hệ thống. Nguồn: `website/diagrams/architecture-overview.drawio`.*
 
-## Quyết định thiết kế chính
+**Cách đọc.** Người dùng, quản trị viên và cổng thanh toán chỉ gặp gateway. Phía sau là năm nhóm xử lý, mỗi nhóm sở hữu dữ liệu của riêng mình: vote và xếp hạng (Go), danh tính, chương trình, thanh toán và credit (bốn service Spring Boot). Các nhóm trao đổi sự kiện qua Kafka; tất cả đều ghi vào PostgreSQL, trong đó mỗi nhóm chỉ ghi vào schema của mình. Redis chỉ giữ cache bảng xếp hạng và bộ đếm giới hạn tốc độ.
 
-- **Multi-vote:** free quota theo kỳ (ngày theo timezone của campaign, hoặc cả campaign) + paid vote. Single-choice chỉ là trường hợp `quota = 1`.
-- **Credit** ở Spring Boot, khoá theo **(account, campaign)**, dùng **reservation saga** do Voting Core điều phối; credit chỉ sinh ra từ thanh toán đã xác nhận.
-- **Danh tính:** token ngắn hạn verify cục bộ; campaign có **access policy** `min_identity`, campaign có paid vote không cho guest.
-- **Chargeback** là nợ của (account, campaign) chặn mua tiếp, không bao giờ là số dư âm.
-- **Campaign & Rules** ở Spring Boot, replicate sang Go bằng **snapshot qua Kafka**.
-- **Bốn Spring service riêng** (identity, campaign, payment, credit) để mỗi service sở hữu dữ liệu và deploy độc lập; chỉ chia sẻ code hạ tầng (`platform-common`), không chia sẻ domain code.
+| Thành phần | Trách nhiệm | Trang |
+|---|---|---|
+| `gateway` (Envoy) | Cổng vào duy nhất; chỉ chuyển các đường dẫn được công bố, không bao giờ chuyển `/internal/**` | [API gateway](../architecture/api-gateway) |
+| `voting-api`, `voting-worker` (Go) | Nhận vote, quyết định hợp lệ, xếp hạng, chốt kết quả; worker chạy các tác vụ nền | [Voting Service](../voting-service/overview) |
+| `identity-service` | Tài khoản, khách, mức xác minh, token | [Identity Service](../identity-service/overview) |
+| `campaign-service` | Chương trình, thí sinh, bộ luật, vòng đời theo thời gian | [Campaign Service](../campaign-service/overview) |
+| `payment-service` | Gói vote, đơn hàng, thông báo từ cổng thanh toán, khiếu nại ngân hàng | [Payment Service](../payment-service/overview) |
+| `credit-service` | Số dư credit theo từng chương trình, giữ chỗ, hoàn tiền | [Credit Service](../credit-service/overview) |
+| `platform-common` | Thư viện dùng chung: outbox, định dạng sự kiện, xử lý lỗi Kafka | [Platform Common](../platform-common/overview) |
+| PostgreSQL 17, Kafka, Redis 7 | Nguồn sự thật; phân phối sự kiện; cache và giới hạn tốc độ | [Database](../database/schemas), [Event catalog](../architecture/event-catalog) |
 
-## Đọc tiếp
+## 5. Ba nguyên tắc xuyên suốt
 
-1. [Hướng dẫn đọc tài liệu](./how-to-read): cấu trúc mục lục, bố cục trang và thứ tự đọc.
-2. [Bài toán & các case](../business/cases), [Phạm vi & các bên liên quan](../business/scope-and-actors) và [Quy tắc nghiệp vụ](../business/rules).
-2. [Quickstart](./quickstart): chạy toàn bộ hệ thống trên máy.
-3. [Kiến trúc: overview](../architecture/overview).
+Ba nguyên tắc dưới đây giải thích phần lớn các quyết định về sau. Mỗi nguyên tắc có một cái giá, nêu ngay cạnh lý do.
+
+### 5.1 PostgreSQL là nguồn sự thật
+
+**Vấn đề.** Vote phải bền và giải trình được. Khi Redis hoặc Kafka mất hay trễ dữ liệu, hệ thống không được thay đổi câu trả lời "vote này có hợp lệ không".
+
+**Phương án khác: ghi vào Redis trước rồi đồng bộ vào database sau.** Cách này nhanh hơn, nhưng Redis không phải nơi lưu bền và không thể làm trọng tài: mất cache là mất phiếu, và hạn mức có thể bị vượt.
+
+**Lựa chọn.** Mọi quyết định chấp nhận vote chỉ dựa vào PostgreSQL. Kafka phân phối sự kiện và Redis giữ cache, nhưng cả hai chỉ là bản sao hoặc dữ liệu dẫn xuất, dựng lại được từ PostgreSQL.
+
+**Đánh đổi.** Mọi vote phải ghi vào PostgreSQL, nên thông lượng bị chặn bởi database. Mức tải mục tiêu hiện tại là khoảng 1 đến 5 nghìn vote mỗi giây trên một máy; số liệu đã đo nằm ở [Performance](../operations/performance). Nếu mục tiêu tăng nhiều lần, quyết định này phải được xem lại.
+
+Xem tiếp: [Bounded contexts](../architecture/bounded-contexts), [Consistency](../architecture/consistency).
+
+### 5.2 Không có transaction xuyên service
+
+**Vấn đề.** Một vote trả phí chạm hai nơi: credit-service giữ số dư, `voting-api` giữ phiếu. Không thể bao cả hai trong một transaction database vì mỗi service chỉ được ghi vào schema của mình.
+
+**Phương án khác: hai pha commit (2PC).** Cả hai bên cùng khoá tài nguyên và cùng commit. Nó buộc mọi bên giữ khoá chờ bên chậm nhất, và hệ thống không dùng nó.
+
+**Lựa chọn.** Quy trình xuyên service chia thành các bước nhỏ, mỗi bước là một transaction cục bộ, nối với nhau bằng **saga** (giữ chỗ, ghi vote, xác nhận hoặc trả lại), **transactional outbox** (ghi sự kiện cùng transaction nghiệp vụ), **consumer idempotent** (xử lý trùng không đổi kết quả) và **đối soát** (phát hiện bước bị mất).
+
+**Đánh đổi.** Có những khoảng thời gian dữ liệu ở trạng thái trung gian (ví dụ credit đã giữ nhưng phiếu chưa ghi), kéo theo thêm trạng thái, tác vụ nền dọn dẹp và nhiều trường hợp lỗi cần kiểm thử. Đổi lại, một service chậm hoặc chết không khoá service khác.
+
+Xem tiếp: [Paid vote saga](../voting-service/paid-vote-saga), [Outbox](../voting-service/outbox).
+
+### 5.3 Ghi thêm, không sửa
+
+**Vấn đề.** Khi phát hiện phiếu gian lận sau khi đã công bố kết quả, cần sửa kết quả mà vẫn giải thích được vì sao nó thay đổi.
+
+**Phương án khác: cập nhật hoặc xoá dòng phiếu.** Đơn giản, nhưng mất lịch sử và đổi kết quả đã công bố mà không để lại dấu vết.
+
+**Lựa chọn.** Phiếu và sổ điểm chỉ được thêm, không được sửa hay xoá; cơ sở dữ liệu chặn cả hai bằng trigger. Huỷ một phiếu là ghi thêm một bút toán trừ điểm kèm lý do, tạo ra phiên bản kết quả mới; phiên bản cũ vẫn xem lại được.
+
+**Đánh đổi.** Dữ liệu chỉ lớn lên, cần bảng dẫn xuất và tác vụ dọn dẹp cho dữ liệu không còn giá trị. Sửa một lỗi nghĩa là thêm bút toán, không phải sửa dòng.
+
+Xem tiếp: [Finalization](../voting-service/finalization).
+
+## 6. Các quyết định lớn về sản phẩm và kiến trúc
+
+| Quyết định | Phương án đã bỏ | Đánh đổi |
+|---|---|---|
+| **Multi-vote:** quota miễn phí theo kỳ cộng vote trả phí | Mỗi người một phiếu | Phải có quota, credit và hai loại hạn mức; đổi lại bao phủ cả kiểu bình chọn một phiếu (`quota = 1`) |
+| **Credit theo từng cặp (tài khoản, chương trình)** | Ví dùng chung cho mọi chương trình | Credit mua cho chương trình này không dùng được ở chương trình khác; đổi lại doanh thu từng sự kiện tách bạch và hoàn tiền đơn giản hơn |
+| **Khách không được mua vote** | Cho khách vote miễn phí nhưng mua cần tài khoản | Chương trình có vote trả phí yêu cầu tài khoản cho mọi người; đổi lại chỉ có một mô hình danh tính cho mỗi chương trình trả phí |
+| **Bốn service Spring Boot riêng** (identity, campaign, payment, credit) | Gộp thành một ứng dụng Spring Boot | Nhiều tiến trình để chạy và nhiều giao tiếp xuyên service cần saga và outbox; đổi lại mỗi service sở hữu dữ liệu và triển khai độc lập |
+| **Credit nằm ngoài Voting Core, dùng quy trình giữ chỗ** | Trừ credit nguyên tử ngay trong transaction ghi vote | Thêm trạng thái, tác vụ nền và đối soát; đổi lại giữ được ranh giới sở hữu dữ liệu. Phương án nguyên tử đơn giản và nhất quán chặt hơn |
+| **Cấu hình chương trình sao chép sang Voting Core bằng sự kiện** | Voting Core gọi campaign-service mỗi vote | Tạm dừng hoặc kết thúc sớm bằng tay mất vài giây mới có hiệu lực; đổi lại vote không phụ thuộc campaign-service |
+
+## 7. Rút ra & từ khoá
+
+Ba điều đáng nhớ nhất của trang này: bài toán khó vì năm yếu tố xảy ra cùng lúc (gửi lại, đồng thời, lỗi từng phần, tiền thật, thời gian và gian lận); một nơi duy nhất quyết định vote hợp lệ; mọi thứ ghi thêm, không sửa.
+
+| Từ khoá | Nghĩa (một câu) | Xem |
+|---|---|---|
+| `multi-vote` | Mỗi người có quota miễn phí theo kỳ và có thể mua thêm vote | [Nhận vote](../business/voting) |
+| `credit` | Đơn vị mua trước để vote trả phí, tính riêng cho từng chương trình | [Credit & vote trả phí](../business/credit) |
+| `source of truth` | Nơi duy nhất quyết định đúng sai của dữ liệu | [Bounded contexts](../architecture/bounded-contexts) |
+| `eventual consistency` | Dữ liệu ở nơi khác sẽ khớp sau một khoảng ngắn, không tức thì | [Consistency](../architecture/consistency) |
+| `saga` | Quy trình nhiều bước xuyên service, bù trừ thay vì transaction chung | [Paid vote saga](../voting-service/paid-vote-saga) |
+| `transactional outbox` | Ghi sự kiện cùng transaction nghiệp vụ, gửi đi sau | [Outbox](../voting-service/outbox) |
+| `append-only` | Chỉ thêm dữ liệu, không sửa hay xoá | [Finalization](../voting-service/finalization) |
+
+**Đọc tiếp:** [Hướng dẫn đọc tài liệu](./how-to-read) để biết cách tài liệu được tổ chức, sau đó [Bài toán & các case](../business/cases).

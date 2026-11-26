@@ -5,12 +5,20 @@ description: Danh mục 20 case nghiệp vụ của Votee theo module, kèm bả
 ---
 
 :::tip[TL;DR]
-- Votee phải giữ kết quả bình chọn **đúng và kiểm toán được** khi có retry, concurrency, lỗi từng phần, tiền thật và thời gian.
-- Các case được chia thành **6 module nghiệp vụ**; mỗi module có một trang riêng nêu bối cảnh, các tình huống và trang kỹ thuật giải chúng.
-- Mã case (C1…C20) là cố định. Mọi trang kỹ thuật dùng mã này để nói "quyết định này giải case nào". Trang này là mục lục và bảng truy vết.
+- Votee phải giữ kết quả bình chọn **đúng và kiểm toán được** khi có gửi lại, đồng thời, lỗi từng phần, tiền thật và thời gian.
+- Các case được chia thành **6 module nghiệp vụ**; mỗi module có một trang riêng nêu bài toán, yêu cầu, luồng chính và các tình huống bất thường.
+- Mã case (C1 đến C20) là cố định. Mọi trang kỹ thuật dùng mã này để nói "quyết định này giải case nào". Trang này là mục lục và bảng truy vết.
+- **Cần biết trước:** [Tổng quan Votee](../getting-started/overview).
+- **Từ khoá:** `case`, `edge case`, `traceability`, `invariant`.
 :::
 
-## Các module
+## 1. Case là gì
+
+Một **case** là một tình huống cụ thể mà cách làm đơn giản nhất sẽ làm sai, kèm điều hệ thống phải bảo đảm. Ví dụ [C3](./voting#c3): An gửi 40 yêu cầu vote cùng lúc trong khi hạn mức chỉ có 10; đếm số phiếu rồi ghi cho phép vài chục phiếu lọt qua, nên hệ thống phải chặn đúng ở mức 10.
+
+Gom theo nguyên nhân, 20 case xoay quanh năm yếu tố đã nêu ở [Tổng quan](../getting-started/overview): gửi lại, đồng thời, lỗi từng phần, tiền thật, thời gian và gian lận. Mỗi case có một trang "nhà" giải thích vì sao cách đơn giản không đủ và vì sao thiết kế hiện tại được chọn; các trang khác chỉ liên quan và liên kết về trang nhà.
+
+## 2. Các module
 
 | Module | Case | Nội dung |
 |---|---|---|
@@ -21,7 +29,7 @@ description: Danh mục 20 case nghiệp vụ của Votee theo module, kèm bả
 | [Credit & vote trả phí](./credit) | C10, C11, C12, C14 | Vote bằng credit, số dư, giữ chỗ, hoàn tiền. |
 | [Xếp hạng & kết quả](./results) | C16, C17, C18 | Bảng xếp hạng, chốt kết quả, điều chỉnh sau chốt. |
 
-## Danh mục case nghiệp vụ
+## 3. Danh mục case nghiệp vụ
 
 | Case | Tên | Module |
 |---|---|---|
@@ -46,13 +54,15 @@ description: Danh mục 20 case nghiệp vụ của Votee theo module, kèm bả
 | [C19](./identity#c19) | Biết ai đang gọi mà không làm chậm việc vote | [Danh tính & truy cập](./identity) |
 | [C20](./identity#c20) | Một người tạo nhiều tài khoản hoặc dò mật khẩu | [Danh tính & truy cập](./identity) |
 
-## Cách dùng
+## 4. Cách dùng
 
-- **Tình huống** mô tả điều xảy ra trong thực tế, không phải cơ chế; **hành vi mong đợi** là điều hệ thống phải bảo đảm.
+- **Tình huống** mô tả điều xảy ra trong thực tế, không phải cơ chế; **điều cần bảo đảm** là hành vi hệ thống phải giữ.
 - **Trang nhà** của một case giải thích vì sao cách làm đơn giản không đủ và vì sao thiết kế hiện tại được chọn. Các trang khác chỉ liên quan, không lặp lại nội dung.
-- Ở mỗi trang module kỹ thuật, section 1 có bảng "trang này giải case nào"; các quyết định ở section 2 và invariant ở section 3 gắn nhãn `C<n>`.
+- Ở mỗi trang kỹ thuật, section 1 có bảng "trang này giải case nào"; các quyết định ở section 2 và invariant ở section 3 gắn nhãn `C<n>`.
 
-## Bảng truy vết
+## 5. Bảng truy vết
+
+Mỗi case có trang kỹ thuật "nhà" và các test chứng minh điều hệ thống bảo đảm.
 
 | Case | Trang nhà | Test chứng minh chính |
 |---|---|---|
@@ -77,8 +87,10 @@ description: Danh mục 20 case nghiệp vụ của Votee theo module, kèm bả
 | C19 | [Identity Service](../identity-service/overview) | `keyRotationKeepsOldTokensValidAndPublishesTheNewKey`, `refreshTokensAreSingleUseAndReplayRevokesTheFamily`, `TestVerifyRejectsUntrustedTokens` |
 | C20 | [Identity Service](../identity-service/overview) | `aliasesOfOneMailboxAreOneAccount`, `parallelGuessesCannotExceedTheLoginLimit`, `aPhoneBelongsToOneAccountAndStaysInQuarantineAfterRelease`, `twoAccountsRacingForOnePhoneBindItOnce` |
 
-## Tham chiếu
+## 6. Tham chiếu & đọc tiếp
 
 - [Quy tắc nghiệp vụ](./rules): hành vi mong đợi theo từng nhóm quy tắc.
 - [Phạm vi & các bên liên quan](./scope-and-actors)
 - [Tổng quan Votee](../getting-started/overview): hành trình một vote đi qua các case.
+
+**Đọc tiếp:** [Nhận vote](./voting), module đầu tiên và là nền cho các module còn lại.

@@ -1,85 +1,101 @@
 ---
 title: Hướng dẫn đọc tài liệu
 sidebar_position: 2
-description: Cấu trúc mục lục, bố cục chuẩn của trang module và lộ trình đọc đề xuất.
+description: Cách tài liệu được tổ chức từ tổng quan đến chi tiết, cách đọc một trang và các lộ trình đọc đề xuất.
 ---
 
 :::tip[TL;DR]
-- Mục lục đi từ tổng quan đến chi tiết: **Giới thiệu → Nghiệp vụ → Kiến trúc giải pháp → Services → Cơ sở dữ liệu → Kiểm thử → Vận hành → Tham chiếu**.
-- Tài liệu đi từ **bài toán** đến **giải pháp**: [20 case](../business/cases) (C1…C20) được nêu trước, mỗi trang kỹ thuật cho biết nó giải case nào và vì sao thiết kế như vậy.
-- Mọi trang **module** dùng **cùng 10 section** theo cùng thứ tự; section 1 là bảng case, section 2 và 3 gắn nhãn case.
-- Thuật ngữ kỹ thuật giữ tiếng Anh (transaction, idempotency, outbox…); định nghĩa ở [Glossary](../review/glossary).
+- Tài liệu đi từ **bức tranh lớn** đến **chi tiết**: Giới thiệu, Nghiệp vụ, Kiến trúc, Services, Cơ sở dữ liệu, Kiểm thử, Vận hành, Tham chiếu.
+- Mỗi trang nằm ở một tầng và cho biết **cần biết trước** những gì và **đọc tiếp** trang nào. Thuật ngữ được giải thích ở lần đầu xuất hiện.
+- **Mã case** (C1 đến C20) nối các trang: trang nghiệp vụ nêu tình huống, trang kỹ thuật nêu quyết định giải tình huống đó.
+- **Cần biết trước:** [Tổng quan Votee](./overview).
+- **Từ khoá:** `case`, `TL;DR`, `Khái niệm`, `Cần biết trước`.
 :::
 
-## Cấu trúc mục lục
+## 1. Tài liệu được tổ chức thế nào
 
-| Nhóm | Nội dung | Đọc khi cần |
+Mục lục bên trái đi theo thứ tự một người mới nên đọc.
+
+| Nhóm | Trả lời câu hỏi | Tầng |
 |---|---|---|
-| **Giới thiệu** | Tổng quan, hướng dẫn đọc, quickstart | Làm quen với hệ thống và chạy thử |
-| **Nghiệp vụ** | [Bài toán & các case](../business/cases), [Phạm vi & các bên liên quan](../business/scope-and-actors), [Quy tắc nghiệp vụ](../business/rules) | Biết hệ thống phải giải những tình huống nào và theo quy tắc nào |
-| **Kiến trúc giải pháp** | [Architecture overview](../architecture/overview), bounded context, consistency, event, flow end-to-end | Hiểu các thành phần và cách chúng phối hợp |
-| **Services** | Identity, Campaign, Voting, Payment, Credit, Platform Common | Đi sâu vào thiết kế và code của từng service |
-| **Cơ sở dữ liệu** | Schema, migration, concurrency pattern | Tra cứu mô hình dữ liệu và kỹ thuật xử lý đồng thời |
-| **Kiểm thử** | Chiến lược, fixture, danh mục suite | Biết test nào chứng minh invariant nào |
-| **Vận hành** | Runbook, observability, kết quả hiệu năng | Vận hành và xử lý sự cố |
-| **Tham chiếu** | Glossary, câu hỏi thường gặp, checklist review | Tra cứu nhanh |
+| **Giới thiệu** | Hệ thống là gì, chạy thử thế nào | Bức tranh lớn |
+| **Nghiệp vụ** | Bài toán gì, ai tham gia, phạm vi nào, quy tắc nào, tình huống bất thường nào | Bức tranh lớn |
+| **Kiến trúc giải pháp** | Các thành phần ghép với nhau thế nào, dữ liệu nhất quán ra sao | Bức tranh lớn |
+| **Services** | Từng service làm gì và vì sao thiết kế như vậy | Một thành phần, rồi từng cơ chế |
+| **Cơ sở dữ liệu** | Dữ liệu được tổ chức thế nào và vì sao | Nguyên tắc chung, schema, từng bảng |
+| **Kiểm thử** | Test nào chứng minh điều gì | Chi tiết |
+| **Vận hành** | Chạy, theo dõi và xử lý sự cố ra sao | Chi tiết |
+| **Tham chiếu** | Thuật ngữ, câu hỏi thường gặp, checklist review | Tra cứu |
 
-## Bố cục chuẩn của trang module
+Ba tầng của phần giải thích kỹ thuật:
 
-| # | Section | Nội dung |
-|---|---|---|
-| — | **TL;DR** | Module làm gì, invariant chính, code nằm ở đâu |
-| 1 | **Bối cảnh & case cần giải** | Bảng case: tình huống, cách ngây thơ và vì sao hỏng, quyết định ở section 2 giải nó |
-| 2 | **Thiết kế** | Diagram, các quyết định chính kèm cột **Case** (quyết định này giải case nào) và phương án thay thế |
-| 3 | **Invariants** | Điều luôn đúng, cơ chế bảo đảm (constraint, transaction, code) và case tương ứng |
-| 4 | **Data model / DB** | Bảng, key, constraint, index, migration |
-| 5 | **Code walkthrough** | Bản đồ file và trích đoạn critical path |
-| 6 | **Failure modes** | Tình huống lỗi, hành vi của hệ thống, cách phục hồi |
-| 7 | **Testing** | Test nào chứng minh điều gì, lệnh chạy |
-| 8 | **Observability** | Metric và log liên quan |
-| 9 | **Câu hỏi thường gặp** | Các câu hỏi về thiết kế kèm giải đáp (bấm để mở) |
-| 10 | **Tham chiếu** | File và trang liên quan |
+- **Bức tranh lớn:** cả hệ thống làm gì, có những thành phần nào, chúng nối với nhau ra sao.
+- **Một thành phần:** trách nhiệm, đầu vào, đầu ra và dữ liệu sở hữu của một service hoặc một schema.
+- **Một cơ chế hoặc một bảng:** vì sao một cơ chế (idempotency, quota, saga…) hay một bảng được thiết kế như vậy.
 
-Trang **overview của service** dùng bố cục ngắn hơn: trách nhiệm và ranh giới, cấu trúc package, process và port, cấu hình, dependency, danh sách module.
+## 2. Cách đọc một trang
 
-:::note[Quy ước]
-- Đường dẫn file tính từ gốc repo, ví dụ `voting-service/internal/voting/pgstore/store.go`.
-- Trích đoạn code được lấy nguyên văn từ code hiện tại; phần lược bớt được đánh dấu bằng `// ...`.
-- **[Reference (EN)](/reference/architecture)** là tài liệu gốc bằng tiếng Anh (architecture, API, operations). Tài liệu tiếng Việt giải thích lại và đi sâu vào code; khi hai nơi khác nhau, code là chuẩn.
-:::
+Mọi trang đều bắt đầu bằng khung **TL;DR** gồm điều trang giải quyết, điều luôn đúng, trang cần đọc trước và các từ khoá. Phần còn lại có các thành tố lặp lại ở mọi trang:
 
-## Đọc theo case
+| Thành tố | Dùng để |
+|---|---|
+| Hộp **Khái niệm** | Giải thích một thuật ngữ bằng lời thường ở lần đầu nó xuất hiện. Các trang sau chỉ liên kết lại |
+| **Diagram** kèm "Cách đọc" và "Sơ đồ không cho thấy" | Nhìn toàn cảnh trước, rồi đọc phần giải thích từng bước. Phần "không cho thấy" nói rõ những gì sơ đồ cố ý bỏ qua |
+| Phân tích một quyết định | Vấn đề, các phương án và vì sao không chọn, vì sao chọn cách hiện tại, đánh đổi, nơi áp dụng, điều rút ra |
+| **Rút ra & từ khoá** | Gom lại những điều đáng nhớ và các từ khoá để tra cứu thêm bên ngoài |
+| **Đọc tiếp** | Trang nên đọc sau trang này và lý do |
 
-Mã case (`C1`…`C19`) là khoá nối giữa các trang:
+Trang nghiệp vụ và trang kỹ thuật có bố cục riêng:
 
-- Từ [Bài toán & các case](../business/cases): mục lục 19 case nghiệp vụ chia theo 6 module ([Nhận vote](../business/voting), [Campaign](../business/campaign), [Danh tính](../business/identity), [Thanh toán](../business/payment), [Credit](../business/credit), [Kết quả](../business/results)); mỗi case có **trang nhà** và test chứng minh.
-- Từ [Tổng quan](./overview): hành trình một vote cho biết case nào nảy sinh ở chặng nào.
-- Từ trang module: bảng ở section 1 cho biết trang đó giải case nào; cột **Case** ở section 2 và 3 cho biết từng quyết định và invariant phục vụ case nào.
+- **Trang nghiệp vụ:** bài toán, yêu cầu, phạm vi, luồng chính (happy path), các tình huống bất thường (edge case), quy tắc nghiệp vụ.
+- **Trang kỹ thuật:** bối cảnh và case, thiết kế, invariants, dữ liệu, mã nguồn, các kiểu lỗi, kiểm thử, quan sát, câu hỏi thường gặp.
+- **Trang cơ sở dữ liệu:** vai trò của schema, quan hệ giữa các bảng, từng bảng với lý do chọn kiểu và ràng buộc cho từng cột.
 
-## Lộ trình đọc đề xuất
+## 3. Mã case nối các trang với nhau
+
+Mã case (`C1` đến `C20`) là khoá nối giữa các trang, và mỗi case có đúng một trang "nhà":
+
+- Trang nghiệp vụ mô tả **tình huống** và điều hệ thống phải bảo đảm.
+- Trang kỹ thuật cho biết **quyết định nào giải case**, và trang đó là nhà của case.
+- [Bài toán & các case](../business/cases) là mục lục và bảng truy vết từ case đến test chứng minh.
+
+Khi gặp một mã case lạ, bấm vào để đọc tình huống thay vì đoán.
+
+## 4. Lộ trình đọc đề xuất
 
 ```mermaid
 flowchart LR
-  A[1. Tổng quan<br/>và nghiệp vụ] --> B[2. Vote acceptance<br/>idempotency · quota]
-  B --> C[3. Outbox → Kafka<br/>→ projection]
-  C --> D[4. Campaign lifecycle<br/>và snapshot]
-  D --> E[5. Paid vote saga<br/>Voting + Credit]
-  E --> F[6. Finalization<br/>và corrections]
+  A[1. Overview<br/>and business] --> B[2. Vote intake<br/>idempotency, quota]
+  B --> C[3. Outbox, Kafka<br/>and ranking]
+  C --> D[4. Campaign<br/>lifecycle]
+  D --> E[5. Paid votes<br/>Voting + Credit saga]
+  E --> F[6. Finalization<br/>and corrections]
 ```
 
-| Chặng | Nội dung | Nắm được |
+**Cách đọc.** Mỗi chặng thêm một lớp phức tạp lên chặng trước: chặng 2 chỉ có một service và một transaction; chặng 3 thêm sự kiện bất đồng bộ; chặng 4 thêm dữ liệu sao chép giữa hai service; chặng 5 thêm hai service cùng tham gia một vote; chặng 6 thêm thời gian và sửa kết quả.
+
+| Chặng | Nội dung | Sau chặng này nắm được |
 |---|---|---|
-| 1 | [Tổng quan](./overview), [Bài toán & các case](../business/cases), [Phạm vi & các bên liên quan](../business/scope-and-actors), [Quy tắc nghiệp vụ](../business/rules), [Architecture overview](../architecture/overview), [Consistency](../architecture/consistency) | Ai sở hữu dữ liệu nào; phần nào strongly consistent, phần nào eventually consistent |
+| 1 | [Tổng quan](./overview), [Bài toán & các case](../business/cases), [Phạm vi & các bên liên quan](../business/scope-and-actors), [Quy tắc nghiệp vụ](../business/rules), [Architecture overview](../architecture/overview), [Consistency](../architecture/consistency) | Ai sở hữu dữ liệu nào; phần nào nhất quán ngay, phần nào nhất quán sau một khoảng ngắn |
 | 2 | [Vote acceptance](../voting-service/vote-acceptance), [Idempotency](../voting-service/idempotency), [Quota](../voting-service/quota), [Concurrency patterns](../database/concurrency-patterns) | Cách một vote được chấp nhận trong một transaction |
-| 3 | [Outbox](../voting-service/outbox), [Ranking](../voting-service/ranking), [Kafka error handling](../platform-common/kafka-errors) | Giao event at-least-once end-to-end và khử trùng |
-| 4 | [Lifecycle](../campaign-service/lifecycle), [Scheduler & snapshot](../campaign-service/scheduler-snapshot), [Campaign snapshot](../voting-service/campaign-snapshot) | Event-carried state transfer và ngữ nghĩa thời gian |
-| 5 | [Paid vote saga](../voting-service/paid-vote-saga), [Reservations](../credit-service/accounts-ledger-reservations), [Saga participant](../credit-service/saga-participant) | Saga xuyên service khi không có distributed transaction |
-| 6 | [Finalization](../voting-service/finalization), [Finalization handshake](../campaign-service/finalization-handshake) | Closing barrier, tally version và correction |
+| 3 | [Outbox](../voting-service/outbox), [Ranking](../voting-service/ranking), [Kafka error handling](../platform-common/kafka-errors) | Giao sự kiện at-least-once từ đầu đến cuối và khử trùng |
+| 4 | [Lifecycle](../campaign-service/lifecycle), [Scheduler & snapshot](../campaign-service/scheduler-snapshot), [Campaign snapshot](../voting-service/campaign-snapshot) | Sao chép trạng thái bằng sự kiện và ngữ nghĩa thời gian |
+| 5 | [Paid vote saga](../voting-service/paid-vote-saga), [Reservations](../credit-service/accounts-ledger-reservations), [Saga participant](../credit-service/saga-participant) | Saga xuyên service khi không có transaction chung |
+| 6 | [Finalization](../voting-service/finalization), [Finalization handshake](../campaign-service/finalization-handshake) | Closing barrier, phiên bản kết quả và điều chỉnh |
 
-Sau đó: [Testing strategy](../testing/strategy), [Runbook](../operations/runbook) và [Câu hỏi thường gặp](../review/faq).
+Đọc nhanh theo vai trò:
 
-## Đối chiếu với code
+- **Người làm nghiệp vụ, kiểm thử:** nhóm Nghiệp vụ, sau đó [Testing strategy](../testing/strategy) và [Glossary](../review/glossary).
+- **Backend mới vào dự án:** chặng 1 đến 3, rồi chạy [Quickstart](./quickstart) để thấy hệ thống hoạt động.
+- **Người vận hành:** [Quickstart](./quickstart), [Runbook](../operations/runbook), [Observability](../operations/observability).
 
-1. Mở file code tương ứng ở section 5 của trang để xem nguyên hàm.
-2. Chạy test của module ở section 7 (cần `make infra-up`); assertion cho thấy cách từng invariant được kiểm chứng.
-3. Khi nghi ngờ nội dung tài liệu, đối chiếu với code; code là nguồn chuẩn.
+## 5. Quy ước
+
+- Đường dẫn file tính từ gốc repo, ví dụ `voting-service/internal/voting/pgstore/store.go`.
+- Trích đoạn code lấy nguyên văn từ code hiện tại; phần lược bớt đánh dấu bằng `// ...`.
+- Thuật ngữ kỹ thuật giữ tiếng Anh; nghĩa trong ngữ cảnh Votee ở [Glossary](../review/glossary).
+- Số liệu trong các ví dụ về An, Mai, Nam và Oanh là minh hoạ. Giá trị thật nằm ở bộ luật của chương trình, code và cấu hình.
+- **[Reference (EN)](/reference/architecture)** là tài liệu tiếng Anh về kiến trúc, API và vận hành. Khi tài liệu và code khác nhau, code là chuẩn.
+- Mỗi lý do thiết kế đều có nguồn trong code, lịch sử git hoặc tài liệu hiện có. Lý do chỉ suy ra được từ code được đánh dấu "Suy luận từ code:".
+
+**Đọc tiếp:** [Bài toán & các case](../business/cases) để thấy 20 tình huống mà hệ thống phải giải, sau đó [Quickstart](./quickstart) nếu muốn chạy thử.

@@ -1,17 +1,19 @@
 ---
 title: Quy tắc nghiệp vụ
 sidebar_position: 2
-description: Các quy tắc nghiệp vụ của Votee về vote, hạn mức, thời gian, quyền vote, credit, xếp hạng và điều chỉnh kết quả, viết bằng ngôn ngữ nghiệp vụ.
+description: Các quy tắc nghiệp vụ của Votee về vote, hạn mức, thời gian, quyền vote, credit, xếp hạng, điều chỉnh kết quả và chống gian lận, viết bằng ngôn ngữ nghiệp vụ.
 ---
 
 :::tip[TL;DR]
 - Có hai loại vote: **miễn phí** (có hạn mức theo ngày hoặc theo cả chương trình) và **trả phí** (dùng credit đã mua cho từng chương trình). Hai loại dùng hạn mức riêng.
 - Hệ thống bình chọn là nơi duy nhất quyết định một phiếu có hợp lệ hay không.
 - Phiếu đã ghi không bao giờ bị sửa hay xoá; mọi điều chỉnh được ghi thêm thành một bút toán mới.
+- **Cần biết trước:** [Bài toán & các case](./cases).
+- **Từ khoá:** `quota`, `idempotency`, `campaign state`, `identity level`, `credit`, `append-only`, `proof of work`.
 - **Tình huống liên quan:** [C1](./voting#c1), [C3](./voting#c3), [C6](./campaign#c6), [C8](./identity#c8), [C10](./credit#c10), [C16](./results#c16), [C17](./results#c17), [C18](./results#c18).
 :::
 
-Trang này liệt kê các quy tắc theo góc nhìn nghiệp vụ. Mỗi nhóm quy tắc là điều hệ thống phải bảo đảm trong các tình huống ở [Bài toán & các case](./cases). Cách hệ thống thực hiện từng quy tắc nằm ở các trang được liên kết cuối mỗi nhóm.
+Trang này là bản tra cứu: liệt kê các quy tắc theo góc nhìn nghiệp vụ, nhóm theo chủ đề. Lý do của từng quy tắc và các tình huống bất thường nằm ở các trang nghiệp vụ tương ứng; cách hệ thống thực hiện nằm ở các trang kỹ thuật được liên kết cuối mỗi nhóm. Quy tắc nào cũng nhằm một điều: kết quả bình chọn đúng và giải trình được.
 
 ## 1. Vote và điểm
 
@@ -53,11 +55,11 @@ Chi tiết: [Idempotency](../voting-service/idempotency).
 **Tình huống liên quan:** [C6](./campaign#c6), [C7](./campaign#c7), [C9](./campaign#c9).
 
 ```text
-Nháp → Đã lên lịch → Đang diễn ra ⇄ Tạm dừng → Đã kết thúc → Đang tính kết quả → Có kết quả cuối cùng
+Nháp → Đã lên lịch → Đang diễn ra ⇄ Tạm dừng → Đã kết thúc → Đang tính kết quả → Có kết quả cuối cùng → Chính thức
 Nháp hoặc Đã lên lịch → Đã huỷ
 ```
 
-Tên các trạng thái trong hệ thống: `DRAFT`, `SCHEDULED`, `ACTIVE`, `PAUSED`, `ENDED`, `FINALIZING`, `FINALIZED`, `CANCELLED`.
+Tên các trạng thái trong hệ thống: `DRAFT`, `SCHEDULED`, `ACTIVE`, `PAUSED`, `ENDED`, `FINALIZING`, `FINALIZED`, `CERTIFIED`, `CANCELLED`. Trạng thái "Chính thức" (`CERTIFIED`) chỉ có ở chương trình đặt thời gian xem xét.
 
 | Quy tắc | Mô tả |
 |---|---|
@@ -112,14 +114,25 @@ Chi tiết: [Payment Service](../payment-service/overview), [Credit Service](../
 | Phiếu không bị sửa | Phiếu và các bút toán điểm không bao giờ bị sửa hoặc xoá |
 | Huỷ một phiếu | Ghi thêm một bút toán trừ điểm, mỗi phiếu chỉ huỷ được một lần. Nếu kết quả cuối cùng đã công bố, hệ thống tính một phiên bản kết quả mới kèm lý do |
 | Đồng điểm | Các thí sinh cùng điểm có cùng thứ hạng |
-| Hậu kiểm gian lận | Bộ phát hiện chạy định kỳ trên tín hiệu ẩn danh của phiếu (mạng đã băm, loại trình duyệt, tuổi tài khoản) và mở hồ sơ. Không bao giờ tự huỷ phiếu: người vận hành xác nhận thì toàn bộ phiếu của các tài khoản trong hồ sơ bị huỷ theo lô, mỗi lô một phiên bản kết quả; credit đã dùng không được hoàn |
-| Proof of work | Phiếu đến từ mạng của nhà cung cấp cloud/hosting (tra ASN offline), hoặc từ một mạng gửi quá nhiều phiếu trong một phút, phải kèm lời giải một thử thách tính toán (`428 POW_REQUIRED` nếu thiếu). Người dùng thường không bao giờ phải giải; mạng di động đông người chỉ bị làm chậm, không bị chặn |
 | Thời gian xem xét | Với `review_period_seconds > 0`, kết quả cuối cùng là tạm thời cho tới khi chương trình chuyển `CERTIFIED`; công chúng chỉ thấy kết quả chính thức |
 
 Chi tiết: [Ranking](../voting-service/ranking), [Finalization & corrections](../voting-service/finalization).
 
-## 8. Tham chiếu
+## 8. Chống gian lận
+
+**Tình huống liên quan:** [C18](./results#c18), [C20](./identity#c20).
+
+| Quy tắc | Mô tả |
+|---|---|
+| Hậu kiểm gian lận | Bộ phát hiện chạy định kỳ trên tín hiệu ẩn danh của phiếu (mạng đã băm, loại trình duyệt, tuổi tài khoản) và mở hồ sơ. Không bao giờ tự huỷ phiếu: người vận hành xác nhận thì toàn bộ phiếu của các tài khoản trong hồ sơ bị huỷ theo lô, mỗi lô một phiên bản kết quả; credit đã dùng không được hoàn |
+| Proof of work | Phiếu đến từ mạng của nhà cung cấp cloud/hosting (tra ASN offline), hoặc từ một mạng gửi quá nhiều phiếu trong một phút, phải kèm lời giải một thử thách tính toán (`428 POW_REQUIRED` nếu thiếu). Người dùng thường không bao giờ phải giải; mạng di động đông người chỉ bị làm chậm, không bị chặn |
+
+Chi tiết: [Finalization & corrections](../voting-service/finalization), [HTTP API](../voting-service/http-api).
+
+## 9. Tham chiếu & đọc tiếp
 
 - [Phạm vi & các bên liên quan](./scope-and-actors)
 - [Architecture (EN)](/reference/architecture)
 - [Glossary](../review/glossary)
+
+**Đọc tiếp:** [Kiến trúc: overview](../architecture/overview) để xem các quy tắc này được phân chia cho những thành phần nào.

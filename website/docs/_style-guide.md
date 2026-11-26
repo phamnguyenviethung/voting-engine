@@ -75,6 +75,7 @@ Hình thức cũng linh hoạt: bảng so sánh phương án kèm đoạn phân 
 3. Phân biệt rõ lời gọi đồng bộ và event bất đồng bộ.
 4. Sau mỗi sơ đồ có hai đoạn ngắn: **Cách đọc** (từng bước nói gì, điều gì đáng chú ý) và **Sơ đồ không cho thấy** (retry, timeout, thứ tự…).
 5. Chú thích `Hình N. <nội dung>`; ảnh có alt text mô tả đủ để hiểu mà không thấy ảnh.
+6. Chữ trong diagram (tên node, nhãn cạnh, tiêu đề, ghi chú) viết bằng **tiếng Anh**, vì tên thành phần và thuật ngữ trong diagram trùng với code. Chú thích hình, alt text, phần "Cách đọc" và "Sơ đồ không cho thấy" vẫn viết bằng tiếng Việt. Tên nhân vật trong câu chuyện xuyên suốt viết không dấu khi làm id node (ví dụ `Binh`).
 
 ## 5. Từ khoá và tra cứu
 

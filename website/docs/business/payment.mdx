@@ -1,44 +1,121 @@
 ---
 title: "Thanh toán"
 sidebar_label: Thanh toán
-description: Các tình huống nghiệp vụ của nhóm thanh toán và điều hệ thống phải bảo đảm trong từng tình huống.
+description: Bài toán bán gói vote, yêu cầu, luồng từ đơn hàng đến credit và các tình huống bất thường (thông báo trùng, sai thứ tự, khiếu nại ngân hàng).
 ---
 
 :::tip[TL;DR]
 - **Tình huống của nhóm này:** [C13](#c13), [C15](#c15).
-- Dù thông báo đến theo thứ tự nào, kết quả của đơn vẫn như nhau.
-- Mỗi đơn chỉ cấp credit một lần và giữ giá lúc tạo.
-- Khiếu nại từ ngân hàng không bao giờ tạo số dư âm.
-- Mã tình huống (C1…C20) là cố định; danh mục đầy đủ ở [Bài toán & các case](./cases).
+- **Bài toán:** tiền thu được phải khớp với credit đã cấp, dù cổng thanh toán báo kết quả trùng, trễ, sai thứ tự hoặc không báo, và dù ngân hàng đòi lại tiền sau đó.
+- **Điều luôn đúng:** thông báo đến theo thứ tự nào kết quả của đơn vẫn như nhau; mỗi đơn chỉ cấp credit một lần và giữ giá lúc tạo; khiếu nại ngân hàng không bao giờ tạo số dư âm.
+- **Cần biết trước:** [Danh tính & truy cập](./identity), [Campaign](./campaign).
+- **Từ khoá:** `order`, `webhook`, `price snapshot`, `chargeback`, `reconciliation`, `payment provider`.
 :::
 
-## Bối cảnh
+## 1. Bài toán
 
-Người mua chọn một gói vote và thanh toán qua cổng thanh toán. Khi đơn được xác nhận, hệ thống cấp credit cho người mua. Cổng thanh toán có thể báo trùng, báo sai thứ tự, không báo, hoặc sau này đòi lại tiền qua ngân hàng.
+An hết 10 vote miễn phí và muốn ủng hộ Mai thêm. An chọn gói 20 vote của chương trình, thanh toán qua cổng thanh toán, rồi nhận 20 credit để vote. Tiền đi qua một hệ thống bên ngoài, nên hệ thống không điều khiển được thời điểm hay số lần cổng thanh toán báo kết quả.
 
-Quy tắc nghiệp vụ tương ứng: [Quy tắc nghiệp vụ](./rules#6-mua-credit-và-vote-bằng-credit).
+Điều đó dẫn đến ba rủi ro. Cổng thanh toán có thể báo thành công hai lần, hoặc báo thất bại sau khi đã báo thành công. Thông báo có thể không bao giờ đến dù tiền đã thu. Và vài tuần sau, ngân hàng của An có thể đòi lại khoản tiền, trong khi 20 credit đã được dùng vote.
 
-## Các tình huống
+:::info[Khái niệm: Webhook]
+Webhook là lời gọi ngược: thay vì hệ thống hỏi cổng thanh toán "đơn này xong chưa?", cổng thanh toán tự gọi vào hệ thống khi có kết quả, giống shipper gọi cửa thay vì người nhận phải xuống sảnh chờ. Vì đó là một lời gọi qua mạng, nó có thể đến hai lần, đến trễ hoặc không đến.
+:::
+
+:::info[Khái niệm: Chargeback]
+Chargeback là khoản tiền mà ngân hàng của người mua đòi lại từ người bán sau khi giao dịch đã hoàn tất. Người bán không từ chối được. Trong Votee, chargeback được ghi thành một khoản nợ chứ không thu hồi credit đã cấp.
+:::
+
+## 2. Yêu cầu
+
+| Mã | Yêu cầu | Loại | Tình huống |
+|---|---|---|---|
+| `PAY-F1` | Bán gói vote do chương trình cấu hình (tên, giá, tiền tệ, số credit) | Chức năng | [C13](#c13) |
+| `PAY-F2` | Tạo đơn hàng, chuyển người mua sang cổng thanh toán và nhận kết quả | Chức năng | [C13](#c13) |
+| `PAY-F3` | Khi đơn được thanh toán, cấp credit đúng một lần | Chức năng | [C13](#c13) |
+| `PAY-F4` | Đối soát với cổng thanh toán để phát hiện thông báo bị mất | Chức năng | [C13](#c13) |
+| `PAY-F5` | Ghi nhận chargeback thành nợ và chặn mua tiếp trong chương trình đó cho tới khi tất toán | Chức năng | [C15](#c15) |
+| `PAY-N1` | Dù thông báo đến theo thứ tự nào, trạng thái cuối của đơn như nhau | Phi chức năng (nhất quán) | [C13](#c13) |
+| `PAY-N2` | Đơn giữ nguyên giá và số credit lúc tạo | Phi chức năng (nhất quán) | [C13](#c13) |
+| `PAY-N3` | Việc cấp credit không bao giờ mất khi sự cố xảy ra giữa chừng | Phi chức năng (độ bền) | [C13](#c13) |
+
+## 3. Phạm vi
+
+### Trong phạm vi
+
+- Gói vote, đơn hàng, thông báo từ cổng thanh toán, đối soát, hoàn tiền phần credit chưa dùng, chargeback và tất toán nợ.
+- Hai cổng thanh toán: một cổng giả lập cho phát triển và kiểm thử, và cổng thử nghiệm (sandbox) của SePay chỉ dùng khi phát triển.
+
+### Ngoài phạm vi
+
+- Thanh toán bằng tiền thật: chưa có.
+- Giữ số dư credit: thuộc [Credit & vote trả phí](./credit).
+- Bảng giá riêng của payment-service: không có; giá là cấu hình của chương trình.
+
+### Giả định
+
+- Vote trả phí ở chương trình có giải thưởng chỉ được bật sau khi có đánh giá pháp lý. Đây là chính sách vận hành, hệ thống không tự ép buộc.
+
+## 4. Luồng chính (happy path)
+
+```mermaid
+sequenceDiagram
+  actor An
+  participant P as payment-service
+  participant G as Payment provider
+  participant C as credit-service
+  An->>P: Pick the 20-vote package, create an order
+  P->>P: Record the order with the current price and credits
+  P-->>An: Redirect to the payment provider
+  An->>G: Pay
+  G->>P: Success notification (webhook)
+  P->>P: Order becomes PAID, record the PaymentConfirmed event
+  P-)C: PaymentConfirmed
+  C->>C: Add 20 credits for An in this campaign
+```
+
+**Cách đọc.** Đơn hàng chụp giá và số credit ngay khi tạo, nên đổi giá gói sau đó không ảnh hưởng đơn đã tạo. Khi cổng thanh toán báo thành công, payment-service chuyển đơn sang `PAID` và ghi sự kiện `PaymentConfirmed` trong cùng một transaction. credit-service nhận sự kiện này và cộng credit; không có đường nào khác để credit xuất hiện. Mũi tên đứt nét thể hiện giao tiếp bất đồng bộ.
+
+**Sơ đồ không cho thấy:** thông báo đến trùng hoặc sai thứ tự, thông báo không đến (đối soát), hoàn tiền và chargeback.
+
+## 5. Các tình huống bất thường (edge case)
 
 ### C13. Thông báo thanh toán đến trùng, trễ hoặc sai thứ tự \{#c13}
 
-- **Tình huống:** Cổng thanh toán báo thành công hai lần, báo thất bại sau khi đã báo thành công, hoặc không báo gì. Giá gói có thể đổi sau khi người mua đã tạo đơn.
+- **Tình huống:** Cổng thanh toán báo thành công hai lần, báo thất bại sau khi đã báo thành công, hoặc không báo gì. Giá gói có thể đổi sau khi An đã tạo đơn.
 - **Điều cần bảo đảm:** Dù thông báo đến theo thứ tự nào, kết quả cuối cùng của đơn vẫn như nhau và credit chỉ được cấp một lần. Đơn giữ nguyên giá lúc tạo. Thông báo bị mất vẫn được phát hiện qua đối soát với cổng thanh toán.
+- **Vì sao cách đơn giản không đủ:** Xử lý theo thứ tự đến thì thông báo thất bại đến muộn ghi đè thành công, còn thành công đến hai lần cấp credit hai lần. Tính giá lúc thanh toán thì số tiền đã thu và số credit được cấp thuộc hai mức giá khác nhau. Chỉ chờ webhook thì tiền đã thu nhưng đơn kẹt ở trạng thái chờ mãi.
 - **Cách giải (kỹ thuật):** [Payment Service](../payment-service/overview).
 
 ### C15. Khiếu nại thanh toán từ ngân hàng (chargeback) \{#c15}
 
-- **Tình huống:** Ngân hàng của người mua đòi lại khoản tiền sau khi credit đã được cấp và có thể đã dùng. Hệ thống không từ chối được.
+- **Tình huống:** Ngân hàng của An đòi lại khoản tiền sau khi credit đã được cấp và có thể đã dùng. Hệ thống không từ chối được.
 - **Điều cần bảo đảm:** Khoản này được ghi thành nợ trong đúng chương trình đó và chặn mua tiếp cho tới khi tất toán. Số dư không bao giờ âm, và các phiếu đã được tính giữ nguyên.
+- **Vì sao cách đơn giản không đủ:** Thu hồi credit đã cấp có thể làm số dư âm và đòi huỷ các phiếu đã được tính, mâu thuẫn với nguyên tắc phiếu chỉ ghi thêm, không sửa. Bỏ qua khoản nợ thì người dùng vừa được vote vừa lấy lại tiền.
 - **Cách giải (kỹ thuật):** [Payment Service](../payment-service/overview).
 
-## Trang kỹ thuật giải các tình huống
+## 6. Quy tắc nghiệp vụ
+
+| Quy tắc | Mô tả |
+|---|---|
+| Credit từ đâu ra | Chỉ từ thanh toán đã được xác nhận |
+| Gói vote | Là cấu hình của chương trình; đơn hàng lưu giá tại thời điểm tạo |
+| Chargeback | Ghi thành khoản nợ của người đó trong chương trình đó và chặn mua tiếp cho tới khi tất toán; các phiếu đã chấp nhận giữ nguyên |
+| Tất toán nợ | Bằng một đơn hàng riêng đúng số tiền nợ, không cấp credit |
+
+Chi tiết: [Quy tắc nghiệp vụ](./rules#6-mua-credit-và-vote-bằng-credit).
+
+## 7. Giới hạn đã biết
+
+- Chưa có thanh toán bằng tiền thật; cổng thử nghiệm SePay chỉ dùng khi phát triển.
+- Chargeback không thu hồi credit đã cấp: người dùng đã dùng credit giữ nguyên các phiếu đó, khoản thiệt hại được ghi nhận như nợ.
+
+## 8. Tham chiếu & đọc tiếp
 
 | Trang kỹ thuật | Giải case |
 |---|---|
 | [Payment Service](../payment-service/overview) | [C13](#c13), [C15](#c15) |
 
-## Tình huống liên quan ở nhóm khác
+Tình huống liên quan ở nhóm khác: [C11](./credit#c11) (số dư credit luôn đúng), [C14](./credit#c14) (hoàn tiền khi đã dùng một phần credit).
 
-- [C11](./credit#c11): Số dư credit luôn đúng (nhóm [Credit & vote trả phí](./credit))
-- [C14](./credit#c14): Hoàn tiền khi đã dùng một phần credit (nhóm [Credit & vote trả phí](./credit))
+**Đọc tiếp:** [Credit & vote trả phí](./credit), nơi credit vừa được cấp được dùng để vote.
