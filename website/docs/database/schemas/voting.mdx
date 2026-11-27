@@ -44,7 +44,7 @@ Schema `voting` là nơi quyết định "vote này có hợp lệ không" đư�
 | Cột | Kiểu | Vì sao chọn | Ràng buộc |
 |---|---|---|---|
 | `vote_id` | `uuid` | Sinh ở ứng dụng, dùng làm khoá nối với ledger và idempotency | khoá chính |
-| `actor_id` | `text` | Là `sub` của token: `uuid` của account hoặc `g_…` của guest | không null |
+| `actor_id` | `text` | Là `sub` của token (`uuid` của account) | không null |
 | `vote_type` | `text` | Tập đóng, đổi theo thời gian (xem [Nguyên tắc](../principles)) | `IN ('FREE', 'PAID')` |
 | `vote_count`, `points` | `integer` | `points = vote_count × points_per_vote` được tính và lưu lại lúc nhận | `> 0` |
 | `accepted_at` | `timestamptz` | Giờ của cơ sở dữ liệu lúc chấp nhận | không null |

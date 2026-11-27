@@ -2,11 +2,11 @@
 title: Schema identity
 sidebar_label: identity
 sidebar_position: 5
-description: "Schema của identity-service: account, guest, refresh token, khoá ký, mã xác minh, bộ đếm gửi mã và số điện thoại đã gỡ."
+description: "Schema của identity-service: account, refresh token, khoá ký, mã xác minh, bộ đếm gửi mã và số điện thoại đã gỡ."
 ---
 
 :::tip[TL;DR]
-- **Schema này giữ gì:** tài khoản (nơi duy nhất lưu thông tin cá nhân), guest, refresh token (chỉ băm), khoá ký token, mã xác minh (chỉ băm), bộ đếm số mã gửi và số điện thoại đang bị cách ly.
+- **Schema này giữ gì:** tài khoản (nơi duy nhất lưu thông tin cá nhân), refresh token (chỉ băm), khoá ký token, mã xác minh (chỉ băm), bộ đếm số mã gửi và số điện thoại đang bị cách ly.
 - **Ai ghi:** identity-service, role `identity_service`, migration bằng Flyway (một bước là migration Java).
 - **Ràng buộc quan trọng nhất:** `email_canonical UNIQUE` (một hộp thư một account), `phone UNIQUE`, và chỉ một khoá ký `ACTIVE`.
 - **Giải case:** [C8](../../business/identity#c8), [C19](../../business/identity#c19), [C20](../../business/identity#c20).
@@ -22,11 +22,11 @@ identity-service là nơi duy nhất giữ thông tin cá nhân (email, số đi
 
 ## 2. Sơ đồ tổng quan
 
-![Mô hình thực thể quan hệ của schema identity: bảng gốc account (id PK, email, email_canonical UNIQUE, password_hash, identity_level, roles, email_verified_at, login_attempts, locked_until, phone UNIQUE) có quan hệ 1 đến nhiều với refresh_token (token_hash PK, family_id, account_id FK, used_at, revoked_at), verification_challenge và phone_release; cùng hai bảng đứng riêng là signing_key (kid PK, status, valid_until) và guest (id PK, last_seen_at).](/img/diagrams/schema-identity.svg)
+![Mô hình thực thể quan hệ của schema identity: bảng gốc account (id PK, email, email_canonical UNIQUE, password_hash, identity_level, roles, email_verified_at, login_attempts, locked_until, phone UNIQUE) có quan hệ 1 đến nhiều với refresh_token (token_hash PK, family_id, account_id FK, used_at, revoked_at), verification_challenge và phone_release; cùng bảng đứng riêng signing_key (kid PK, status, valid_until).](/img/diagrams/schema-identity.svg)
 
 *Hình 1. Mô hình thực thể quan hệ của schema `identity`. Nguồn: `website/diagrams/schema-identity.html`.*
 
-**Cách đọc.** `account` là gốc: refresh token, mã xác minh và số điện thoại đã gỡ đều thuộc về một account (khoá ngoại, cùng service). `guest` và `signing_key` đứng riêng: guest chỉ là một id ngẫu nhiên, không có gì cá nhân; khoá ký không thuộc người dùng nào. `verification_send_usage` (bộ đếm số mã gửi theo phạm vi và ngày) không có khoá ngoại.
+**Cách đọc.** `account` là gốc: refresh token, mã xác minh và số điện thoại đã gỡ đều thuộc về một account (khoá ngoại, cùng service). `signing_key` đứng riêng vì khoá ký không thuộc người dùng nào. `verification_send_usage` (bộ đếm số mã gửi theo phạm vi và ngày) không có khoá ngoại.
 
 **Sơ đồ không cho thấy:** các index và cách `email_canonical` được tính.
 
@@ -40,7 +40,7 @@ identity-service là nơi duy nhất giữ thông tin cá nhân (email, số đi
 | `email` | `text` | Địa chỉ gõ vào, giữ chữ thường | không null |
 | `email_canonical` | `text` | Hộp thư thật sau khi chuẩn hoá theo quy tắc từng nhà cung cấp (alias Gmail `+1`, dấu chấm) | `NOT NULL UNIQUE`; thay cho `UNIQUE (email)` |
 | `password_hash` | `text` | Chỉ lưu băm (bcrypt) | không null |
-| `identity_level` | `text` | `ACCOUNT` hoặc `VERIFIED_ACCOUNT` (guest không có dòng ở đây) | `CHECK` |
+| `identity_level` | `text` | `ACCOUNT` hoặc `VERIFIED_ACCOUNT` | `CHECK` |
 | `roles` | `text` | Danh sách vai trò cách nhau bằng dấu phẩy (`ADMIN`, `AUDITOR`) | mặc định rỗng |
 | `email_verified_at` | `timestamptz` | Null nghĩa là chưa đăng nhập được; chưa xác minh thì không dùng được | nullable |
 | `login_attempts`, `locked_until` | `integer`, `timestamptz` | Đếm lần đăng nhập sai và thời hạn khoá | `login_attempts >= 0` |
@@ -64,10 +64,6 @@ identity-service là nơi duy nhất giữ thông tin cá nhân (email, số đi
 - `verification_challenge`: mã dùng một lần, chỉ lưu `code_hash`; `attempts` đếm số lần đoán; chỉ mã mới nhất của (account, kênh) có hiệu lực (index `(account_id, channel, created_at DESC)`). `ON DELETE CASCADE` theo account.
 - `verification_send_usage`: bộ đếm số mã gửi theo phạm vi và ngày, khoá `(scope_key, day)`, tăng bằng conditional upsert giống `vote_quota_usage`; `day` là `date` vì đó là bộ đếm theo ngày.
 - `phone_release`: số điện thoại một account đã gỡ; account khác không gắn được số đó cho tới khi hết thời gian cách ly. Index `(phone, released_at DESC)` để kiểm tra lần gỡ gần nhất.
-
-### `guest`
-
-- **Vai trò:** chỉ có id ngẫu nhiên (`text`, dạng `g_…`), `created_at` và `last_seen_at`; không chứa gì cá nhân.
 
 ## 4. Quyết định xuyên các bảng
 

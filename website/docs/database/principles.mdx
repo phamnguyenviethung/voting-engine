@@ -33,7 +33,7 @@ Một cơ sở dữ liệu dùng chung bởi nhiều service chỉ giữ đượ
 |---|---|---|
 | `uuid` (do ứng dụng sinh) | Thực thể như `vote_id`, `campaign_id`, `candidate_id`, `order_id`, `attempt_id` | Sinh được không cần hỏi cơ sở dữ liệu, dùng chung giữa các service, và có thể biết trước khi ghi (ví dụ `attempt_id` chính là `reservation_key` của credit) |
 | `bigint GENERATED ALWAYS AS IDENTITY` | `entry_id` của ledger, `id` của outbox, `id` của `campaign_transition` | Cần thứ tự tăng dần: `entry_id` dùng làm watermark (mốc đã tính) và relay đọc outbox theo `id`. `ALWAYS` cấm gán tay |
-| `text` | `actor_id`, `account_id` ở voting, credit, payment | Actor là `sub` của token: một `uuid` với account nhưng chuỗi `g_…` với guest, nên không thể là `uuid` |
+| `text` | `actor_id`, `account_id` ở voting, credit, payment | Actor là `sub` của token (`uuid` của tài khoản); giữ `text` để linh hoạt cho định danh chuỗi lịch sử |
 
 **Đánh đổi.** `uuid` rộng hơn `bigint` và không tăng dần theo cùng một nguồn. Đổi lại id sinh ở bất cứ đâu và không để lộ số lượng. Ở credit và payment, `account_id` là `text` nên cơ sở dữ liệu không kiểm tra được dạng của nó.
 
@@ -61,7 +61,7 @@ Một cơ sở dữ liệu dùng chung bởi nhiều service chỉ giữ đượ
 
 **Vấn đề.** Có dữ liệu có cấu trúc đổi hình dạng (rule set, payload sự kiện) và dữ liệu cần ràng buộc và truy vấn trực tiếp.
 
-**Lựa chọn.** Dùng `jsonb` cho dữ liệu chỉ để lưu và đọc nguyên khối: `rules` trong `campaign_snapshot` và `rule_set_history`, `payload` của outbox, `evidence` của review case. Dùng cột riêng khi cần `CHECK`, index hoặc lọc: ở campaign, các luật hiện hành là cột (`free_votes_per_period`, `min_identity`, `review_period_seconds`…) để áp `CHECK` như "campaign trả phí không cho guest".
+**Lựa chọn.** Dùng `jsonb` cho dữ liệu chỉ để lưu và đọc nguyên khối: `rules` trong `campaign_snapshot` và `rule_set_history`, `payload` của outbox, `evidence` của review case. Dùng cột riêng khi cần `CHECK`, index hoặc lọc: ở campaign, các luật hiện hành là cột (`free_votes_per_period`, `min_identity`, `review_period_seconds`…) để áp `CHECK` và ràng buộc miền giá trị trực tiếp ở DB.
 
 **Ngoại lệ có lý do.** `payment_order.checkout_fields` là `json` chứ không phải `jsonb`: `jsonb` không giữ thứ tự khoá, mà một cổng thanh toán ký các trường theo đúng thứ tự cần thứ tự đó (migration ghi rõ lý do).
 

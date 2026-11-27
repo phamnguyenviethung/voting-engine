@@ -79,7 +79,7 @@ type CastVoteCommand struct {
 	ActorID string
 	// Identity is the verified identity level of the actor (from the access token).
 	Identity IdentityLevel
-	// AccountCreatedAt is when the actor's account registered (from the access token); zero for a guest or a
+	// AccountCreatedAt is when the actor's account registered (from the access token); zero for a
 	// token issued before the claim existed.
 	AccountCreatedAt time.Time
 	// Signals describe where the request came from, for after-the-fact fraud review. They never take part
@@ -95,8 +95,8 @@ type CastVoteCommand struct {
 // RequestSignals is a coarse, pseudonymous description of a vote request. Voting Core stores no personal
 // data: the client address is reduced to its network (IPv4 /24, IPv6 /64) and hashed with a server secret.
 type RequestSignals struct {
-	ActorType        string    // ACCOUNT or GUEST
-	AccountCreatedAt time.Time // zero for guests and old tokens
+	ActorType        string    // ACCOUNT
+	AccountCreatedAt time.Time // zero for old tokens
 	NetworkKey       string    // keyed hash of the client network; empty if unknown
 	UserAgentFamily  string    // chrome, safari, firefox, edge, curl, script, other or none
 	ASN              uint32    // autonomous system of the client; 0 if unknown

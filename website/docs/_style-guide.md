@@ -111,6 +111,6 @@ Thuật ngữ của ngành và keyword chính của dự án giữ nguyên tiế
 | `ledger`, `ledger entry`, `projection`, `live ranking`, `ranking`, `final tally` | sổ ghi điểm, bút toán, bảng dẫn xuất, bảng xếp hạng, kết quả cuối cùng |
 | `reservation` (`reserve`), `capture`, `release` | giữ chỗ, trừ hẳn, trả lại (khi nói về credit của saga) |
 | `idempotency key`, `Voting Core`, `order`, `identity level` | mã gửi lại, nơi nhận vote, đơn hàng, mức xác minh |
-| `voter`, `guest`, `admin`, `operator`, `auditor` | người bình chọn, khách, quản trị viên, người vận hành, kiểm toán viên |
+| `voter`, `admin`, `operator`, `auditor` | người bình chọn, quản trị viên, người vận hành, kiểm toán viên |
 
 Vẫn viết tiếng Việt: từ nối và giải thích, `tài khoản`, `mật khẩu`, `thanh toán`, `hoàn tiền`, `hộp thư`. Lần đầu một thuật ngữ xuất hiện có thể kèm một câu giải nghĩa bằng lời thường (hộp Khái niệm), không viết lại nó bằng tiếng Việt ở các lần sau.

@@ -100,15 +100,14 @@
           ]
         },
         "min_identity": {
-          "description": "Access policy: the weakest identity allowed to vote. Never GUEST when paid_vote_price > 0. Absent in snapshots published before the policy existed; consumers treat absence as ACCOUNT for paid campaigns and GUEST otherwise.",
+          "description": "Access policy: the weakest identity allowed to vote. Absent in snapshots published before the policy existed; consumers treat absence as ACCOUNT.",
           "enum": [
-            "GUEST",
             "ACCOUNT",
             "VERIFIED_ACCOUNT"
           ]
         },
         "min_account_age_seconds": {
-          "description": "how old an account must be to vote; 0 or absent means no minimum. Never set together with min_identity GUEST.",
+          "description": "how old an account must be to vote; 0 or absent means no minimum.",
           "type": "integer",
           "minimum": 0,
           "maximum": 31536000

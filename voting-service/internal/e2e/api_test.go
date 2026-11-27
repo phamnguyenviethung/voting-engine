@@ -176,8 +176,8 @@ func TestVoteFlowOverHTTP(t *testing.T) {
 	}
 }
 
-// TestAccessPolicyOverHTTP covers a campaign with paid votes admits no guests, the policy
-// is checked before quota, and a 403 is not stored as the outcome of an idempotency key.
+// TestAccessPolicyOverHTTP covers account access enforcement, the default ACCOUNT policy,
+// rejecting legacy GUEST tokens or snapshots, and checking policy before quota/idempotency.
 func TestAccessPolicyOverHTTP(t *testing.T) {
 	store := pgstore.New(pool)
 	srv := httptest.NewServer(httpapi.NewRouter(httpapi.Deps{Auth: issuer.Verifier(), Votes: app.New(store, store), Ready: store}))
@@ -206,23 +206,26 @@ func TestAccessPolicyOverHTTP(t *testing.T) {
 	}
 	free := `"free_votes_per_period":3,"quota_period":"DAY","max_votes_per_request":1,"free_vote_points":1`
 
-	// free campaign: guests may vote
+	// free campaign without an explicit policy defaults to ACCOUNT: legacy GUEST tokens are refused with 401
 	openCampaign, openCandidate := seed(`{` + free + `}`)
-	if r := vote(openCampaign, openCandidate, issuer.Guest("g_"+uuid.NewString()[:8]), "k"); r.status != http.StatusCreated {
-		t.Fatalf("guest in a free campaign: %d %v", r.status, r.body)
+	legacyGuest := issuer.Mint("g_"+uuid.NewString()[:8], "GUEST", "GUEST", 0)
+	if r := vote(openCampaign, openCandidate, legacyGuest, "k"); r.status != http.StatusUnauthorized {
+		t.Fatalf("legacy guest in a free campaign: %d %v", r.status, r.body)
+	}
+	if r := vote(openCampaign, openCandidate, issuer.Account("acc-"+uuid.NewString()[:8]), "k"); r.status != http.StatusCreated {
+		t.Fatalf("account in a free campaign: %d %v", r.status, r.body)
 	}
 
-	// paid campaign without an explicit policy: ACCOUNT is the default, so guests are blocked
+	// paid campaign without an explicit policy also defaults to ACCOUNT
 	paid, paidCandidate := seed(`{` + free + `,"paid_vote_price":10,"paid_vote_points":5}`)
-	guest := issuer.Guest("g_" + uuid.NewString()[:8])
-	if r := vote(paid, paidCandidate, guest, "k"); r.status != http.StatusForbidden || errCode(r) != "ACCOUNT_REQUIRED" {
-		t.Fatalf("guest in a paid campaign: %d %v", r.status, r.body)
+	if r := vote(paid, paidCandidate, legacyGuest, "k"); r.status != http.StatusUnauthorized {
+		t.Fatalf("legacy guest in a paid campaign: %d %v", r.status, r.body)
 	}
 	account := "acc-" + uuid.NewString()[:8]
 	if r := vote(paid, paidCandidate, issuer.Account(account), "k"); r.status != http.StatusCreated {
 		t.Fatalf("account in a paid campaign: %d %v", r.status, r.body)
 	}
-	// the refusal consumed nothing: no vote, no quota, no idempotency record for the guest
+	// the refusal consumed nothing: only the account's vote left an idempotency record
 	var n int
 	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM voting.idempotency_record WHERE campaign_id = $1`, paid).Scan(&n); err != nil {
 		t.Fatal(err)
@@ -231,15 +234,17 @@ func TestAccessPolicyOverHTTP(t *testing.T) {
 		t.Fatalf("idempotency records = %d, want 1 (only the account's vote)", n)
 	}
 
-	// a guest-friendly policy cannot be combined with paid votes (the snapshot is refused)
-	bad := fmt.Sprintf(`{"status":"ACTIVE","starts_at":%q,"ends_at":%q,"timezone":"UTC","snapshot_version":1,"rule_set_version":1,
-		"rules":{`+free+`,"paid_vote_price":10,"paid_vote_points":5,"min_identity":"GUEST"},"candidates":[]}`,
-		now.Add(-time.Hour).Format(time.RFC3339), now.Add(time.Hour).Format(time.RFC3339))
-	if r := ic.do(http.MethodPut, "/internal/v1/campaign-snapshots/"+uuid.NewString(), bad, nil); r.status != http.StatusBadRequest {
-		t.Fatalf("paid campaign admitting guests: %d %v", r.status, r.body)
+	// a GUEST policy is refused in snapshots (both free and paid)
+	for _, extra := range []string{"", `,"paid_vote_price":10,"paid_vote_points":5`} {
+		bad := fmt.Sprintf(`{"status":"ACTIVE","starts_at":%q,"ends_at":%q,"timezone":"UTC","snapshot_version":1,"rule_set_version":1,
+			"rules":{`+free+extra+`,"min_identity":"GUEST"},"candidates":[]}`,
+			now.Add(-time.Hour).Format(time.RFC3339), now.Add(time.Hour).Format(time.RFC3339))
+		if r := ic.do(http.MethodPut, "/internal/v1/campaign-snapshots/"+uuid.NewString(), bad, nil); r.status != http.StatusBadRequest {
+			t.Fatalf("campaign admitting guests: %d %v", r.status, r.body)
+		}
 	}
 
-	// VERIFIED_ACCOUNT campaigns: a plain account is told to verify
+	// VERIFIED_ACCOUNT campaigns: a plain account is told to verify, storing no idempotency record
 	strict, strictCandidate := seed(`{` + free + `,"min_identity":"VERIFIED_ACCOUNT"}`)
 	if r := vote(strict, strictCandidate, issuer.Account(account), "k"); r.status != http.StatusForbidden || errCode(r) != "VERIFICATION_REQUIRED" {
 		t.Fatalf("account in a verified campaign: %d %v", r.status, r.body)
@@ -291,10 +296,10 @@ func TestAccountAgeFreezeAndAuditOverHTTP(t *testing.T) {
 		}
 		bad := uuid.New()
 		snapshot := fmt.Sprintf(`{"status":"ACTIVE","starts_at":%q,"ends_at":%q,"timezone":"UTC","snapshot_version":1,"rule_set_version":1,
-			"rules":{`+free+`,"min_account_age_seconds":60},"candidates":[]}`,
+			"rules":{`+free+`,"min_identity":"GUEST","min_account_age_seconds":60},"candidates":[]}`,
 			time.Now().Add(-time.Hour).UTC().Format(time.RFC3339), time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
 		if r := ic.do(http.MethodPut, "/internal/v1/campaign-snapshots/"+bad.String(), snapshot, nil); r.status != http.StatusBadRequest {
-			t.Fatalf("a minimum age for guests must be refused: %d %v", r.status, r.body)
+			t.Fatalf("min_identity GUEST must be refused: %d %v", r.status, r.body)
 		}
 	})
 

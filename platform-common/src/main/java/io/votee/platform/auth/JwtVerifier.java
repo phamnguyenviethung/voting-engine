@@ -87,6 +87,7 @@ public final class JwtVerifier {
         String type = c.getStringClaim("actor_type");
         String level = c.getStringClaim("identity_level");
         if (type == null || level == null) throw new AuthException("token has no identity claims");
+        if (!"ACCOUNT".equals(type)) throw new AuthException("unsupported actor type");
         IdentityLevel parsed;
         try {
             parsed = IdentityLevel.valueOf(level);

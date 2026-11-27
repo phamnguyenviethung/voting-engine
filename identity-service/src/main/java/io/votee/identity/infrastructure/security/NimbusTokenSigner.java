@@ -53,7 +53,7 @@ class NimbusTokenSigner implements TokenSigner {
                     .jwtID(UUID.randomUUID().toString())
                     .claim("actor_type", c.actorType()).claim("identity_level", c.level().name())
                     .claim("roles", c.roles().stream().map(Role::name).sorted().toList());
-            // Seconds since the epoch, like iat and exp. Guests have no account and no claim.
+            // Seconds since the epoch, like iat and exp.
             if (c.accountCreatedAt() != null) builder.claim("acct_created_at", c.accountCreatedAt().getEpochSecond());
             var claims = builder.build();
             var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(cached.kid()).build(), claims);

@@ -113,8 +113,7 @@ static_resources:
                   virtual_hosts:
                     - name: votee
                       domains: ["*"]
-                      # Browsers on these origins may call the API. Edit this list per environment; credentials
-                      # are allowed so the httpOnly guest cookie (identity-service) can be sent.
+                      # Browsers on these origins may call the API. Edit this list per environment.
                       typed_per_filter_config:
                         envoy.filters.http.cors:
                           "@type": type.googleapis.com/envoy.extensions.filters.http.cors.v3.CorsPolicy
@@ -125,7 +124,6 @@ static_resources:
                           allow_headers: "authorization, content-type, idempotency-key, x-pow-challenge, x-pow-nonce"
                           expose_headers: "idempotent-replayed, retry-after, x-request-id"
                           max_age: "600"
-                          allow_credentials: true
                       routes:
                         # ---- gateway ----
                         - match: { path: /healthz, headers: [{ name: ":method", string_match: { exact: GET } }] }
@@ -236,24 +234,6 @@ static_resources:
                         - match: { safe_regex: { regex: '^/v1/auth/login$' }, headers: *post }
                           route: { cluster: identity, timeout: 15s }
                           typed_per_filter_config: *credential_limit
-                        # A guest renews its token every access-token lifetime, and many guests can share one address.
-                        - match: { safe_regex: { regex: '^/v1/auth/guest$' }, headers: *post }
-                          route: { cluster: identity, timeout: 15s }
-                          typed_per_filter_config:
-                            envoy.filters.http.local_ratelimit:
-                              "@type": type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit
-                              stat_prefix: guest_rate_limit
-                              token_bucket: { max_tokens: 5000, tokens_per_fill: 5000, fill_interval: 1s }
-                              max_dynamic_descriptors: 10000
-                              rate_limits: *per_client
-                              descriptors:
-                                - entries: [{ key: masked_remote_address }]
-                                  token_bucket: { max_tokens: 60, tokens_per_fill: 60, fill_interval: 30s }
-                              filter_enabled: *rl_on
-                              filter_enforced: *rl_enforced
-                              response_headers_to_add:
-                                - append_action: OVERWRITE_IF_EXISTS_OR_ADD
-                                  header: { key: retry-after, value: "30" }
                         - match: { safe_regex: { regex: '^/v1/auth/(refresh|logout)$' }, headers: *post }
                           route: { cluster: identity, timeout: 15s }
 

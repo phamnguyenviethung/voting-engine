@@ -46,7 +46,7 @@ Tầng HTTP là nơi client quyết định có retry hay không, nên cách tr�
 | Nguồn | HTTP | Code | Lưu cho key? | Case |
 |---|---|---|---|---|
 | Thiếu/sai/hết hạn token, chữ ký không đúng, `kid` lạ | 401 | `UNAUTHENTICATED` | không | [C19](../business/identity#c19) |
-| `AccessDeniedError`: identity thấp hơn `min_identity` của campaign (guest ở campaign trả tiền) | 403 | `ACCOUNT_REQUIRED` / `VERIFICATION_REQUIRED` | không (rollback, không có idempotency record) | [C8](../business/identity#c8) |
+| `AccessDeniedError`: identity thấp hơn `min_identity` của campaign (tài khoản chưa xác minh ở campaign `VERIFIED_ACCOUNT`) | 403 | `ACCOUNT_REQUIRED` / `VERIFICATION_REQUIRED` | không (rollback, không có idempotency record) | [C8](../business/identity#c8) |
 | `ValidationError`, body sai, thiếu `Idempotency-Key` | 400 | `INVALID_REQUEST` | không |  |
 | Gateway: body quá 64 KiB, vượt giới hạn địa chỉ, upstream không trả lời, upstream chết | 413 / 429 / 504 / 503 | `PAYLOAD_TOO_LARGE` / `RATE_LIMITED` / `UPSTREAM_TIMEOUT` / `TEMPORARILY_UNAVAILABLE` | không; gateway không retry `POST`, client gửi lại cùng key |  |
 | `ErrPaidVotingUnavailable` | 400 | `PAID_VOTING_UNAVAILABLE` | không |  |

@@ -76,7 +76,7 @@ func TestGateway(t *testing.T) {
 		}
 		ok := preflight("http://localhost:5173")
 		if ok.StatusCode != 200 || ok.Header.Get("Access-Control-Allow-Origin") != "http://localhost:5173" ||
-			ok.Header.Get("Access-Control-Allow-Credentials") != "true" {
+			ok.Header.Get("Access-Control-Allow-Credentials") != "" {
 			t.Errorf("allowed origin: %d %v", ok.StatusCode, ok.Header)
 		}
 		bad := preflight("http://evil.example")

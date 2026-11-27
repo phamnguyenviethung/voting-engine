@@ -55,10 +55,6 @@ public final class TestTokens {
         return token(subject, "ACCOUNT", "VERIFIED_ACCOUNT", List.of("AUDITOR"), Instant.now().plusSeconds(600));
     }
 
-    public String guest(String subject) {
-        return token(subject, "GUEST", "GUEST", List.of(), Instant.now().plusSeconds(600));
-    }
-
     public String token(String subject, String actorType, String level, List<String> roles, Instant expiresAt) {
         try {
             var claims = new JWTClaimsSet.Builder()

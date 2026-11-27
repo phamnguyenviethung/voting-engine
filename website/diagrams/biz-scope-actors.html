@@ -66,7 +66,7 @@
     <div class="diagram-container">
       <svg viewBox="0 0 1280 624" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="biz-scope-actors-title biz-scope-actors-desc">
         <title id="biz-scope-actors-title">Votee actors and system capabilities</title>
-        <desc id="biz-scope-actors-desc">Overview mapping six actors and external systems (Binh guest, An voter, Payment provider, Chi campaign admin, Dung operator, and Auditor) to the five Votee capabilities they trigger.</desc>
+        <desc id="biz-scope-actors-desc">Overview mapping five actors and external systems (An voter, Payment provider, Chi campaign admin, Dung operator, and Auditor) to the five Votee capabilities they trigger.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
             <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
@@ -90,12 +90,10 @@
         <text x="736" y="48" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">SYSTEM CAPABILITIES</text>
 
         <!-- Connectors (drawn before nodes) -->
-        <!-- Binh, guest -> Vote and view ranking -->
-        <line x1="436" y1="92" x2="752" y2="92" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
         <!-- An, voter -> Vote and view ranking (coral focal path) -->
-        <path d="M 436,160 H 552 Q 560,160 560,152 V 120 Q 560,112 568,112 H 752" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <line x1="436" y1="100" x2="752" y2="100" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
         <!-- An, voter -> Buy a vote package -->
-        <path d="M 436,184 H 552 Q 560,184 560,192 V 200 Q 560,208 568,208 H 752" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 436,124 H 552 Q 560,124 560,132 V 200 Q 560,208 568,208 H 752" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
         <!-- Payment provider -> Buy a vote package (webhook HTTP) -->
         <path d="M 436,252 H 612 Q 620,252 620,244 V 240 Q 620,232 628,232 H 752" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
         <!-- Chi, campaign admin -> Manage campaigns -->
@@ -106,21 +104,13 @@
         <line x1="436" y1="492" x2="752" y2="492" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
 
         <!-- Left nodes: Actors & external system -->
-        <!-- Binh, guest -->
-        <rect x="64" y="60" width="372" height="64" rx="20" fill="#f5f5f5"/>
-        <rect x="64" y="60" width="372" height="64" rx="20" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
-        <rect x="80" y="70" width="44" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
-        <text x="102" y="79" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">GUEST</text>
-        <text x="250" y="96" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Binh, guest</text>
-        <text x="250" y="112" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">temporary browser ID</text>
-
         <!-- An, voter -->
-        <rect x="64" y="140" width="372" height="64" rx="20" fill="#f5f5f5"/>
-        <rect x="64" y="140" width="372" height="64" rx="20" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
-        <rect x="80" y="150" width="44" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
-        <text x="102" y="159" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">VOTER</text>
-        <text x="250" y="176" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">An, voter</text>
-        <text x="250" y="192" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">registered account</text>
+        <rect x="64" y="80" width="372" height="64" rx="20" fill="#f5f5f5"/>
+        <rect x="64" y="80" width="372" height="64" rx="20" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="80" y="90" width="44" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="102" y="99" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">VOTER</text>
+        <text x="250" y="116" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">An, voter</text>
+        <text x="250" y="132" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">registered account</text>
 
         <!-- Payment provider -->
         <rect x="64" y="220" width="372" height="64" rx="20" fill="#f5f5f5"/>

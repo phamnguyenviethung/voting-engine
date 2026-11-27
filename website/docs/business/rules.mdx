@@ -77,11 +77,10 @@ Chi tiết: [Lifecycle & Rules](../campaign-service/lifecycle), [Campaign snapsh
 
 | Quy tắc | Mô tả |
 |---|---|
-| Identity level tối thiểu | Mỗi rule set quy định ba mức: guest ẩn danh, tài khoản đã đăng ký, tài khoản đã xác minh |
-| Campaign có paid vote | Không dành cho guest; paid vote luôn gắn với một tài khoản |
+| Identity level tối thiểu | Mỗi rule set quy định hai mức: tài khoản đã đăng ký (`ACCOUNT`, mặc định) hoặc tài khoản đã xác minh (`VERIFIED_ACCOUNT`) |
+| Bắt buộc đăng nhập | Mọi hành động vote đều yêu cầu tài khoản đã đăng nhập |
 | Thứ tự kiểm tra | Identity level được kiểm tra trước quota vote và trước credit |
-| Guest đăng nhập | Vote và quota của guest không được chuyển sang tài khoản khi đăng nhập |
-| Tuổi tài khoản tối thiểu | Campaign có thể yêu cầu tài khoản đã tồn tại đủ lâu (`min_account_age_seconds`) để chặn tài khoản tạo hàng loạt sát giờ đóng; guest không có tuổi tài khoản nên không đi cùng mức guest |
+| Tuổi tài khoản tối thiểu | Campaign có thể yêu cầu tài khoản đã tồn tại đủ lâu (`min_account_age_seconds`) để chặn tài khoản tạo hàng loạt sát giờ đóng |
 | Auditor | Vai trò `AUDITOR` chỉ đọc: xem campaign, lịch sử chuyển trạng thái, các phiên bản kết quả và danh sách vote bị huỷ kèm lý do; không thay đổi được gì |
 
 Chi tiết: [Identity Service](../identity-service/overview).

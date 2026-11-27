@@ -153,7 +153,7 @@ class CampaignTest {
 
     @Test
     void aReviewPeriodKeepsTheResultProvisionalUntilItPasses() {
-        var reviewed = new Rules(10, null, QuotaPeriod.DAY, 5, 1, 0, 0, null, MinIdentity.GUEST, 0, 0, 3600);
+        var reviewed = new Rules(10, null, QuotaPeriod.DAY, 5, 1, 0, 0, null, MinIdentity.ACCOUNT, 0, 0, 3600);
         Campaign c = Campaign.draft("Reviewed", START, END, "UTC", reviewed, List.of("A"), T0);
         c.schedule(T0);
         c.advance(END.plus(GRACE), GRACE);
@@ -182,7 +182,7 @@ class CampaignTest {
         plain.advance(END.plus(Duration.ofDays(60)), GRACE);
         assertThat(plain.status()).isEqualTo(CampaignStatus.FINALIZED);
 
-        var tooLong = new Rules(10, null, QuotaPeriod.DAY, 5, 1, 0, 0, null, MinIdentity.GUEST, 0, 0, Rules.MAX_REVIEW_PERIOD_SECONDS + 1);
+        var tooLong = new Rules(10, null, QuotaPeriod.DAY, 5, 1, 0, 0, null, MinIdentity.ACCOUNT, 0, 0, Rules.MAX_REVIEW_PERIOD_SECONDS + 1);
         assertThatThrownBy(() -> Campaign.draft("x", START, END, "UTC", tooLong, List.of(), T0))
                 .isInstanceOf(InvalidInputException.class).hasMessageContaining("review_period_seconds");
     }

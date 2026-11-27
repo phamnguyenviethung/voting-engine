@@ -17,7 +17,7 @@ public record Account(UUID id, Email email, String passwordHash, IdentityLevel l
         Objects.requireNonNull(email);
         Objects.requireNonNull(passwordHash);
         Objects.requireNonNull(createdAt);
-        if (level == null || level == IdentityLevel.GUEST) throw new IllegalArgumentException("an account is at least ACCOUNT level");
+        if (level == null) throw new IllegalArgumentException("identity level is required");
         roles = Set.copyOf(roles);
     }
 
@@ -25,7 +25,7 @@ public record Account(UUID id, Email email, String passwordHash, IdentityLevel l
         return new Account(id, email, passwordHash, IdentityLevel.ACCOUNT, Set.of(), now, null, null);
     }
 
-    /** The token subject: the account id. Guests use their own "g_" ids, so the two never collide. */
+    /** The token subject: the account id. */
     public String subject() {
         return id.toString();
     }

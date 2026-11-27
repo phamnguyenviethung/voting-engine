@@ -6,10 +6,10 @@ description: Bài toán nghiệp vụ của Votee, những ai tham gia, việc h
 
 :::tip[TL;DR]
 - **Votee** là hệ thống bình chọn cho phép mỗi người free vote theo quota mỗi ngày, và mua thêm vote bằng credit.
-- **Những ai tham gia:** voter (có tài khoản hoặc là guest), admin campaign, operator, auditor, cổng thanh toán.
+- **Những ai tham gia:** voter (tài khoản đã đăng ký), admin campaign, operator, auditor, cổng thanh toán.
 - **Ngoài phạm vi:** hệ thống quản lý nội dung, giao diện quản trị, xác minh danh tính bằng giấy tờ (eKYC) và thanh toán bằng tiền thật.
 - **Cần biết trước:** [Tổng quan Votee](../getting-started/overview).
-- **Từ khoá:** `actor`, `guest`, `campaign`, `in scope`, `out of scope`.
+- **Từ khoá:** `actor`, `campaign`, `in scope`, `out of scope`.
 :::
 
 ## 1. Bài toán
@@ -23,13 +23,12 @@ Trang này trả lời bốn câu hỏi trước khi đi vào từng nhóm tình
 | Vai trò | Là ai | Việc chính |
 |---|---|---|
 | **Voter có tài khoản** (An) | Người dùng đã đăng ký | Free vote, mua vote package, vote bằng credit, xem lịch sử vote và ranking |
-| **Guest** (Bình) | Người dùng ẩn danh, chỉ có định danh tạm | Free vote ở campaign cho phép guest; không được vote bằng credit |
 | **Admin campaign** (Chi) | Người phụ trách nội dung bình chọn | Tạo và vận hành campaign, candidate, rule set và vote package |
 | **Operator** (Dũng) | Người chạy hệ thống | Huỷ vote gian lận, hoàn credit chưa dùng, đặt identity level của tài khoản, chạy các tác vụ vận hành |
 | **Auditor** | Người kiểm tra độc lập | Chỉ đọc: xem campaign, lịch sử chuyển trạng thái, các phiên bản kết quả và danh sách vote bị huỷ kèm lý do |
 | **Cổng thanh toán** | Hệ thống bên ngoài | Báo kết quả thanh toán, hoàn tiền và khiếu nại từ ngân hàng |
 
-![Sơ đồ tổng quan các vai trò và hệ thống bên ngoài gắn với năm nhóm năng lực chính của Votee: Binh (guest) và An (voter) thực hiện vote và xem ranking; An và Payment provider liên quan đến mua vote package; Chi (campaign admin) quản lý campaign; Dung (operator) huỷ vote gian lận và hoàn credit; Auditor xem kết quả và lịch sử kiểm tra.](/img/diagrams/biz-scope-actors.svg)
+![Sơ đồ tổng quan các vai trò và hệ thống bên ngoài gắn với năm nhóm năng lực chính của Votee: An (voter) thực hiện vote, xem ranking và mua vote package; Payment provider xử lý webhook thanh toán; Chi (campaign admin) quản lý campaign; Dung (operator) huỷ vote gian lận và hoàn credit; Auditor xem kết quả và lịch sử kiểm tra.](/img/diagrams/biz-scope-actors.svg)
 
 *Hình 1. Quan hệ giữa các vai trò, hệ thống bên ngoài và các nhóm năng lực chính của Votee. Nguồn: `website/diagrams/biz-scope-actors.html`.*
 
@@ -51,7 +50,7 @@ Trang này trả lời bốn câu hỏi trước khi đi vào từng nhóm tình
 
 | Nhóm | Việc cần làm được | Trang chi tiết |
 |---|---|---|
-| Danh tính | Đăng ký, đăng nhập, nhận định danh guest, đăng nhập lại khi phiên hết hạn | [Identity & access](./identity) |
+| Danh tính | Đăng ký, xác minh email và số điện thoại, đăng nhập, đăng nhập lại khi phiên hết hạn | [Identity & access](./identity) |
 | Campaign | Tạo campaign, thêm candidate, đặt rule set, chuyển trạng thái, kết thúc và công bố kết quả | [Campaign](./campaign) |
 | Free vote | Gửi vote trong quota mỗi ngày hoặc mỗi campaign | [Nhận vote](./voting) |
 | Mua vote | Chọn vote package, tạo order, thanh toán, nhận credit | [Thanh toán](./payment) |
@@ -65,7 +64,7 @@ Trang này trả lời bốn câu hỏi trước khi đi vào từng nhóm tình
 ### Trong phạm vi
 
 - Nghiệp vụ bình chọn: campaign, candidate, rule set, identity level để được vote, vote, quota, gửi lại không bị đếm trùng.
-- Danh tính và quyền truy cập: tài khoản, guest, đăng nhập, identity level.
+- Danh tính và quyền truy cập: tài khoản, đăng nhập, identity level.
 - Mua vote package và credit theo từng campaign, kèm hoàn tiền và khiếu nại từ ngân hàng.
 - Live ranking, final tally, điều chỉnh và lưu vết để kiểm tra.
 - Trao đổi dữ liệu giữa các hệ thống thành phần.

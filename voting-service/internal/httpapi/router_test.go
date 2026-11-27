@@ -117,7 +117,6 @@ func TestCastVoteTakesTheActorFromTheVerifiedToken(t *testing.T) {
 		wantActor string
 		wantLevel voting.IdentityLevel
 	}{
-		{"guest", testIssuer.Guest("g_abc"), "g_abc", voting.IdentityGuest},
 		{"account", testIssuer.Account("acc-1"), "acc-1", voting.IdentityAccount},
 		{"verified", testIssuer.Verified("acc-2"), "acc-2", voting.IdentityVerifiedAccount},
 	}
@@ -132,6 +131,13 @@ func TestCastVoteTakesTheActorFromTheVerifiedToken(t *testing.T) {
 				t.Fatalf("actor %q level %q, want %q %q", f.gotCmd.ActorID, f.gotCmd.Identity, tt.wantActor, tt.wantLevel)
 			}
 		})
+	}
+
+	// Legacy GUEST tokens are rejected as unauthenticated.
+	recGuest := do(t, NewRouter(Deps{Auth: testIssuer.Verifier(), Votes: &fakeVotes{result: accepted}}), http.MethodPost, path, body,
+		with(testIssuer.Mint("g_abc", "GUEST", "GUEST", 0)))
+	if recGuest.Code != http.StatusUnauthorized {
+		t.Fatalf("guest token accepted: %d", recGuest.Code)
 	}
 
 	// X-Actor-Id is no longer an identity: it is ignored, and without a token the request is refused.
@@ -182,7 +188,7 @@ func TestCastVoteRejectsBadTokens(t *testing.T) {
 func TestCastVoteAccessDeniedIs403(t *testing.T) {
 	path := "/v1/campaigns/" + uuid.NewString() + "/votes"
 	body := `{"candidate_id":"` + uuid.NewString() + `"}`
-	headers := map[string]string{"Authorization": "Bearer " + testIssuer.Guest("g_x"), HeaderIdempotencyKey: "k"}
+	headers := map[string]string{"Authorization": "Bearer " + testIssuer.Account("acc-x"), HeaderIdempotencyKey: "k"}
 	for required, code := range map[voting.IdentityLevel]string{
 		voting.IdentityAccount: "ACCOUNT_REQUIRED", voting.IdentityVerifiedAccount: "VERIFICATION_REQUIRED"} {
 		f := &fakeVotes{err: &voting.AccessDeniedError{Required: required}}
@@ -575,11 +581,13 @@ func TestMyQuotaIsForTheTokenSubject(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"remaining":6`) || !strings.Contains(rec.Body.String(), `"identity_allowed":true`) {
 		t.Fatalf("body = %s", rec.Body)
 	}
-	// a guest is told it may not vote here, instead of being shown a quota it cannot use
-	guest := map[string]string{"Authorization": "Bearer " + testIssuer.Guest("g_1")}
-	if rec := do(t, h, http.MethodGet, path, "", guest); !strings.Contains(rec.Body.String(), `"identity_allowed":false`) {
-		t.Fatalf("guest body = %s", rec.Body)
+	// an unverified account is told it may not vote in a VERIFIED_ACCOUNT campaign
+	q.view.MinIdentity = voting.IdentityVerifiedAccount
+	unverified := map[string]string{"Authorization": bearer("acc-2")}
+	if rec := do(t, h, http.MethodGet, path, "", unverified); !strings.Contains(rec.Body.String(), `"identity_allowed":false`) {
+		t.Fatalf("unverified body = %s", rec.Body)
 	}
+	q.view.MinIdentity = voting.IdentityAccount
 	if rec := do(t, h, http.MethodGet, "/v1/campaigns/nope/me/quota", "", map[string]string{"Authorization": bearer("a")}); rec.Code != http.StatusBadRequest {
 		t.Fatalf("bad campaign id: %d", rec.Code)
 	}

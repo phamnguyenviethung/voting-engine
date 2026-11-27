@@ -1,7 +1,6 @@
 package io.votee.campaign.domain.model;
 
 /**
- * Access policy of a campaign: the weakest identity allowed to vote. A campaign with paid
- * votes never allows guests, so its default is ACCOUNT.
+ * Access policy of a campaign: the weakest identity allowed to vote. Defaults to ACCOUNT.
  */
-public enum MinIdentity { GUEST, ACCOUNT, VERIFIED_ACCOUNT }
+public enum MinIdentity { ACCOUNT, VERIFIED_ACCOUNT }

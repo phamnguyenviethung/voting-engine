@@ -83,13 +83,13 @@ func TestDetectorsOpenCasesAndKeepDecidedOnes(t *testing.T) {
 		cand := []uuid.UUID{alpha, alpha, beta, gamma}[i%4]
 		at := base.Add(time.Duration(i) * time.Second)
 		for w := range 24 {
-			b.add(fmt.Sprintf("fan-%d", i), "GUEST", nil, cand, fmt.Sprintf("net-fan-%d", i), at)
+			b.add(fmt.Sprintf("fan-%d", i), "ACCOUNT", nil, cand, fmt.Sprintf("net-fan-%d", i), at)
 			at = at.Add(2*time.Minute + time.Duration((i*37+w*53)%17)*30*time.Second)
 		}
 	}
-	// A farm: 15 guests behind one network, all for gamma.
+	// A farm: 15 accounts behind one network, all for gamma.
 	for i := range 15 {
-		b.add(fmt.Sprintf("farm-%d", i), "GUEST", nil, gamma, "net-farm", base.Add(time.Duration(i)*time.Minute))
+		b.add(fmt.Sprintf("farm-%d", i), "ACCOUNT", nil, gamma, "net-farm", base.Add(time.Duration(i)*time.Minute))
 	}
 	// A scheduled script: one vote every 60 s, 12 times, from its own network.
 	for i := range 12 {
@@ -104,7 +104,7 @@ func TestDetectorsOpenCasesAndKeepDecidedOnes(t *testing.T) {
 	// A spike: 120 extra points for beta in one 5-minute window.
 	spike := base.Add(90*time.Minute + time.Minute)
 	for i := range 120 {
-		b.add(fmt.Sprintf("spike-%d", i), "GUEST", nil, beta, fmt.Sprintf("net-spike-%d", i), spike.Add(time.Duration(i)*time.Second))
+		b.add(fmt.Sprintf("spike-%d", i), "ACCOUNT", nil, beta, fmt.Sprintf("net-spike-%d", i), spike.Add(time.Duration(i)*time.Second))
 	}
 	if err := store.RecordSignals(ctx, b.signals); err != nil {
 		t.Fatal(err)
@@ -158,7 +158,7 @@ func TestDetectorsOpenCasesAndKeepDecidedOnes(t *testing.T) {
 	farm := byRule[integrity.RuleNetworkConcentration][0]
 	votes := &fakeVotes{}
 	reviewer := integrity.NewReviewer(store, votes, thresholds)
-	decided, err := reviewer.Decide(ctx, farm.CaseID, integrity.Decision{Confirm: true, Reason: "15 guests behind one network", DecidedBy: "op-1"})
+	decided, err := reviewer.Decide(ctx, farm.CaseID, integrity.Decision{Confirm: true, Reason: "15 accounts behind one network", DecidedBy: "op-1"})
 	if err != nil || decided.Status != integrity.CaseConfirmed || decided.DecidedBy != "op-1" || decided.DecidedAt == nil {
 		t.Fatalf("decide: %+v %v", decided, err)
 	}
@@ -174,7 +174,7 @@ func TestDetectorsOpenCasesAndKeepDecidedOnes(t *testing.T) {
 
 	more := &builder{campaign: b.campaign}
 	for i := 15; i < 20; i++ {
-		more.add(fmt.Sprintf("farm-%d", i), "GUEST", nil, gamma, "net-farm", base.Add(time.Duration(i)*time.Minute))
+		more.add(fmt.Sprintf("farm-%d", i), "ACCOUNT", nil, gamma, "net-farm", base.Add(time.Duration(i)*time.Minute))
 	}
 	if err := store.RecordSignals(ctx, more.signals); err != nil {
 		t.Fatal(err)
@@ -203,10 +203,10 @@ func TestHostingNetworksOpenACase(t *testing.T) {
 	b := &builder{campaign: uuid.New()}
 	cand := uuid.New()
 	for i := range 4 {
-		b.add(fmt.Sprintf("vps-%d", i), "GUEST", nil, cand, fmt.Sprintf("n-%d", i), time.Now())
+		b.add(fmt.Sprintf("vps-%d", i), "ACCOUNT", nil, cand, fmt.Sprintf("n-%d", i), time.Now())
 		b.signals[len(b.signals)-1].ASN, b.signals[len(b.signals)-1].HostingNetwork = 16509, true
 	}
-	b.add("home", "GUEST", nil, cand, "n-home", time.Now())
+	b.add("home", "ACCOUNT", nil, cand, "n-home", time.Now())
 	b.signals[len(b.signals)-1].ASN = 7552
 	if err := store.RecordSignals(ctx, b.signals); err != nil {
 		t.Fatal(err)
@@ -228,7 +228,7 @@ func TestPurgeDeletesOnlyOldSignals(t *testing.T) {
 	store := integritystore.New(pool)
 	b := &builder{campaign: uuid.New()}
 	for i := range 5 {
-		b.add(fmt.Sprintf("a-%d", i), "GUEST", nil, uuid.New(), "n", time.Now())
+		b.add(fmt.Sprintf("a-%d", i), "ACCOUNT", nil, uuid.New(), "n", time.Now())
 	}
 	if err := store.RecordSignals(ctx, b.signals); err != nil {
 		t.Fatal(err)

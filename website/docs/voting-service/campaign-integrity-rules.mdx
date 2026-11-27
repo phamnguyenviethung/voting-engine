@@ -52,7 +52,7 @@ Vai trò `AUDITOR` được cấp như `ADMIN`. Ở các service Spring, `platfo
 
 **Phương án khác.** Tra tuổi account ở identity-service cho mỗi vote: chính xác tuyệt đối nhưng đưa identity trở lại đường nóng, đúng điều mà kiểm tra token tại chỗ cố tránh.
 
-**Lựa chọn.** Claim `acct_created_at` trong access token, so với đồng hồ cơ sở dữ liệu. Token cũ không có claim bị coi là quá mới (fail closed) và được làm mới trong tối đa một thời hạn token (15 phút). Luật cần `min_identity` cao hơn `GUEST` vì guest không có tuổi account; cả campaign-service lẫn `voting-api` từ chối tổ hợp đó, và cơ sở dữ liệu có `CHECK` cho nó.
+**Lựa chọn.** Claim `acct_created_at` trong access token, so với đồng hồ cơ sở dữ liệu. Token cũ không có claim bị coi là quá mới (fail closed) và được làm mới trong tối đa một thời hạn token (15 phút). Luật này luôn áp dụng được vì mọi vote đều thuộc về một tài khoản (`ACCOUNT` hoặc `VERIFIED_ACCOUNT`).
 
 **Đánh đổi.** Trong campaign có tuổi tối thiểu, token cũ bị từ chối cho tới khi làm mới. Đổi lại không có lời gọi nào sang identity trên đường vote.
 
@@ -77,7 +77,6 @@ Vai trò `AUDITOR` được cấp như `ADMIN`. Ở các service Spring, `platfo
 | Invariant | Ai đảm bảo | Case |
 |---|---|---|
 | Token không có `acct_created_at` bị từ chối ở campaign có tuổi tối thiểu | Quyết định vote (`Decide`), fail closed | [C20](../business/identity#c20) |
-| Luật tuổi account không đi cùng `min_identity = GUEST` | Kiểm tra ở campaign-service và `voting-api`, `CHECK` ở cơ sở dữ liệu | [C20](../business/identity#c20) |
 | Ranking đóng băng chứa mọi vote nhận trước thời điểm đóng băng | Chỉ tính sau closing barrier | [C16](../business/results#c16) |
 | Ranking đóng băng tính đúng một lần và không bị sửa | Khoá chính của lần tính, trigger append-only | [C16](../business/results#c16) |
 | Auditor không sửa được dữ liệu | Chỉ có endpoint `GET` và vai trò chỉ đọc | [C18](../business/results#c18) |
@@ -96,7 +95,7 @@ Vai trò `AUDITOR` được cấp như `ADMIN`. Ở các service Spring, `platfo
 | Test | Chứng minh điều gì |
 |---|---|
 | `TestDecideRequiresAMinimumAccountAge` | Vote bị từ chối khi account quá mới hoặc token thiếu claim |
-| `TestAccountAgeAndFreezeRulesAreValidated` | Rule set sai (ví dụ tuổi account với guest) bị chặn |
+| `TestAccountAgeAndFreezeRulesAreValidated` | Rule set sai (ví dụ `min_identity = GUEST` hoặc freeze quá giới hạn) bị chặn |
 | `TestAccountAgeFreezeAndAuditOverHTTP` | Luồng tuổi account, đóng băng và audit qua HTTP |
 
 ## 6. Rút ra & từ khoá

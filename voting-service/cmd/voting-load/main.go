@@ -1,7 +1,7 @@
 // Command voting-load generates concurrent vote traffic against voting-api and reports throughput,
 // latency percentiles and outcomes. It seeds its own campaign through the development snapshot
-// endpoint (VOTEE_INTERNAL_API_ENABLED=true on voting-api). Each actor is a guest identity issued by
-// identity-service, so the run also needs identity-service up and the campaign must allow guests.
+// endpoint (VOTEE_INTERNAL_API_ENABLED=true on voting-api). Each actor is a verified account
+// registered through identity-service (with verification codes read from Mailpit).
 //
 // Scenarios: -hot concentrates votes on one candidate (hot row / hot partition), -retry-every
 // re-sends requests with the same Idempotency-Key (retry storm), -actors controls quota
@@ -17,9 +17,11 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -35,7 +37,8 @@ type result struct {
 
 func main() {
 	api := flag.String("api", "http://127.0.0.1:8080", "public voting-api URL")
-	identity := flag.String("identity", "http://127.0.0.1:8083", "identity-service URL (guest tokens)")
+	identity := flag.String("identity", "http://127.0.0.1:8083", "identity-service URL (account registration and login)")
+	mailpit := flag.String("mailpit", "http://127.0.0.1:18025", "Mailpit HTTP API URL (email verification codes)")
 	internal := flag.String("internal", "http://127.0.0.1:8090", "internal voting-api URL (snapshot seeding)")
 	candidates := flag.Int("candidates", 10, "candidates in the seeded campaign")
 	actors := flag.Int("actors", 5000, "distinct actors")
@@ -52,9 +55,9 @@ func main() {
 		fmt.Fprintln(os.Stderr, "seed campaign:", err)
 		os.Exit(1)
 	}
-	tokens, err := guestTokens(client, *identity, *actors, *concurrency)
+	tokens, err := accountTokens(client, *identity, *mailpit, *actors, *concurrency)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "issue guest tokens:", err)
+		fmt.Fprintln(os.Stderr, "issue account tokens:", err)
 		os.Exit(1)
 	}
 	fmt.Printf("campaign %s, %d candidates, %d actors, concurrency %d, %s\n", campaignID, *candidates, *actors, *concurrency, *duration)
@@ -95,9 +98,9 @@ func main() {
 	fmt.Printf("\nverify: go run ./cmd/voting-worker ranking-reconcile -campaign %s\n", campaignID)
 }
 
-// guestTokens asks identity-service for n guest identities (access tokens live 15 minutes by default,
-// longer than any run). Each token is one actor.
-func guestTokens(client *http.Client, identity string, n, concurrency int) ([]string, error) {
+// accountTokens registers and verifies n accounts against identity-service and returns their access tokens
+// (access tokens live 15 minutes by default, longer than any run). Each token is one actor.
+func accountTokens(client *http.Client, identity, mailpit string, n, concurrency int) ([]string, error) {
 	tokens := make([]string, n)
 	errs := make(chan error, n)
 	sem := make(chan struct{}, concurrency)
@@ -108,20 +111,12 @@ func guestTokens(client *http.Client, identity string, n, concurrency int) ([]st
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			res, err := client.Post(identity+"/v1/auth/guest", "application/json", nil)
+			tok, err := createAccountToken(client, identity, mailpit)
 			if err != nil {
 				errs <- err
 				return
 			}
-			defer res.Body.Close()
-			var body struct {
-				AccessToken string `json:"access_token"`
-			}
-			if res.StatusCode != http.StatusOK || json.NewDecoder(res.Body).Decode(&body) != nil || body.AccessToken == "" {
-				errs <- fmt.Errorf("guest token: status %d", res.StatusCode)
-				return
-			}
-			tokens[i] = body.AccessToken
+			tokens[i] = tok
 		}()
 	}
 	wg.Wait()
@@ -130,6 +125,69 @@ func guestTokens(client *http.Client, identity string, n, concurrency int) ([]st
 		return nil, err
 	}
 	return tokens, nil
+}
+
+func createAccountToken(client *http.Client, identity, mailpit string) (string, error) {
+	email := "load-" + uuid.NewString() + "@example.com"
+	password := "load-password-" + uuid.NewString()[:8]
+	if status, body, err := postJSON(client, identity+"/v1/accounts", map[string]string{"email": email, "password": password}); err != nil || status != http.StatusCreated {
+		return "", fmt.Errorf("register %s: status=%d err=%v body=%s", email, status, err, body)
+	}
+	code, err := mailedCode(client, mailpit, email)
+	if err != nil {
+		return "", err
+	}
+	if status, body, err := postJSON(client, identity+"/v1/accounts/email-verification", map[string]string{"email": email, "code": code}); err != nil || status != http.StatusNoContent {
+		return "", fmt.Errorf("verify %s: status=%d err=%v body=%s", email, status, err, body)
+	}
+	status, body, err := postJSON(client, identity+"/v1/auth/login", map[string]string{"email": email, "password": password})
+	if err != nil || status != http.StatusOK {
+		return "", fmt.Errorf("login %s: status=%d err=%v body=%s", email, status, err, body)
+	}
+	var out struct {
+		AccessToken string `json:"access_token"`
+	}
+	if json.Unmarshal(body, &out) != nil || out.AccessToken == "" {
+		return "", fmt.Errorf("login %s: missing access_token", email)
+	}
+	return out.AccessToken, nil
+}
+
+func postJSON(client *http.Client, target string, payload any) (int, []byte, error) {
+	b, _ := json.Marshal(payload)
+	res, err := client.Post(target, "application/json", bytes.NewReader(b))
+	if err != nil {
+		return 0, nil, err
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	return res.StatusCode, body, nil
+}
+
+func mailedCode(client *http.Client, mailpit, email string) (string, error) {
+	deadline := time.Now().Add(15 * time.Second)
+	searchURL := mailpit + "/api/v1/search?query=" + url.QueryEscape(`to:"`+email+`"`)
+	for time.Now().Before(deadline) {
+		res, err := client.Get(searchURL)
+		if err == nil {
+			var out struct {
+				Messages []struct {
+					Subject string `json:"Subject"`
+				} `json:"messages"`
+			}
+			err = json.NewDecoder(res.Body).Decode(&out)
+			res.Body.Close()
+			if res.StatusCode == http.StatusOK && err == nil && len(out.Messages) > 0 {
+				subj := out.Messages[0].Subject
+				code := subj[strings.LastIndex(subj, " ")+1:]
+				if len(code) == 6 {
+					return code, nil
+				}
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return "", fmt.Errorf("timed out waiting for verification mail for %s", email)
 }
 
 func seed(client *http.Client, internal string, n, quota int) (uuid.UUID, []uuid.UUID, error) {

@@ -17,7 +17,6 @@ Campaign **Giọng ca của năm** có ba candidate: **Mai**, **Nam**, **Oanh**.
 | Nhân vật | Vai trò | Dùng để minh hoạ |
 |---|---|---|
 | **An** | Voter có tài khoản | Hầu hết các luồng: vote, bấm lại, mua gói, vote bằng credit, hoàn tiền |
-| **Bình** | Guest (chưa đăng ký) | Free vote khi campaign cho phép guest; bị chặn khi paid vote |
 | **Chi** | Admin campaign | Tạo campaign, candidate, rule set, vote package; sửa đồng thời với admin khác |
 | **Dũng** | Operator | Huỷ vote gian lận, hoàn credit, xử lý sự cố |
 | **Cổng thanh toán** | Hệ thống bên ngoài | Báo kết quả thanh toán, hoàn tiền, khiếu nại ngân hàng |
@@ -29,7 +28,7 @@ Thứ tự chặng cũng là thứ tự các nhóm trang trong mục lục: ngư
 | Chặng | Điều xảy ra | Case | Trang mở bằng cảnh này |
 |---|---|---|---|
 | 1. Chuẩn bị | Chi tạo campaign, thêm Mai, Nam, Oanh, đặt rule set và lên lịch. Hai admin sửa cùng lúc; campaign thay đổi nhưng Voting Core chưa kịp biết | C6, C7, C9 | Campaign |
-| 2. Đăng nhập | An đăng nhập; Bình vào bằng định danh guest; một người tạo hàng loạt tài khoản giả | C8, C19, C20 | Identity |
+| 2. Đăng nhập | An đăng nhập; một người cố tạo hàng loạt tài khoản giả | C8, C19, C20 | Identity |
 | 3. Vote đầu tiên | An vote cho Mai và thấy "thành công". An mất mạng, bấm hai lần; ứng dụng gửi lại nhưng đổi sang Nam | C1, C2, C5 | Nhận vote, Idempotency, Vote acceptance |
 | 4. Quota | An dùng hết 10 vote; một công cụ gửi 40 yêu cầu cùng lúc; quota theo ngày và theo candidate áp dụng cùng nhau | C3, C4 | Quota |
 | 5. Mua vote | An mua gói 20 vote; cổng thanh toán báo trùng, trễ hoặc sai thứ tự | C13 | Payment |

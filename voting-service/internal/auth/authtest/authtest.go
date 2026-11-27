@@ -88,9 +88,6 @@ func (i *Issuer) WithRoles(subject string, roles ...string) string {
 	return i.MintWith(subject, "ACCOUNT", "ACCOUNT", 0, map[string]any{"roles": roles})
 }
 
-// Guest mints a guest token.
-func (i *Issuer) Guest(subject string) string { return i.Mint(subject, "GUEST", "GUEST", 0) }
-
 // JWKSServer serves a mutable key set at /.well-known/jwks.json, like identity-service.
 type JWKSServer struct {
 	*httptest.Server

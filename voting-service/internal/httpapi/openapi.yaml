@@ -285,7 +285,7 @@ paths:
         The free and the paid allowance of the caller (the token subject) in the current quota period, how much is used,
         and when the period resets. It is advice, not a reservation: a vote can still be rejected with `QUOTA_EXCEEDED`,
         and counters never go down when a vote is invalidated. `identity_allowed` is false when the campaign needs a
-        higher identity level than the token has (guests in a paid campaign, for one), or an older account than the
+        higher identity level than the token has (an unverified account when `VERIFIED_ACCOUNT` is required), or an older account than the
         token's `acct_created_at`.
       security:
         - bearerAuth: []
@@ -517,7 +517,7 @@ components:
         campaign_id: { type: string, format: uuid }
         status: { type: string, enum: [DRAFT, SCHEDULED, ACTIVE, PAUSED, ENDED, FINALIZING, FINALIZED, CANCELLED] }
         accepting_votes: { type: boolean, description: Whether votes are accepted right now (status and window). }
-        min_identity: { type: string, enum: [GUEST, ACCOUNT, VERIFIED_ACCOUNT] }
+        min_identity: { type: string, enum: [ACCOUNT, VERIFIED_ACCOUNT] }
         identity_allowed: { type: boolean, description: Whether the caller's identity level is enough to vote here. }
         quota_period: { type: string, enum: [DAY, CAMPAIGN] }
         period_start: { type: string, format: date-time }

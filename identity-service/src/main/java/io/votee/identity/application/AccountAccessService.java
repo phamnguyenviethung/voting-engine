@@ -33,7 +33,7 @@ public class AccountAccessService {
 
     @Transactional
     public Account updateAccess(UUID id, IdentityLevel level, Set<Role> roles) {
-        if (level == null || level == IdentityLevel.GUEST) throw new InvalidInputException("identity_level must be ACCOUNT or VERIFIED_ACCOUNT");
+        if (level == null) throw new InvalidInputException("identity_level must be ACCOUNT or VERIFIED_ACCOUNT");
         Account updated = get(id).withAccess(level, roles == null ? Set.of() : roles);
         accounts.updateAccess(updated, clock.now());
         return updated;

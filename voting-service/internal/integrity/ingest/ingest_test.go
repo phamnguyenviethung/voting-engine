@@ -23,7 +23,7 @@ func envelope(t *testing.T, eventType string, version int, payload any) []byte {
 
 func TestDecode(t *testing.T) {
 	ok := events.VoteSignalsRecordedV1{VoteID: uuid.New(), CampaignID: uuid.New(), CandidateID: uuid.New(), ActorID: "a",
-		ActorType: "GUEST", VoteType: "FREE", VoteCount: 1, Points: 1, AcceptedAt: time.Now().UTC(), UserAgentFamily: "chrome"}
+		ActorType: "ACCOUNT", VoteType: "FREE", VoteCount: 1, Points: 1, AcceptedAt: time.Now().UTC(), UserAgentFamily: "chrome"}
 	if v, keep, err := Decode(envelope(t, events.TypeVoteSignalsRecorded, 1, ok)); err != nil || !keep || v.VoteID != ok.VoteID {
 		t.Fatalf("valid signals: %v %v", keep, err)
 	}

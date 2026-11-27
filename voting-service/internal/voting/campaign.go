@@ -56,7 +56,6 @@ const (
 type IdentityLevel string
 
 const (
-	IdentityGuest           IdentityLevel = "GUEST"
 	IdentityAccount         IdentityLevel = "ACCOUNT"
 	IdentityVerifiedAccount IdentityLevel = "VERIFIED_ACCOUNT"
 )
@@ -67,14 +66,14 @@ func (l IdentityLevel) rank() int {
 		return 1
 	case IdentityVerifiedAccount:
 		return 2
-	default: // GUEST and anything unset: the least privilege
+	default:
 		return 0
 	}
 }
 
-// Valid reports whether l is one of the three levels.
+// Valid reports whether l is a supported identity level.
 func (l IdentityLevel) Valid() bool {
-	return l == IdentityGuest || l == IdentityAccount || l == IdentityVerifiedAccount
+	return l == IdentityAccount || l == IdentityVerifiedAccount
 }
 
 // AtLeast reports whether l satisfies the requirement.
@@ -93,11 +92,10 @@ type Rules struct {
 	PaidVotePoints int `json:"paid_vote_points,omitempty"`
 	// PaidVotesPerPeriod caps purchased votes per actor (anti-whale); nil means no cap.
 	PaidVotesPerPeriod *int `json:"paid_votes_per_period,omitempty"`
-	// MinIdentity is the weakest identity allowed to vote (the campaign access policy). Unset means
-	// ACCOUNT for a campaign with paid votes and GUEST otherwise; guests never vote in a paid campaign.
+	// MinIdentity is the weakest identity allowed to vote (the campaign access policy). Unset means ACCOUNT.
 	MinIdentity IdentityLevel `json:"min_identity,omitempty"`
 	// MinAccountAgeSeconds is how old an account must be to vote (0: no minimum), against accounts created in bulk
-	// just before the end. It needs MinIdentity above GUEST: a guest has no account age.
+	// just before the end.
 	MinAccountAgeSeconds int `json:"min_account_age_seconds,omitempty"`
 	// RankingFreezeSeconds freezes the public live ranking that long before EndsAt (0: never). Votes are still
 	// accepted and counted; only what the public sees stops changing until the final tally.
@@ -116,14 +114,10 @@ const (
 
 // EffectiveMinIdentity is the access policy with the default applied.
 func (r Rules) EffectiveMinIdentity() IdentityLevel {
-	switch {
-	case r.MinIdentity != "":
-		return r.MinIdentity
-	case r.PaidVotingEnabled():
-		return IdentityAccount
-	default:
-		return IdentityGuest
+	if r.MinIdentity == IdentityVerifiedAccount {
+		return IdentityVerifiedAccount
 	}
+	return IdentityAccount
 }
 
 // PaidVotingEnabled reports whether the rule set allows paid votes.
@@ -157,14 +151,10 @@ func (r Rules) Validate() error {
 		errs = append(errs, errors.New("paid_votes_per_period must be >= 0"))
 	}
 	if r.MinIdentity != "" && !r.MinIdentity.Valid() {
-		errs = append(errs, fmt.Errorf("min_identity must be %q, %q or %q", IdentityGuest, IdentityAccount, IdentityVerifiedAccount))
-	} else if r.PaidVotingEnabled() && r.EffectiveMinIdentity() == IdentityGuest {
-		errs = append(errs, errors.New("min_identity must be ACCOUNT or VERIFIED_ACCOUNT when paid voting is enabled: guests cannot vote in a paid campaign"))
+		errs = append(errs, fmt.Errorf("min_identity must be %q or %q", IdentityAccount, IdentityVerifiedAccount))
 	}
 	if r.MinAccountAgeSeconds < 0 || r.MinAccountAgeSeconds > MaxMinAccountAgeSeconds {
 		errs = append(errs, fmt.Errorf("min_account_age_seconds must be between 0 and %d", MaxMinAccountAgeSeconds))
-	} else if r.MinAccountAgeSeconds > 0 && r.EffectiveMinIdentity() == IdentityGuest {
-		errs = append(errs, errors.New("min_identity must be ACCOUNT or VERIFIED_ACCOUNT when min_account_age_seconds is set: a guest has no account age"))
 	}
 	if r.RankingFreezeSeconds < 0 || r.RankingFreezeSeconds > MaxRankingFreezeSeconds {
 		errs = append(errs, fmt.Errorf("ranking_freeze_seconds must be between 0 and %d", MaxRankingFreezeSeconds))

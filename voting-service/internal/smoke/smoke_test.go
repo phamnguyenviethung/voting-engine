@@ -88,7 +88,7 @@ func call(t *testing.T, method, url string, body any, headers map[string]string)
 }
 
 // account registers a new account and logs in; the credit account id is the token subject.
-type account struct{ id, token string }
+type account struct{ id, email, password, token string }
 
 func newAccount(t *testing.T) account {
 	t.Helper()
@@ -110,7 +110,7 @@ func newAccount(t *testing.T) account {
 		t.Fatalf("login: %d %s", r.status, r.raw)
 	}
 	reg := call(t, "GET", identityURL+"/v1/accounts/me", nil, map[string]string{"Authorization": "Bearer " + str(r.body, "access_token")})
-	return account{id: str(reg.body, "subject"), token: str(r.body, "access_token")}
+	return account{id: str(reg.body, "subject"), email: email, password: password, token: str(r.body, "access_token")}
 }
 
 // mailedCode reads the verification code identity-service mailed to the address, from Mailpit's API. The code is in
@@ -187,20 +187,6 @@ func kidOf(t *testing.T, token string) string {
 	return h.Kid
 }
 
-func guestToken(t *testing.T) string {
-	t.Helper()
-	return guestTokenFrom(t, identityURL)
-}
-
-func guestTokenFrom(t *testing.T, base string) string {
-	t.Helper()
-	r := call(t, "POST", base+"/v1/auth/guest", nil, nil)
-	if r.status != 200 {
-		t.Fatalf("guest: %d %s", r.status, r.raw)
-	}
-	return str(r.body, "access_token")
-}
-
 func eventually(t *testing.T, what string, timeout time.Duration, fn func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
@@ -268,9 +254,10 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("free quota: %d %s", r.status, r.raw)
 	}
 
-	// Guests cannot vote in a campaign with paid votes.
-	if r := vote(guestToken(t), "guest-1", alpha, "FREE", 1); r.status != 403 || str(r.body, "error", "code") != "ACCOUNT_REQUIRED" {
-		t.Fatalf("guest in a paid campaign: %d %s", r.status, r.raw)
+	// Voting without a token is rejected.
+	if r := call(t, "POST", votePath, map[string]any{"candidate_id": alpha, "vote_count": 1, "vote_type": "FREE"},
+		map[string]string{"Idempotency-Key": "unauth-1"}); r.status != 401 {
+		t.Fatalf("vote without token: %d %s", r.status, r.raw)
 	}
 
 	// 3. payment-service → credit-service: buy credit (the only way to get it), then a paid vote through the saga.
@@ -315,14 +302,18 @@ func TestFullFlow(t *testing.T) {
 
 	// Signing keys rotate without a restart: voting-api learns the new key from the JWKS the first time it
 	// sees its key id. (identity-service signs with the old key for up to 30 s after a rotation.)
-	oldKid := kidOf(t, guestToken(t))
+	oldKid := kidOf(t, fan1.token)
 	if r := call(t, "POST", identityDirectURL+"/internal/v1/keys/rotate", nil, nil); r.status != 200 {
 		t.Fatalf("rotate: %d %s", r.status, r.raw)
 	}
 	var rotated string
 	eventually(t, "identity-service signing with the rotated key", 60*time.Second, func() bool {
-		// Asked of identity-service itself: polling through the gateway would run into its guest rate limit.
-		rotated = guestTokenFrom(t, identityDirectURL)
+		// Asked of identity-service itself: polling through the gateway would run into its login rate limit.
+		r := call(t, "POST", identityDirectURL+"/v1/auth/login", map[string]any{"email": fan1.email, "password": fan1.password}, nil)
+		if r.status != 200 {
+			return false
+		}
+		rotated = str(r.body, "access_token")
 		return kidOf(t, rotated) != oldKid
 	})
 	if r := call(t, "GET", voteURL+"/v1/me/votes", nil, map[string]string{"Authorization": "Bearer " + rotated}); r.status != 200 {
@@ -351,9 +342,6 @@ func TestFullFlow(t *testing.T) {
 	if quota.status != 200 || num(free, "limit") != 5 || num(free, "used")+num(free, "remaining") != 5 ||
 		num(paidQuota, "price") != 100 || num(paidQuota, "limit") != 10 || quota.body["identity_allowed"] != true || quota.body["accepting_votes"] != true {
 		t.Fatalf("quota of the payer: %d %s", quota.status, quota.raw)
-	}
-	if g := call(t, "GET", voteURL+"/v1/campaigns/"+campaignID+"/me/quota", nil, map[string]string{"Authorization": "Bearer " + guestToken(t)}); g.body["identity_allowed"] != false {
-		t.Fatalf("a guest must be told it cannot vote in a paid campaign: %s", g.raw)
 	}
 	if r := call(t, "GET", voteURL+"/v1/campaigns/"+campaignID+"/me/quota", nil, nil); r.status != 401 {
 		t.Fatalf("quota without a token: %d", r.status)

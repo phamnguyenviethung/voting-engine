@@ -22,10 +22,6 @@ func TestVerifyAcceptsAValidToken(t *testing.T) {
 	if p.Subject != "acc-1" || p.ActorType != "ACCOUNT" || p.Level != voting.IdentityVerifiedAccount || p.IsAdmin() {
 		t.Fatalf("principal %+v", p)
 	}
-	g, err := v.Verify(context.Background(), iss.Guest("g_x"))
-	if err != nil || g.Level != voting.IdentityGuest || g.ActorType != "GUEST" {
-		t.Fatalf("guest %+v %v", g, err)
-	}
 }
 
 func TestVerifyRejectsUntrustedTokens(t *testing.T) {
@@ -35,15 +31,17 @@ func TestVerifyRejectsUntrustedTokens(t *testing.T) {
 	good := iss.Account("a")
 	parts := strings.Split(good, ".")
 	tests := map[string]string{
-		"empty":          "",
-		"garbage":        "not-a-jwt",
-		"expired":        iss.Mint("a", "ACCOUNT", "ACCOUNT", -time.Minute),
-		"forged":         forger.Account("a"),
-		"tampered claim": parts[0] + "." + strings.Replace(parts[1], parts[1][:4], "AAAA", 1) + "." + parts[2],
-		"unsigned":       parts[0] + "." + parts[1] + ".",
-		"unknown level":  iss.Mint("a", "ACCOUNT", "ROOT", 0),
-		"no subject":     iss.Mint("", "ACCOUNT", "ACCOUNT", 0),
-		"unknown key id": authtest.NewIssuer("other").Account("a"),
+		"empty":            "",
+		"garbage":          "not-a-jwt",
+		"expired":          iss.Mint("a", "ACCOUNT", "ACCOUNT", -time.Minute),
+		"forged":           forger.Account("a"),
+		"tampered claim":   parts[0] + "." + strings.Replace(parts[1], parts[1][:4], "AAAA", 1) + "." + parts[2],
+		"unsigned":         parts[0] + "." + parts[1] + ".",
+		"unknown level":    iss.Mint("a", "ACCOUNT", "ROOT", 0),
+		"guest level":      iss.Mint("g_x", "GUEST", "GUEST", 0),
+		"guest actor type": iss.Mint("g_x", "GUEST", "ACCOUNT", 0),
+		"no subject":       iss.Mint("", "ACCOUNT", "ACCOUNT", 0),
+		"unknown key id":   authtest.NewIssuer("other").Account("a"),
 	}
 	for name, tok := range tests {
 		t.Run(name, func(t *testing.T) {

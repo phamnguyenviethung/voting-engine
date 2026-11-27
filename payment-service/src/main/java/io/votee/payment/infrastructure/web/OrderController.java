@@ -20,8 +20,8 @@ import io.votee.payment.application.port.PackageCatalog;
 import io.votee.platform.auth.Caller;
 
 /**
- * The buyer's API. The shared auth filter requires an account-level token (guests get 403
- * ACCOUNT_REQUIRED); the token subject is the account id, so a buyer only ever sees their own orders.
+ * The buyer's API. The shared auth filter requires an account-level token; the token subject is the
+ * account id, so a buyer only ever sees their own orders.
  */
 @RestController
 class OrderController {

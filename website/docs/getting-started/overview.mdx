@@ -75,7 +75,7 @@ Hai nhánh chạy song song với hành trình này:
 |---|---|---|
 | `gateway` (Envoy) | Cổng vào duy nhất; chỉ chuyển các đường dẫn được công bố, không bao giờ chuyển `/internal/**` | [API gateway](../architecture/api-gateway) |
 | `voting-api`, `voting-worker` (Go) | Nhận vote, quyết định hợp lệ, ranking, chốt kết quả; worker chạy các tác vụ nền | [Voting Service](../voting-service/overview) |
-| `identity-service` | Tài khoản, guest, identity level, token | [Identity Service](../identity-service/overview) |
+| `identity-service` | Tài khoản, identity level, token | [Identity Service](../identity-service/overview) |
 | `campaign-service` | Campaign, candidate, rule set, vòng đời theo thời gian | [Campaign Service](../campaign-service/overview) |
 | `payment-service` | Vote package, order, thông báo từ cổng thanh toán, khiếu nại ngân hàng | [Payment Service](../payment-service/overview) |
 | `credit-service` | Số dư credit theo từng campaign, reserve, hoàn tiền | [Credit Service](../credit-service/overview) |
@@ -128,7 +128,7 @@ Xem tiếp: [Finalization](../voting-service/finalization).
 |---|---|---|
 | **Multi-vote:** quota miễn phí theo kỳ cộng paid vote | Mỗi người một vote | Phải có quota, credit và hai loại quota; đổi lại bao phủ cả kiểu bình chọn một vote (`quota = 1`) |
 | **Credit theo từng cặp (tài khoản, campaign)** | Ví dùng chung cho mọi campaign | Credit mua cho campaign này không dùng được ở campaign khác; đổi lại doanh thu từng sự kiện tách bạch và hoàn tiền đơn giản hơn |
-| **Guest không được mua vote** | Cho guest free vote nhưng mua cần tài khoản | Campaign có paid vote yêu cầu tài khoản cho mọi người; đổi lại chỉ có một mô hình danh tính cho mỗi campaign trả phí |
+| **Bắt buộc tài khoản khi vote** | Cho phép vote ẩn danh bằng cookie | Mọi vote đều gắn với một tài khoản đã đăng nhập (`ACCOUNT` hoặc `VERIFIED_ACCOUNT`), không phải giải quyết lỗ hổng xoá cookie để vượt quota |
 | **Bốn service Spring Boot riêng** (identity, campaign, payment, credit) | Gộp thành một ứng dụng Spring Boot | Nhiều tiến trình để chạy và nhiều giao tiếp xuyên service cần saga và outbox; đổi lại mỗi service sở hữu dữ liệu và triển khai độc lập |
 | **Credit nằm ngoài Voting Core, dùng quy trình reserve** | Trừ credit nguyên tử ngay trong transaction ghi vote | Thêm trạng thái, tác vụ nền và đối soát; đổi lại giữ được ranh giới sở hữu dữ liệu. Phương án nguyên tử đơn giản và nhất quán chặt hơn |
 | **Cấu hình campaign sao chép sang Voting Core bằng sự kiện** | Voting Core gọi campaign-service mỗi vote | Tạm dừng hoặc kết thúc sớm bằng tay mất vài giây mới có hiệu lực; đổi lại vote không phụ thuộc campaign-service |

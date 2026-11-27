@@ -34,14 +34,13 @@
     },
     "actor_type": {
       "enum": [
-        "ACCOUNT",
-        "GUEST"
+        "ACCOUNT"
       ]
     },
     "account_created_at": {
       "type": "string",
       "format": "date-time",
-      "description": "When the account registered; absent for guests and older tokens."
+      "description": "When the account registered; absent in older tokens."
     },
     "vote_type": {
       "enum": [

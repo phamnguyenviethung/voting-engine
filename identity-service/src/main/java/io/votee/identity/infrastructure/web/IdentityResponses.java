@@ -6,7 +6,6 @@ import java.util.UUID;
 import io.votee.identity.application.TokenPair;
 import io.votee.identity.domain.model.Account;
 import io.votee.identity.domain.model.Role;
-import io.votee.platform.auth.Caller;
 
 /** JSON shapes of the identity API (snake_case via the global naming strategy). */
 final class IdentityResponses {
@@ -35,10 +34,6 @@ final class IdentityResponses {
             return new MeResponse(a.subject(), "ACCOUNT", a.level().name(), a.email().value(),
                     a.roles().stream().map(Role::name).sorted().toList(), a.emailVerified(),
                     a.phone() == null ? null : a.phone().masked());
-        }
-
-        static MeResponse ofGuest(Caller c) {
-            return new MeResponse(c.subject(), c.actorType(), c.level().name(), null, List.of(), null, null);
         }
     }
 }

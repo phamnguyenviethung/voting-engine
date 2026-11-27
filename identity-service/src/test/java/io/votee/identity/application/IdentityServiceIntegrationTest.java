@@ -177,7 +177,6 @@ class IdentityServiceIntegrationTest {
         long createdAt = jdbc.sql("SELECT floor(extract(epoch FROM created_at))::bigint FROM account WHERE email = :e").param("e", email)
                 .query(Long.class).single();
         assertThat(claims.get("acct_created_at").asLong()).isEqualTo(createdAt);
-        assertThat(payload(call("POST", "/v1/auth/guest", null).body().get("access_token").asString()).has("acct_created_at")).isFalse();
 
         Response me = call("GET", "/v1/accounts/me", null, "Authorization", "Bearer " + login.body().get("access_token").asString());
         assertThat(me.status()).isEqualTo(200);
@@ -239,31 +238,6 @@ class IdentityServiceIntegrationTest {
         String refresh = login(email, PASSWORD).body().get("refresh_token").asString();
         Integer plain = jdbc.sql("SELECT count(*) FROM refresh_token WHERE token_hash = :t").param("t", refresh).query(Integer.class).single();
         assertThat(plain).isZero();
-    }
-
-    @Test
-    void guestsGetAnHttpOnlyCookieAndKeepTheirIdentity() throws Exception {
-        Response first = call("POST", "/v1/auth/guest", null);
-        assertThat(first.status()).isEqualTo(200);
-        String cookie = first.raw().headers().firstValue("Set-Cookie").orElseThrow();
-        assertThat(cookie).startsWith("votee_guest=g_").contains("HttpOnly").contains("SameSite=Lax");
-        assertThat(first.body().get("refresh_token").isNull()).isTrue();
-        Caller guest = remoteVerifier().verify(first.body().get("access_token").asString());
-        assertThat(guest.actorType()).isEqualTo("GUEST");
-        assertThat(guest.level()).isEqualTo(IdentityLevel.GUEST);
-        assertThat(guest.subject()).startsWith("g_");
-
-        String id = cookie.substring("votee_guest=".length(), cookie.indexOf(';'));
-        Response again = call("POST", "/v1/auth/guest", null, "Cookie", "votee_guest=" + id);
-        assertThat(remoteVerifier().verify(again.body().get("access_token").asString()).subject()).isEqualTo(guest.subject());
-
-        // a cookie naming a guest we never issued is not trusted: it gets a fresh identity
-        String forged = "g_" + "A".repeat(22);
-        Response other = call("POST", "/v1/auth/guest", null, "Cookie", "votee_guest=" + forged);
-        assertThat(remoteVerifier().verify(other.body().get("access_token").asString()).subject()).isNotEqualTo(forged);
-
-        Response me = call("GET", "/v1/accounts/me", null, "Authorization", "Bearer " + first.body().get("access_token").asString());
-        assertThat(me.body().get("actor_type").asString()).isEqualTo("GUEST");
     }
 
     @Test
@@ -543,11 +517,7 @@ class IdentityServiceIntegrationTest {
         Response refreshed = call("POST", "/v1/auth/refresh", "{\"refresh_token\":\"" + login.body().get("refresh_token").asString() + "\"}");
         assertThat(remoteVerifier().verify(refreshed.body().get("access_token").asString()).level()).isEqualTo(IdentityLevel.VERIFIED_ACCOUNT);
 
-        Response guest = call("POST", "/v1/auth/guest", null);
-        Response asGuest = call("POST", "/v1/accounts/me/phone", "{\"phone\":\"" + phone() + "\"}",
-                "Authorization", "Bearer " + guest.body().get("access_token").asString());
-        assertThat(asGuest.status()).isEqualTo(403);
-        assertThat(asGuest.code()).isEqualTo("ACCOUNT_REQUIRED");
+        assertThat(call("POST", "/v1/accounts/me/phone", "{\"phone\":\"" + phone() + "\"}").status()).isEqualTo(401);
         assertThat(call("POST", "/v1/accounts/me/phone", "{\"phone\":\"+14155550100\"}", "Authorization", bearer).code())
                 .as("only Vietnamese mobile numbers").isEqualTo("INVALID_REQUEST");
     }

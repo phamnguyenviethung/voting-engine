@@ -33,9 +33,9 @@ public record Rules(
     /** Thirty days: the longest review between the final tally and the official result. */
     public static final int MAX_REVIEW_PERIOD_SECONDS = 2_592_000;
 
-    /** An unset access policy defaults to ACCOUNT for a campaign with paid votes and GUEST otherwise. */
+    /** An unset access policy defaults to ACCOUNT. */
     public Rules {
-        if (minIdentity == null) minIdentity = paidVotePrice > 0 ? MinIdentity.ACCOUNT : MinIdentity.GUEST;
+        if (minIdentity == null) minIdentity = MinIdentity.ACCOUNT;
     }
 
     public Rules(int freeVotesPerPeriod, Integer freeVotesPerCandidatePerPeriod, QuotaPeriod quotaPeriod,
@@ -65,12 +65,8 @@ public record Rules(
         if (paidVotePrice > 0 && (paidVotePoints < 1 || paidVotePoints > 1000))
             v.add("paid_vote_points must be between 1 and 1000 when paid voting is enabled");
         if (paidVotesPerPeriod != null && paidVotesPerPeriod < 0) v.add("paid_votes_per_period must be >= 0");
-        if (paidVotePrice > 0 && minIdentity == MinIdentity.GUEST)
-            v.add("min_identity must be ACCOUNT or VERIFIED_ACCOUNT when paid voting is enabled: guests cannot vote in a paid campaign");
         if (minAccountAgeSeconds < 0 || minAccountAgeSeconds > MAX_MIN_ACCOUNT_AGE_SECONDS)
             v.add("min_account_age_seconds must be between 0 and " + MAX_MIN_ACCOUNT_AGE_SECONDS);
-        else if (minAccountAgeSeconds > 0 && minIdentity == MinIdentity.GUEST)
-            v.add("min_identity must be ACCOUNT or VERIFIED_ACCOUNT when min_account_age_seconds is set: a guest has no account age");
         if (rankingFreezeSeconds < 0 || rankingFreezeSeconds > MAX_RANKING_FREEZE_SECONDS)
             v.add("ranking_freeze_seconds must be between 0 and " + MAX_RANKING_FREEZE_SECONDS);
         if (reviewPeriodSeconds < 0 || reviewPeriodSeconds > MAX_REVIEW_PERIOD_SECONDS)

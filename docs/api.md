@@ -15,7 +15,7 @@ port (development). `GET /healthz` answers `{"status":"ok"}` from the gateway it
 | Public path | Service |
 |---|---|
 | `POST /v1/campaigns/{id}/votes`, `GET /v1/campaigns/{id}/ranking`, `GET /v1/campaigns/{id}/me/quota`, `GET /v1/me/votes`, `GET /v1/pow/challenge`, `GET /v1/audit/campaigns/{id}/{tallies,invalidations,cases}` | voting-api |
-| `POST /v1/accounts`, `POST /v1/accounts/email-verification[/resend]`, `GET /v1/accounts/me`, `POST /v1/accounts/me/phone[/verification]`, `DELETE /v1/accounts/me/phone`, `POST /v1/auth/{login,refresh,logout,guest}` | identity-service |
+| `POST /v1/accounts`, `POST /v1/accounts/email-verification[/resend]`, `GET /v1/accounts/me`, `POST /v1/accounts/me/phone[/verification]`, `DELETE /v1/accounts/me/phone`, `POST /v1/auth/{login,refresh,logout}` | identity-service |
 | `POST /v1/orders`, `GET /v1/orders/{id}`, `GET /v1/accounts/me/debts`, `POST /v1/debts/{id}/settlement`, `POST /v1/webhooks/{provider}` | payment-service |
 | `GET /v1/campaigns/{id}/packages` (the customer catalog, active packages only) | payment-service |
 | `GET /v1/accounts/{account_id}/campaigns/{campaign_id}[/ledger]` | credit-service |
@@ -28,15 +28,13 @@ is not reachable through the gateway, since the same path is the customer catalo
 
 Behavior added by the gateway:
 
-- **CORS** for the configured origins (`deploy/gateway/envoy.yaml`; `http://localhost:5173` locally), with
-  credentials so the guest cookie is sent. `Idempotent-Replayed`, `Retry-After` and `X-Request-Id` are readable by scripts.
+- **CORS** for the configured origins (`deploy/gateway/envoy.yaml`; `http://localhost:5173` locally). `Idempotent-Replayed`, `Retry-After` and `X-Request-Id` are readable by scripts.
 - **`X-Request-Id`** on every response (generated when the request has none) and in the gateway access log.
 - **Limits:** 64 KiB request body (`413 PAYLOAD_TOO_LARGE`; 1 MiB for webhooks), 100 requests per second per client
   with a burst of 200 (`429 RATE_LIMITED`, `Retry-After: 1`), and per-route timeouts (`504 UPSTREAM_TIMEOUT`):
   10 s for a vote, 3 s for a ranking, 15 s otherwise. A client is an IPv4 address or an IPv6 /64. Smaller buckets per
   client on identity routes: registration 10 a
-  minute; login, email verification and phone verification 30 a minute each; guest tokens 120 a minute
-  (`Retry-After: 60`, or 30 for guests). The vote limit per actor in voting-api and the limits per account in
+  minute; login, email verification and phone verification 30 a minute each (`Retry-After: 60`). The vote limit per actor in voting-api and the limits per account in
   identity-service are separate.
 - **Retries:** only `GET`, once, on connection failure. The gateway never retries a `POST`; retry a vote with the same
   `Idempotency-Key`.
@@ -70,23 +68,18 @@ it **locally** against identity-service's JWKS (`/.well-known/jwks.json`, cached
 unknown key id), so there is no call to identity per request. The verified `sub` is the actor; there are no
 `X-Actor-Id` or `X-Admin-Id` headers any more.
 
-Token claims: `iss` (`votee-identity`), `aud` (`votee`), `sub`, `exp`, `iat`, `jti`, `actor_type` (`ACCOUNT` or
-`GUEST`), `identity_level` (`GUEST`, `ACCOUNT` or `VERIFIED_ACCOUNT`), `roles` (`ADMIN` for administrators,
-`AUDITOR` for read-only auditors), and for accounts `acct_created_at` (seconds since the epoch, when the account
-registered).
-A guest is an anonymous actor issued by identity (`sub` = `g_…`, opaque id kept in an httpOnly cookie). Guests
-vote free only where the campaign allows it; never in a campaign with `paid_vote_price > 0`.
+Token claims: `iss` (`votee-identity`), `aud` (`votee`), `sub`, `exp`, `iat`, `jti`, `actor_type` (`ACCOUNT`),
+`identity_level` (`ACCOUNT` or `VERIFIED_ACCOUNT`), `roles` (`ADMIN` for administrators, `AUDITOR` for read-only
+auditors), and `acct_created_at` (seconds since the epoch, when the account registered).
 
-Access policy: the campaign rule `min_identity` is `GUEST | ACCOUNT | VERIFIED_ACCOUNT`; unset it defaults to
-`ACCOUNT` for a campaign with paid votes and `GUEST` otherwise, and `GUEST` is refused when
-`paid_vote_price > 0`. A campaign may also require a minimum account age (`min_account_age_seconds`, never with
-`min_identity = GUEST`); voting-api compares it with `acct_created_at`, and a token without that claim (issued before
-it existed) counts as too new until it is refreshed. The policy is checked before quota and credit.
+Access policy: the campaign rule `min_identity` is `ACCOUNT | VERIFIED_ACCOUNT`; unset it defaults to `ACCOUNT`.
+A campaign may also require a minimum account age (`min_account_age_seconds`); voting-api compares it with
+`acct_created_at`, and a token without that claim (issued before it existed) counts as too new until it is refreshed.
+The policy is checked before quota and credit.
 
 | Status | Code | When |
 |---|---|---|
 | 401 | `UNAUTHENTICATED` | no token, or a token that is malformed, expired, tampered with, or signed by an unknown key |
-| 403 | `ACCOUNT_REQUIRED` | the campaign needs an account and the actor is a guest |
 | 403 | `VERIFICATION_REQUIRED` | the campaign needs a verified account |
 | 403 | `ACCOUNT_TOO_NEW` | the account is younger than the campaign's `min_account_age_seconds`; the message says from when it may vote |
 | 403 | `ADMIN_REQUIRED` | an administrator endpoint was called without the ADMIN role (an AUDITOR may make GET requests to campaign-service) |
@@ -125,7 +118,7 @@ campaign**). The access policy is checked before quota and credit.
 |---|---|---|---|
 | 400 | `INVALID_REQUEST`, `PAID_VOTING_UNAVAILABLE` | no | after fixing the request |
 | 401 | `UNAUTHENTICATED` (missing, expired or invalid token) | no | with a valid token |
-| 403 | `ACCOUNT_REQUIRED`, `VERIFICATION_REQUIRED` (identity below the campaign's `min_identity`; guests in a paid campaign), `ACCOUNT_TOO_NEW` (account younger than `min_account_age_seconds`) | no | after signing in, verifying or waiting |
+| 403 | `VERIFICATION_REQUIRED` (identity below the campaign's `min_identity`), `ACCOUNT_TOO_NEW` (account younger than `min_account_age_seconds`) | no | after verifying or waiting |
 | 404 | `CAMPAIGN_NOT_FOUND`, `CANDIDATE_NOT_FOUND` | no | yes (the snapshot may not have arrived) |
 | 409 | `CAMPAIGN_NOT_ACCEPTING_VOTES`, `CANDIDATE_NOT_ELIGIBLE`, `VOTE_COUNT_EXCEEDS_LIMIT`, `QUOTA_EXCEEDED`, `PAID_VOTING_DISABLED`, `INSUFFICIENT_CREDIT`, `ATTEMPT_ABANDONED`, `ACCESS_DENIED` (a paid vote whose access policy changed after the credit was reserved; the credit is released) | **yes** | replays the same rejection; use a new key |
 | 422 | `IDEMPOTENCY_KEY_REUSED` | — | no: same key, different payload |
@@ -285,7 +278,7 @@ Rules: `free_votes_per_period`, `free_votes_per_candidate_per_period` (optional)
 (`DAY` in the campaign timezone or `CAMPAIGN`), `max_votes_per_request`, `free_vote_points`,
 `paid_vote_price` (0 disables paid votes), `paid_vote_points`, `paid_votes_per_period`
 (optional cap), `min_identity` (optional access policy), `min_account_age_seconds` (optional, 0–31536000: how old
-an account must be to vote; needs `min_identity` above `GUEST`), `ranking_freeze_seconds` (optional, 0–2592000: the
+an account must be to vote), `ranking_freeze_seconds` (optional, 0–2592000: the
 public ranking freezes that long before `ends_at`), `review_period_seconds` (optional, 0–2592000: the final result
 stays provisional that long after the first final tally, then the scheduler moves the campaign to `CERTIFIED`).
 Every endpoint needs an access token with the `ADMIN`
@@ -294,8 +287,7 @@ requests; the token subject is recorded in the audit trail.
 Errors: `400 INVALID_REQUEST`, `409 INVALID_STATE`, `409 CONCURRENT_MODIFICATION`,
 `404 NOT_FOUND`. ACTIVE/ENDED/FINALIZING transitions are driven by the scheduler.
 
-`min_identity` is `GUEST | ACCOUNT | VERIFIED_ACCOUNT`. A rule set with `paid_vote_price > 0` and
-`min_identity = GUEST` is rejected with `400 INVALID_REQUEST`; the default for paid campaigns is `ACCOUNT`.
+`min_identity` is `ACCOUNT | VERIFIED_ACCOUNT` (default `ACCOUNT`).
 
 ### Vote packages
 
@@ -352,9 +344,8 @@ the dead-letter topic `votee.payment.payment-events.v1.dlq`.
 | `POST /v1/auth/login` `{ "email", "password" }` | `{ "access_token", "token_type": "Bearer", "expires_in", "refresh_token", "actor_type", "identity_level" }`; `401 INVALID_CREDENTIALS` is the same for a wrong password, an unknown email and an account locked after 5 attempts without a success (15 min); `403 EMAIL_NOT_VERIFIED` when the password is right but the email is not verified. Any spelling of the mailbox logs in |
 | `POST /v1/auth/refresh` `{ "refresh_token" }` | a new token pair. Refresh tokens are single-use and rotate within a family; presenting a spent token revokes the family. `401 INVALID_REFRESH_TOKEN` |
 | `POST /v1/auth/logout` `{ "refresh_token" }` | revokes the refresh token's family (`204`) |
-| `POST /v1/auth/guest` | a guest access token (no refresh token) and a `votee_guest` httpOnly, SameSite=Lax cookie. Sending the cookie back returns the same guest; an id that was never issued is ignored |
 | `GET /v1/accounts/me` | the caller's subject, actor type, level, email, roles, `email_verified` and `phone` (masked, `+84******678`) (needs a token) |
-| `POST /v1/accounts/me/phone` `{ "phone" }` | accounts only (`403 ACCOUNT_REQUIRED` for a guest): texts a code to a Vietnamese mobile number (`0912345678`, `84…` or `+84…`); `202 { "expires_in" }`. `409 PHONE_UNAVAILABLE` if another account holds it or released it less than 30 days ago; `429 VERIFICATION_RATE_LIMITED` with `Retry-After` (60 s cooldown, 5 a day per account, 5 a day per number, a daily SMS budget) |
+| `POST /v1/accounts/me/phone` `{ "phone" }` | texts a code to a Vietnamese mobile number (`0912345678`, `84…` or `+84…`); `202 { "expires_in" }`. `409 PHONE_UNAVAILABLE` if another account holds it or released it less than 30 days ago; `429 VERIFICATION_RATE_LIMITED` with `Retry-After` (60 s cooldown, 5 a day per account, 5 a day per number, a daily SMS budget) |
 | `POST /v1/accounts/me/phone/verification` `{ "code" }` | binds the number and raises the account to `VERIFIED_ACCOUNT`; returns the profile. Tokens carry the new level from the next refresh. `400 INVALID_VERIFICATION_CODE`, `409 PHONE_UNAVAILABLE` (lost a race for the number) |
 | `DELETE /v1/accounts/me/phone` | unbinds the number (it enters a 30-day quarantine for other accounts) and lowers the account to `ACCOUNT`; returns the profile |
 | `GET /.well-known/jwks.json` | public keys of the active key and of retired keys still inside their overlap window |
@@ -369,7 +360,7 @@ provider). The limits are configuration under `votee.identity.{verification,logi
 
 ## payment-service (`:8084`)
 
-Buyer endpoints need an account-level token (`401 UNAUTHENTICATED`, guests get `403 ACCOUNT_REQUIRED`); the token
+Buyer endpoints need an account-level token (`401 UNAUTHENTICATED`); the token
 subject is the account, and an order is visible only to its owner (`404 ORDER_NOT_FOUND` otherwise).
 
 | Endpoint | Effect |

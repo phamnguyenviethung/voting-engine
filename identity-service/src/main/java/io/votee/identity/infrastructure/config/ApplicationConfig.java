@@ -10,7 +10,6 @@ import org.springframework.context.annotation.Configuration;
 import io.votee.identity.application.AccountAccessService;
 import io.votee.identity.application.AuthenticationService;
 import io.votee.identity.application.EmailVerificationService;
-import io.votee.identity.application.GuestService;
 import io.votee.identity.application.IdentityPolicy;
 import io.votee.identity.application.LoginPolicy;
 import io.votee.identity.application.PhoneVerificationService;
@@ -28,7 +27,6 @@ import io.votee.identity.application.port.PasswordHasher;
 import io.votee.identity.application.port.SmsSender;
 import io.votee.identity.application.port.TokenSigner;
 import io.votee.identity.domain.repository.AccountRepository;
-import io.votee.identity.domain.repository.GuestRepository;
 import io.votee.identity.domain.repository.RefreshTokenRepository;
 import io.votee.identity.domain.repository.SigningKeyRepository;
 import io.votee.identity.domain.repository.VerificationChallengeRepository;
@@ -93,11 +91,6 @@ class ApplicationConfig {
                                                 IdentityProperties props, Clock clock) {
         return new AuthenticationService(accounts, refreshTokens, hasher, opaque, tokens,
                 new LoginPolicy(props.login().maxAttempts(), props.login().lockDuration()), clock);
-    }
-
-    @Bean
-    GuestService guestService(GuestRepository guests, OpaqueTokens opaque, TokenIssuer tokens, Clock clock) {
-        return new GuestService(guests, opaque, tokens, clock);
     }
 
     @Bean

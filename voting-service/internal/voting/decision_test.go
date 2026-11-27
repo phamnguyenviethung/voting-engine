@@ -37,6 +37,7 @@ func testCampaign() CampaignSnapshot {
 func testCommand(c CampaignSnapshot) CastVoteCommand {
 	return CastVoteCommand{
 		ActorID:        "actor-1",
+		Identity:       IdentityAccount,
 		CampaignID:     c.CampaignID,
 		CandidateID:    uuid.New(),
 		VoteType:       VoteFree,
@@ -297,8 +298,8 @@ func TestDecidePaidVotes(t *testing.T) {
 func TestEffectiveMinIdentityDefaults(t *testing.T) {
 	free := Rules{}
 	paid := Rules{PaidVotePrice: 10}
-	if got := free.EffectiveMinIdentity(); got != IdentityGuest {
-		t.Errorf("free campaign default = %s, want GUEST", got)
+	if got := free.EffectiveMinIdentity(); got != IdentityAccount {
+		t.Errorf("free campaign default = %s, want ACCOUNT", got)
 	}
 	if got := paid.EffectiveMinIdentity(); got != IdentityAccount {
 		t.Errorf("paid campaign default = %s, want ACCOUNT", got)
@@ -308,25 +309,26 @@ func TestEffectiveMinIdentityDefaults(t *testing.T) {
 	}
 }
 
-func TestRulesRefuseGuestsInPaidCampaigns(t *testing.T) {
+func TestRulesValidateMinIdentity(t *testing.T) {
 	base := Rules{FreeVotesPerPeriod: 1, QuotaPeriod: QuotaPeriodDay, MaxVotesPerRequest: 1, FreeVotePoints: 1,
 		PaidVotePrice: 10, PaidVotePoints: 2}
 	if err := base.Validate(); err != nil {
 		t.Fatalf("paid rules with the default policy must be valid: %v", err)
 	}
-	guest := base
-	guest.MinIdentity = IdentityGuest
-	if err := guest.Validate(); err == nil {
-		t.Fatal("a paid campaign admitting guests must be invalid")
+	for _, level := range []IdentityLevel{"GUEST", "ROOT"} {
+		paidBad := base
+		paidBad.MinIdentity = level
+		if err := paidBad.Validate(); err == nil {
+			t.Fatalf("paid campaign with min_identity=%q must be invalid", level)
+		}
+		freeBad := Rules{FreeVotesPerPeriod: 1, QuotaPeriod: QuotaPeriodDay, MaxVotesPerRequest: 1, FreeVotePoints: 1, MinIdentity: level}
+		if err := freeBad.Validate(); err == nil {
+			t.Fatalf("free campaign with min_identity=%q must be invalid", level)
+		}
 	}
-	bogus := base
-	bogus.MinIdentity = "ROOT"
-	if err := bogus.Validate(); err == nil {
-		t.Fatal("an unknown identity level must be invalid")
-	}
-	free := Rules{FreeVotesPerPeriod: 1, QuotaPeriod: QuotaPeriodDay, MaxVotesPerRequest: 1, FreeVotePoints: 1, MinIdentity: IdentityGuest}
+	free := Rules{FreeVotesPerPeriod: 1, QuotaPeriod: QuotaPeriodDay, MaxVotesPerRequest: 1, FreeVotePoints: 1, MinIdentity: IdentityAccount}
 	if err := free.Validate(); err != nil {
-		t.Fatalf("a free campaign may admit guests: %v", err)
+		t.Fatalf("free campaign with ACCOUNT must be valid: %v", err)
 	}
 }
 
@@ -337,11 +339,11 @@ func TestDecideEnforcesTheAccessPolicyBeforeAnythingElse(t *testing.T) {
 	candidate := CandidateSnapshot{CandidateID: cmd.CandidateID, Status: CandidateActive}
 	now := testStart.Add(time.Hour)
 
-	cmd.Identity = IdentityGuest
+	cmd.Identity = ""
 	_, err := Decide(c, candidate, cmd, now)
 	var denied *AccessDeniedError
 	if !errors.As(err, &denied) || denied.Required != IdentityAccount || denied.Code() != "ACCOUNT_REQUIRED" {
-		t.Fatalf("guest: %v", err)
+		t.Fatalf("unset identity: %v", err)
 	}
 	// even a request that would also fail for another reason reports the access problem first
 	c.Status = CampaignPaused
@@ -366,14 +368,14 @@ func TestDecideEnforcesTheAccessPolicyBeforeAnythingElse(t *testing.T) {
 }
 
 func TestIdentityLevelsAreOrdered(t *testing.T) {
-	if !IdentityVerifiedAccount.AtLeast(IdentityAccount) || !IdentityAccount.AtLeast(IdentityGuest) {
-		t.Fatal("higher levels satisfy lower requirements")
+	if !IdentityVerifiedAccount.AtLeast(IdentityAccount) || !IdentityAccount.AtLeast(IdentityAccount) {
+		t.Fatal("higher or equal levels satisfy requirements")
 	}
-	if IdentityGuest.AtLeast(IdentityAccount) || IdentityAccount.AtLeast(IdentityVerifiedAccount) {
+	if IdentityAccount.AtLeast(IdentityVerifiedAccount) {
 		t.Fatal("lower levels must not satisfy higher requirements")
 	}
-	if IdentityLevel("").AtLeast(IdentityAccount) || !IdentityLevel("").AtLeast(IdentityGuest) {
-		t.Fatal("an unset level is the least privilege")
+	if IdentityLevel("").AtLeast(IdentityAccount) || IdentityLevel("GUEST").AtLeast(IdentityAccount) {
+		t.Fatal("an unset or guest level must not satisfy ACCOUNT")
 	}
 }
 
@@ -406,13 +408,13 @@ func TestDecideRequiresAMinimumAccountAge(t *testing.T) {
 
 func TestAccountAgeAndFreezeRulesAreValidated(t *testing.T) {
 	r := testCampaign().Rules
-	r.MinAccountAgeSeconds = 60 // a free campaign defaults to GUEST, which has no account age
-	if err := r.Validate(); err == nil {
-		t.Fatal("min_account_age_seconds with min_identity GUEST must be refused")
-	}
-	r.MinIdentity = IdentityAccount
+	r.MinAccountAgeSeconds = 60 // default min_identity is ACCOUNT, so account age is valid
 	if err := r.Validate(); err != nil {
-		t.Fatal(err)
+		t.Fatalf("min_account_age_seconds with default min_identity must be valid: %v", err)
+	}
+	r.MinIdentity = "GUEST"
+	if err := r.Validate(); err == nil {
+		t.Fatal("min_identity GUEST must be refused")
 	}
 	r.RankingFreezeSeconds = MaxRankingFreezeSeconds + 1
 	if err := r.Validate(); err == nil {

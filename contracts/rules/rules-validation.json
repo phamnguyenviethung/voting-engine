@@ -265,21 +265,6 @@
       ]
     },
     {
-      "name": "guests may not vote in a paid campaign",
-      "rules": {
-        "free_votes_per_period": 10,
-        "quota_period": "DAY",
-        "max_votes_per_request": 5,
-        "free_vote_points": 1,
-        "paid_vote_price": 100,
-        "paid_vote_points": 10,
-        "min_identity": "GUEST"
-      },
-      "invalid_fields": [
-        "min_identity"
-      ]
-    },
-    {
       "name": "verified accounts only in a paid campaign",
       "rules": {
         "free_votes_per_period": 10,
@@ -293,7 +278,7 @@
       "invalid_fields": []
     },
     {
-      "name": "account age needs more than a guest",
+      "name": "account age with default access policy",
       "rules": {
         "free_votes_per_period": 10,
         "quota_period": "DAY",
@@ -301,23 +286,7 @@
         "free_vote_points": 1,
         "min_account_age_seconds": 3600
       },
-      "invalid_fields": [
-        "min_identity"
-      ]
-    },
-    {
-      "name": "account age with the guest policy named",
-      "rules": {
-        "free_votes_per_period": 10,
-        "quota_period": "DAY",
-        "max_votes_per_request": 5,
-        "free_vote_points": 1,
-        "min_identity": "GUEST",
-        "min_account_age_seconds": 3600
-      },
-      "invalid_fields": [
-        "min_identity"
-      ]
+      "invalid_fields": []
     },
     {
       "name": "account age with accounts",

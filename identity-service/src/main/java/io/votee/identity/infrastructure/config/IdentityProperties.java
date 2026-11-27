@@ -17,7 +17,6 @@ public record IdentityProperties(
         Duration refreshTokenTtl,
         Duration keyOverlap,
         Duration signingKeyCache,
-        boolean cookieSecure,
         String bootstrapAdminEmail,
         String bootstrapAdminPassword,
         Mail mail,

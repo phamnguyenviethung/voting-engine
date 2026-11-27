@@ -6,6 +6,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -378,9 +379,8 @@ class PaymentServiceIntegrationTest {
         PackageOffer o = offer(CAMPAIGN, 10_000, 100);
         String body = "{\"campaign_id\":\"" + CAMPAIGN + "\",\"package_id\":\"" + o.packageId() + "\"}";
         assertThat(call("POST", "/v1/orders", body, null).status()).isEqualTo(401);
-        Response guest = call("POST", "/v1/orders", body, TOKENS.guest("g_x"));
-        assertThat(guest.status()).isEqualTo(403);
-        assertThat(guest.code()).isEqualTo("ACCOUNT_REQUIRED");
+        String nonAccount = TOKENS.token("g_x", "GUEST", "GUEST", List.of(), Instant.now().plusSeconds(600));
+        assertThat(call("POST", "/v1/orders", body, nonAccount).status()).isEqualTo(401);
 
         assertThat(order(buyer(), CAMPAIGN, UUID.randomUUID()).code()).isEqualTo("PACKAGE_NOT_FOUND");
         assertThat(order(buyer(), UUID.randomUUID(), o.packageId()).status()).isEqualTo(404); // package of another campaign

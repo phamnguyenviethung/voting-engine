@@ -12,7 +12,7 @@ const services: Card[] = [
   {
     tag: 'Spring Boot',
     title: 'Identity Service',
-    body: 'Account, guest, access token RS256, JWKS và xoay khoá. Các service khác xác thực token cục bộ.',
+    body: 'Account, xác minh email/SĐT, access token RS256, JWKS và xoay khoá. Các service khác xác thực token cục bộ.',
     to: '/docs/identity-service/overview',
   },
   {

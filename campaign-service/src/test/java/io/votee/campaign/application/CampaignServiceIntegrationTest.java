@@ -242,7 +242,8 @@ class CampaignServiceIntegrationTest {
         Response account = call("POST", "/v1/campaigns", body, TOKENS.account("user-1"));
         assertThat(account.status()).isEqualTo(403);
         assertThat(account.body().at("/error/code").asString()).isEqualTo("ADMIN_REQUIRED");
-        assertThat(call("POST", "/v1/campaigns", body, TOKENS.guest("g_x")).status()).isEqualTo(403);
+        String legacyGuest = TOKENS.token("g_x", "GUEST", "GUEST", List.of(), Instant.now().plusSeconds(600));
+        assertThat(call("POST", "/v1/campaigns", body, legacyGuest).status()).isEqualTo(401);
 
         // the audit trail records the verified subject, not a client-chosen header
         Response created = call("POST", "/v1/campaigns", body, TOKENS.admin("admin-42"));
@@ -277,14 +278,15 @@ class CampaignServiceIntegrationTest {
         assertThat(created.body().at("/rules/min_account_age_seconds").asInt()).isEqualTo(86400);
         assertThat(created.body().at("/rules/ranking_freeze_seconds").asInt()).isEqualTo(600);
 
-        Response guests = call("POST", "/v1/campaigns", mapper.readTree("""
-                {"name":"Guests %s","starts_at":"%s","ends_at":"%s","timezone":"Asia/Ho_Chi_Minh",
+        Response defaultAge = call("POST", "/v1/campaigns", mapper.readTree("""
+                {"name":"AgeDefault %s","starts_at":"%s","ends_at":"%s","timezone":"Asia/Ho_Chi_Minh",
                  "rules":{"free_votes_per_period":3,"quota_period":"DAY","max_votes_per_request":1,"free_vote_points":1,"paid_vote_price":0,"paid_vote_points":0,
                           "min_account_age_seconds":60},
                  "candidates":["A"]}
                 """.formatted(UUID.randomUUID(), now.plusSeconds(60), now.plusSeconds(3600))));
-        assertThat(guests.status()).as("a guest has no account age").isEqualTo(400);
-        assertThat(guests.body().at("/error/message").asString()).contains("min_account_age_seconds");
+        assertThat(defaultAge.status()).as("default policy is ACCOUNT so account age is valid").isEqualTo(201);
+        assertThat(defaultAge.body().at("/rules/min_identity").asString()).isEqualTo("ACCOUNT");
+        assertThat(defaultAge.body().at("/rules/min_account_age_seconds").asInt()).isEqualTo(60);
 
         Response tooLong = call("POST", "/v1/campaigns", mapper.readTree("""
                 {"name":"Freeze %s","starts_at":"%s","ends_at":"%s","timezone":"Asia/Ho_Chi_Minh",
@@ -296,7 +298,7 @@ class CampaignServiceIntegrationTest {
     }
 
     @Test
-    void accessPolicyDefaultsAndBlocksGuestsInPaidCampaigns() throws Exception {
+    void accessPolicyDefaultsToAccountAndRejectsGuest() throws Exception {
         Instant now = Instant.now();
         // paid rules without min_identity default to ACCOUNT
         Response paid = call("POST", "/v1/campaigns", createRequest(now.plusSeconds(60), now.plusSeconds(3600)));
@@ -304,7 +306,7 @@ class CampaignServiceIntegrationTest {
         assertThat(paid.body().at("/rules/min_identity").asString()).isEqualTo("ACCOUNT");
         UUID id = UUID.fromString(paid.body().get("campaign_id").asString());
 
-        // free-only rules default to GUEST
+        // free-only rules also default to ACCOUNT
         Object free = mapper.readTree("""
                 {"name":"Free %s","starts_at":"%s","ends_at":"%s","timezone":"Asia/Ho_Chi_Minh",
                  "rules":{"free_votes_per_period":3,"quota_period":"DAY","max_votes_per_request":1,"free_vote_points":1,
@@ -313,18 +315,25 @@ class CampaignServiceIntegrationTest {
                 """.formatted(UUID.randomUUID(), now.plusSeconds(60), now.plusSeconds(3600)));
         Response freeCreated = call("POST", "/v1/campaigns", free);
         assertThat(freeCreated.status()).as(String.valueOf(freeCreated.body())).isEqualTo(201);
-        assertThat(freeCreated.body().at("/rules/min_identity").asString()).isEqualTo("GUEST");
+        assertThat(freeCreated.body().at("/rules/min_identity").asString()).isEqualTo("ACCOUNT");
 
-        // a paid campaign cannot admit guests, at creation or when its rules change
+        // GUEST is rejected at creation (both free and paid) and when rules change
+        Object guestFree = mapper.readTree("""
+                {"name":"BadFree %s","starts_at":"%s","ends_at":"%s","timezone":"Asia/Ho_Chi_Minh",
+                 "rules":{"free_votes_per_period":3,"quota_period":"DAY","max_votes_per_request":1,"free_vote_points":1,
+                          "paid_vote_price":0,"paid_vote_points":0,"min_identity":"GUEST"},
+                 "candidates":["A"]}
+                """.formatted(UUID.randomUUID(), now.plusSeconds(60), now.plusSeconds(3600)));
+        assertThat(call("POST", "/v1/campaigns", guestFree).status()).isEqualTo(400);
+
         Object guestPaid = mapper.readTree("""
-                {"name":"Bad %s","starts_at":"%s","ends_at":"%s","timezone":"Asia/Ho_Chi_Minh",
+                {"name":"BadPaid %s","starts_at":"%s","ends_at":"%s","timezone":"Asia/Ho_Chi_Minh",
                  "rules":{"free_votes_per_period":3,"quota_period":"DAY","max_votes_per_request":1,"free_vote_points":1,
                           "paid_vote_price":10,"paid_vote_points":2,"min_identity":"GUEST"},
                  "candidates":["A"]}
                 """.formatted(UUID.randomUUID(), now.plusSeconds(60), now.plusSeconds(3600)));
-        Response rejected = call("POST", "/v1/campaigns", guestPaid);
-        assertThat(rejected.status()).isEqualTo(400);
-        assertThat(rejected.body().at("/error/message").asString()).contains("guests cannot vote in a paid campaign");
+        assertThat(call("POST", "/v1/campaigns", guestPaid).status()).isEqualTo(400);
+
         Response viaRules = call("PUT", "/v1/campaigns/" + id + "/rules", mapper.readTree("""
                 {"rules":{"free_votes_per_period":3,"quota_period":"DAY","max_votes_per_request":1,"free_vote_points":1,
                           "paid_vote_price":10,"paid_vote_points":2,"min_identity":"GUEST"}}"""));

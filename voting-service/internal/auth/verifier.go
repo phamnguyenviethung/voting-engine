@@ -20,10 +20,10 @@ var ErrUnauthenticated = errors.New("unauthenticated")
 // Principal is the verified identity behind a request.
 type Principal struct {
 	Subject   string
-	ActorType string // ACCOUNT or GUEST
+	ActorType string // ACCOUNT
 	Level     voting.IdentityLevel
 	Roles     []string
-	// AccountCreatedAt is when the account registered (claim acct_created_at); zero for a guest or an older token.
+	// AccountCreatedAt is when the account registered (claim acct_created_at); zero for an older token.
 	AccountCreatedAt time.Time
 }
 
@@ -91,7 +91,7 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Principal, error) 
 		return Principal{}, fmt.Errorf("%w: token has no subject", ErrUnauthenticated)
 	}
 	level := voting.IdentityLevel(c.Level)
-	if !level.Valid() || c.ActorType == "" {
+	if !level.Valid() || c.ActorType != "ACCOUNT" {
 		return Principal{}, fmt.Errorf("%w: token has no identity claims", ErrUnauthenticated)
 	}
 	p := Principal{Subject: c.Subject, ActorType: c.ActorType, Level: level, Roles: c.Roles}

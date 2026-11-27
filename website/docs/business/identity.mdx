@@ -1,25 +1,25 @@
 ---
 title: "Identity & access"
 sidebar_label: Identity & access
-description: Bài toán xác định ai được vote, yêu cầu, luồng đăng nhập và các tình huống bất thường (guest ẩn danh, token, tài khoản giả, dò mật khẩu).
+description: Bài toán xác định ai được vote, yêu cầu, luồng đăng nhập và các tình huống bất thường (token, tài khoản giả, dò mật khẩu).
 ---
 
 :::tip[TL;DR]
 - **Tình huống của nhóm này:** [C8](#c8), [C19](#c19), [C20](#c20).
 - **Bài toán:** mỗi vote cần một người gửi đáng tin, nhưng việc xác minh không được làm chậm vote, và không được để một người tạo vô số danh tính để vote thêm.
-- **Điều luôn đúng:** campaign có paid vote không dành cho guest; danh tính được kiểm tra mà không làm chậm vote; tạo tài khoản giả hay dò mật khẩu phải tốn công, còn người thật không bị chặn oan.
+- **Điều luôn đúng:** mọi vote đều phải đến từ một tài khoản đã đăng nhập; danh tính được kiểm tra mà không làm chậm vote; tạo tài khoản giả hay dò mật khẩu phải tốn công, còn người thật không bị chặn oan.
 - **Cần biết trước:** [Nhận vote](./voting), [Campaign](./campaign).
-- **Từ khoá:** `access token`, `JWT`, `JWKS`, `refresh token`, `guest`, `identity level`, `rate limiting`, `email canonicalization`.
+- **Từ khoá:** `access token`, `JWT`, `JWKS`, `refresh token`, `identity level`, `rate limiting`, `email canonicalization`.
 :::
 
 ## 1. Bài toán
 
-Mỗi vote có một người gửi: An có tài khoản, Bình chỉ là guest ghé qua. Hệ thống cần biết người gửi là ai vì ba lý do: quota vote tính theo từng người, paid vote cần một chủ sở hữu bền vững cho số dư và hoàn tiền, và mọi bình chọn trực tuyến đều bị tấn công bằng tài khoản giả (cuộc bình chọn Time 100 năm 2009 từng bị tập lệnh vượt qua cả reCAPTCHA).
+Mỗi vote có một người gửi đã đăng ký tài khoản (An). Hệ thống cần biết người gửi là ai vì ba lý do: quota vote tính theo từng người, paid vote cần một chủ sở hữu bền vững cho số dư và hoàn tiền, và mọi bình chọn trực tuyến đều bị tấn công bằng tài khoản giả (cuộc bình chọn Time 100 năm 2009 từng bị tập lệnh vượt qua cả reCAPTCHA).
 
 Ba mâu thuẫn phải giải: xác minh càng chặt thì vote càng chậm; chặn tài khoản giả quá tay thì chặn nhầm người thật (nhiều người dùng chung một địa chỉ IP qua mạng di động); và đăng nhập tiện lợi lại là cửa cho kẻ dò mật khẩu.
 
 :::info[Khái niệm: Identity level]
-Có ba mức: **guest** (chỉ có một mã ngẫu nhiên lưu trong trình duyệt), **tài khoản** (đã đăng ký và xác minh email) và **tài khoản đã xác minh** (có thêm số điện thoại). Mỗi campaign quy định mức tối thiểu để được vote, giống quầy vé yêu cầu xuất trình giấy tờ ở mức khác nhau tuỳ sự kiện.
+Có hai mức danh tính cho tài khoản: **tài khoản** (đã đăng ký và xác minh email) và **tài khoản đã xác minh** (có thêm số điện thoại). Mỗi campaign quy định mức tối thiểu để được vote, giống quầy vé yêu cầu xuất trình giấy tờ ở mức khác nhau tuỳ sự kiện.
 :::
 
 :::info[Khái niệm: Access token và JWKS]
@@ -31,7 +31,7 @@ Sau khi đăng nhập, người dùng nhận một **access token** sống ngắ
 | Mã | Yêu cầu | Loại | Tình huống |
 |---|---|---|---|
 | `IDEN-F1` | Đăng ký, xác minh email, đăng nhập, đăng nhập lại khi phiên hết hạn | Chức năng | [C19](#c19), [C20](#c20) |
-| `IDEN-F2` | Cấp danh tính guest cho campaign cho phép guest | Chức năng | [C8](#c8) |
+| `IDEN-F2` | Bắt buộc có tài khoản đã xác minh email cho mọi hành động vote | Chức năng | [C8](#c8) |
 | `IDEN-F3` | Gắn số điện thoại để lên mức "tài khoản đã xác minh" | Chức năng | [C8](#c8), [C20](#c20) |
 | `IDEN-F4` | Mỗi campaign quy định identity level tối thiểu và tuổi tài khoản tối thiểu | Chức năng | [C8](#c8), [C20](#c20) |
 | `IDEN-F5` | Phân vai trò: admin, auditor (chỉ đọc) | Chức năng | [C8](#c8) |
@@ -44,12 +44,12 @@ Sau khi đăng nhập, người dùng nhận một **access token** sống ngắ
 
 ### Trong phạm vi
 
-- Tài khoản, mật khẩu, guest, identity level, token, vai trò; xác minh email và số điện thoại; giới hạn lạm dụng.
+- Tài khoản, mật khẩu, identity level, token, vai trò; xác minh email và số điện thoại; giới hạn lạm dụng.
 
 ### Ngoài phạm vi
 
 - Xác minh danh tính bằng giấy tờ (eKYC): chưa làm; mức "đã xác minh" dựa trên số điện thoại, không dựa trên giấy tờ.
-- Liên kết guest với tài khoản: vote và quota của guest không chuyển sang tài khoản khi đăng nhập.
+- Vote ẩn danh không cần tài khoản: không hỗ trợ; mọi voter đều phải đăng nhập.
 
 ### Giả định
 
@@ -64,7 +64,7 @@ An đăng ký, xác minh email và bắt đầu vote.
 
 *Hình 1. Luồng đăng ký, đăng nhập và kiểm tra access token cục bộ khi vote. Nguồn: `website/diagrams/biz-identity.html`.*
 
-**Cách đọc.** identity-service chỉ xuất hiện ở bước đăng ký và đăng nhập. Từ lúc có token, mọi vote chỉ cần `voting-api` tự kiểm tra chữ ký. Khi token hết hạn sau 15 phút, ứng dụng dùng refresh token để lấy token mới mà An không phải đăng nhập lại. Guest đi con đường ngắn hơn: nhận một mã ngẫu nhiên lưu trong trình duyệt và chỉ free vote ở campaign cho phép guest.
+**Cách đọc.** identity-service chỉ xuất hiện ở bước đăng ký và đăng nhập. Từ lúc có token, mọi vote chỉ cần `voting-api` tự kiểm tra chữ ký. Khi token hết hạn sau 15 phút, ứng dụng dùng refresh token để lấy token mới mà An không phải đăng nhập lại.
 
 **Sơ đồ không cho thấy:** xác minh số điện thoại, đổi khoá bảo mật, và các giới hạn chống lạm dụng.
 
@@ -72,9 +72,9 @@ An đăng ký, xác minh email và bắt đầu vote.
 
 ### C8. Ai được phép vote \{#c8}
 
-- **Tình huống:** Campaign có vote mua bằng tiền không cho guest ẩn danh. Một guest đăng nhập giữa chừng không được mang vote và lượt vote cũ sang tài khoản mới.
-- **Điều cần bảo đảm:** Identity level tối thiểu của campaign (guest, tài khoản, tài khoản đã xác minh) được kiểm tra trước khi tính quota hay trừ tiền. Một lần bị từ chối vì chưa đủ identity level không bị tính là đã dùng một lượt.
-- **Vì sao cách đơn giản không đủ:** Coi guest như tài khoản thì chỉ cần xoá cookie là có quota mới và có thể paid vote. Dùng email hoặc thẻ thanh toán làm định danh cũng không được: một người có nhiều email, và thẻ không xác định được người.
+- **Tình huống:** Mọi cuộc bình chọn cần ngăn tình trạng vote ẩn danh chỉ bằng cookie, và một số campaign nhạy cảm còn đòi hỏi số điện thoại đã xác minh.
+- **Điều cần bảo đảm:** Không cho phép vote khi chưa đăng nhập; identity level tối thiểu của campaign (`ACCOUNT` hoặc `VERIFIED_ACCOUNT`) được kiểm tra trước khi tính quota hay trừ tiền. Một lần bị từ chối vì chưa đủ identity level không bị tính là đã dùng một lượt.
+- **Vì sao cách đơn giản không đủ:** Cho phép định danh ẩn danh bằng cookie thì chỉ cần xoá cookie là có quota mới. Dùng email thô hoặc thẻ thanh toán làm định danh cũng không được: một người có nhiều email, và thẻ không xác định được người.
 - **Cách giải (kỹ thuật):** [Identity Service](../identity-service/overview). Xem thêm: [Vote acceptance](../voting-service/vote-acceptance).
 
 ### C19. Biết ai đang gọi mà không làm chậm việc vote \{#c19}
@@ -95,8 +95,8 @@ An đăng ký, xác minh email và bắt đầu vote.
 
 | Quy tắc | Mô tả |
 |---|---|
-| Ba identity level | Guest, tài khoản, tài khoản đã xác minh; mỗi campaign đặt mức tối thiểu |
-| Campaign có paid vote | Không dành cho guest |
+| Hai identity level | Tài khoản và tài khoản đã xác minh; mỗi campaign đặt mức tối thiểu (mặc định là tài khoản) |
+| Bắt buộc đăng nhập | Mọi hành động vote (free hoặc paid) đều yêu cầu tài khoản |
 | Thứ tự kiểm tra | Identity level được kiểm tra trước quota và trước credit |
 | Tuổi tài khoản tối thiểu | Campaign có thể yêu cầu tài khoản đã tồn tại đủ lâu để chặn tài khoản tạo hàng loạt sát giờ đóng |
 | Vai trò | Admin thay đổi campaign; auditor chỉ đọc |

@@ -26,7 +26,15 @@ class JwtVerifierTest {
         assertThat(c.subject()).isEqualTo("admin-1");
         assertThat(c.level()).isEqualTo(IdentityLevel.VERIFIED_ACCOUNT);
         assertThat(c.isAdmin()).isTrue();
-        assertThat(verifier.verify(tokens.guest("g-1")).level()).isEqualTo(IdentityLevel.GUEST);
+        assertThat(verifier.verify(tokens.account("acc-1")).level()).isEqualTo(IdentityLevel.ACCOUNT);
+    }
+
+    @Test
+    void rejectsNonAccountTokens() {
+        String guestToken = tokens.token("g-1", "GUEST", "GUEST", List.of(), Instant.now().plusSeconds(600));
+        String spoofedType = tokens.token("g-1", "GUEST", "ACCOUNT", List.of(), Instant.now().plusSeconds(600));
+        assertThatThrownBy(() -> verifier.verify(guestToken)).isInstanceOf(AuthException.class);
+        assertThatThrownBy(() -> verifier.verify(spoofedType)).isInstanceOf(AuthException.class);
     }
 
     @Test
