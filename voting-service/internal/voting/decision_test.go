@@ -406,6 +406,33 @@ func TestDecideRequiresAMinimumAccountAge(t *testing.T) {
 	}
 }
 
+func TestDecideRequiresFreshEmailOtpWhenConfigured(t *testing.T) {
+	now := testStart.Add(time.Hour)
+	c := testCampaign()
+	c.Rules.OtpMaxAgeSeconds = 300
+	cmd := testCommand(c)
+	cmd.Identity = IdentityAccount
+	cand := activeCandidate(cmd)
+
+	// Missing otp_verified_at fails closed before window/quota checks.
+	var otpReq *OtpRequiredError
+	if _, err := Decide(c, cand, cmd, now); !errors.As(err, &otpReq) || otpReq.MaxAgeSeconds != 300 {
+		t.Fatalf("missing otp_verified_at: %v", err)
+	}
+
+	// Expired otp_verified_at (301s ago) is refused.
+	cmd.OtpVerifiedAt = now.Add(-301 * time.Second)
+	if _, err := Decide(c, cand, cmd, now); !errors.As(err, &otpReq) || otpReq.MaxAgeSeconds != 300 {
+		t.Fatalf("stale otp_verified_at: %v", err)
+	}
+
+	// Boundary (300s ago) and fresh verification succeed.
+	cmd.OtpVerifiedAt = now.Add(-300 * time.Second)
+	if d, err := Decide(c, cand, cmd, now); err != nil || d.Rejection != "" {
+		t.Fatalf("exact boundary otp_verified_at: %+v %v", d, err)
+	}
+}
+
 func TestAccountAgeAndFreezeRulesAreValidated(t *testing.T) {
 	r := testCampaign().Rules
 	r.MinAccountAgeSeconds = 60 // default min_identity is ACCOUNT, so account age is valid

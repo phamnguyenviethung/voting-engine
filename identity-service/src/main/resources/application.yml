@@ -27,22 +27,47 @@ votee:
     refresh-token-ttl: 30d
     # Verification, login and registration limits. The values below are the defaults.
     mail:
-      provider: ${VOTEE_IDENTITY_MAIL_PROVIDER:log}   # log (development) | smtp (spring.mail.*; Mailpit in the stack)
-      from: no-reply@votee.local
+      provider: ${VOTEE_IDENTITY_MAIL_PROVIDER:log}   # log (development) | smtp (spring.mail.*) | mailtrap-sandbox
+      from: ${VOTEE_IDENTITY_MAIL_FROM:no-reply@votee.local}
+      mailtrap-api-token: ${VOTEE_MAILTRAP_API_TOKEN:${MAILTRAP_API_TOKEN:}}
+      mailtrap-sandbox-id: ${VOTEE_MAILTRAP_SANDBOX_ID:}
     sms:
       provider: fake                                  # fake: writes the message to the log
     verification:
       code-ttl: 10m
       max-attempts: 5
       resend-cooldown: 60s
+      resend-backoff-multiplier: 2
+      resend-max-cooldown: 15m
+      resend-backoff-window: 1h
       per-account-daily: 5
       per-target-daily: 5
+      per-target-hourly: 3
+      email-daily-budget: 50000
       sms-daily-budget: 10000
+      max-sends-per-challenge: 3
       phone-quarantine: 30d
       zone: Asia/Ho_Chi_Minh
     login:
       max-attempts: 5
       lock-duration: 15m
+      challenge-ttl: 10m
+      step-up-max-age: 5m
+      email-otp-required-roles: ${VOTEE_IDENTITY_OTP_REQUIRED_ROLES:}
+      email-otp-after-failed-attempts: ${VOTEE_IDENTITY_OTP_AFTER_FAILED_ATTEMPTS:0}
+    password-reset:
+      token-ttl: 10m
+    oidc:
+      google:
+        enabled: ${VOTEE_GOOGLE_OIDC_ENABLED:false}
+        client-id: ${VOTEE_GOOGLE_CLIENT_ID:}
+        client-secret: ${VOTEE_GOOGLE_CLIENT_SECRET:}
+        allowed-redirect-uris: ${VOTEE_GOOGLE_REDIRECT_URIS:}
+        authorization-uri: ${VOTEE_GOOGLE_AUTHORIZATION_URI:https://accounts.google.com/o/oauth2/v2/auth}
+        token-uri: ${VOTEE_GOOGLE_TOKEN_URI:https://oauth2.googleapis.com/token}
+        jwks-uri: ${VOTEE_GOOGLE_JWKS_URI:https://www.googleapis.com/oauth2/v3/certs}
+        state-ttl: 10m
+        jwks-ttl: 5m
     registration:
       unverified-account-ttl: 24h
       # Disposable-mail domains (subdomains included). A short sample; a deployment loads a maintained list.

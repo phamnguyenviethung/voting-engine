@@ -25,6 +25,8 @@ type Principal struct {
 	Roles     []string
 	// AccountCreatedAt is when the account registered (claim acct_created_at); zero for an older token.
 	AccountCreatedAt time.Time
+	// OtpVerifiedAt is when an email OTP was verified for this session (claim otp_verified_at); zero if absent.
+	OtpVerifiedAt time.Time
 }
 
 // IsAdmin reports whether the principal carries the ADMIN role.
@@ -40,6 +42,8 @@ type claims struct {
 	Roles     []string `json:"roles"`
 	// AccountCreatedAt is seconds since the epoch, like iat and exp.
 	AccountCreatedAt *jwt.NumericDate `json:"acct_created_at,omitempty"`
+	// OtpVerifiedAt is seconds since the epoch, emitted on step-up / email OTP verification.
+	OtpVerifiedAt *jwt.NumericDate `json:"otp_verified_at,omitempty"`
 }
 
 // Verifier checks RS256 access tokens: algorithm, key id, signature, issuer, audience and the
@@ -97,6 +101,9 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Principal, error) 
 	p := Principal{Subject: c.Subject, ActorType: c.ActorType, Level: level, Roles: c.Roles}
 	if c.AccountCreatedAt != nil {
 		p.AccountCreatedAt = c.AccountCreatedAt.UTC()
+	}
+	if c.OtpVerifiedAt != nil {
+		p.OtpVerifiedAt = c.OtpVerifiedAt.UTC()
 	}
 	return p, nil
 }

@@ -20,4 +20,19 @@ class LoggingMailSender implements MailSender {
     public void sendVerificationCode(Email to, String code, Duration validFor) {
         log.info("verification code for {}: {} (valid {} min; mail provider 'log', development only)", to, code, validFor.toMinutes());
     }
+
+    @Override
+    public void sendPasswordResetCode(Email to, String code, Duration validFor) {
+        log.info("password reset code for {}: {} (valid {} min; mail provider 'log', development only)", to, code, validFor.toMinutes());
+    }
+
+    @Override
+    public void sendLoginOtpCode(Email to, String code, Duration validFor) {
+        log.info("sign-in OTP for {}: {} (valid {} min; mail provider 'log', development only)", to, code, validFor.toMinutes());
+    }
+
+    @Override
+    public void sendPasswordChangedNotice(Email to) {
+        log.info("password changed notice for {} (mail provider 'log', development only)", to);
+    }
 }

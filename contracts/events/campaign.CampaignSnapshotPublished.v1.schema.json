@@ -123,6 +123,12 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 2592000
+        },
+        "otp_max_age_seconds": {
+          "description": "how recent an Email OTP verification (otp_verified_at claim) must be to vote; 0 or absent means no step-up OTP required.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2592000
         }
       },
       "additionalProperties": false

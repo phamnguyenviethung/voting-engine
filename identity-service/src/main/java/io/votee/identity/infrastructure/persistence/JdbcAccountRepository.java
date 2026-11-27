@@ -3,10 +3,12 @@ package io.votee.identity.infrastructure.persistence;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -25,7 +27,8 @@ import io.votee.identity.domain.repository.AccountRepository;
 /** {@code account} and {@code phone_release}. */
 @Repository
 class JdbcAccountRepository implements AccountRepository {
-    private static final String COLUMNS = "id, email, password_hash, identity_level, roles, created_at, email_verified_at, phone";
+    private static final String COLUMNS =
+            "id, email, password_hash, identity_level, roles, created_at, email_verified_at, phone, email_otp_required";
     /** The phone is free for :id: no other account holds it and no other account released it after :releasedAfter. */
     private static final String PHONE_FREE = """
             NOT EXISTS (SELECT 1 FROM account o WHERE o.phone = :phone AND o.id <> :id)
@@ -47,7 +50,7 @@ class JdbcAccountRepository implements AccountRepository {
                 VALUES (:id, :email, :canonical, :hash, :level, :roles, :createdAt, :now, :verifiedAt)
                 ON CONFLICT (email_canonical) DO NOTHING
                 """).param("id", a.id()).param("email", a.email().value()).param("canonical", a.email().canonical())
-                .param("hash", a.passwordHash()).param("level", a.level().name()).param("roles", encode(a.roles()))
+                .param("hash", a.passwordHash(), Types.VARCHAR).param("level", a.level().name()).param("roles", encode(a.roles()))
                 .param("createdAt", Timestamp.from(a.createdAt())).param("now", Timestamp.from(now))
                 .param("verifiedAt", timestamp(a.emailVerifiedAt()))
                 .update() == 1;
@@ -57,6 +60,12 @@ class JdbcAccountRepository implements AccountRepository {
     public void deleteUnverified(Email email, Instant createdBefore) {
         jdbc.sql("DELETE FROM account WHERE email_canonical = :c AND email_verified_at IS NULL AND created_at < :before")
                 .param("c", email.canonical()).param("before", Timestamp.from(createdBefore)).update();
+    }
+
+    @Override
+    public boolean deleteUnverifiedById(UUID id) {
+        return jdbc.sql("DELETE FROM account WHERE id = :id AND email_verified_at IS NULL")
+                .param("id", id).update() == 1;
     }
 
     @Override
@@ -79,9 +88,11 @@ class JdbcAccountRepository implements AccountRepository {
 
     @Override
     public void updateAccess(Account a, Instant now) {
-        jdbc.sql("UPDATE account SET identity_level = :level, roles = :roles, updated_at = :now WHERE id = :id")
-                .param("level", a.level().name()).param("roles", encode(a.roles())).param("now", Timestamp.from(now))
-                .param("id", a.id()).update();
+        jdbc.sql("""
+                UPDATE account SET identity_level = :level, roles = :roles, email_otp_required = :otp, updated_at = :now
+                 WHERE id = :id
+                """).param("level", a.level().name()).param("roles", encode(a.roles())).param("otp", a.emailOtpRequired())
+                .param("now", Timestamp.from(now)).param("id", a.id()).update();
     }
 
     @Override
@@ -91,16 +102,31 @@ class JdbcAccountRepository implements AccountRepository {
     }
 
     @Override
-    public boolean claimLoginAttempt(UUID id, int maxAttempts, Instant now, Instant lockUntil) {
+    public void updatePassword(UUID id, String passwordHash, Instant now) {
+        jdbc.sql("UPDATE account SET password_hash = :hash, login_attempts = 0, locked_until = NULL, updated_at = :now WHERE id = :id")
+                .param("hash", passwordHash).param("now", Timestamp.from(now)).param("id", id).update();
+    }
+
+    @Override
+    public void updateEmailOtpRequired(UUID id, boolean required, Instant now) {
+        jdbc.sql("UPDATE account SET email_otp_required = :otp, updated_at = :now WHERE id = :id")
+                .param("otp", required).param("now", Timestamp.from(now)).param("id", id).update();
+    }
+
+    @Override
+    public OptionalInt claimLoginAttempt(UUID id, int maxAttempts, Instant now, Instant lockUntil) {
         // In SET, column names are the old values. A lock that has passed (locked_until <= now) restarts the count at 1.
+        // RETURNING login_attempts - 1 reports the prior consecutive failure count atomically.
         return jdbc.sql("""
                 UPDATE account SET
                     login_attempts = CASE WHEN locked_until <= :now THEN 1 ELSE login_attempts + 1 END,
                     locked_until   = CASE WHEN (CASE WHEN locked_until <= :now THEN 1 ELSE login_attempts + 1 END) >= :max
                                           THEN CAST(:lockUntil AS timestamptz) END
                 WHERE id = :id AND (locked_until IS NULL OR locked_until <= :now)
+                RETURNING login_attempts - 1
                 """).param("id", id).param("max", maxAttempts).param("now", Timestamp.from(now))
-                .param("lockUntil", Timestamp.from(lockUntil)).update() == 1;
+                .param("lockUntil", Timestamp.from(lockUntil)).query(Integer.class).optional()
+                .map(OptionalInt::of).orElseGet(OptionalInt::empty);
     }
 
     @Override
@@ -143,7 +169,8 @@ class JdbcAccountRepository implements AccountRepository {
         String phone = rs.getString(8);
         return new Account(rs.getObject(1, UUID.class), new Email(rs.getString(2)), rs.getString(3),
                 IdentityLevel.valueOf(rs.getString(4)), decode(rs.getString(5)), rs.getTimestamp(6).toInstant(),
-                verified == null ? null : verified.toInstant(), phone == null ? null : new PhoneNumber(phone));
+                verified == null ? null : verified.toInstant(), phone == null ? null : new PhoneNumber(phone),
+                rs.getBoolean(9));
     }
 
     private static Timestamp timestamp(Instant at) {

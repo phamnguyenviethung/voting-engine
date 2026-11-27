@@ -108,9 +108,10 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "428":
           description: |
-            The request must carry a proof of work (`POW_REQUIRED`): it comes from a hosting network or a busy one,
-            and `X-Pow-Challenge`/`X-Pow-Nonce` are missing, wrong, expired or already used. The body carries a fresh
-            challenge under `pow`. Not stored under the idempotency key.
+            A precondition challenge must be met before the vote can be processed (`POW_REQUIRED` or
+            `EMAIL_OTP_REQUIRED`), not stored under the idempotency key:
+            - `POW_REQUIRED`: the request comes from a hosting or busy network and `X-Pow-Challenge`/`X-Pow-Nonce` are missing, wrong, expired or already used; the body carries a fresh challenge under `pow`.
+            - `EMAIL_OTP_REQUIRED`: the campaign requires a recent step-up email OTP (`otp_max_age_seconds`) and the caller's token lacks a fresh `otp_verified_at`; the body carries `challenge`.
           content:
             application/json:
               schema:
@@ -118,6 +119,13 @@ paths:
                 properties:
                   error: { $ref: "#/components/schemas/Error/properties/error" }
                   pow: { $ref: "#/components/schemas/PowChallenge" }
+                  challenge:
+                    type: object
+                    required: [channel, action, max_age_seconds]
+                    properties:
+                      channel: { type: string, enum: [EMAIL] }
+                      action: { type: string, enum: [STEP_UP] }
+                      max_age_seconds: { type: integer }
         "404":
           description: The campaign or the candidate does not exist (`CAMPAIGN_NOT_FOUND`, `CANDIDATE_NOT_FOUND`).
           content:
@@ -285,8 +293,8 @@ paths:
         The free and the paid allowance of the caller (the token subject) in the current quota period, how much is used,
         and when the period resets. It is advice, not a reservation: a vote can still be rejected with `QUOTA_EXCEEDED`,
         and counters never go down when a vote is invalidated. `identity_allowed` is false when the campaign needs a
-        higher identity level than the token has (an unverified account when `VERIFIED_ACCOUNT` is required), or an older account than the
-        token's `acct_created_at`.
+        higher identity level than the token has (an unverified account when `VERIFIED_ACCOUNT` is required), an older account than the
+        token's `acct_created_at`, or a fresher step-up email OTP than the token's `otp_verified_at`.
       security:
         - bearerAuth: []
       parameters:
@@ -518,7 +526,8 @@ components:
         status: { type: string, enum: [DRAFT, SCHEDULED, ACTIVE, PAUSED, ENDED, FINALIZING, FINALIZED, CANCELLED] }
         accepting_votes: { type: boolean, description: Whether votes are accepted right now (status and window). }
         min_identity: { type: string, enum: [ACCOUNT, VERIFIED_ACCOUNT] }
-        identity_allowed: { type: boolean, description: Whether the caller's identity level is enough to vote here. }
+        otp_max_age_seconds: { type: integer, description: Maximum age in seconds of the token's `otp_verified_at` claim when step-up OTP is required (omitted when 0). }
+        identity_allowed: { type: boolean, description: Whether the caller's identity level, account age and step-up email OTP satisfy the campaign. }
         quota_period: { type: string, enum: [DAY, CAMPAIGN] }
         period_start: { type: string, format: date-time }
         resets_at: { type: string, format: date-time, description: End of the current period (local midnight, or the campaign end). }

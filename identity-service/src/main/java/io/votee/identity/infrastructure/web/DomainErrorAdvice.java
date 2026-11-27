@@ -1,5 +1,6 @@
 package io.votee.identity.infrastructure.web;
 
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import org.springframework.core.Ordered;
@@ -10,14 +11,21 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import io.votee.identity.domain.exception.AccountLinkRequiredException;
 import io.votee.identity.domain.exception.AccountNotFoundException;
+import io.votee.identity.domain.exception.CannotUnlinkLastAuthMethodException;
 import io.votee.identity.domain.exception.EmailDomainNotAllowedException;
 import io.votee.identity.domain.exception.EmailNotVerifiedException;
+import io.votee.identity.domain.exception.EmailOtpRequiredException;
 import io.votee.identity.domain.exception.EmailTakenException;
+import io.votee.identity.domain.exception.InvalidAuthChallengeException;
 import io.votee.identity.domain.exception.InvalidCredentialsException;
 import io.votee.identity.domain.exception.InvalidInputException;
+import io.votee.identity.domain.exception.InvalidRedirectUriException;
 import io.votee.identity.domain.exception.InvalidRefreshTokenException;
 import io.votee.identity.domain.exception.InvalidVerificationCodeException;
+import io.votee.identity.domain.exception.OidcAuthenticationException;
+import io.votee.identity.domain.exception.OidcProviderDisabledException;
 import io.votee.identity.domain.exception.PhoneUnavailableException;
 import io.votee.identity.domain.exception.VerificationRateLimitedException;
 import io.votee.platform.web.ApiExceptionHandler;
@@ -46,6 +54,11 @@ class DomainErrorAdvice {
         return ApiExceptionHandler.body(HttpStatus.UNAUTHORIZED, "INVALID_REFRESH_TOKEN", e.getMessage());
     }
 
+    @ExceptionHandler(InvalidAuthChallengeException.class)
+    ResponseEntity<Map<String, Object>> invalidChallenge(InvalidAuthChallengeException e) {
+        return ApiExceptionHandler.body(HttpStatus.UNAUTHORIZED, "INVALID_AUTH_CHALLENGE", e.getMessage());
+    }
+
     @ExceptionHandler(EmailDomainNotAllowedException.class)
     ResponseEntity<Map<String, Object>> domainNotAllowed(EmailDomainNotAllowedException e) {
         return ApiExceptionHandler.body(HttpStatus.BAD_REQUEST, "EMAIL_DOMAIN_NOT_ALLOWED", e.getMessage());
@@ -54,6 +67,21 @@ class DomainErrorAdvice {
     @ExceptionHandler(EmailNotVerifiedException.class)
     ResponseEntity<Map<String, Object>> emailNotVerified(EmailNotVerifiedException e) {
         return ApiExceptionHandler.body(HttpStatus.FORBIDDEN, "EMAIL_NOT_VERIFIED", e.getMessage());
+    }
+
+    @ExceptionHandler(EmailOtpRequiredException.class)
+    ResponseEntity<Map<String, Object>> emailOtpRequired(EmailOtpRequiredException e) {
+        Map<String, Object> challenge = new LinkedHashMap<>();
+        challenge.put("channel", "EMAIL");
+        challenge.put("masked_target", e.maskedTarget());
+        if (e.challengeToken() != null) {
+            challenge.put("challenge_token", e.challengeToken());
+            challenge.put("expires_in", e.expiresIn().toSeconds());
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("error", Map.of("code", "EMAIL_OTP_REQUIRED", "message", e.getMessage()));
+        body.put("challenge", challenge);
+        return ResponseEntity.status(HttpStatus.PRECONDITION_REQUIRED).body(body);
     }
 
     @ExceptionHandler(InvalidVerificationCodeException.class)
@@ -76,5 +104,30 @@ class DomainErrorAdvice {
     @ExceptionHandler(AccountNotFoundException.class)
     ResponseEntity<Map<String, Object>> notFound(AccountNotFoundException e) {
         return ApiExceptionHandler.body(HttpStatus.NOT_FOUND, "NOT_FOUND", e.getMessage());
+    }
+
+    @ExceptionHandler(InvalidRedirectUriException.class)
+    ResponseEntity<Map<String, Object>> invalidRedirect(InvalidRedirectUriException e) {
+        return ApiExceptionHandler.body(HttpStatus.BAD_REQUEST, "INVALID_REDIRECT_URI", e.getMessage());
+    }
+
+    @ExceptionHandler(OidcAuthenticationException.class)
+    ResponseEntity<Map<String, Object>> oidcFailed(OidcAuthenticationException e) {
+        return ApiExceptionHandler.body(HttpStatus.UNAUTHORIZED, "OIDC_AUTHENTICATION_FAILED", e.getMessage());
+    }
+
+    @ExceptionHandler(OidcProviderDisabledException.class)
+    ResponseEntity<Map<String, Object>> oidcDisabled(OidcProviderDisabledException e) {
+        return ApiExceptionHandler.body(HttpStatus.SERVICE_UNAVAILABLE, "OIDC_PROVIDER_DISABLED", e.getMessage());
+    }
+
+    @ExceptionHandler(AccountLinkRequiredException.class)
+    ResponseEntity<Map<String, Object>> accountLinkRequired(AccountLinkRequiredException e) {
+        return ApiExceptionHandler.body(HttpStatus.CONFLICT, "ACCOUNT_LINK_REQUIRED", e.getMessage());
+    }
+
+    @ExceptionHandler(CannotUnlinkLastAuthMethodException.class)
+    ResponseEntity<Map<String, Object>> cannotUnlinkLastAuthMethod(CannotUnlinkLastAuthMethodException e) {
+        return ApiExceptionHandler.body(HttpStatus.CONFLICT, "CANNOT_UNLINK_LAST_AUTH_METHOD", e.getMessage());
     }
 }

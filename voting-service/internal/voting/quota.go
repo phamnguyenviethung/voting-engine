@@ -81,6 +81,7 @@ type QuotaView struct {
 	AcceptingVotes     bool           `json:"accepting_votes"`
 	MinIdentity        IdentityLevel  `json:"min_identity"`
 	MinAccountAge      int            `json:"min_account_age_seconds,omitempty"`
+	OtpMaxAge          int            `json:"otp_max_age_seconds,omitempty"`
 	QuotaPeriod        QuotaPeriod    `json:"quota_period"`
 	PeriodStart        time.Time      `json:"period_start"`
 	ResetsAt           time.Time      `json:"resets_at"`
@@ -118,8 +119,8 @@ func (c CampaignSnapshot) QuotaView(actorID string, candidates []CandidateSnapsh
 
 	v := QuotaView{
 		CampaignID: c.CampaignID, Status: c.Status, AcceptingVotes: c.AcceptsVotesAt(now),
-		MinIdentity: rules.EffectiveMinIdentity(), MinAccountAge: rules.MinAccountAgeSeconds, QuotaPeriod: rules.QuotaPeriod,
-		PeriodStart: start, ResetsAt: end, MaxVotesPerRequest: rules.MaxVotesPerRequest,
+		MinIdentity: rules.EffectiveMinIdentity(), MinAccountAge: rules.MinAccountAgeSeconds, OtpMaxAge: rules.OtpMaxAgeSeconds,
+		QuotaPeriod: rules.QuotaPeriod, PeriodStart: start, ResetsAt: end, MaxVotesPerRequest: rules.MaxVotesPerRequest,
 		Free: FreeQuota{QuotaBudget: budget(rules.FreeVotesPerPeriod, usage[FreeCampaignScopeKey(c.CampaignID, actorID)])},
 	}
 	if limit := rules.FreeVotesPerCandidatePerPeriod; limit != nil {

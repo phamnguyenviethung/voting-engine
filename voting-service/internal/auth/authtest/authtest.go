@@ -83,6 +83,11 @@ func (i *Issuer) AccountCreated(subject string, createdAt time.Time) string {
 	return i.MintWith(subject, "ACCOUNT", "ACCOUNT", 0, map[string]any{"acct_created_at": createdAt.Unix()})
 }
 
+// OtpVerified mints an account token carrying an otp_verified_at timestamp.
+func (i *Issuer) OtpVerified(subject string, verifiedAt time.Time) string {
+	return i.MintWith(subject, "ACCOUNT", "ACCOUNT", 0, map[string]any{"otp_verified_at": verifiedAt.Unix()})
+}
+
 // WithRoles mints an account token carrying roles (ADMIN, AUDITOR).
 func (i *Issuer) WithRoles(subject string, roles ...string) string {
 	return i.MintWith(subject, "ACCOUNT", "ACCOUNT", 0, map[string]any{"roles": roles})

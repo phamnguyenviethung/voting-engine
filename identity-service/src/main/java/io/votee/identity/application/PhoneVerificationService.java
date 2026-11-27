@@ -14,7 +14,7 @@ import io.votee.identity.domain.exception.InvalidVerificationCodeException;
 import io.votee.identity.domain.exception.PhoneUnavailableException;
 import io.votee.identity.domain.model.Account;
 import io.votee.identity.domain.model.PhoneNumber;
-import io.votee.identity.domain.model.VerificationChannel;
+import io.votee.identity.domain.model.VerificationPurpose;
 import io.votee.identity.domain.repository.AccountRepository;
 
 /**
@@ -50,7 +50,7 @@ public class PhoneVerificationService {
         if (!accounts.phoneAvailable(number, accountId, now.minus(policy.phoneQuarantine()))) {
             throw new PhoneUnavailableException(UNAVAILABLE);
         }
-        String code = codes.issue(account, VerificationChannel.PHONE, number.value(), now);
+        String code = codes.issue(account, VerificationPurpose.PHONE_VERIFICATION, number.value(), now);
         sms.sendVerificationCode(number, code, codes.validity());
         return codes.validity();
     }
@@ -60,7 +60,7 @@ public class PhoneVerificationService {
     public Account confirm(UUID accountId, String code) {
         Instant now = clock.now();
         Account account = lock(accountId);
-        PhoneNumber number = new PhoneNumber(codes.check(accountId, VerificationChannel.PHONE, code, now).target());
+        PhoneNumber number = new PhoneNumber(codes.check(accountId, VerificationPurpose.PHONE_VERIFICATION, code, now).target());
         if (account.phone() != null && !account.phone().equals(number)) accounts.recordPhoneRelease(accountId, account.phone(), now);
         Account updated = account.withPhone(number);
         if (!accounts.bindPhone(updated, now, now.minus(policy.phoneQuarantine()))) throw new PhoneUnavailableException(UNAVAILABLE);

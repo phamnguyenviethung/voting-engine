@@ -262,6 +262,7 @@ func TestCastVoteOutcomeMapping(t *testing.T) {
 		{"infrastructure", voting.CastResult{}, errors.New("connection reset"), 503, "TEMPORARILY_UNAVAILABLE"},
 		{"credit unavailable", voting.CastResult{}, fmt.Errorf("reserve credit: %w", voting.ErrCreditUnavailable), 503, "CREDIT_UNAVAILABLE"},
 		{"access denied after reservation", voting.CastResult{Outcome: voting.OutcomeRejected, Rejection: voting.RejectAccessDenied}, nil, 409, "ACCESS_DENIED"},
+		{"step-up email OTP required", voting.CastResult{}, &voting.OtpRequiredError{MaxAgeSeconds: 300}, 428, "EMAIL_OTP_REQUIRED"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -588,6 +589,20 @@ func TestMyQuotaIsForTheTokenSubject(t *testing.T) {
 		t.Fatalf("unverified body = %s", rec.Body)
 	}
 	q.view.MinIdentity = voting.IdentityAccount
+	// step-up email OTP requirement toggles identity_allowed based on otp_verified_at freshness
+	q.view.OtpMaxAge = 300
+	if rec := do(t, h, http.MethodGet, path, "", map[string]string{"Authorization": bearer("acc-no-otp")}); !strings.Contains(rec.Body.String(), `"identity_allowed":false`) || !strings.Contains(rec.Body.String(), `"otp_max_age_seconds":300`) {
+		t.Fatalf("missing otp_verified_at body = %s", rec.Body)
+	}
+	freshTok := "Bearer " + testIssuer.OtpVerified("acc-otp", time.Now().Add(-30*time.Second))
+	if rec := do(t, h, http.MethodGet, path, "", map[string]string{"Authorization": freshTok}); !strings.Contains(rec.Body.String(), `"identity_allowed":true`) {
+		t.Fatalf("fresh otp_verified_at body = %s", rec.Body)
+	}
+	staleTok := "Bearer " + testIssuer.OtpVerified("acc-otp-stale", time.Now().Add(-10*time.Minute))
+	if rec := do(t, h, http.MethodGet, path, "", map[string]string{"Authorization": staleTok}); !strings.Contains(rec.Body.String(), `"identity_allowed":false`) {
+		t.Fatalf("stale otp_verified_at body = %s", rec.Body)
+	}
+	q.view.OtpMaxAge = 0
 	if rec := do(t, h, http.MethodGet, "/v1/campaigns/nope/me/quota", "", map[string]string{"Authorization": bearer("a")}); rec.Code != http.StatusBadRequest {
 		t.Fatalf("bad campaign id: %d", rec.Code)
 	}

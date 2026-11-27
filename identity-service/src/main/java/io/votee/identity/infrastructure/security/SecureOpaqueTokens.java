@@ -25,14 +25,38 @@ class SecureOpaqueTokens implements OpaqueTokens {
     }
 
     @Override
+    public String newResetToken() {
+        return "rst_" + random(32);
+    }
+
+    @Override
+    public String newChallengeToken() {
+        return "ch_" + random(32);
+    }
+
+    @Override
+    public String newOidcToken() {
+        return random(32);
+    }
+
+    @Override
     public String newVerificationCode() {
         return String.format("%06d", random.nextInt(1_000_000));
     }
 
     @Override
     public String hash(String token) {
+        return HexFormat.of().formatHex(sha256(token));
+    }
+
+    @Override
+    public String sha256Base64Url(String value) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(sha256(value));
+    }
+
+    private static byte[] sha256(String value) {
         try {
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));
+            return MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }

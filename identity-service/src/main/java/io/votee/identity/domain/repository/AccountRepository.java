@@ -2,6 +2,7 @@ package io.votee.identity.domain.repository;
 
 import java.time.Instant;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.UUID;
 
 import io.votee.identity.domain.model.Account;
@@ -18,6 +19,12 @@ public interface AccountRepository {
      */
     void deleteUnverified(Email email, Instant createdBefore);
 
+    /**
+     * Atomically deletes a specific unverified account by id (used to defeat Pre-Account Takeover when the true
+     * mailbox owner signs in via a verified OIDC provider). False if the account was already verified.
+     */
+    boolean deleteUnverifiedById(UUID id);
+
     /** Finds the account by the mailbox the address reaches (its canonical form). */
     Optional<Account> findByEmail(Email email);
 
@@ -31,12 +38,19 @@ public interface AccountRepository {
     /** Records the email as verified; a no-op if it already is. */
     void markEmailVerified(UUID id, Instant now);
 
+    /** Replaces the account's password hash and clears any login failure count / lock. */
+    void updatePassword(UUID id, String passwordHash, Instant now);
+
+    /** Sets whether login for this account requires Email OTP verification. */
+    void updateEmailOtpRequired(UUID id, boolean required, Instant now);
+
     /**
      * Claims one login attempt before the password is checked, so parallel guesses cannot exceed the limit.
      * The attempt that reaches {@code maxAttempts} also locks the account until {@code lockUntil}; a lock that
-     * has passed starts a new count. False while the account is locked.
+     * has passed starts a new count. Empty while the account is locked; otherwise the number of consecutive
+     * failed attempts prior to this one.
      */
-    boolean claimLoginAttempt(UUID id, int maxAttempts, Instant now, Instant lockUntil);
+    OptionalInt claimLoginAttempt(UUID id, int maxAttempts, Instant now, Instant lockUntil);
 
     /** A successful login clears the count and any lock. */
     void clearLoginAttempts(UUID id);

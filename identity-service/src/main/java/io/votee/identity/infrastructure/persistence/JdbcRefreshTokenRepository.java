@@ -52,4 +52,10 @@ class JdbcRefreshTokenRepository implements RefreshTokenRepository {
         jdbc.sql("UPDATE refresh_token SET revoked_at = :now WHERE family_id = :f AND revoked_at IS NULL")
                 .param("f", familyId).param("now", Timestamp.from(now)).update();
     }
+
+    @Override
+    public void revokeAllByAccount(UUID accountId, Instant now) {
+        jdbc.sql("UPDATE refresh_token SET revoked_at = :now WHERE account_id = :a AND revoked_at IS NULL")
+                .param("a", accountId).param("now", Timestamp.from(now)).update();
+    }
 }

@@ -120,9 +120,15 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-identity:5432/votee?currentSchema=identity
       VOTEE_IDENTITY_BOOTSTRAP_ADMIN_EMAIL: admin@votee.local
       VOTEE_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD: admin-password-change-me
-      VOTEE_IDENTITY_MAIL_PROVIDER: smtp     # verification codes go to Mailpit
-      SPRING_MAIL_HOST: mailpit
-      SPRING_MAIL_PORT: "1025"
+      VOTEE_IDENTITY_MAIL_PROVIDER: ${VOTEE_IDENTITY_MAIL_PROVIDER:-smtp}     # verification codes go to Mailpit by default
+      SPRING_MAIL_HOST: ${SPRING_MAIL_HOST:-mailpit}
+      SPRING_MAIL_PORT: "${SPRING_MAIL_PORT:-1025}"
+      VOTEE_IDENTITY_OTP_REQUIRED_ROLES: ${VOTEE_IDENTITY_OTP_REQUIRED_ROLES:-}
+      VOTEE_IDENTITY_OTP_AFTER_FAILED_ATTEMPTS: ${VOTEE_IDENTITY_OTP_AFTER_FAILED_ATTEMPTS:-0}
+      VOTEE_GOOGLE_OIDC_ENABLED: ${VOTEE_GOOGLE_OIDC_ENABLED:-false}
+      VOTEE_GOOGLE_CLIENT_ID: ${VOTEE_GOOGLE_CLIENT_ID:-}
+      VOTEE_GOOGLE_CLIENT_SECRET: ${VOTEE_GOOGLE_CLIENT_SECRET:-}
+      VOTEE_GOOGLE_REDIRECT_URIS: ${VOTEE_GOOGLE_REDIRECT_URIS:-http://localhost:5173/auth/google/callback}
     depends_on:
       <<: *spring-deps
       postgres-identity: { condition: service_healthy }

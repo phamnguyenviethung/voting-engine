@@ -48,7 +48,7 @@ provider are out of scope.
 | `voting-worker` | Go | One subcommand per worker: `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `idempotency-cleanup`, `outbox-cleanup`, plus operations commands (`kafka-topics`, `ranking-rebuild`, `ranking-reconcile`, `ranking-cache-warm`) |
 | `campaign-service` | Java / Spring Boot | Campaign lifecycle, candidates, versioned rule sets, scheduler, finalization orchestration, the access policy (`min_identity`), vote packages |
 | `credit-service` | Java / Spring Boot | Credit accounts, reservations, credit ledger, capture/release, reservation expiry, balances per `(account, campaign)`, refunds of unspent credit; grants only by consuming `PaymentConfirmed` |
-| `identity-service` (`:8083`) | Java / Spring Boot | Accounts, credentials, PII, email and phone verification, verification level, login lockout, JWT and refresh tokens, JWKS, admin identities |
+| `identity-service` (`:8083`) | Java / Spring Boot | Accounts, credentials, PII, email and phone verification, password reset, conditional Email OTP MFA / step-up, Google OIDC (Authorization Code + PKCE), multi-layer OTP anti-spam, verification level, login lockout, JWT and refresh tokens, JWKS, admin identities |
 | `payment-service` (`:8084`) | Java / Spring Boot | Orders (price snapshot), provider integration, webhooks, reconciliation, chargeback debt; outbox for `PaymentConfirmed` |
 | `gateway` (`:8000`) | Envoy | The one public origin: allowlisted routes to the five services above, CORS, limits and timeouts; `/internal/**` is never forwarded. It does not authenticate; services verify tokens themselves |
 | PostgreSQL | — | Source of truth (5 dedicated instances: voting, campaign, credit, identity, payment) |
@@ -72,7 +72,7 @@ Ports `:8083` and `:8084` were proposed in the scope change and are in use; conf
 | Ranking projection | Go worker | `candidate_tally`, `applied_ledger_entry`, Redis sorted sets | `ranking` |
 | Campaign & Rules | campaign-service | `campaign` (with embedded current rules), `candidate`, `rule_set_history`, `campaign_transition`, `outbox_event`; the access policy is part of the rule set, `vote_package` | `campaign` |
 | Credit | credit-service | `credit_account`, `credit_reservation`, `credit_ledger_entry` (append-only, unique per operation); all keyed by `(account_id, campaign_id)` (migration V2) | `credit` |
-| Identity | identity-service | accounts (canonical email, verified phone), credentials, PII, verification level, verification challenges and send counters, phone releases, refresh tokens, admin identities, signing keys | `identity` |
+| Identity | identity-service | accounts (canonical email, optional password hash, `email_otp_required`, verified phone), credentials, PII, verification level, purpose-scoped verification challenges and send counters, `auth_challenge`, `external_identity`, `oidc_auth_state`, phone releases, refresh tokens, admin identities, signing keys | `identity` |
 | Payment | payment-service | `payment_order`, `payment_debt`, `webhook_event` (dedupe), `outbox_event` | `payment` |
 
 Rules:
@@ -229,9 +229,11 @@ DRAFT | SCHEDULED → CANCELLED
   VERIFIED_ACCOUNT`, defaulting to `ACCOUNT`), versioned like the other rules. campaign-service validates it on write and voting-api re-checks it from the
   snapshot; both implementations must change together. The policy is enforced **before** quota and
   credit checks.
-- Two more rules:
+- Three additional campaign-level controls:
   - `min_account_age_seconds`: the account must be that old. voting-api compares it with the token claim
     `acct_created_at`, so there is still no call to identity per vote. A missing claim fails closed.
+  - `otp_max_age_seconds`: requires a fresh step-up Email OTP (`otp_verified_at` claim within `otp_max_age_seconds`).
+    Checked locally in `voting-api` before quota, credit, and idempotency; missing or stale proof answers `428 EMAIL_OTP_REQUIRED`.
   - `ranking_freeze_seconds`: the public live ranking freezes that long before `ends_at`. The frozen ranking is the
     ledger before the freeze instant. It is computed once, after the same closing barrier finalization uses (instant
     + 10 s > 5 s transaction timeout), and stored append-only in `voting.frozen_ranking[_run]`. Votes keep being

@@ -594,11 +594,11 @@ class IdentityServiceIntegrationTest {
         // four more sends (cooldown skipped) reach the daily limit of five per account
         String account = jdbc.sql("SELECT id::text FROM account WHERE email = :e").param("e", email).query(String.class).single();
         for (int i = 0; i < 4; i++) {
-            jdbc.sql("UPDATE verification_challenge SET created_at = created_at - interval '2 minutes' WHERE account_id = :a::uuid")
+            jdbc.sql("UPDATE verification_challenge SET created_at = created_at - interval '16 minutes' WHERE account_id = :a::uuid")
                     .param("a", account).update();
             assertThat(call("POST", "/v1/accounts/me/phone", "{\"phone\":\"" + phone() + "\"}", "Authorization", bearer).status()).isEqualTo(202);
         }
-        jdbc.sql("UPDATE verification_challenge SET created_at = created_at - interval '2 minutes' WHERE account_id = :a::uuid")
+        jdbc.sql("UPDATE verification_challenge SET created_at = created_at - interval '16 minutes' WHERE account_id = :a::uuid")
                 .param("a", account).update();
         Response daily = call("POST", "/v1/accounts/me/phone", "{\"phone\":\"" + phone() + "\"}", "Authorization", bearer);
         assertThat(daily.code()).isEqualTo("VERIFICATION_RATE_LIMITED");
@@ -614,6 +614,292 @@ class IdentityServiceIntegrationTest {
         assertThat(call("PUT", "/internal/v1/accounts/" + id + "/access", "{\"identity_level\":\"ACCOUNT\",\"roles\":[\"AUDITOR\"]}").status())
                 .isEqualTo(200);
         assertThat(remoteVerifier().verify(login(email, PASSWORD).body().get("access_token").asString()).roles()).containsExactly("AUDITOR");
+    }
+
+    // ---- password reset ----
+
+    @Test
+    void passwordResetChangesPasswordClearsLockoutAndRevokesAllSessions() throws Exception {
+        String email = email();
+        registerVerified(email);
+        String session1Refresh = login(email, PASSWORD).body().get("refresh_token").asString();
+        String session2Refresh = login(email, PASSWORD).body().get("refresh_token").asString();
+
+        // lock the account with 5 wrong guesses
+        for (int i = 0; i < 5; i++) assertThat(login(email, "wrong password!").status()).isEqualTo(401);
+        assertThat(login(email, PASSWORD).status()).as("locked out before reset").isEqualTo(401);
+
+        // anti-enumeration: unknown email returns the exact same 202 as a real verified account
+        assertThat(call("POST", "/v1/auth/password-reset/request", "{\"email\":\"" + email() + "\"}").status()).isEqualTo(202);
+
+        SENT.remove(email);
+        Response req = call("POST", "/v1/auth/password-reset/request", "{\"email\":\"" + email + "\"}");
+        assertThat(req.status()).isEqualTo(202);
+        assertThat(req.body().get("expires_in").asLong()).isEqualTo(600);
+        String resetCode = SENT.get(email);
+        assertThat(resetCode).matches("\\d{6}");
+
+        // cross-purpose isolation: a password-reset OTP cannot be redeemed as email verification
+        assertThat(verifyEmail(email, resetCode).code()).isEqualTo("INVALID_VERIFICATION_CODE");
+
+        // verify step issues a single-use reset_token and consumes the OTP immediately
+        Response verified = call("POST", "/v1/auth/password-reset/verify",
+                "{\"email\":\"" + email + "\",\"code\":\"" + resetCode + "\"}");
+        assertThat(verified.status()).isEqualTo(200);
+        String resetToken = verified.body().get("reset_token").asString();
+        assertThat(resetToken).startsWith("rst_");
+        assertThat(call("POST", "/v1/auth/password-reset/verify",
+                "{\"email\":\"" + email + "\",\"code\":\"" + resetCode + "\"}").code())
+                .as("OTP is consumed on verify").isEqualTo("INVALID_VERIFICATION_CODE");
+
+        // weak new password fails validation WITHOUT consuming reset_token
+        assertThat(call("POST", "/v1/auth/password-reset/confirm",
+                "{\"reset_token\":\"" + resetToken + "\",\"new_password\":\"short\"}").code())
+                .isEqualTo("INVALID_REQUEST");
+
+        String newPassword = "brand new stronger password!";
+        Response confirmed = call("POST", "/v1/auth/password-reset/confirm",
+                "{\"reset_token\":\"" + resetToken + "\",\"new_password\":\"" + newPassword + "\"}");
+        assertThat(confirmed.status()).isEqualTo(204);
+
+        // reset_token cannot be reused
+        assertThat(call("POST", "/v1/auth/password-reset/confirm",
+                "{\"reset_token\":\"" + resetToken + "\",\"new_password\":\"another valid password!\"}").code())
+                .isEqualTo("INVALID_AUTH_CHALLENGE");
+
+        // every prior refresh token across all devices was revoked
+        assertThat(call("POST", "/v1/auth/refresh", "{\"refresh_token\":\"" + session1Refresh + "\"}").status()).isEqualTo(401);
+        assertThat(call("POST", "/v1/auth/refresh", "{\"refresh_token\":\"" + session2Refresh + "\"}").status()).isEqualTo(401);
+
+        // old password no longer works; new password works immediately (lockout cleared)
+        assertThat(login(email, PASSWORD).status()).isEqualTo(401);
+        assertThat(login(email, newPassword).status()).isEqualTo(200);
+    }
+
+    @Test
+    void passwordResetParallelConfirmAllowsOnlyOneWinner() throws Exception {
+        String email = email();
+        registerVerified(email);
+        SENT.remove(email);
+        assertThat(call("POST", "/v1/auth/password-reset/request", "{\"email\":\"" + email + "\"}").status()).isEqualTo(202);
+        String resetToken = call("POST", "/v1/auth/password-reset/verify",
+                "{\"email\":\"" + email + "\",\"code\":\"" + SENT.get(email) + "\"}").body().get("reset_token").asString();
+
+        List<Integer> statuses = new ArrayList<>();
+        try (var pool = Executors.newFixedThreadPool(8)) {
+            List<Future<Response>> futures = new ArrayList<>();
+            for (int i = 0; i < 16; i++) {
+                String pw = "parallel-new-password-" + i;
+                futures.add(pool.submit(() -> call("POST", "/v1/auth/password-reset/confirm",
+                        "{\"reset_token\":\"" + resetToken + "\",\"new_password\":\"" + pw + "\"}")));
+            }
+            for (var f : futures) statuses.add(f.get().status());
+        }
+        assertThat(statuses.stream().filter(s -> s == 204).count()).isEqualTo(1);
+        assertThat(statuses.stream().filter(s -> s == 401).count()).isEqualTo(15);
+    }
+
+    // ---- email OTP challenge, step-up & anti-spam ----
+
+    @Test
+    void emailOtpRequiredOnLoginChallengesRequestsAndIssuesTokensWithAmr() throws Exception {
+        String email = email();
+        registerVerified(email);
+        String initialBearer = "Bearer " + tokenFor(email);
+
+        Response enabled = call("PUT", "/v1/accounts/me/email-otp", "{\"enabled\":true}", "Authorization", initialBearer);
+        assertThat(enabled.status()).isEqualTo(200);
+        assertThat(enabled.body().get("email_otp_required").asBoolean()).isTrue();
+        assertThat(enabled.body().get("has_password").asBoolean()).isTrue();
+
+        // wrong password still answers 401 and never reveals that OTP is enabled
+        assertThat(login(email, "wrong password!").status()).isEqualTo(401);
+
+        // right password triggers 428 EMAIL_OTP_REQUIRED with a login challenge_token
+        Response challenged = login(email, PASSWORD);
+        assertThat(challenged.status()).isEqualTo(428);
+        assertThat(challenged.code()).isEqualTo("EMAIL_OTP_REQUIRED");
+        assertThat(challenged.body().has("access_token")).isFalse();
+        String challengeToken = challenged.body().at("/challenge/challenge_token").asString();
+        assertThat(challengeToken).startsWith("ch_");
+        assertThat(challenged.body().at("/challenge/channel").asString()).isEqualTo("EMAIL");
+        assertThat(challenged.body().at("/challenge/masked_target").asString()).contains("***@");
+
+        // client requests an OTP on the challenge, then verifies it
+        SENT.remove(email);
+        Response sent = call("POST", "/v1/auth/email-otp/request", "{\"challenge_token\":\"" + challengeToken + "\"}");
+        assertThat(sent.status()).isEqualTo(202);
+        String otp = SENT.get(email);
+        assertThat(otp).matches("\\d{6}");
+
+        // cross-purpose isolation: a login OTP cannot be used for password-reset verify
+        assertThat(call("POST", "/v1/auth/password-reset/verify",
+                "{\"email\":\"" + email + "\",\"code\":\"" + otp + "\"}").code()).isEqualTo("INVALID_VERIFICATION_CODE");
+
+        Response completed = call("POST", "/v1/auth/email-otp/verify",
+                "{\"challenge_token\":\"" + challengeToken + "\",\"code\":\"" + otp + "\"}");
+        assertThat(completed.status()).isEqualTo(200);
+        Caller caller = remoteVerifier().verify(completed.body().get("access_token").asString());
+        assertThat(caller.authMethods()).containsExactly("pwd", "email_otp");
+        assertThat(caller.otpVerifiedAt()).isNotNull();
+
+        // replaying the spent challenge_token fails
+        assertThat(call("POST", "/v1/auth/email-otp/request", "{\"challenge_token\":\"" + challengeToken + "\"}").code())
+                .isEqualTo("INVALID_AUTH_CHALLENGE");
+
+        // refresh never mints a fresh otp_verified_at
+        Response refreshed = call("POST", "/v1/auth/refresh",
+                "{\"refresh_token\":\"" + completed.body().get("refresh_token").asString() + "\"}");
+        assertThat(refreshed.status()).isEqualTo(200);
+        Caller refreshedCaller = remoteVerifier().verify(refreshed.body().get("access_token").asString());
+        assertThat(refreshedCaller.otpVerifiedAt()).isNull();
+    }
+
+    @Test
+    void disablingEmailOtpRequiresRecentStepUpVerification() throws Exception {
+        String email = email();
+        registerVerified(email);
+        String bearer = "Bearer " + tokenFor(email);
+        assertThat(call("PUT", "/v1/accounts/me/email-otp", "{\"enabled\":true}", "Authorization", bearer).status()).isEqualTo(200);
+
+        // token without recent OTP cannot disable email_otp_required
+        Response blocked = call("PUT", "/v1/accounts/me/email-otp", "{\"enabled\":false}", "Authorization", bearer);
+        assertThat(blocked.status()).isEqualTo(428);
+        assertThat(blocked.code()).isEqualTo("EMAIL_OTP_REQUIRED");
+        assertThat(blocked.body().at("/challenge/channel").asString()).isEqualTo("EMAIL");
+
+        // perform authenticated step-up OTP to obtain a token carrying otp_verified_at
+        SENT.remove(email);
+        assertThat(call("POST", "/v1/accounts/me/email-otp/request", null, "Authorization", bearer).status()).isEqualTo(202);
+        Response steppedUp = call("POST", "/v1/accounts/me/email-otp/verify",
+                "{\"code\":\"" + SENT.get(email) + "\"}", "Authorization", bearer);
+        assertThat(steppedUp.status()).isEqualTo(200);
+        String steppedBearer = "Bearer " + steppedUp.body().get("access_token").asString();
+        assertThat(remoteVerifier().verify(steppedUp.body().get("access_token").asString()).otpVerifiedAt()).isNotNull();
+
+        // retry disable with stepped-up token succeeds
+        Response disabled = call("PUT", "/v1/accounts/me/email-otp", "{\"enabled\":false}", "Authorization", steppedBearer);
+        assertThat(disabled.status()).isEqualTo(200);
+        assertThat(disabled.body().get("email_otp_required").asBoolean()).isFalse();
+        assertThat(login(email, PASSWORD).status()).isEqualTo(200);
+    }
+
+    @Test
+    void operatorCanRequireEmailOtpViaInternalAccessApi() throws Exception {
+        String email = email();
+        String id = registerVerified(email).body().get("id").asString();
+        Response updated = call("PUT", "/internal/v1/accounts/" + id + "/access",
+                "{\"identity_level\":\"ACCOUNT\",\"roles\":[],\"email_otp_required\":true}");
+        assertThat(updated.status()).isEqualTo(200);
+        assertThat(updated.body().get("email_otp_required").asBoolean()).isTrue();
+        assertThat(login(email, PASSWORD).status()).isEqualTo(428);
+    }
+
+    @Test
+    void otpAntiSpamEnforcesExponentialBackoffHourlyTargetCapAndPerChallengeLimit() throws Exception {
+        String email = email();
+        String id = registerVerified(email).body().get("id").asString();
+        // Reset the initial registration send so we measure clean sends to this target.
+        jdbc.sql("DELETE FROM verification_send_usage").update();
+        jdbc.sql("DELETE FROM verification_challenge WHERE account_id = :id::uuid").param("id", id).update();
+
+        assertThat(call("PUT", "/internal/v1/accounts/" + id + "/access",
+                "{\"identity_level\":\"ACCOUNT\",\"roles\":[],\"email_otp_required\":true}").status()).isEqualTo(200);
+        String challengeToken = login(email, PASSWORD).body().at("/challenge/challenge_token").asString();
+
+        // Send 1 succeeds; immediate retry hits 60s cooldown
+        assertThat(call("POST", "/v1/auth/email-otp/request", "{\"challenge_token\":\"" + challengeToken + "\"}").status())
+                .isEqualTo(202);
+        Response firstBackoff = call("POST", "/v1/auth/email-otp/request", "{\"challenge_token\":\"" + challengeToken + "\"}");
+        assertThat(firstBackoff.status()).isEqualTo(429);
+        assertThat(Long.parseLong(firstBackoff.raw().headers().firstValue("Retry-After").orElseThrow())).isBetween(1L, 60L);
+
+        // Advance 65s -> Send 2 succeeds; immediate retry now backs off to ~120s (2x)
+        jdbc.sql("UPDATE verification_challenge SET created_at = created_at - interval '65 seconds' WHERE account_id = :id::uuid")
+                .param("id", id).update();
+        assertThat(call("POST", "/v1/auth/email-otp/request", "{\"challenge_token\":\"" + challengeToken + "\"}").status())
+                .isEqualTo(202);
+        Response secondBackoff = call("POST", "/v1/auth/email-otp/request", "{\"challenge_token\":\"" + challengeToken + "\"}");
+        assertThat(secondBackoff.status()).isEqualTo(429);
+        assertThat(Long.parseLong(secondBackoff.raw().headers().firstValue("Retry-After").orElseThrow())).isBetween(61L, 120L);
+
+        // Advance 125s -> Send 3 succeeds (hits per-challenge max of 3 AND per-target hourly cap of 3)
+        jdbc.sql("UPDATE verification_challenge SET created_at = created_at - interval '125 seconds' WHERE account_id = :id::uuid")
+                .param("id", id).update();
+        assertThat(call("POST", "/v1/auth/email-otp/request", "{\"challenge_token\":\"" + challengeToken + "\"}").status())
+                .isEqualTo(202);
+
+        // Advance 16m -> 4th send on the same challenge is blocked by max_sends_per_challenge=3
+        jdbc.sql("UPDATE verification_challenge SET created_at = created_at - interval '16 minutes' WHERE account_id = :id::uuid")
+                .param("id", id).update();
+        Response challengeCap = call("POST", "/v1/auth/email-otp/request", "{\"challenge_token\":\"" + challengeToken + "\"}");
+        assertThat(challengeCap.status()).isEqualTo(429);
+        assertThat(challengeCap.code()).isEqualTo("VERIFICATION_RATE_LIMITED");
+
+        // Even with a fresh login challenge in the same hour, per-target-hourly=3 blocks the 4th email to this mailbox
+        String freshChallenge = login(email, PASSWORD).body().at("/challenge/challenge_token").asString();
+        Response hourlyCap = call("POST", "/v1/auth/email-otp/request", "{\"challenge_token\":\"" + freshChallenge + "\"}");
+        assertThat(hourlyCap.status()).isEqualTo(429);
+        assertThat(hourlyCap.code()).isEqualTo("VERIFICATION_RATE_LIMITED");
+    }
+
+    @Test
+    void changePasswordVerifiesCurrentPasswordRespectsEmailOtpAndRevokesSessions() throws Exception {
+        String email = email();
+        registerVerified(email);
+        Response loggedIn = login(email, PASSWORD);
+        String bearer = "Bearer " + loggedIn.body().get("access_token").asString();
+        String refreshToken = loggedIn.body().get("refresh_token").asString();
+
+        // Wrong current password -> 401
+        Response wrongCurrent = call("PUT", "/v1/accounts/me/password",
+                "{\"current_password\":\"wrong-password-1\",\"new_password\":\"BrandNewPass123\"}", "Authorization", bearer);
+        assertThat(wrongCurrent.status()).isEqualTo(401);
+        assertThat(wrongCurrent.code()).isEqualTo("INVALID_CREDENTIALS");
+
+        // Reusing current password -> 400
+        Response samePass = call("PUT", "/v1/accounts/me/password",
+                "{\"current_password\":\"" + PASSWORD + "\",\"new_password\":\"" + PASSWORD + "\"}",
+                "Authorization", bearer);
+        assertThat(samePass.status()).isEqualTo(400);
+        assertThat(samePass.code()).isEqualTo("INVALID_REQUEST");
+
+        // Enable login Email OTP on the account -> password change now requires recent step-up Email OTP too
+        assertThat(call("PUT", "/v1/accounts/me/email-otp", "{\"enabled\":true}", "Authorization", bearer).status())
+                .isEqualTo(200);
+        Response needsStepUp = call("PUT", "/v1/accounts/me/password",
+                "{\"current_password\":\"" + PASSWORD + "\",\"new_password\":\"BrandNewPass123\"}",
+                "Authorization", bearer);
+        assertThat(needsStepUp.status()).isEqualTo(428);
+        assertThat(needsStepUp.code()).isEqualTo("EMAIL_OTP_REQUIRED");
+
+        SENT.remove(email);
+        assertThat(call("POST", "/v1/accounts/me/email-otp/request", null, "Authorization", bearer).status()).isEqualTo(202);
+        Response steppedUp = call("POST", "/v1/accounts/me/email-otp/verify",
+                "{\"code\":\"" + SENT.get(email) + "\"}", "Authorization", bearer);
+        String steppedBearer = "Bearer " + steppedUp.body().get("access_token").asString();
+        String steppedRefresh = steppedUp.body().get("refresh_token").asString();
+
+        Response changed = call("PUT", "/v1/accounts/me/password",
+                "{\"current_password\":\"" + PASSWORD + "\",\"new_password\":\"BrandNewPass123\"}",
+                "Authorization", steppedBearer);
+        assertThat(changed.status()).isEqualTo(204);
+
+        // Both prior refresh tokens must be revoked
+        assertThat(call("POST", "/v1/auth/refresh", "{\"refresh_token\":\"" + refreshToken + "\"}").status()).isEqualTo(401);
+        assertThat(call("POST", "/v1/auth/refresh", "{\"refresh_token\":\"" + steppedRefresh + "\"}").status()).isEqualTo(401);
+
+        // Old password rejected, new password succeeds (reaching Email OTP challenge because account has MFA enabled)
+        assertThat(login(email, PASSWORD).status()).isEqualTo(401);
+        assertThat(login(email, "BrandNewPass123").status()).isEqualTo(428);
+    }
+
+    @Test
+    void googleOidcReturns503WhenNotConfigured() throws Exception {
+        Response res = call("POST", "/v1/auth/oidc/google/start",
+                "{\"redirect_uri\":\"http://localhost:5173/auth/google/callback\"}");
+        assertThat(res.status()).isEqualTo(503);
+        assertThat(res.code()).isEqualTo("OIDC_PROVIDER_DISABLED");
     }
 
     private JsonNode payload(String jwt) throws Exception {

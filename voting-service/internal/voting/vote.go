@@ -69,6 +69,16 @@ func (e *AccessDeniedError) Code() string {
 	return "ACCOUNT_REQUIRED"
 }
 
+// OtpRequiredError is returned when a campaign requires a fresh email OTP verification (otp_max_age_seconds)
+// and the caller's token either omits otp_verified_at or carries one older than the campaign allows.
+type OtpRequiredError struct {
+	MaxAgeSeconds int
+}
+
+func (e *OtpRequiredError) Error() string {
+	return fmt.Sprintf("email OTP verification within the last %d seconds is required for this campaign", e.MaxAgeSeconds)
+}
+
 // ValidationError reports a malformed command (HTTP 400). Not stored for idempotency.
 type ValidationError struct{ Reason string }
 
@@ -82,6 +92,9 @@ type CastVoteCommand struct {
 	// AccountCreatedAt is when the actor's account registered (from the access token); zero for a
 	// token issued before the claim existed.
 	AccountCreatedAt time.Time
+	// OtpVerifiedAt is when an email OTP was verified for this session (from the access token);
+	// zero when the token has not been stepped up with an email OTP.
+	OtpVerifiedAt time.Time
 	// Signals describe where the request came from, for after-the-fact fraud review. They never take part
 	// in the decision or in the idempotency fingerprint; nil records none.
 	Signals        *RequestSignals

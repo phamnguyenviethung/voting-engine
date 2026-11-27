@@ -15,7 +15,7 @@ port (development). `GET /healthz` answers `{"status":"ok"}` from the gateway it
 | Public path | Service |
 |---|---|
 | `POST /v1/campaigns/{id}/votes`, `GET /v1/campaigns/{id}/ranking`, `GET /v1/campaigns/{id}/me/quota`, `GET /v1/me/votes`, `GET /v1/pow/challenge`, `GET /v1/audit/campaigns/{id}/{tallies,invalidations,cases}` | voting-api |
-| `POST /v1/accounts`, `POST /v1/accounts/email-verification[/resend]`, `GET /v1/accounts/me`, `POST /v1/accounts/me/phone[/verification]`, `DELETE /v1/accounts/me/phone`, `POST /v1/auth/{login,refresh,logout}` | identity-service |
+| `POST /v1/accounts`, `POST /v1/accounts/email-verification[/resend]`, `GET /v1/accounts/me`, `PUT /v1/accounts/me/password`, `POST /v1/accounts/me/phone[/verification]`, `DELETE /v1/accounts/me/phone`, `PUT /v1/accounts/me/email-otp`, `POST /v1/accounts/me/email-otp/{request,verify}`, `{POST,DELETE} /v1/accounts/me/identities/google`, `POST /v1/auth/{login,refresh,logout}`, `POST /v1/auth/password-reset/{request,verify,confirm}`, `POST /v1/auth/email-otp/{request,verify}`, `POST /v1/auth/oidc/google/{start,callback}` | identity-service |
 | `POST /v1/orders`, `GET /v1/orders/{id}`, `GET /v1/accounts/me/debts`, `POST /v1/debts/{id}/settlement`, `POST /v1/webhooks/{provider}` | payment-service |
 | `GET /v1/campaigns/{id}/packages` (the customer catalog, active packages only) | payment-service |
 | `GET /v1/accounts/{account_id}/campaigns/{campaign_id}[/ledger]` | credit-service |
@@ -33,9 +33,10 @@ Behavior added by the gateway:
 - **Limits:** 64 KiB request body (`413 PAYLOAD_TOO_LARGE`; 1 MiB for webhooks), 100 requests per second per client
   with a burst of 200 (`429 RATE_LIMITED`, `Retry-After: 1`), and per-route timeouts (`504 UPSTREAM_TIMEOUT`):
   10 s for a vote, 3 s for a ranking, 15 s otherwise. A client is an IPv4 address or an IPv6 /64. Smaller buckets per
-  client on identity routes: registration 10 a
-  minute; login, email verification and phone verification 30 a minute each (`Retry-After: 60`). The vote limit per actor in voting-api and the limits per account in
-  identity-service are separate.
+  client on identity routes: registration and outbound OTP-send routes (`email-verification/resend`,
+  `password-reset/request`, `email-otp/request`, `accounts/me/email-otp/request`) 10 a minute; login, password change,
+  OTP verify/confirm, phone verification, and Google OIDC start/callback/link/unlink routes 30 a minute each (`Retry-After: 60`). The vote limit per actor in
+  voting-api and the multi-layer anti-spam limits per account/target/challenge in identity-service are separate.
 - **Retries:** only `GET`, once, on connection failure. The gateway never retries a `POST`; retry a vote with the same
   `Idempotency-Key`.
 - `503 TEMPORARILY_UNAVAILABLE` when a service is not reachable.
@@ -70,12 +71,14 @@ unknown key id), so there is no call to identity per request. The verified `sub`
 
 Token claims: `iss` (`votee-identity`), `aud` (`votee`), `sub`, `exp`, `iat`, `jti`, `actor_type` (`ACCOUNT`),
 `identity_level` (`ACCOUNT` or `VERIFIED_ACCOUNT`), `roles` (`ADMIN` for administrators, `AUDITOR` for read-only
-auditors), and `acct_created_at` (seconds since the epoch, when the account registered).
+auditors), `acct_created_at` (seconds since the epoch, when the account registered), and optional `amr`
+(Authentication Methods References, e.g. `["pwd"]`, `["pwd", "email_otp"]`, `["google_oidc"]`) and `otp_verified_at`
+(seconds since the epoch, set only when an Email OTP was actively verified; never extended by refresh).
 
 Access policy: the campaign rule `min_identity` is `ACCOUNT | VERIFIED_ACCOUNT`; unset it defaults to `ACCOUNT`.
-A campaign may also require a minimum account age (`min_account_age_seconds`); voting-api compares it with
-`acct_created_at`, and a token without that claim (issued before it existed) counts as too new until it is refreshed.
-The policy is checked before quota and credit.
+A campaign may also require a minimum account age (`min_account_age_seconds` compared against `acct_created_at`)
+or a recent step-up Email OTP (`otp_max_age_seconds` compared against `otp_verified_at`); a token missing the needed
+claim fails closed until refreshed or stepped up. The policy is checked before quota and credit.
 
 | Status | Code | When |
 |---|---|---|
@@ -122,6 +125,7 @@ campaign**). The access policy is checked before quota and credit.
 | 404 | `CAMPAIGN_NOT_FOUND`, `CANDIDATE_NOT_FOUND` | no | yes (the snapshot may not have arrived) |
 | 409 | `CAMPAIGN_NOT_ACCEPTING_VOTES`, `CANDIDATE_NOT_ELIGIBLE`, `VOTE_COUNT_EXCEEDS_LIMIT`, `QUOTA_EXCEEDED`, `PAID_VOTING_DISABLED`, `INSUFFICIENT_CREDIT`, `ATTEMPT_ABANDONED`, `ACCESS_DENIED` (a paid vote whose access policy changed after the credit was reserved; the credit is released) | **yes** | replays the same rejection; use a new key |
 | 422 | `IDEMPOTENCY_KEY_REUSED` | — | no: same key, different payload |
+| 428 | `POW_REQUIRED` (missing/bad proof of work; body carries `pow`), `EMAIL_OTP_REQUIRED` (campaign requires `otp_max_age_seconds`; body carries `challenge: { channel: "EMAIL", action: "STEP_UP", max_age_seconds }`) | no | after solving PoW or completing `/v1/accounts/me/email-otp/{request,verify}` |
 | 429 | `RATE_LIMITED` (+ `Retry-After`) | no | yes, after the delay |
 | 503 | `TEMPORARILY_UNAVAILABLE`, `CREDIT_UNAVAILABLE` (paid vote only: credit-service keeps failing or is saturated; nothing was reserved; `Retry-After: 5`) | no | yes; a pending paid attempt is resumed |
 
@@ -278,8 +282,8 @@ Rules: `free_votes_per_period`, `free_votes_per_candidate_per_period` (optional)
 (`DAY` in the campaign timezone or `CAMPAIGN`), `max_votes_per_request`, `free_vote_points`,
 `paid_vote_price` (0 disables paid votes), `paid_vote_points`, `paid_votes_per_period`
 (optional cap), `min_identity` (optional access policy), `min_account_age_seconds` (optional, 0–31536000: how old
-an account must be to vote), `ranking_freeze_seconds` (optional, 0–2592000: the
-public ranking freezes that long before `ends_at`), `review_period_seconds` (optional, 0–2592000: the final result
+an account must be to vote), `otp_max_age_seconds` (optional, 0–2592000: maximum age of `otp_verified_at` to vote),
+`ranking_freeze_seconds` (optional, 0–2592000: the public ranking freezes that long before `ends_at`), `review_period_seconds` (optional, 0–2592000: the final result
 stays provisional that long after the first final tally, then the scheduler moves the campaign to `CERTIFIED`).
 Every endpoint needs an access token with the `ADMIN`
 role (`401 UNAUTHENTICATED`, `403 ADMIN_REQUIRED`), except that a token with the `AUDITOR` role may make `GET`
@@ -341,22 +345,37 @@ the dead-letter topic `votee.payment.payment-events.v1.dlq`.
 | `POST /v1/accounts` `{ "email", "password" }` | register an account at level `ACCOUNT` with an unverified email and mail it a six-digit code; `201 { "id", "email", "identity_level", "email_verified": false }`, `409 EMAIL_TAKEN` (also for another spelling of the same mailbox, e.g. Gmail dots and `+tags`), `400 EMAIL_DOMAIN_NOT_ALLOWED` (disposable domain), `400 INVALID_REQUEST` (password shorter than 10 characters or longer than 72 bytes, malformed email). A registration left unverified for 24 h is replaced by a new registration of the same mailbox |
 | `POST /v1/accounts/email-verification` `{ "email", "code" }` | `204`: the email is verified and the account can log in. `400 INVALID_VERIFICATION_CODE` for a wrong, expired or used code, after 5 wrong guesses, and for an unknown email. Only the newest code counts |
 | `POST /v1/accounts/email-verification/resend` `{ "email" }` | always `202 { "expires_in" }`; sends a new code only if an unverified account exists and the limits allow it (60 s cooldown, 5 a day) |
-| `POST /v1/auth/login` `{ "email", "password" }` | `{ "access_token", "token_type": "Bearer", "expires_in", "refresh_token", "actor_type", "identity_level" }`; `401 INVALID_CREDENTIALS` is the same for a wrong password, an unknown email and an account locked after 5 attempts without a success (15 min); `403 EMAIL_NOT_VERIFIED` when the password is right but the email is not verified. Any spelling of the mailbox logs in |
-| `POST /v1/auth/refresh` `{ "refresh_token" }` | a new token pair. Refresh tokens are single-use and rotate within a family; presenting a spent token revokes the family. `401 INVALID_REFRESH_TOKEN` |
+| `POST /v1/auth/login` `{ "email", "password" }` | `{ "access_token", "token_type": "Bearer", "expires_in", "refresh_token", "actor_type", "identity_level" }`; `401 INVALID_CREDENTIALS` is the same for a wrong password, an unknown email, a passwordless OIDC account, and an account locked after 5 attempts without a success (15 min); `403 EMAIL_NOT_VERIFIED` when the password is right but the email is not verified; `428 EMAIL_OTP_REQUIRED` with `{ "error", "challenge": { "channel": "EMAIL", "masked_target", "challenge_token", "expires_in" } }` when Email OTP is required for the account, role, or login risk policy. Any spelling of the mailbox logs in |
+| `POST /v1/auth/password-reset/request` `{ "email" }` | always `202 { "expires_in" }` (anti-enumeration); sends a 6-digit password-reset OTP if a verified account exists and OTP anti-spam limits allow it |
+| `POST /v1/auth/password-reset/verify` `{ "email", "code" }` | verifies and immediately consumes the password-reset OTP (purpose-scoped; 5 guesses max), returning `200 { "reset_token", "expires_in" }` (single-use 256-bit token, stored as SHA-256). `400 INVALID_VERIFICATION_CODE` for wrong/expired/used code or unknown email |
+| `POST /v1/auth/password-reset/confirm` `{ "reset_token", "new_password" }` | `204`: validates `new_password` first (preserving `reset_token` on `400 INVALID_REQUEST`), atomically consumes `reset_token`, replaces the password hash, clears login lockout, revokes **all** active refresh tokens and open login challenges of the account, and sends a security notice email. `401 INVALID_AUTH_CHALLENGE` for invalid/expired/used token |
+| `POST /v1/auth/email-otp/request` `{ "challenge_token" }` | `202 { "expires_in" }`: sends (or resends) a 6-digit sign-in OTP to the account's verified email for a pending `428 EMAIL_OTP_REQUIRED` challenge. Enforces per-challenge cap (3 sends), exponential resend backoff (`60s → 120s → 240s → 480s → 15m`), hourly target cap (3/h), daily caps, and global daily email budget (`429 VERIFICATION_RATE_LIMITED` + `Retry-After`). `401 INVALID_AUTH_CHALLENGE` if expired/consumed |
+| `POST /v1/auth/email-otp/verify` `{ "challenge_token", "code" }` | `200`: verifies the sign-in OTP (max 5 guesses), atomically consumes `challenge_token`, and returns a token pair whose access token carries `amr` including `"email_otp"` and `otp_verified_at`. `400 INVALID_VERIFICATION_CODE`, `401 INVALID_AUTH_CHALLENGE` |
+| `POST /v1/auth/oidc/google/start` `{ "redirect_uri" }` | `200 { "authorization_url", "state", "expires_in" }`: starts an OpenID Connect Authorization Code + PKCE (`S256`) + `state` + `nonce` flow against Google. `400 INVALID_REDIRECT_URI` if not in `votee.identity.oidc.google.allowed-redirect-uris`, `503 OIDC_PROVIDER_DISABLED` if Google OIDC is not configured |
+| `POST /v1/auth/oidc/google/callback` `{ "code", "state" }` | `200` token pair (or `428 EMAIL_OTP_REQUIRED` if the account requires Email OTP): atomically consumes single-use `state`, exchanges `code` + PKCE `code_verifier` with Google server-to-server, verifies Google's RS256 ID Token against Google's cached JWKS (`iss`, `aud`/`azp`, `exp`, `nbf`, `nonce`, `sub`, `email_verified = true`), creates a passwordless `ACCOUNT` or links by `email_canonical` (replaces any unverified squatter to prevent Pre-Account Takeover; refuses silent auto-linking of `ADMIN`/`AUDITOR` with `409 ACCOUNT_LINK_REQUIRED`). `401 INVALID_AUTH_CHALLENGE`, `401 OIDC_AUTHENTICATION_FAILED` |
+| `POST /v1/auth/refresh` `{ "refresh_token" }` | a new token pair (never extends `otp_verified_at`). Refresh tokens are single-use and rotate within a family; presenting a spent token revokes the family. `401 INVALID_REFRESH_TOKEN` |
 | `POST /v1/auth/logout` `{ "refresh_token" }` | revokes the refresh token's family (`204`) |
-| `GET /v1/accounts/me` | the caller's subject, actor type, level, email, roles, `email_verified` and `phone` (masked, `+84******678`) (needs a token) |
-| `POST /v1/accounts/me/phone` `{ "phone" }` | texts a code to a Vietnamese mobile number (`0912345678`, `84…` or `+84…`); `202 { "expires_in" }`. `409 PHONE_UNAVAILABLE` if another account holds it or released it less than 30 days ago; `429 VERIFICATION_RATE_LIMITED` with `Retry-After` (60 s cooldown, 5 a day per account, 5 a day per number, a daily SMS budget) |
+| `GET /v1/accounts/me` | the caller's subject, actor type, level, email, roles, `email_verified`, `phone` (masked, `+84******678`), `has_password`, `email_otp_required`, and linked `providers` (needs a token) |
+| `POST /v1/accounts/me/email-otp/request` | `202 { "expires_in" }`: sends a step-up Email OTP to the authenticated caller's verified mailbox (`429 VERIFICATION_RATE_LIMITED` + `Retry-After`) |
+| `POST /v1/accounts/me/email-otp/verify` `{ "code" }` | `200`: verifies the step-up OTP and returns a fresh token pair carrying `otp_verified_at` and `"email_otp"` in `amr` |
+| `PUT /v1/accounts/me/email-otp` `{ "enabled" }` | `200` profile: enables or disables login-time Email OTP on the caller's account. Disabling requires a fresh step-up `otp_verified_at` within `step-up-max-age` (default 5 min), otherwise returns `428 EMAIL_OTP_REQUIRED` |
+| `PUT /v1/accounts/me/password` `{ "current_password", "new_password" }` | `204`: changes the password for an authenticated account (verifies `current_password`, plus step-up Email OTP if `email_otp_required` is enabled; rejects reusing the current password) or sets an initial password for a passwordless OIDC account (requires step-up `428 EMAIL_OTP_REQUIRED`). Validates password strength first, revokes all active refresh tokens and open `auth_challenge`s, clears lockouts, and emails a security notice |
+| `POST /v1/accounts/me/identities/google` `{ "code", "state" }` | `200` profile: links a Google identity (from `/v1/auth/oidc/google/start`) to the authenticated caller's account, including `ADMIN` / `AUDITOR`. Checks fresh step-up Email OTP (`428 EMAIL_OTP_REQUIRED`) **before** consuming `state` or calling Google; idempotent for the same `(GOOGLE, sub)`; `409 ACCOUNT_LINK_REQUIRED` if linked elsewhere |
+| `DELETE /v1/accounts/me/identities/google` | `200` profile: requires step-up `428 EMAIL_OTP_REQUIRED` and unlinks Google idempotently; returns `409 CANNOT_UNLINK_LAST_AUTH_METHOD` if the account has no password and no other linked provider |
+| `POST /v1/accounts/me/phone` `{ "phone" }` | texts a code to a Vietnamese mobile number (`0912345678`, `84…` or `+84…`); `202 { "expires_in" }`. `409 PHONE_UNAVAILABLE` if another account holds it or released it less than 30 days ago; `429 VERIFICATION_RATE_LIMITED` with `Retry-After` (progressive exponential cooldown, 3/h per target, 5/day per account, 5/day per number, daily SMS budget) |
 | `POST /v1/accounts/me/phone/verification` `{ "code" }` | binds the number and raises the account to `VERIFIED_ACCOUNT`; returns the profile. Tokens carry the new level from the next refresh. `400 INVALID_VERIFICATION_CODE`, `409 PHONE_UNAVAILABLE` (lost a race for the number) |
 | `DELETE /v1/accounts/me/phone` | unbinds the number (it enters a 30-day quarantine for other accounts) and lowers the account to `ACCOUNT`; returns the profile |
 | `GET /.well-known/jwks.json` | public keys of the active key and of retired keys still inside their overlap window |
 | `POST /internal/v1/keys/rotate` | operators: new active key; the old one stays in the JWKS for `key-overlap` |
-| `PUT /internal/v1/accounts/{id}/access` `{ "identity_level", "roles" }` | operators: set `ACCOUNT` / `VERIFIED_ACCOUNT` and roles (`["ADMIN"]`, `["AUDITOR"]`) |
+| `PUT /internal/v1/accounts/{id}/access` `{ "identity_level", "roles", "email_otp_required" }` | operators: set `ACCOUNT` / `VERIFIED_ACCOUNT`, roles (`["ADMIN"]`, `["AUDITOR"]`), and optional `email_otp_required` flag |
 
 `/internal/**` needs the internal token (see below). Passwords are
-hashed with bcrypt, refresh tokens and verification codes are stored only as SHA-256 hashes. `make run-identity` creates the
-development administrator `admin@votee.local` and sends mail to Mailpit (`http://localhost:18025`); without
-`votee.identity.mail.provider=smtp` codes are written to the log. Text messages always go to the log (fake SMS
-provider). The limits are configuration under `votee.identity.{verification,login,registration}`.
+hashed with bcrypt, refresh tokens, auth/OIDC state tokens, and purpose-scoped verification codes are stored only as
+SHA-256 hashes. `make run-identity` creates the development administrator `admin@votee.local` and sends mail to
+Mailpit (`http://localhost:18025`); supported `votee.identity.mail.provider` values are `log` (default, logs codes),
+`smtp` (Spring Mail SMTP: Mailpit, Mailtrap Sandbox SMTP, or production SMTP), and `mailtrap-sandbox` (Mailtrap
+Sandbox HTTP API). Text messages always go to the log (fake SMS provider). Anti-spam and auth limits are configured
+under `votee.identity.{verification,login,password-reset,oidc,registration}`.
 
 ## payment-service (`:8084`)
 

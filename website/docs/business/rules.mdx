@@ -81,6 +81,7 @@ Chi tiết: [Lifecycle & Rules](../campaign-service/lifecycle), [Campaign snapsh
 | Bắt buộc đăng nhập | Mọi hành động vote đều yêu cầu tài khoản đã đăng nhập |
 | Thứ tự kiểm tra | Identity level được kiểm tra trước quota vote và trước credit |
 | Tuổi tài khoản tối thiểu | Campaign có thể yêu cầu tài khoản đã tồn tại đủ lâu (`min_account_age_seconds`) để chặn tài khoản tạo hàng loạt sát giờ đóng |
+| Xác thực Email OTP gần đây (step-up) | Campaign nhạy cảm có thể yêu cầu voter mới xác thực Email OTP trong cửa sổ `otp_max_age_seconds` gần nhất; thiếu hoặc quá hạn nhận `428 EMAIL_OTP_REQUIRED` trước khi tính quota hay trừ credit |
 | Auditor | Vai trò `AUDITOR` chỉ đọc: xem campaign, lịch sử chuyển trạng thái, các phiên bản kết quả và danh sách vote bị huỷ kèm lý do; không thay đổi được gì |
 
 Chi tiết: [Identity Service](../identity-service/overview).

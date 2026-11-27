@@ -415,17 +415,67 @@
       ]
     },
     {
+      "name": "valid otp max age",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "otp_max_age_seconds": 300
+      },
+      "invalid_fields": []
+    },
+    {
+      "name": "negative otp max age",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "otp_max_age_seconds": -1
+      },
+      "invalid_fields": [
+        "otp_max_age_seconds"
+      ]
+    },
+    {
+      "name": "longest otp max age",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "otp_max_age_seconds": 2592000
+      },
+      "invalid_fields": []
+    },
+    {
+      "name": "otp max age too long",
+      "rules": {
+        "free_votes_per_period": 10,
+        "quota_period": "DAY",
+        "max_votes_per_request": 5,
+        "free_vote_points": 1,
+        "otp_max_age_seconds": 2592001
+      },
+      "invalid_fields": [
+        "otp_max_age_seconds"
+      ]
+    },
+    {
       "name": "several violations are all reported",
       "rules": {
         "free_votes_per_period": -1,
         "quota_period": "DAY",
         "max_votes_per_request": 0,
         "free_vote_points": 1,
-        "review_period_seconds": -5
+        "review_period_seconds": -5,
+        "otp_max_age_seconds": -1
       },
       "invalid_fields": [
         "free_votes_per_period",
         "max_votes_per_request",
+        "otp_max_age_seconds",
         "review_period_seconds"
       ]
     }

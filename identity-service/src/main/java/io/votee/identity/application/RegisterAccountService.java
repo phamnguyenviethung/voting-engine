@@ -15,7 +15,7 @@ import io.votee.identity.domain.model.Email;
 import io.votee.identity.domain.model.IdentityLevel;
 import io.votee.identity.domain.model.RawPassword;
 import io.votee.identity.domain.model.Role;
-import io.votee.identity.domain.model.VerificationChannel;
+import io.votee.identity.domain.model.VerificationPurpose;
 import io.votee.identity.domain.repository.AccountRepository;
 import io.votee.platform.Uuid7;
 
@@ -54,7 +54,7 @@ public class RegisterAccountService {
         if (!accounts.insertIfEmailFree(account, now)) {
             throw new EmailTakenException("an account with this email already exists");
         }
-        String code = codes.issue(account, VerificationChannel.EMAIL, address.canonical(), now);
+        String code = codes.issue(account, VerificationPurpose.EMAIL_VERIFICATION, address.canonical(), now);
         mail.sendVerificationCode(address, code, codes.validity());
         return account;
     }

@@ -9,7 +9,7 @@ description: Bài toán xác định ai được vote, yêu cầu, luồng đăn
 - **Bài toán:** mỗi vote cần một người gửi đáng tin, nhưng việc xác minh không được làm chậm vote, và không được để một người tạo vô số danh tính để vote thêm.
 - **Điều luôn đúng:** mọi vote đều phải đến từ một tài khoản đã đăng nhập; danh tính được kiểm tra mà không làm chậm vote; tạo tài khoản giả hay dò mật khẩu phải tốn công, còn người thật không bị chặn oan.
 - **Cần biết trước:** [Nhận vote](./voting), [Campaign](./campaign).
-- **Từ khoá:** `access token`, `JWT`, `JWKS`, `refresh token`, `identity level`, `rate limiting`, `email canonicalization`.
+- **Từ khoá:** `access token`, `JWT`, `JWKS`, `refresh token`, `identity level`, `rate limiting`, `email canonicalization`, `OIDC`, `PKCE`, `OTP anti-spam`, `step-up authentication`.
 :::
 
 ## 1. Bài toán
@@ -30,21 +30,23 @@ Sau khi đăng nhập, người dùng nhận một **access token** sống ngắ
 
 | Mã | Yêu cầu | Loại | Tình huống |
 |---|---|---|---|
-| `IDEN-F1` | Đăng ký, xác minh email, đăng nhập, đăng nhập lại khi phiên hết hạn | Chức năng | [C19](#c19), [C20](#c20) |
+| `IDEN-F1` | Đăng ký, xác minh email, đăng nhập, đặt lại mật khẩu khi quên, đổi hoặc thiết lập mật khẩu khi đang đăng nhập, đăng nhập lại khi phiên hết hạn | Chức năng | [C19](#c19), [C20](#c20) |
 | `IDEN-F2` | Bắt buộc có tài khoản đã xác minh email cho mọi hành động vote | Chức năng | [C8](#c8) |
 | `IDEN-F3` | Gắn số điện thoại để lên mức "tài khoản đã xác minh" | Chức năng | [C8](#c8), [C20](#c20) |
-| `IDEN-F4` | Mỗi campaign quy định identity level tối thiểu và tuổi tài khoản tối thiểu | Chức năng | [C8](#c8), [C20](#c20) |
+| `IDEN-F4` | Mỗi campaign quy định identity level tối thiểu, tuổi tài khoản tối thiểu và thời hạn step-up Email OTP (`otp_max_age_seconds`) | Chức năng | [C8](#c8), [C20](#c20) |
 | `IDEN-F5` | Phân vai trò: admin, auditor (chỉ đọc) | Chức năng | [C8](#c8) |
+| `IDEN-F6` | Yêu cầu xác thực Email OTP khi đăng nhập theo cờ tài khoản, vai trò hoặc chính sách rủi ro, và xác thực lại (step-up) trước thao tác nhạy cảm như tắt Email OTP, đổi mật khẩu hoặc bỏ phiếu ở campaign nhạy cảm | Chức năng | [C19](#c19), [C20](#c20) |
+| `IDEN-F7` | Đăng nhập và chủ động liên kết hoặc huỷ liên kết Google (OpenID Connect) mà vẫn giữ nguyên quy tắc một hộp thư một tài khoản, bảo vệ tài khoản đặc quyền và chặn mất phương thức đăng nhập cuối cùng | Chức năng | [C8](#c8), [C20](#c20) |
 | `IDEN-N1` | Kiểm tra danh tính của một vote không gọi sang identity-service | Phi chức năng (độ trễ, độ sẵn sàng) | [C19](#c19) |
 | `IDEN-N2` | Đổi khoá bảo mật không làm người đang đăng nhập bị lỗi | Phi chức năng (vận hành) | [C19](#c19) |
-| `IDEN-N3` | Đoán mật khẩu, đoán mã xác minh và gửi mã có giới hạn, kể cả khi gửi song song | Phi chức năng (bảo mật) | [C20](#c20) |
+| `IDEN-N3` | Đoán mật khẩu, đoán mã xác minh và spam gửi OTP bị chặn nhiều lớp, kể cả khi gửi song song | Phi chức năng (bảo mật) | [C20](#c20) |
 | `IDEN-N4` | Thông tin cá nhân (email, số điện thoại) chỉ nằm ở identity-service | Phi chức năng (quyền riêng tư) | [C8](#c8) |
 
 ## 3. Phạm vi
 
 ### Trong phạm vi
 
-- Tài khoản, mật khẩu, identity level, token, vai trò; xác minh email và số điện thoại; giới hạn lạm dụng.
+- Tài khoản, mật khẩu, đổi và đặt lại mật khẩu qua Email OTP, đăng nhập cùng liên kết/huỷ liên kết Google (OIDC + PKCE), xác thực Email OTP khi được yêu cầu (login MFA, step-up bảo mật và step-up theo rule của campaign), identity level, token, vai trò; xác minh email và số điện thoại; chống spam OTP và giới hạn lạm dụng.
 
 ### Ngoài phạm vi
 
@@ -84,11 +86,11 @@ An đăng ký, xác minh email và bắt đầu vote.
 - **Vì sao cách đơn giản không đủ:** Hỏi identity-service cho mỗi yêu cầu thêm độ trễ và làm identity-service thành điểm chết của việc vote. Đổi khoá rồi khởi động lại mọi service thì token cũ chết hàng loạt. Cho refresh token dùng nhiều lần thì kẻ trộm và chủ token cùng dùng được mà không ai biết.
 - **Cách giải (kỹ thuật):** [Identity Service](../identity-service/overview). Xem thêm: [Platform Common](../platform-common/overview).
 
-### C20. Một người tạo nhiều tài khoản hoặc dò mật khẩu \{#c20}
+### C20. Một người tạo nhiều tài khoản, dò mật khẩu, spam OTP hoặc chiếm tài khoản trước \{#c20}
 
-- **Tình huống:** Mỗi tài khoản có quota free vote riêng, nên tạo thêm tài khoản là cách vote thêm rẻ nhất. Một hộp thư Gmail nhận được thư gửi tới `a.b+1@gmail.com`, `ab+2@gmail.com`… Một số điện thoại có thể được gắn vào tài khoản này, gỡ ra rồi gắn sang tài khoản khác. Kẻ tấn công thử hàng loạt mật khẩu, hoặc gọi liên tục API gửi SMS để đốt tiền SMS (SMS pumping). Trong khi đó rất nhiều người thật dùng chung một địa chỉ IP qua mạng di động (CGNAT).
-- **Điều cần bảo đảm:** Tài khoản chỉ đăng nhập được sau khi chứng minh đọc được hộp thư. Các cách viết khác nhau của cùng một hộp thư là một tài khoản. Một số điện thoại đã xác minh chỉ thuộc một tài khoản, và sau khi gỡ phải chờ một thời gian mới gắn được sang tài khoản khác. Số lần đoán mật khẩu và đoán mã có giới hạn, kể cả khi gửi song song. Việc gửi mã có giới hạn theo tài khoản, theo người nhận và theo ngân sách SMS. Giới hạn ở gateway tính theo client (IPv4, hoặc /64 với IPv6), không theo dải IPv4 lớn.
-- **Vì sao cách đơn giản không đủ:** Chỉ cấm email trùng thì mỗi bí danh Gmail là một tài khoản mới. Đếm lần đoán sai sau khi so mật khẩu thì 100 yêu cầu song song đều qua bước kiểm tra trước khi bộ đếm kịp tăng. Chặn theo dải IP rộng thì chặn nhầm cả khu vực dùng chung mạng di động.
+- **Tình huống:** Mỗi tài khoản có quota free vote riêng, nên tạo thêm tài khoản là cách vote thêm rẻ nhất. Một hộp thư Gmail nhận được thư gửi tới `a.b+1@gmail.com`, `ab+2@gmail.com`… Một số điện thoại có thể được gắn vào tài khoản này, gỡ ra rồi gắn sang tài khoản khác. Kẻ tấn công thử hàng loạt mật khẩu, gọi liên tục API gửi OTP để đánh bom hộp thư (email bombing) hoặc đốt tiền SMS (SMS pumping), dùng mã OTP của luồng đặt lại mật khẩu cho luồng xác minh khác, hoặc đăng ký trước hộp thư của người khác (chưa xác minh) rồi chờ nạn nhân đăng nhập bằng Google (Pre-Account Takeover). Trong khi đó rất nhiều người thật dùng chung một địa chỉ IP qua mạng di động (CGNAT).
+- **Điều cần bảo đảm:** Tài khoản chỉ đăng nhập được sau khi chứng minh đọc được hộp thư (qua OTP hoặc Google `email_verified = true`). Các cách viết khác nhau của cùng một hộp thư là một tài khoản, kể cả khi kết hợp đăng ký bằng mật khẩu và Google. Tài khoản chưa xác minh bị xoá sạch nếu chủ sở hữu thật đăng nhập bằng Google; tài khoản đặc quyền (`ADMIN`, `AUDITOR`) không tự động liên kết ngầm. Đặt lại mật khẩu thu hồi toàn bộ refresh token hiện có và gỡ trạng thái khoá đăng nhập. Một số điện thoại đã xác minh chỉ thuộc một tài khoản, và sau khi gỡ phải chờ hết thời gian cách ly mới gắn được sang tài khoản khác. Mã OTP tách theo mục đích sử dụng (`purpose`), thời gian chờ gửi lại tăng theo cấp số nhân (progressive backoff), có giới hạn theo giờ cho từng đích nhận, giới hạn theo ngày dùng chung cho toàn bộ email của tài khoản, giới hạn mỗi phiên thách thức và ngân sách toàn hệ thống. Giới hạn ở gateway tính theo client (IPv4, hoặc `/64` với IPv6), tách riêng bucket chặt hơn cho các route gửi OTP.
+- **Vì sao cách đơn giản không đủ:** Chỉ cấm email trùng thì mỗi bí danh Gmail là một tài khoản mới. Đếm lần đoán sai sau khi so mật khẩu thì 100 yêu cầu song song đều qua bước kiểm tra trước khi bộ đếm kịp tăng. Chỉ đặt một khoảng chờ cố định 60 giây hoặc đếm riêng quota cho từng tính năng OTP (xác minh email, đặt lại mật khẩu, đăng nhập OTP) cho phép kẻ tấn công xen kẽ endpoint để nhân ba lượng thư rác. Tự động gắn Google vào tài khoản chưa xác minh để lại mật khẩu của kẻ đăng ký giữ chỗ.
 - **Cách giải (kỹ thuật):** [Identity Service](../identity-service/overview).
 
 ## 6. Quy tắc nghiệp vụ

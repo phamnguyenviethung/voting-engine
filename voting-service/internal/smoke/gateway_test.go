@@ -117,6 +117,22 @@ func TestGateway(t *testing.T) {
 		}
 	})
 
+	t.Run("OTP send routes have an even tighter per-client bucket", func(t *testing.T) {
+		limited := false
+		for i := 0; i < 11 && !limited; i++ {
+			r := call(t, "POST", gatewayURL+"/v1/auth/password-reset/request", map[string]any{"email": "nobody@example.com"}, nil)
+			switch {
+			case r.status == 429 && str(r.body, "error", "code") == "RATE_LIMITED":
+				limited = true
+			case r.status != 202:
+				t.Fatalf("request %d: %d %s, want 202 from identity-service until the bucket is empty", i+1, r.status, r.raw)
+			}
+		}
+		if !limited {
+			t.Fatal("11 requests in a row were not rate limited")
+		}
+	})
+
 	t.Run("the package catalog is payment-service's", func(t *testing.T) {
 		now := time.Now().UTC()
 		admin := adminHeaders(t)

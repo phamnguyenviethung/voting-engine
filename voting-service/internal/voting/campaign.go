@@ -103,13 +103,17 @@ type Rules struct {
 	// ReviewPeriodSeconds keeps the final result provisional that long after the first final tally, so fraud can be
 	// reviewed and invalidated before it is official (0: the first final tally is official).
 	ReviewPeriodSeconds int `json:"review_period_seconds,omitempty"`
+	// OtpMaxAgeSeconds requires a recent email OTP verification within that many seconds before casting a vote
+	// (0: no step-up email OTP required by the campaign).
+	OtpMaxAgeSeconds int `json:"otp_max_age_seconds,omitempty"`
 }
 
-// Limits of the account age and ranking freeze rules, identical in campaign-service.
+// Limits of the account age, ranking freeze, review period and step-up OTP rules, identical in campaign-service.
 const (
 	MaxMinAccountAgeSeconds = 31_536_000 // one year
 	MaxRankingFreezeSeconds = 2_592_000  // thirty days
 	MaxReviewPeriodSeconds  = 2_592_000  // thirty days
+	MaxOtpMaxAgeSeconds     = 2_592_000  // thirty days
 )
 
 // EffectiveMinIdentity is the access policy with the default applied.
@@ -161,6 +165,9 @@ func (r Rules) Validate() error {
 	}
 	if r.ReviewPeriodSeconds < 0 || r.ReviewPeriodSeconds > MaxReviewPeriodSeconds {
 		errs = append(errs, fmt.Errorf("review_period_seconds must be between 0 and %d", MaxReviewPeriodSeconds))
+	}
+	if r.OtpMaxAgeSeconds < 0 || r.OtpMaxAgeSeconds > MaxOtpMaxAgeSeconds {
+		errs = append(errs, fmt.Errorf("otp_max_age_seconds must be between 0 and %d", MaxOtpMaxAgeSeconds))
 	}
 	return errors.Join(errs...)
 }

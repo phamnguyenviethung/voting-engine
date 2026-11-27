@@ -26,7 +26,21 @@ class JwtVerifierTest {
         assertThat(c.subject()).isEqualTo("admin-1");
         assertThat(c.level()).isEqualTo(IdentityLevel.VERIFIED_ACCOUNT);
         assertThat(c.isAdmin()).isTrue();
+        assertThat(c.authMethods()).isEmpty();
+        assertThat(c.otpVerifiedAt()).isNull();
         assertThat(verifier.verify(tokens.account("acc-1")).level()).isEqualTo(IdentityLevel.ACCOUNT);
+    }
+
+    @Test
+    void parsesAmrAndOtpVerifiedAtClaimsForStepUpChecks() {
+        Instant otpAt = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        String jwt = tokens.token("acc-1", "ACCOUNT", "ACCOUNT", List.of(), Instant.now().plusSeconds(600),
+                List.of("pwd", "email_otp"), otpAt);
+        Caller caller = verifier.verify(jwt);
+        assertThat(caller.authMethods()).containsExactly("pwd", "email_otp");
+        assertThat(caller.otpVerifiedAt()).isEqualTo(otpAt);
+        assertThat(caller.hasRecentOtp(otpAt.plusSeconds(120), Duration.ofMinutes(5))).isTrue();
+        assertThat(caller.hasRecentOtp(otpAt.plusSeconds(301), Duration.ofMinutes(5))).isFalse();
     }
 
     @Test

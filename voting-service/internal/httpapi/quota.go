@@ -31,11 +31,14 @@ func (h *handlers) myQuota(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "TEMPORARILY_UNAVAILABLE", "try again later")
 	default:
 		// Advice only, like the rest of the view: the vote decides with the database clock.
+		now := time.Now()
 		oldEnough := view.MinAccountAge == 0 ||
-			(!who.AccountCreatedAt.IsZero() && time.Since(who.AccountCreatedAt) >= time.Duration(view.MinAccountAge)*time.Second)
+			(!who.AccountCreatedAt.IsZero() && now.Sub(who.AccountCreatedAt) >= time.Duration(view.MinAccountAge)*time.Second)
+		otpFresh := view.OtpMaxAge == 0 ||
+			(!who.OtpVerifiedAt.IsZero() && !now.After(who.OtpVerifiedAt.Add(time.Duration(view.OtpMaxAge)*time.Second)))
 		writeJSON(w, http.StatusOK, struct {
 			voting.QuotaView
 			IdentityAllowed bool `json:"identity_allowed"`
-		}{view, who.Level.AtLeast(view.MinIdentity) && oldEnough})
+		}{view, who.Level.AtLeast(view.MinIdentity) && oldEnough && otpFresh})
 	}
 }

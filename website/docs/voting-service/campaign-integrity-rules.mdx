@@ -26,9 +26,11 @@ description: "Ba luật chống lạm dụng ở cấp campaign: tuổi account 
 
 ## 2. Thiết kế
 
-### 2.1 Tuổi account tối thiểu
+### 2.1 Tuổi account tối thiểu và Step-Up Email OTP (`otp_max_age_seconds`)
 
 Campaign đặt `min_account_age_seconds` (0 là không giới hạn, tối đa một năm). identity-service thêm claim `acct_created_at` (giây từ epoch) vào token của account; `voting-api` so claim đó với đồng hồ cơ sở dữ liệu ngay trong quyết định vote. Token thiếu claim bị coi là quá mới và bị từ chối. Câu trả lời là `403 ACCOUNT_TOO_NEW`, và như các câu trả lời chính sách truy cập khác, nó **không** được lưu dưới idempotency key.
+
+Với campaign nhạy cảm hơn, `otp_max_age_seconds` (0 là tắt, tối đa 30 ngày) yêu cầu voter phải hoàn tất xác thực Email OTP trong vòng chừng đó giây trước khi bỏ phiếu. `voting-api` đọc claim `otp_verified_at` ngay từ access token (do `identity-service` chỉ gắn khi vừa xác thực OTP đăng nhập hoặc `/v1/accounts/me/email-otp/verify`, không bao giờ gia hạn qua refresh); nếu thiếu hoặc quá hạn, hệ thống trả `428 EMAIL_OTP_REQUIRED` kèm `challenge: { channel: "EMAIL", action: "STEP_UP", max_age_seconds }` trước khi chạm tới quota, credit hay bảng idempotency. Trường hợp campaign bật hoặc siết chặt `otp_max_age_seconds` ngay khi một paid vote đang giữ credit, transaction thứ hai ghi nhận từ chối cuối (`ACCESS_DENIED`) và phát sự kiện trả lại credit ngay lập tức. Endpoint `GET /v1/campaigns/{id}/me/quota` cũng phản ánh kiểm tra này vào cờ `identity_allowed`.
 
 ### 2.2 Đóng băng ranking
 
@@ -95,8 +97,9 @@ Vai trò `AUDITOR` được cấp như `ADMIN`. Ở các service Spring, `platfo
 | Test | Chứng minh điều gì |
 |---|---|
 | `TestDecideRequiresAMinimumAccountAge` | Vote bị từ chối khi account quá mới hoặc token thiếu claim |
+| `TestDecideRequiresFreshEmailOtpWhenConfigured` | Vote bị từ chối với `428 EMAIL_OTP_REQUIRED` khi thiếu hoặc quá hạn `otp_verified_at` |
 | `TestAccountAgeAndFreezeRulesAreValidated` | Rule set sai (ví dụ `min_identity = GUEST` hoặc freeze quá giới hạn) bị chặn |
-| `TestAccountAgeFreezeAndAuditOverHTTP` | Luồng tuổi account, đóng băng và audit qua HTTP |
+| `TestAccountAgeFreezeAndAuditOverHTTP` | Luồng tuổi account, `otp_max_age_seconds`, đóng băng và audit qua HTTP |
 
 ## 6. Rút ra & từ khoá
 

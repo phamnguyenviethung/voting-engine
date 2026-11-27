@@ -56,12 +56,19 @@ public final class TestTokens {
     }
 
     public String token(String subject, String actorType, String level, List<String> roles, Instant expiresAt) {
+        return token(subject, actorType, level, roles, expiresAt, List.of(), null);
+    }
+
+    public String token(String subject, String actorType, String level, List<String> roles, Instant expiresAt,
+                        List<String> amr, Instant otpVerifiedAt) {
         try {
-            var claims = new JWTClaimsSet.Builder()
+            var builder = new JWTClaimsSet.Builder()
                     .issuer("votee-identity").audience("votee").subject(subject)
                     .issueTime(new Date()).expirationTime(Date.from(expiresAt)).jwtID(UUID.randomUUID().toString())
-                    .claim("actor_type", actorType).claim("identity_level", level).claim("roles", roles).build();
-            var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.getKeyID()).build(), claims);
+                    .claim("actor_type", actorType).claim("identity_level", level).claim("roles", roles);
+            if (amr != null && !amr.isEmpty()) builder.claim("amr", amr);
+            if (otpVerifiedAt != null) builder.claim("otp_verified_at", otpVerifiedAt.getEpochSecond());
+            var jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.getKeyID()).build(), builder.build());
             jwt.sign(new RSASSASigner(key));
             return jwt.serialize();
         } catch (JOSEException e) {

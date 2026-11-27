@@ -164,6 +164,27 @@ func TestAccessPolicyChangeAfterReservationRejectsAndReleases(t *testing.T) {
 	if again := cast(t, svc, cmd); !again.Replayed || again.Rejection != voting.RejectAccessDenied {
 		t.Fatalf("a retry replays the stored rejection: %+v", again)
 	}
+
+	// A paid vote whose campaign enables otp_max_age_seconds mid-reservation also rejects for good and releases credit.
+	store2, _, cmd2 := setup(t, nil)
+	cmd2.VoteType = voting.VotePaid
+	svc2 := app.New(store2, nil, app.WithCredit(&stepUpTighteningCredit{store: store2}, time.Minute))
+	res2 := cast(t, svc2, cmd2)
+	if res2.Outcome != voting.OutcomeRejected || res2.Rejection != voting.RejectAccessDenied {
+		t.Fatalf("step-up tightening got %+v", res2)
+	}
+	if got := store2.eventTypes(); !slices.Equal(got, []string{events.TypeCreditReleaseRequested}) {
+		t.Fatalf("step-up outbox %v", got)
+	}
+}
+
+type stepUpTighteningCredit struct{ store *memStore }
+
+func (c *stepUpTighteningCredit) Reserve(context.Context, voting.ReservationRequest) (voting.Reservation, error) {
+	c.store.mu.Lock()
+	c.store.campaign.Rules.OtpMaxAgeSeconds = 300
+	c.store.mu.Unlock()
+	return voting.Reservation{ReservationID: uuid.New(), State: "RESERVED"}, nil
 }
 
 // tighteningCredit reserves successfully but first raises the campaign's minimum identity above the caller's.

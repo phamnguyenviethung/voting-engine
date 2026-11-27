@@ -19,8 +19,16 @@ func TestVerifyAcceptsAValidToken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Subject != "acc-1" || p.ActorType != "ACCOUNT" || p.Level != voting.IdentityVerifiedAccount || p.IsAdmin() {
+	if p.Subject != "acc-1" || p.ActorType != "ACCOUNT" || p.Level != voting.IdentityVerifiedAccount || p.IsAdmin() || !p.OtpVerifiedAt.IsZero() {
 		t.Fatalf("principal %+v", p)
+	}
+	verifiedAt := time.Now().Add(-30 * time.Second).Truncate(time.Second).UTC()
+	pOtp, err := v.Verify(context.Background(), iss.OtpVerified("acc-2", verifiedAt))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pOtp.OtpVerifiedAt.Equal(verifiedAt) {
+		t.Fatalf("otp_verified_at = %v, want %v", pOtp.OtpVerifiedAt, verifiedAt)
 	}
 }
 

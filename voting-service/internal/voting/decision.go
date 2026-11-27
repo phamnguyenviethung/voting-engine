@@ -53,6 +53,12 @@ func Decide(campaign CampaignSnapshot, candidate CandidateSnapshot, cmd CastVote
 			return Decision{}, e
 		}
 	}
+	if maxAge := campaign.Rules.OtpMaxAgeSeconds; maxAge > 0 {
+		// Step-up check runs before campaign window / quota / idempotency so unverified attempts never poison idempotency keys.
+		if cmd.OtpVerifiedAt.IsZero() || now.After(cmd.OtpVerifiedAt.Add(time.Duration(maxAge)*time.Second)) {
+			return Decision{}, &OtpRequiredError{MaxAgeSeconds: maxAge}
+		}
+	}
 	if !campaign.AcceptsVotesAt(now) {
 		return Decision{Rejection: RejectCampaignNotAccepting}, nil
 	}

@@ -31,4 +31,11 @@ class EmailTest {
     void malformedAddressesAreRejected() {
         assertThatThrownBy(() -> new Email("no-at-sign")).isInstanceOf(InvalidInputException.class);
     }
+
+    @Test
+    void masksLocalPartWhileKeepingDomain() {
+        assertThat(new Email("alice@gmail.com").masked()).isEqualTo("a***@gmail.com");
+        assertThat(new Email("ab@example.com").masked()).isEqualTo("a***@example.com");
+        assertThat(new Email("x@example.com").masked()).isEqualTo("***@example.com");
+    }
 }

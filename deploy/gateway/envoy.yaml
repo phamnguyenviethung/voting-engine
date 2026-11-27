@@ -211,7 +211,7 @@ static_resources:
                                   header: { key: retry-after, value: "60" }
                         - match: { safe_regex: { regex: '^/v1/accounts/me$' }, headers: *get }
                           route: { cluster: identity, timeout: 15s, retry_policy: *retry_get }
-                        - match: { safe_regex: { regex: '^/v1/accounts/email-verification(/resend)?$' }, headers: *post }
+                        - match: { safe_regex: { regex: '^/v1/accounts/email-verification$' }, headers: *post }
                           route: { cluster: identity, timeout: 15s }
                           typed_per_filter_config: &credential_limit
                             envoy.filters.http.local_ratelimit:
@@ -226,12 +226,62 @@ static_resources:
                               filter_enabled: *rl_on
                               filter_enforced: *rl_enforced
                               response_headers_to_add: *retry_minute
+                        # Endpoints that send outbound OTP emails get a tighter per-client bucket (10/min) on top of
+                        # identity-service's progressive backoff, hourly target caps, and daily budgets.
+                        - match: { safe_regex: { regex: '^/v1/accounts/email-verification/resend$' }, headers: *post }
+                          route: { cluster: identity, timeout: 15s }
+                          typed_per_filter_config: &otp_send_limit
+                            envoy.filters.http.local_ratelimit:
+                              "@type": type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit
+                              stat_prefix: otp_send_rate_limit
+                              token_bucket: { max_tokens: 5000, tokens_per_fill: 5000, fill_interval: 1s }
+                              max_dynamic_descriptors: 10000
+                              rate_limits: *per_client
+                              descriptors:
+                                - entries: [{ key: masked_remote_address }]
+                                  token_bucket: { max_tokens: 10, tokens_per_fill: 10, fill_interval: 60s }
+                              filter_enabled: *rl_on
+                              filter_enforced: *rl_enforced
+                              response_headers_to_add: *retry_minute
                         - match: { safe_regex: { regex: '^/v1/accounts/me/phone(/verification)?$' }, headers: *post }
                           route: { cluster: identity, timeout: 15s }
                           typed_per_filter_config: *credential_limit
                         - match: { safe_regex: { regex: '^/v1/accounts/me/phone$' }, headers: [{ name: ":method", string_match: { exact: DELETE } }] }
                           route: { cluster: identity, timeout: 15s }
+                        - match: { safe_regex: { regex: '^/v1/accounts/me/email-otp/request$' }, headers: *post }
+                          route: { cluster: identity, timeout: 15s }
+                          typed_per_filter_config: *otp_send_limit
+                        - match: { safe_regex: { regex: '^/v1/accounts/me/email-otp/verify$' }, headers: *post }
+                          route: { cluster: identity, timeout: 15s }
+                          typed_per_filter_config: *credential_limit
+                        - match: { safe_regex: { regex: '^/v1/accounts/me/email-otp$' }, headers: [{ name: ":method", string_match: { exact: PUT } }] }
+                          route: { cluster: identity, timeout: 15s }
+                          typed_per_filter_config: *credential_limit
+                        - match: { safe_regex: { regex: '^/v1/accounts/me/password$' }, headers: [{ name: ":method", string_match: { exact: PUT } }] }
+                          route: { cluster: identity, timeout: 15s }
+                          typed_per_filter_config: *credential_limit
+                        - match: { safe_regex: { regex: '^/v1/accounts/me/identities/google$' }, headers: *post }
+                          route: { cluster: identity, timeout: 15s }
+                          typed_per_filter_config: *credential_limit
+                        - match: { safe_regex: { regex: '^/v1/accounts/me/identities/google$' }, headers: [{ name: ":method", string_match: { exact: DELETE } }] }
+                          route: { cluster: identity, timeout: 15s }
+                          typed_per_filter_config: *credential_limit
                         - match: { safe_regex: { regex: '^/v1/auth/login$' }, headers: *post }
+                          route: { cluster: identity, timeout: 15s }
+                          typed_per_filter_config: *credential_limit
+                        - match: { safe_regex: { regex: '^/v1/auth/password-reset/request$' }, headers: *post }
+                          route: { cluster: identity, timeout: 15s }
+                          typed_per_filter_config: *otp_send_limit
+                        - match: { safe_regex: { regex: '^/v1/auth/password-reset/(verify|confirm)$' }, headers: *post }
+                          route: { cluster: identity, timeout: 15s }
+                          typed_per_filter_config: *credential_limit
+                        - match: { safe_regex: { regex: '^/v1/auth/email-otp/request$' }, headers: *post }
+                          route: { cluster: identity, timeout: 15s }
+                          typed_per_filter_config: *otp_send_limit
+                        - match: { safe_regex: { regex: '^/v1/auth/email-otp/verify$' }, headers: *post }
+                          route: { cluster: identity, timeout: 15s }
+                          typed_per_filter_config: *credential_limit
+                        - match: { safe_regex: { regex: '^/v1/auth/oidc/google/(start|callback)$' }, headers: *post }
                           route: { cluster: identity, timeout: 15s }
                           typed_per_filter_config: *credential_limit
                         - match: { safe_regex: { regex: '^/v1/auth/(refresh|logout)$' }, headers: *post }

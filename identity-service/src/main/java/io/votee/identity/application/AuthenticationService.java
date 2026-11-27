@@ -1,7 +1,9 @@
 package io.votee.identity.application;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 
 import org.springframework.transaction.annotation.Transactional;
 
@@ -9,9 +11,11 @@ import io.votee.identity.application.port.Clock;
 import io.votee.identity.application.port.OpaqueTokens;
 import io.votee.identity.application.port.PasswordHasher;
 import io.votee.identity.domain.exception.EmailNotVerifiedException;
+import io.votee.identity.domain.exception.EmailOtpRequiredException;
 import io.votee.identity.domain.exception.InvalidCredentialsException;
 import io.votee.identity.domain.exception.InvalidRefreshTokenException;
 import io.votee.identity.domain.model.Account;
+import io.votee.identity.domain.model.AuthMethod;
 import io.votee.identity.domain.model.Email;
 import io.votee.identity.domain.repository.AccountRepository;
 import io.votee.identity.domain.repository.RefreshTokenRepository;
@@ -28,40 +32,49 @@ public class AuthenticationService {
     private final PasswordHasher hasher;
     private final OpaqueTokens opaque;
     private final TokenIssuer tokens;
+    private final EmailOtpService emailOtp;
     private final LoginPolicy policy;
     private final Clock clock;
 
     public AuthenticationService(AccountRepository accounts, RefreshTokenRepository refreshTokens, PasswordHasher hasher,
-                          OpaqueTokens opaque, TokenIssuer tokens, LoginPolicy policy, Clock clock) {
+                                 OpaqueTokens opaque, TokenIssuer tokens, EmailOtpService emailOtp,
+                                 LoginPolicy policy, Clock clock) {
         this.accounts = accounts;
         this.refreshTokens = refreshTokens;
         this.hasher = hasher;
         this.opaque = opaque;
         this.tokens = tokens;
+        this.emailOtp = emailOtp;
         this.policy = policy;
         this.clock = clock;
     }
 
     /**
      * An attempt is claimed before the password is checked, so parallel guesses cannot exceed the limit; a locked
-     * account answers exactly like a wrong password. The claimed attempt and its reset must survive the
-     * exceptions below, hence no rollback for them.
+     * account answers exactly like a wrong password. The claimed attempt, its reset, and any issued login OTP
+     * challenge must survive the exceptions below, hence no rollback for them.
      */
-    @Transactional(noRollbackFor = {InvalidCredentialsException.class, EmailNotVerifiedException.class})
+    @Transactional(noRollbackFor = {InvalidCredentialsException.class, EmailNotVerifiedException.class, EmailOtpRequiredException.class})
     public TokenPair login(String email, String password) {
         Optional<Account> found = parse(email).flatMap(accounts::findByEmail);
         Instant now = clock.now();
-        boolean claimed = found.isPresent()
-                && accounts.claimLoginAttempt(found.get().id(), policy.maxAttempts(), now, now.plus(policy.lockDuration()));
-        // Always spend the hashing time, so an unknown email or a locked account is indistinguishable from a wrong password.
+        OptionalInt priorFailed = found.isPresent()
+                ? accounts.claimLoginAttempt(found.get().id(), policy.maxAttempts(), now, now.plus(policy.lockDuration()))
+                : OptionalInt.empty();
+        // Always spend the hashing time, so an unknown email, a locked account, or a passwordless OIDC account
+        // is indistinguishable from a wrong password.
         boolean ok = hasher.matches(password == null ? "" : password, found.map(Account::passwordHash).orElse(null));
-        if (!ok || !claimed) {
+        if (!ok || priorFailed.isEmpty()) {
             throw new InvalidCredentialsException("the email or password is wrong, or the account is temporarily locked");
         }
         Account account = found.get();
         accounts.clearLoginAttempts(account.id());
         if (!account.emailVerified()) throw new EmailNotVerifiedException("verify the email address before logging in");
-        return tokens.forAccount(account, Uuid7.next());
+        if (emailOtp.policy().isRequired(account, priorFailed.getAsInt())) {
+            String challengeToken = emailOtp.startLoginChallenge(account, AuthMethod.PASSWORD, now);
+            throw EmailOtpRequiredException.forLogin(challengeToken, account.email().masked(), emailOtp.policy().challengeTtl());
+        }
+        return tokens.forAccount(account, Uuid7.next(), List.of(AuthMethod.PASSWORD.amr()), null);
     }
 
     /** The revocation of a replayed token must survive the exception, hence no rollback for it. */

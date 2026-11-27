@@ -44,7 +44,7 @@ campaign-service sở hữu campaign và rule set. Schema này vừa là nơi c�
 | `snapshot_version` | `bigint` | Tăng mỗi thay đổi, để Voting Core chỉ áp dụng bản mới hơn | `> 0` |
 | `rule_set_version` | `integer` | Tăng mỗi lần rule set đổi | `> 0` |
 | `min_identity` | `text` | Mức identity tối thiểu để vote | `IN ('ACCOUNT', 'VERIFIED_ACCOUNT')`, mặc định `'ACCOUNT'` |
-| `min_account_age_seconds`, `ranking_freeze_seconds`, `review_period_seconds` | `integer` | Rule chống tài khoản tạo hàng loạt, đóng băng ranking, thời gian xem xét; mặc định 0 là tắt | có trần (1 năm, 30 ngày) |
+| `min_account_age_seconds`, `otp_max_age_seconds`, `ranking_freeze_seconds`, `review_period_seconds` | `integer` | Rule chống tài khoản tạo hàng loạt, yêu cầu step-up Email OTP khi vote, đóng băng ranking, thời gian xem xét; mặc định 0 là tắt | có trần (1 năm cho tuổi tài khoản; 30 ngày cho ba rule còn lại) |
 | `final_tally_version`, `final_tally_checksum` | `integer`, `text` | Đối chiếu với kết quả của Voting Core | nullable cho tới khi có kết quả |
 | `finalized_at` | `timestamptz` | Mốc bắt đầu thời gian xem xét | nullable |
 | `version` | `bigint` | Cột khoá lạc quan (`@Version`) | không null |

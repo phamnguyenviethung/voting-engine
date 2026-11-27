@@ -12,7 +12,7 @@ description: Tài khoản, access token RS256, JWKS và xoay khoá của identit
 - **Code:** `identity-service/src/main/java/io/votee/identity/`; phía verify dùng chung: `platform-common/src/main/java/io/votee/platform/auth/`, Go: `voting-service/internal/auth/`.
 - **Giải case:** [C8](../business/identity#c8), [C19](../business/identity#c19).
 - **Cần biết trước:** [Identity & access](../business/identity), [Bounded contexts](../architecture/bounded-contexts).
-- **Từ khoá:** `access token`, `JWKS`, `refresh token rotation`, `key rotation`, `bcrypt`, `rate limiting`
+- **Từ khoá:** `access token`, `JWKS`, `refresh token rotation`, `key rotation`, `bcrypt`, `rate limiting`, `password reset`, `email OTP`, `step-up authentication`, `OIDC`, `PKCE`, `progressive backoff`
 :::
 
 ## 1. Bối cảnh & case cần giải
@@ -29,7 +29,11 @@ Mọi service cần biết ai đang gọi, paid vote cần chủ sở hữu bề
 | [C8](../business/identity#c8) | Chặn vote ẩn danh qua cookie; paid vote cần chủ sở hữu bền vững cho số dư, refund, chargeback | Cho vote bằng cookie (xoá cookie là có quota mới), hoặc dùng email thô/thẻ làm định danh | Bắt buộc đăng nhập tài khoản (`ACCOUNT` hoặc `VERIFIED_ACCOUNT`); không hỗ trợ guest |
 | [C20](../business/identity#c20) | Một hộp thư đăng ký nhiều tài khoản qua alias Gmail (`a.b+1@gmail.com`) | `UNIQUE (lower(email))`: mỗi alias là một tài khoản mới với quota mới | Xác minh email bằng OTP; `email_canonical UNIQUE` theo quy tắc từng provider; chặn domain mail rác |
 | [C20](../business/identity#c20) | Dò mật khẩu song song | Đếm lần sai sau khi so mật khẩu: 100 request song song đều qua bước kiểm tra trước khi ai kịp tăng bộ đếm | Giành một lượt bằng `UPDATE` có điều kiện **trước** khi so mật khẩu; 5 lượt không thành công ⇒ khoá 15 phút |
-| [C20](../business/identity#c20) | Một SĐT xác minh hàng loạt tài khoản; SMS pumping | Cấm gỡ SĐT "khi campaign đang chạy": identity phải biết trạng thái campaign | `phone UNIQUE`, quarantine 30 ngày sau khi gỡ; giới hạn gửi theo tài khoản/số/ngày, cooldown 60 s, ngân sách SMS, chỉ `+84` |
+| [C20](../business/identity#c20) | Một SĐT xác minh hàng loạt tài khoản; SMS pumping | Cấm gỡ SĐT "khi campaign đang chạy": identity phải biết trạng thái campaign | `phone UNIQUE`, quarantine 30 ngày sau khi gỡ; giới hạn gửi theo tài khoản/số/ngày, progressive backoff, ngân sách SMS, chỉ `+84` |
+| [C20](../business/identity#c20) | Quên mật khẩu hoặc bị khoá 15 phút; nguy cơ dùng chéo mã OTP | Gửi mật khẩu tạm qua email, hoặc dùng chung bảng OTP không phân biệt mục đích | Luồng đặt lại mật khẩu 3 bước (`request` → `verify` → `confirm`), OTP tách theo `purpose`, thu hồi toàn bộ refresh token và gỡ khoá |
+| [C20](../business/identity#c20) | Tài khoản nhạy cảm hoặc rủi ro cần xác thực lớp hai qua email; tắt 2FA khi lộ token | Gọi identity-service kiểm tra trạng thái MFA trên từng request, hoặc cho phép tắt 2FA bằng bất kỳ access token nào | `428 EMAIL_OTP_REQUIRED` kèm `challenge_token` dùng một lần; claim `amr` và `otp_verified_at` cho step-up cục bộ; refresh không gia hạn `otp_verified_at` |
+| [C20](../business/identity#c20) | Đăng nhập Google nhưng vẫn chống Pre-Account Takeover và bí danh Gmail | Dùng Implicit Flow hoặc tự động gắn Google vào tài khoản chưa xác minh email | OIDC Authorization Code Flow + PKCE (`S256`) + `state` + `nonce`, verify Google ID Token qua JWKS; xoá tài khoản chưa xác minh trùng hộp thư; chặn tự động liên kết `ADMIN`/`AUDITOR` |
+| [C20](../business/identity#c20) | Spam gửi OTP (email bombing, đốt quota mail/SMS) | Chỉ đặt một cooldown cố định 60 giây hoặc đếm riêng quota cho từng tính năng OTP | Phòng thủ 7 lớp: Envoy bucket 10/phút, `Email.canonical()`, `FOR UPDATE`, exponential backoff `60s→120s→240s→480s→15m`, giới hạn theo giờ/ngày/ngân sách và theo từng challenge |
 
 ## 2. Thiết kế
 
@@ -55,13 +59,25 @@ Mọi service cần biết ai đang gọi, paid vote cần chủ sở hữu bề
 | Quy tắc canonical nằm ở `Email.canonical()`; backfill dữ liệu cũ là Java migration gọi cùng hàm | Một quy tắc, một chỗ; không chép logic sang SQL | [C20](../business/identity#c20) |
 | Đăng ký chưa xác minh quá 24 h bị đăng ký mới thay thế | Không ai reserve hộp thư của người khác | [C20](../business/identity#c20) |
 | Tài khoản bị khoá trả lời giống hệt mật khẩu sai | Không biến endpoint login thành công cụ dò tài khoản | [C20](../business/identity#c20) |
-| Mã 6 số, lưu `SHA-256(challenge_id:code)`, 10 phút, 5 lần đoán (giành trước khi so), dùng một lần, chỉ mã mới nhất có hiệu lực | Sức mạnh của mã đến từ giới hạn số lần đoán, không từ độ dài | [C20](../business/identity#c20) |
+| Mã 6 số, lưu `SHA-256(challenge_id:code)`, tách theo `purpose`, 10 phút, 5 lần đoán (giành trước khi so), dùng một lần, chỉ mã mới nhất có hiệu lực | Sức mạnh của mã đến từ giới hạn số lần đoán; tách `purpose` chặn dùng nhầm mã giữa các luồng | [C20](../business/identity#c20) |
 | Bộ đếm gửi mã dùng upsert có điều kiện (như quota); lần gửi bị từ chối rollback phần đã giành | Đếm chính xác khi gửi song song, không bị "ăn" lượt oan | [C20](../business/identity#c20) |
-| `resend` luôn trả `202` | Không lộ tài khoản hay giới hạn | [C20](../business/identity#c20) |
+| `resend` và `password-reset/request` luôn trả `202` | Không lộ tài khoản hay giới hạn | [C20](../business/identity#c20) |
 | Xác minh SĐT ⇒ `VERIFIED_ACCOUNT`; gỡ SĐT ⇒ về `ACCOUNT` | Identity level không tồn tại lâu hơn bằng chứng của nó | [C8](../business/identity#c8), [C20](../business/identity#c20) |
-| Gateway: bucket theo IPv4 hoặc IPv6 /64; bucket nhỏ riêng cho đăng ký (10/phút), login và xác minh (30/phút) | IPv6 không vượt giới hạn bằng cách đổi địa chỉ; không gom dải IPv4 lớn vì CGNAT | [C20](../business/identity#c20) |
+| Gateway: bucket theo IPv4 hoặc IPv6 /64; bucket nhỏ riêng cho đăng ký và các route gửi OTP (10/phút), login/verify/OIDC (30/phút) | IPv6 không vượt giới hạn bằng cách đổi địa chỉ; không gom dải IPv4 lớn vì CGNAT; chặn sớm spam gửi thư ngay tại edge | [C20](../business/identity#c20) |
 
-Claim của token: `iss` `votee-identity`, `aud` `votee`, `sub`, `exp`, `iat`, `jti`, `actor_type` (`ACCOUNT`), `identity_level` (`ACCOUNT` hoặc `VERIFIED_ACCOUNT`), `roles`, `acct_created_at`.
+Claim của token: `iss` `votee-identity`, `aud` `votee`, `sub`, `exp`, `iat`, `jti`, `actor_type` (`ACCOUNT`), `identity_level` (`ACCOUNT` hoặc `VERIFIED_ACCOUNT`), `roles`, `acct_created_at`, cùng các claim tuỳ chọn `amr` (ví dụ `["pwd"]`, `["pwd", "email_otp"]`, `["google_oidc"]`) và `otp_verified_at` (chỉ ghi khi vừa xác thực Email OTP, không bao giờ được gia hạn khi refresh).
+
+:::info[Khái niệm: Step-up authentication]
+Yêu cầu người dùng đang đăng nhập chứng minh lại danh tính bằng yếu tố mạnh hơn trước khi thực hiện thao tác nhạy cảm (như tắt bảo vệ hai lớp). Giống quầy ngân hàng đã mở sổ nhưng vẫn hỏi lại mã xác nhận trước khi đổi hạn mức chuyển khoản. Trong Votee, sau khi xác thực Email OTP, access token mang dấu thời gian `otp_verified_at` để endpoint nhạy cảm kiểm tra cục bộ trong cửa sổ ngắn (mặc định 5 phút).
+:::
+
+:::info[Khái niệm: OpenID Connect (OIDC) và PKCE]
+OIDC là lớp xác thực xây trên OAuth 2.0, bổ sung `id_token` (JWT do nhà cung cấp như Google ký) để chứng minh danh tính người dùng. PKCE (`Proof Key for Code Exchange`) buộc bên khởi tạo tạo một chuỗi bí mật ngẫu nhiên (`code_verifier`) và chỉ gửi bản băm `S256` (`code_challenge`) qua trình duyệt, nên kẻ chặn được `authorization code` giữa đường vẫn không đổi được token. Trong Votee, `identity-service` dùng OIDC Authorization Code Flow + PKCE cho đăng nhập Google.
+:::
+
+:::info[Khái niệm: Progressive backoff]
+Khoảng thời gian chờ giữa các lần gửi lại mã tăng dần sau mỗi lần yêu cầu (60 giây, 120 giây, 240 giây, 480 giây, trần 15 phút) thay vì giữ cố định. Giống tổng đài tự giãn thời gian gọi lại khi một số bấm gọi liên tục. Trong Votee, `VerificationCodes` tính khoảng chờ dựa trên số mã đã gửi của `(account, purpose)` trong cửa sổ 1 giờ gần nhất.
+:::
 
 ### Quyết định thiết kế chính
 
@@ -95,6 +111,90 @@ Claim của token: `iss` `votee-identity`, `aud` `votee`, `sub`, `exp`, `iat`, `
 
 **Đánh đổi.** Suy luận từ code: khoá theo tài khoản cho phép kẻ khác cố ý làm khoá tài khoản của người thật trong 15 phút; đổi lại số lần đoán có giới hạn cứng.
 
+#### Quyết định: đặt lại mật khẩu 3 bước (`request` → `verify` → `confirm`)
+
+**Vấn đề.** Người dùng quên mật khẩu (hoặc đang bị khoá 15 phút) cần khôi phục tài khoản qua email mà không làm lộ sự tồn tại của tài khoản, không làm mất mã OTP khi nhập nhầm mật khẩu yếu, và không để các thiết bị cũ tiếp tục giữ phiên đăng nhập sau khi đổi mật khẩu.
+
+**Phương án khác.** Gộp `verify` và `confirm` thành một bước gửi `{email, code, new_password}`: ít endpoint hơn, nhưng giao diện tách hai màn hình (nhập OTP rồi mới nhập mật khẩu mới) không báo sai OTP sớm được, và mã 6 số phải giữ ở phía client lâu hơn.
+
+**Lựa chọn.** Tách thành 3 bước: `POST /v1/auth/password-reset/request` luôn trả `202` (anti-enumeration); `POST /v1/auth/password-reset/verify` xác thực và tiêu thụ ngay mã 6 số có `purpose = PASSWORD_RESET`, đổi lấy `reset_token` 256-bit dùng một lần (lưu SHA-256 trong `auth_challenge`); `POST /v1/auth/password-reset/confirm` kiểm tra độ mạnh `RawPassword` **trước** khi tiêu thụ `reset_token`, sau đó cập nhật `password_hash`, gỡ trạng thái khoá đăng nhập, thu hồi **toàn bộ** `refresh_token` cùng các `auth_challenge` mở của tài khoản và gửi thư thông báo bảo mật.
+
+**Đánh đổi.** Thêm một vòng gọi HTTP so với luồng 2 bước và cần bảng `auth_challenge` (dùng chung cho cả `LOGIN_OTP`, có job dọn dẹp `AuthStateCleanup`). Đổi lại cửa sổ sống của mã 6 số ngắn hơn và người dùng nhập mật khẩu yếu không bị mất lượt OTP.
+
+#### Quyết định: Email OTP Challenge (`428 EMAIL_OTP_REQUIRED`) và Step-Up cục bộ
+
+**Vấn đề.** Một số tài khoản cần xác thực lớp hai qua email khi đăng nhập (tự bật `email_otp_required`, operator gắn cờ qua `/internal/v1/accounts/{id}/access`, vai trò cấu hình trong `email-otp-required-roles`, hoặc sau ngưỡng đăng nhập sai `email-otp-after-failed-attempts`). Đồng thời, thao tác tắt Email OTP phải chặn được trường hợp kẻ tấn công chỉ nắm access token bị lộ.
+
+**Lựa chọn.** Chỉ kiểm tra `EmailOtpPolicy` **sau khi** yếu tố thứ nhất (mật khẩu hoặc Google OIDC) đã xác thực thành công để không lộ trạng thái 2FA cho người không biết mật khẩu. Khi cần OTP, endpoint đăng nhập tạo `auth_challenge` (`purpose = LOGIN_OTP`, dùng một lần) và trả `428 EMAIL_OTP_REQUIRED` (đồng nhất với `428 POW_REQUIRED` của voting-api) kèm `challenge_token` và `masked_target`. Client chủ động gọi `POST /v1/auth/email-otp/request` để gửi (hoặc gửi lại) mã và `POST /v1/auth/email-otp/verify` để nhận cặp token có `amr` chứa `"email_otp"` và `otp_verified_at`. Refresh token không bao giờ cấp lại `otp_verified_at`. Cơ chế step-up qua `POST /v1/accounts/me/email-otp/{request,verify}` bảo vệ ba nhóm hành động nhạy cảm: tắt `email_otp_required` (`PUT /v1/accounts/me/email-otp`), đổi hoặc đặt mật khẩu khi đang đăng nhập (`PUT /v1/accounts/me/password`, thu hồi toàn bộ refresh token cũ), và chủ động liên kết/huỷ liên kết Google (`{POST,DELETE} /v1/accounts/me/identities/google`, cho phép `ADMIN`/`AUDITOR` tự liên kết có kiểm soát và từ chối huỷ liên kết với `409 CANNOT_UNLINK_LAST_AUTH_METHOD` nếu tài khoản chưa có mật khẩu), cũng như bỏ phiếu trong campaign có cấu hình `otp_max_age_seconds`.
+
+**Đánh đổi.** Client phải xử lý thêm mã `428` và hai bước gọi OTP thay vì gửi sẵn mã ngay trong lệnh login; đổi lại tránh lãng phí quota email cho các lượt đăng nhập bị bỏ dở hoặc bị tự động hoá.
+
+#### Quyết định: đăng nhập Google bằng OIDC Authorization Code Flow + PKCE, không dùng Spring Security session
+
+```mermaid
+sequenceDiagram
+    participant Client as Browser / SPA
+    participant ID as identity-service
+    participant DB as PostgreSQL (identity)
+    participant Google as Google OIDC (Token + JWKS)
+
+    Client->>ID: POST /v1/auth/oidc/google/start {redirect_uri}
+    ID->>DB: Insert oidc_auth_state (state_hash, nonce, code_verifier)
+    ID-->>Client: 200 {authorization_url, state, expires_in}
+    Client->>Google: Redirect with state, nonce, code_challenge (S256)
+    Google-->>Client: Redirect to redirect_uri?code=...&state=...
+    Client->>ID: POST /v1/auth/oidc/google/callback {code, state}
+    ID->>DB: UPDATE oidc_auth_state SET consumed_at (atomic, single-use)
+    ID->>Google: POST /token (code, client_secret, code_verifier)
+    Google-->>ID: {id_token}
+    ID->>Google: Verify RS256 id_token against cached Google JWKS
+    ID->>DB: Resolve / link Account + external_identity (GOOGLE, sub)
+    ID-->>Client: 200 TokenResponse (or 428 EMAIL_OTP_REQUIRED)
+```
+
+*Hình 3. Luồng đăng nhập Google bằng OIDC Authorization Code Flow + PKCE (`S256`) và xác thực `id_token` qua Google JWKS.*
+
+**Cách đọc.** Lệnh `start` kiểm tra `redirect_uri` trong danh sách cho phép rồi lưu `state_hash`, `nonce`, `code_verifier` xuống PostgreSQL. Ở bước `callback`, `state` bị tiêu thụ nguyên tử một lần trước khi `identity-service` gọi Google đổi mã (nằm hoàn toàn **ngoài** transaction cơ sở dữ liệu). Sau khi kiểm tra chữ ký RS256 cùng `iss`, `aud`/`azp`, `exp`, `nbf`, `nonce` và `email_verified = true`, `OidcAccountService` mở transaction để tìm hoặc tạo/liên kết tài khoản.
+
+**Sơ đồ không cho thấy:** nhánh xoá tài khoản chưa xác minh trùng hộp thư để chặn Pre-Account Takeover, nhánh từ chối tự động liên kết tài khoản `ADMIN`/`AUDITOR` (`409 ACCOUNT_LINK_REQUIRED`), và giới hạn timeout 5 giây khi gọi Google.
+
+**Phương án khác.** Dùng `spring-boot-starter-oauth2-client` (Spring Security): kéo theo filter chain và `HttpSession` có trạng thái (cần sticky session hoặc Redis session khi chạy nhiều instance), xung đột với `BearerAuthFilter` và mô hình REST không dùng cookie của Envoy Gateway. Dùng Implicit Flow: đã bị loại bỏ trong OAuth 2.1 vì lộ token trên trình duyệt.
+
+**Lựa chọn & đánh đổi.** Viết `GoogleOidcClient` trực tiếp trên `java.net.http.HttpClient`, `nimbus-jose-jwt` và `RemoteJwkSetSource` sẵn có giúp dịch vụ hoàn toàn stateless, không thêm thư viện nặng và kiểm thử tích hợp được bằng mock OIDC server ký khoá RSA thật. Đánh đổi là phải tự duy trì việc kiểm tra các claim của OIDC Core 1.0 §3.1.3.7.
+
+### Kiến trúc 7 lớp chống spam OTP (OTP Anti-Spam Defense-in-Depth)
+
+**Vấn đề.** Các endpoint gửi OTP qua email và SMS là mục tiêu phổ biến của tấn công đánh bom hộp thư (email bombing), đốt chi phí SMS (SMS pumping) và dò mã song song. Một giới hạn đơn lẻ (ví dụ chỉ đặt cooldown 60 giây hoặc chỉ chặn theo IP) đều dễ bị vượt qua khi kẻ tấn công đổi IP, dùng bí danh email, chạy song song hoặc luân phiên gọi nhiều endpoint gửi mã khác nhau.
+
+```mermaid
+flowchart TD
+    Req["OTP Request (Email / SMS)"] --> L1["L1: Envoy Edge Bucket (10/min send, 30/min verify per IPv4 or IPv6 /64)"]
+    L1 --> L2["L2: Normalization & Hygiene (Email.canonical, disposable blocklist, +84 & 30d phone quarantine)"]
+    L2 --> L3["L3: Anti-Enumeration (202 on unauthenticated endpoints; 429 + Retry-After on authenticated/challenge)"]
+    L3 --> L4["L4: Serialization & Exponential Backoff (SELECT FOR UPDATE + 60s -> 120s -> 240s -> 480s -> 15m)"]
+    L4 --> L5["L5: Atomic Multi-Scope Quotas (per-challenge <= 3, TARGET_HOUR <= 3/h, ACCOUNT & TARGET <= 5/day, BUDGET:EMAIL & BUDGET:PHONE)"]
+    L5 --> L6["L6: Purpose-Scoped OTP Verification (salted SHA-256, latest only, claimAttempt <= 5 before compare)"]
+    L6 --> L7["L7: Short TTL & Cleanup (10m expiry, single-use consume, AuthStateCleanup)"]
+```
+
+*Hình 4. Đường đi của một yêu cầu OTP qua 7 lớp phòng thủ chống spam và chống dò mã trong `gateway` và `identity-service`.*
+
+**Cách đọc.** Yêu cầu đi từ ngoài vào trong: lưu lượng bất thường từ một địa chỉ bị cắt ở Envoy trước khi chạm JVM; các lớp tiếp theo chuẩn hoá đích nhận để chống lách bằng bí danh, khoá hàng tài khoản và tăng dần thời gian chờ gửi lại, sau đó mới giành quota nguyên tử trên `verification_send_usage` và `auth_challenge` trước khi gọi nhà cung cấp mail/SMS. Nếu bất kỳ lớp nào từ chối hoặc máy chủ gửi thư lỗi, transaction rollback hoàn toàn nên người dùng không mất lượt oan.
+
+**Sơ đồ không cho thấy:** phân biệt cấu hình giữa kênh email và SMS (SMS có thêm `BUDGET:PHONE` thấp hơn vì tốn phí trực tiếp mỗi tin nhắn).
+
+| Lớp | Cơ chế triển khai | Chặn kiểu tấn công nào | Vị trí trong code |
+|---|---|---|---|
+| **L1 — Edge Rate Limit** | Bucket riêng `otp_send_limit` (10 req/phút, `Retry-After: 60`) cho route gửi OTP; `credential_limit` (30 req/phút) cho route xác thực; tách theo IPv4 `/32` hoặc IPv6 `/64` | Flood tự động từ một máy hoặc dải IPv6 của cùng thuê bao, không phạt nhầm cả vùng CGNAT | `deploy/gateway/envoy.yaml` |
+| **L2 — Chuẩn hoá đích nhận** | `Email.canonical()` gộp bí danh Gmail (dấu chấm, `+tag`, `googlemail.com`); chặn domain mail rác; chỉ nhận SĐT `+84` và cách ly 30 ngày sau khi gỡ | Lách quota bằng biến thể email, đăng ký mail dùng một lần, xoay vòng một SĐT qua nhiều tài khoản | `Email.java`, `RegistrationPolicy.java`, `PhoneVerificationService.java` |
+| **L3 — Chống dò tài khoản** | Endpoint chưa đăng nhập (`email-verification/resend`, `password-reset/request`) luôn trả `202`; endpoint đã xác thực hoặc có `challenge_token` trả `429 VERIFICATION_RATE_LIMITED` + `Retry-After` | Quét email đã đăng ký qua sự khác biệt mã lỗi hoặc trạng thái rate limit | `IdentityController.java`, `DomainErrorAdvice.java` |
+| **L4 — Tuần tự hoá & Exponential Backoff** | Khoá hàng tài khoản bằng `SELECT ... FOR UPDATE`; khoảng chờ gửi lại tăng theo cấp số nhân `60s → 120s → 240s → 480s` (trần `15m`) theo số lần gửi trong cửa sổ 1 giờ của `(account, purpose)` | Bắn nhiều yêu cầu song song lách cooldown, hoặc bấm gửi lại liên tục để spam hộp thư | `JdbcAccountRepository.lockById`, `VerificationPolicy.cooldownFor`, `VerificationCodes.issue` |
+| **L5 — Hạn mức nguyên tử đa phạm vi** | Upsert có điều kiện (`ON CONFLICT DO UPDATE WHERE used + 1 <= limit`) trên `verification_send_usage` cho 4 phạm vi: theo giờ mỗi đích (`TARGET_HOUR`, mặc định 3/giờ), theo ngày mỗi tài khoản và kênh (`ACCOUNT`, 5/ngày — **dùng chung** cho mọi `purpose` email), theo ngày mỗi đích (`TARGET`, 5/ngày), và ngân sách toàn hệ thống (`BUDGET:EMAIL` 50.000/ngày, `BUDGET:PHONE` 10.000/ngày); kèm giới hạn `max_sends_per_challenge` (3 lần) trên `auth_challenge` | Xen kẽ endpoint (`resend` + `password-reset` + `login-otp`) để nhân quota; nhiều tài khoản cùng đánh bom một hộp thư; botnet phân tán làm cạn ngân sách gửi thư/SMS | `VerificationCodes.issue`, `JdbcVerificationSendRepository.claim`, `JdbcAuthChallengeRepository.claimSend` |
+| **L6 — Cô lập mục đích & chống dò mã** | Mã 6 số sinh bằng `SecureRandom`, lưu `SHA-256(challenge_id:code)`, so sánh hằng thời gian (`MessageDigest.isEqual`), chỉ mã mới nhất của `(account, purpose)` có hiệu lực, giành lượt `claimAttempt` trước khi so sánh (tối đa 5 lần đoán) | Dùng chéo OTP giữa các luồng; dò mã song song bằng hàng chục kết nối cùng lúc | `VerificationCodes.check`, `JdbcVerificationChallengeRepository.java` |
+| **L7 — Vòng đời & dọn dẹp** | Mã và challenge hết hạn sau 10 phút, tiêu thụ một lần nguyên tử (`WHERE consumed_at IS NULL`); đổi mật khẩu huỷ ngay mọi `auth_challenge` mở; `AuthStateCleanup` xoá bản ghi quá hạn 24 giờ | Dùng lại `challenge_token`/`reset_token` song song; phình bảng lưu trạng thái ngắn hạn | `JdbcAuthChallengeRepository.java`, `AuthStateCleanup.java` |
+
+**Đánh đổi.** Người dùng thật gõ sai hoặc không nhận được thư nhiều lần liên tiếp phải chờ lâu hơn sau mỗi lần gửi lại (tối đa 15 phút) và bị chặn nếu chạm trần 3 lần/giờ trên cùng hộp thư; đổi lại hệ thống có nhiều lớp bảo vệ độc lập không phụ thuộc vào Redis hay bộ đếm trên bộ nhớ cục bộ của từng instance.
+
 ## 3. Invariants
 
 | Invariant | Ai đảm bảo | Case |
@@ -102,9 +202,12 @@ Claim của token: `iss` `votee-identity`, `aud` `votee`, `sub`, `exp`, `iat`, `
 | Token không hợp lệ (hết hạn, bị sửa, ký bởi khoá lạ, alg `none`/khác RS256, sai issuer/audience) không bao giờ được tin | `JwtVerifier` (Java), `auth.Verifier` (Go): kiểm chữ ký **trước** mọi thứ | [C19](../business/identity#c19) |
 | Một hộp thư ⇒ một account (mọi cách viết của cùng hộp thư) | `account.email_canonical UNIQUE` + `ON CONFLICT DO NOTHING` | [C8](../business/identity#c8), [C20](../business/identity#c20) |
 | Số lượt login không thành công liên tiếp không vượt giới hạn, kể cả song song | `claimLoginAttempt`: một `UPDATE … WHERE locked_until IS NULL OR locked_until <= now` | [C20](../business/identity#c20) |
-| Một mã nhận tối đa 5 lần đoán và chỉ dùng được một lần | `claimAttempt` / `consume`: `UPDATE` có điều kiện | [C20](../business/identity#c20) |
+| Một mã nhận tối đa 5 lần đoán, chỉ dùng cho đúng `purpose` và chỉ dùng được một lần | `findLatest(accountId, purpose)` + `claimAttempt` / `consume` có điều kiện | [C20](../business/identity#c20) |
 | Một SĐT thuộc tối đa một account; SĐT vừa gỡ không gắn được vào account khác trong 30 ngày | `account.phone UNIQUE` + điều kiện `NOT EXISTS phone_release` trong cùng `UPDATE` | [C20](../business/identity#c20) |
-| Số mã gửi mỗi ngày không vượt giới hạn | `verification_send_usage` + upsert có điều kiện | [C20](../business/identity#c20) |
+| Số mã gửi mỗi giờ, mỗi ngày và mỗi challenge không vượt giới hạn; lần bị từ chối không tiêu thụ lượt | `verification_send_usage` upsert có điều kiện + `auth_challenge.claimSend` trong cùng transaction (rollback khi throw) | [C20](../business/identity#c20) |
+| `reset_token`, `challenge_token` và OIDC `state` chỉ tiêu thụ được một lần, kể cả song song | `UPDATE … WHERE consumed_at IS NULL AND expires_at > :now RETURNING …` một statement | [C19](../business/identity#c19), [C20](../business/identity#c20) |
+| Đặt lại mật khẩu vô hiệu hoá ngay mọi phiên làm mới cũ và mở khoá đăng nhập | `refreshTokens.revokeAllByAccount` + `accounts.updatePassword` + huỷ `auth_challenge` mở trong cùng transaction | [C19](../business/identity#c19), [C20](../business/identity#c20) |
+| Đăng nhập Google không bao giờ để lộ mật khẩu của tài khoản chưa xác minh và không tự liên kết `ADMIN`/`AUDITOR` | `OidcAccountService`: `deleteUnverifiedById` trước khi tạo mới; kiểm `account.isPrivileged()` | [C20](../business/identity#c20) |
 | Refresh token chỉ dùng được một lần, kể cả đồng thời | `UPDATE … WHERE used_at IS NULL … RETURNING` một statement | [C19](../business/identity#c19) |
 | Luôn có đúng một khoá ký `ACTIVE` | `signing_key_one_active` (partial unique index) | [C19](../business/identity#c19) |
 | Khoá cũ vẫn verify được trong thời gian overlap, rồi biến mất khỏi JWKS | `valid_until` của khoá `RETIRED` | [C19](../business/identity#c19) |
@@ -112,23 +215,30 @@ Claim của token: `iss` `votee-identity`, `aud` `votee`, `sub`, `exp`, `iat`, `
 
 ## 4. Data model / DB
 
-Schema `identity` gồm `account` (email, hash mật khẩu, `identity_level`, vai trò, `email_canonical` unique, trạng thái khoá đăng nhập, số điện thoại), `refresh_token` (chỉ lưu hash), `signing_key`, và các bảng xác minh: `verification_challenge` (chỉ lưu hash), `verification_send_usage`, `phone_release`. `email_canonical` luôn được tính bằng cùng hàm `Email.canonical()`, kể cả với dữ liệu cũ (một migration Java gọi lại hàm đó), rồi mới đặt `NOT NULL` và `UNIQUE`; nhờ vậy quy tắc chuẩn hoá chỉ có một nơi.
+Schema `identity` gồm `account` (email, `email_canonical` unique, hash mật khẩu có thể null với tài khoản OIDC, `identity_level`, vai trò, cờ `email_otp_required`, trạng thái khoá đăng nhập, số điện thoại), `refresh_token` (chỉ lưu hash), `signing_key`, các bảng xác minh và chống spam (`verification_challenge` phân tách theo `purpose` và chỉ lưu hash, `verification_send_usage`, `phone_release`), bảng thách thức dùng một lần `auth_challenge` (`PASSWORD_RESET`, `LOGIN_OTP`, kèm `send_count`), cùng các bảng OIDC (`external_identity`, `oidc_auth_state`). `email_canonical` luôn được tính bằng cùng hàm `Email.canonical()`, kể cả với dữ liệu cũ (một migration Java gọi lại hàm đó), rồi mới đặt `NOT NULL` và `UNIQUE`; nhờ vậy quy tắc chuẩn hoá chỉ có một nơi.
 
 ## 5. Code walkthrough
 
 | File | Vai trò |
 |---|---|
-| `identity-service/src/main/java/io/votee/identity/application/AuthenticationService.java` | login, refresh xoay vòng, logout, thu hồi family khi token bị dùng lại |
-| `identity-service/src/main/java/io/votee/identity/domain/model/Email.java` | chuẩn hoá email, `canonical()` theo provider |
-| `identity-service/src/main/java/io/votee/identity/application/VerificationCodes.java` | phát và kiểm mã cho cả email và SĐT: cooldown, bộ đếm, số lần đoán |
+| `identity-service/src/main/java/io/votee/identity/application/AuthenticationService.java` | login, kiểm `EmailOtpPolicy`, refresh xoay vòng (không gia hạn `otp_verified_at`), logout, thu hồi family khi token bị dùng lại |
+| `identity-service/src/main/java/io/votee/identity/application/PasswordResetService.java` | đặt lại mật khẩu 3 bước (`request` → `verify` → `confirm`), thu hồi mọi refresh token, mở khoá đăng nhập |
+| `identity-service/src/main/java/io/votee/identity/application/EmailOtpService.java` | xử lý `LOGIN_OTP` challenge, step-up Email OTP và bật/tắt `email_otp_required` |
+| `identity-service/src/main/java/io/votee/identity/application/GoogleOidcService.java` | điều phối OIDC Authorization Code Flow + PKCE (`start` / `callback`), gọi Google ngoài DB transaction |
+| `identity-service/src/main/java/io/votee/identity/application/OidcAccountService.java` | tạo/liên kết tài khoản sau khi verify ID Token, chống Pre-Account Takeover, chặn tự động liên kết vai trò đặc quyền |
+| `identity-service/src/main/java/io/votee/identity/infrastructure/oidc/GoogleOidcClient.java` | gọi Google `/token` và xác thực RS256 ID Token bằng Google JWKS (`RemoteJwkSetSource`) |
+| `identity-service/src/main/java/io/votee/identity/domain/model/Email.java` | chuẩn hoá email, `canonical()` theo provider, `masked()` ẩn địa chỉ trong challenge |
+| `identity-service/src/main/java/io/votee/identity/application/VerificationCodes.java` | phát và kiểm mã theo `purpose`: exponential backoff, hạn mức giờ/ngày/ngân sách, giới hạn số lần đoán |
 | `identity-service/src/main/java/io/votee/identity/application/EmailVerificationService.java` | xác minh email, gửi lại mã không lộ tài khoản |
 | `identity-service/src/main/java/io/votee/identity/application/PhoneVerificationService.java` | gắn/gỡ SĐT, quarantine, nâng/hạ identity level |
-| `identity-service/src/main/java/io/votee/identity/infrastructure/persistence/JdbcAccountRepository.java` | các `UPDATE` có điều kiện: lượt login, gắn SĐT |
-| `deploy/gateway/envoy.yaml` | bucket theo client và bucket riêng cho các route identity |
+| `identity-service/src/main/java/io/votee/identity/infrastructure/persistence/JdbcAccountRepository.java` | các `UPDATE` có điều kiện: lượt login (`RETURNING`), cập nhật mật khẩu, gắn SĐT, xoá tài khoản chưa xác minh |
+| `identity-service/src/main/java/io/votee/identity/infrastructure/persistence/AuthStateCleanup.java` | job định kỳ xoá `auth_challenge` và `oidc_auth_state` quá hạn 24 giờ |
+| `identity-service/src/main/java/io/votee/identity/infrastructure/notification/MailtrapSandboxMailSender.java` | adapter gửi thư tới Mailtrap Sandbox HTTP API (`votee.identity.mail.provider=mailtrap-sandbox`) |
+| `deploy/gateway/envoy.yaml` | bucket theo client (`otp_send_limit` 10/phút cho route gửi OTP, `credential_limit` 30/phút cho login/verify/OIDC) |
 | `identity-service/src/main/java/io/votee/identity/application/SigningKeyService.java` | đảm bảo có khoá, xoay khoá, danh sách khoá phải publish |
-| `identity-service/src/main/java/io/votee/identity/infrastructure/security/NimbusTokenSigner.java` | ký RS256 bằng khoá active (cache ngắn) |
-| `identity-service/src/main/java/io/votee/identity/infrastructure/web/IdentityController.java` | API public + `/.well-known/jwks.json` |
-| `platform-common/src/main/java/io/votee/platform/auth/JwtVerifier.java` | verify cho các service Java |
+| `identity-service/src/main/java/io/votee/identity/infrastructure/security/NimbusTokenSigner.java` | ký RS256 bằng khoá active (kèm `amr`, `otp_verified_at` khi có) |
+| `identity-service/src/main/java/io/votee/identity/infrastructure/web/IdentityController.java` | API public (đăng ký, login, password reset, email OTP, Google OIDC, hồ sơ) + `/.well-known/jwks.json` |
+| `platform-common/src/main/java/io/votee/platform/auth/JwtVerifier.java` | verify cho các service Java (đọc `amr`, `otp_verified_at` vào `Caller`) |
 | `platform-common/src/main/java/io/votee/platform/auth/BearerAuthFilter.java` | filter: token, role, mức identity tối thiểu |
 | `voting-service/internal/auth/verifier.go` | verify cho voting-api |
 | `voting-service/internal/auth/jwks.go` | JWKS client: cache, refresh khi `kid` lạ, giữ khoá khi identity chết |
@@ -144,7 +254,8 @@ Access policy được kiểm trong `Decide` ⇒ lỗi `AccessDeniedError` làm 
 | Xoay khoá | Token mới ký bằng khoá mới (trong ≤ 30 s ở instance khác); verifier tự nạp khoá mới khi gặp `kid` lạ; token cũ còn valid trong overlap | `POST /internal/v1/keys/rotate` |
 | Token bị lộ refresh | Lần dùng lại thu hồi cả family | Người dùng đăng nhập lại |
 | Đổi level/role của account | Token đang chạy giữ claim cũ tới khi hết hạn/refresh | Chờ tối đa một TTL |
-| Người dùng quên mật khẩu, đăng nhập sai 5 lần | Tài khoản bị khoá 15 phút; câu trả lời giống mật khẩu sai | Chờ hết thời gian khoá |
+| Người dùng quên mật khẩu, đăng nhập sai 5 lần | Tài khoản bị khoá 15 phút; câu trả lời giống mật khẩu sai | Chờ hết thời gian khoá hoặc đặt lại mật khẩu qua `/v1/auth/password-reset/*` (gỡ khoá ngay và thu hồi mọi refresh token cũ) |
+| Google Token Endpoint hoặc Google JWKS lỗi/chậm | Request đổi mã timeout sau 5 giây, trả `401 OIDC_AUTHENTICATION_FAILED` (không giữ kết nối DB); JWKS giữ bộ khoá đã cache | Thử đăng nhập lại hoặc dùng mật khẩu đã đặt |
 | Mail server hoặc nhà mạng SMS lỗi | Transaction rollback, không tạo mã, không tính lượt gửi; đăng ký trả lỗi `500` | Gửi lại sau |
 | Đăng ký nhưng không bao giờ xác minh | Sau 24 h, đăng ký mới của cùng hộp thư thay thế tài khoản đó | Tự động |
 
@@ -164,6 +275,10 @@ Access policy được kiểm trong `Decide` ⇒ lỗi `AccessDeniedError` làm 
 | `aProvenPhoneMakesTheAccountVerifiedOnTheNextRefresh` | SĐT ⇒ `VERIFIED_ACCOUNT` ở lần refresh sau; chỉ số VN |
 | `aPhoneBelongsToOneAccountAndStaysInQuarantineAfterRelease`, `twoAccountsRacingForOnePhoneBindItOnce` | Một SĐT một account, kể cả khi tranh nhau; quarantine sau khi gỡ |
 | `smsSendsAreLimitedPerAccountAndCooldown` | Cooldown kèm `Retry-After`; 5 lần/ngày; lần bị từ chối không tính lượt |
+| `passwordResetChangesPasswordClearsLockoutAndRevokesAllSessions`, `passwordResetParallelConfirmAllowsOnlyOneWinner` | Luồng reset 3 bước, anti-enumeration, cách ly `purpose`, giữ `reset_token` khi mật khẩu yếu, thu hồi toàn bộ refresh token, gỡ khoá, chống replay song song |
+| `emailOtpRequiredOnLoginChallengesRequestsAndIssuesTokensWithAmr`, `disablingEmailOtpRequiresRecentStepUpVerification`, `operatorCanRequireEmailOtpViaInternalAccessApi`, `changePasswordVerifiesCurrentPasswordRespectsEmailOtpAndRevokesSessions` | `428 EMAIL_OTP_REQUIRED` khi bật OTP, request + verify cấp token có `amr`/`otp_verified_at`, refresh không gia hạn `otp_verified_at`, tắt 2FA và đổi mật khẩu qua `PUT /v1/accounts/me/password` bắt buộc step-up + thu hồi toàn bộ phiên |
+| `otpAntiSpamEnforcesExponentialBackoffHourlyTargetCapAndPerChallengeLimit`, `VerificationPolicyTest` | Exponential backoff (`60s → 120s → 240s → 480s → 15m`), trần 3 lần/giờ mỗi đích, trần 3 lần gửi mỗi challenge |
+| `GoogleOidcIntegrationTest` (`passwordlessOidcUserMustStepUpWithEmailOtpBeforeSettingPassword`, `manualGoogleLinkWorksForPrivilegedAccountsAndUnlinkProtectsLastAuthMethod`, …) | OIDC Authorization Code + PKCE (`S256`) qua mock OIDC server ký khoá RSA thật: tài khoản mới passwordless đặt mật khẩu đầu cần step-up OTP, liên kết bí danh Gmail, chống Pre-Account Takeover, chặn tự động liên kết `ADMIN` nhưng cho phép chủ động liên kết/huỷ qua `{POST,DELETE} /v1/accounts/me/identities/google` với step-up OTP, bảo vệ phương thức đăng nhập cuối (`409 CANNOT_UNLINK_LAST_AUTH_METHOD`) |
 | `theCanonicalEmailBackfillRunsBetweenTheSqlMigrations` | Migration Java chạy giữa V2 và V4 |
 | `JwtVerifierTest` (`platform-common`) | Hết hạn, sửa payload, khoá giả cùng `kid`, alg `none`, sai issuer/audience, xoay khoá |
 | `TestVerifyRejectsUntrustedTokens` (`voting-service/internal/auth/verifier_test.go`) | Cùng bộ kiểm tra cho phía Go |
@@ -220,6 +335,9 @@ Ba điều đáng nhớ: kiểm tra token tại chỗ bằng khoá công khai gi
 | `key rotation` | Đổi khoá ký định kỳ mà không làm token đang dùng chết | [API gateway](../architecture/api-gateway) |
 | `bcrypt` | Hàm băm mật khẩu cố ý chậm | chỉ dùng ở trang này |
 | `rate limiting` | Giới hạn số lần thử theo tài khoản, số điện thoại và địa chỉ | [API gateway](../architecture/api-gateway) |
+| `progressive backoff` | Tăng dần thời gian chờ gửi lại OTP theo cấp số nhân (`60s` đến `15m`) | chỉ dùng ở trang này |
+| `step-up authentication` | Xác thực lại bằng OTP gần đây (`otp_verified_at`) trước thao tác nhạy cảm | [Platform Common](../platform-common/overview) |
+| `OIDC` / `PKCE` | Xác thực qua Google bằng Authorization Code Flow + `S256` + `state` + `nonce` và Google JWKS | chỉ dùng ở trang này |
 
 ## 11. Tham chiếu & đọc tiếp
 

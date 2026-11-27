@@ -259,7 +259,7 @@ func TestAccessPolicyOverHTTP(t *testing.T) {
 func TestAccountAgeFreezeAndAuditOverHTTP(t *testing.T) {
 	store := pgstore.New(pool)
 	srv := httptest.NewServer(httpapi.NewRouter(httpapi.Deps{Auth: issuer.Verifier(), Votes: app.New(store, store), Ready: store,
-		Ranking: ranking.NewReader(ranking.NewProjector(pool), nil), Final: store, Frozen: store, Audit: store}))
+		Ranking: ranking.NewReader(ranking.NewProjector(pool), nil), Quota: store, Final: store, Frozen: store, Audit: store}))
 	defer srv.Close()
 	internal := httptest.NewServer(httpapi.NewInternalRouter(httpapi.InternalDeps{Snapshots: store, Corrections: store, Token: internalToken}))
 	defer internal.Close()
@@ -300,6 +300,41 @@ func TestAccountAgeFreezeAndAuditOverHTTP(t *testing.T) {
 			time.Now().Add(-time.Hour).UTC().Format(time.RFC3339), time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
 		if r := ic.do(http.MethodPut, "/internal/v1/campaign-snapshots/"+bad.String(), snapshot, nil); r.status != http.StatusBadRequest {
 			t.Fatalf("min_identity GUEST must be refused: %d %v", r.status, r.body)
+		}
+	})
+
+	t.Run("step-up email OTP", func(t *testing.T) {
+		campaign, a, b := uuid.New(), uuid.New(), uuid.New()
+		put(campaign, a, b, 1, "ACTIVE", time.Now().Add(time.Hour), `{`+free+`,"otp_max_age_seconds":300}`)
+
+		noOtp := issuer.Account("no-otp-" + uuid.NewString()[:8])
+		if q := c.do(http.MethodGet, "/v1/campaigns/"+campaign.String()+"/me/quota", "", map[string]string{"Authorization": bearer(noOtp)}); q.status != http.StatusOK || q.body["identity_allowed"] != false {
+			t.Fatalf("quota without otp_verified_at: %d %v", q.status, q.body)
+		}
+		idemKey := uuid.NewString()
+		denied := c.do(http.MethodPost, "/v1/campaigns/"+campaign.String()+"/votes", fmt.Sprintf(`{"candidate_id":%q}`, a),
+			map[string]string{"Authorization": bearer(noOtp), "Idempotency-Key": idemKey})
+		if denied.status != http.StatusPreconditionRequired || errCode(denied) != "EMAIL_OTP_REQUIRED" {
+			t.Fatalf("vote without step-up OTP: %d %v", denied.status, denied.body)
+		}
+		if ch, ok := denied.body["challenge"].(map[string]any); !ok || ch["channel"] != "EMAIL" || ch["action"] != "STEP_UP" {
+			t.Fatalf("unexpected challenge payload: %v", denied.body)
+		}
+
+		stale := issuer.OtpVerified("stale-otp-"+uuid.NewString()[:8], time.Now().Add(-10*time.Minute))
+		if r := vote(campaign, a, stale); r.status != http.StatusPreconditionRequired || errCode(r) != "EMAIL_OTP_REQUIRED" {
+			t.Fatalf("stale step-up OTP: %d %v", r.status, r.body)
+		}
+
+		fresh := issuer.OtpVerified("fresh-otp-"+uuid.NewString()[:8], time.Now().Add(-30*time.Second))
+		if q := c.do(http.MethodGet, "/v1/campaigns/"+campaign.String()+"/me/quota", "", map[string]string{"Authorization": bearer(fresh)}); q.status != http.StatusOK || q.body["identity_allowed"] != true {
+			t.Fatalf("quota with fresh otp_verified_at: %d %v", q.status, q.body)
+		}
+		// Reusing the earlier failed actor's fresh token + same idempotency key succeeds because 428 was never stored.
+		freshSameActor := issuer.OtpVerified("fresh-retry-"+uuid.NewString()[:8], time.Now().Add(-10*time.Second))
+		if r := c.do(http.MethodPost, "/v1/campaigns/"+campaign.String()+"/votes", fmt.Sprintf(`{"candidate_id":%q}`, a),
+			map[string]string{"Authorization": bearer(freshSameActor), "Idempotency-Key": idemKey}); r.status != http.StatusCreated {
+			t.Fatalf("fresh step-up OTP vote: %d %v", r.status, r.body)
 		}
 	})
 

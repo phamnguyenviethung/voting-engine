@@ -54,7 +54,8 @@ class RulesVectorsTest {
                 r.has("min_identity") ? MinIdentity.valueOf(r.path("min_identity").asString()) : null,
                 r.path("min_account_age_seconds").asInt(0),
                 r.path("ranking_freeze_seconds").asInt(0),
-                r.path("review_period_seconds").asInt(0));
+                r.path("review_period_seconds").asInt(0),
+                r.path("otp_max_age_seconds").asInt(0));
     }
 
     private static Integer optionalInt(JsonNode r, String field) {

@@ -53,6 +53,7 @@ Tầng HTTP là nơi client quyết định có retry hay không, nên cách tr�
 | `ErrCampaignNotFound` / `ErrCandidateNotFound` | 404 | `CAMPAIGN_NOT_FOUND` / `CANDIDATE_NOT_FOUND` | không |  |
 | Outcome `REJECTED` | 409 | mã rejection (`QUOTA_EXCEEDED`…) | **có** | [C1](../business/voting#c1) |
 | `ErrIdempotencyKeyReused` | 422 | `IDEMPOTENCY_KEY_REUSED` | — | [C2](../business/voting#c2) |
+| Thiếu PoW hoặc thiếu step-up Email OTP (`otp_max_age_seconds`) | 428 | `POW_REQUIRED` / `EMAIL_OTP_REQUIRED` | không | [C20](../business/identity#c20) |
 | Rate limited | 429 | `RATE_LIMITED` + `Retry-After` | không | [C3](../business/voting#c3) |
 | Mọi lỗi khác | 503 | `TEMPORARILY_UNAVAILABLE` | không |  |
 

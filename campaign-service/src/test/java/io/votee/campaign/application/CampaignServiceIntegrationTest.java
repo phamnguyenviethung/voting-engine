@@ -271,12 +271,13 @@ class CampaignServiceIntegrationTest {
         Response created = call("POST", "/v1/campaigns", mapper.readTree("""
                 {"name":"Age %s","starts_at":"%s","ends_at":"%s","timezone":"Asia/Ho_Chi_Minh",
                  "rules":{"free_votes_per_period":3,"quota_period":"DAY","max_votes_per_request":1,"free_vote_points":1,"paid_vote_price":0,"paid_vote_points":0,
-                          "min_identity":"ACCOUNT","min_account_age_seconds":86400,"ranking_freeze_seconds":600},
+                          "min_identity":"ACCOUNT","min_account_age_seconds":86400,"ranking_freeze_seconds":600,"otp_max_age_seconds":300},
                  "candidates":["A","B"]}
                 """.formatted(UUID.randomUUID(), now.plusSeconds(60), now.plusSeconds(3600))));
         assertThat(created.status()).isEqualTo(201);
         assertThat(created.body().at("/rules/min_account_age_seconds").asInt()).isEqualTo(86400);
         assertThat(created.body().at("/rules/ranking_freeze_seconds").asInt()).isEqualTo(600);
+        assertThat(created.body().at("/rules/otp_max_age_seconds").asInt()).isEqualTo(300);
 
         Response defaultAge = call("POST", "/v1/campaigns", mapper.readTree("""
                 {"name":"AgeDefault %s","starts_at":"%s","ends_at":"%s","timezone":"Asia/Ho_Chi_Minh",

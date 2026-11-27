@@ -11,7 +11,7 @@ import io.votee.identity.domain.exception.InvalidInputException;
 import io.votee.identity.domain.exception.InvalidVerificationCodeException;
 import io.votee.identity.domain.model.Account;
 import io.votee.identity.domain.model.Email;
-import io.votee.identity.domain.model.VerificationChannel;
+import io.votee.identity.domain.model.VerificationPurpose;
 import io.votee.identity.domain.repository.AccountRepository;
 
 /**
@@ -41,7 +41,7 @@ public class EmailVerificationService {
         Optional<Account> found = address.flatMap(accounts::findByEmail).flatMap(a -> accounts.lockById(a.id()));
         if (found.isEmpty() || found.get().emailVerified()) return;
         Account account = found.get();
-        String code = codes.issue(account, VerificationChannel.EMAIL, account.email().canonical(), clock.now());
+        String code = codes.issue(account, VerificationPurpose.EMAIL_VERIFICATION, account.email().canonical(), clock.now());
         mail.sendVerificationCode(account.email(), code, codes.validity());
     }
 
@@ -51,7 +51,7 @@ public class EmailVerificationService {
         Account account = parse(email).flatMap(accounts::findByEmail)
                 .orElseThrow(() -> new InvalidVerificationCodeException("the code is wrong or no longer valid; request a new one"));
         Instant now = clock.now();
-        codes.check(account.id(), VerificationChannel.EMAIL, code, now);
+        codes.check(account.id(), VerificationPurpose.EMAIL_VERIFICATION, code, now);
         accounts.markEmailVerified(account.id(), now);
     }
 

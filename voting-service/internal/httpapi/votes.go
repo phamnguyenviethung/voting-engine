@@ -123,6 +123,7 @@ func (h *handlers) castVote(w http.ResponseWriter, r *http.Request) {
 		ActorID:          actorID,
 		Identity:         who.Level,
 		AccountCreatedAt: who.AccountCreatedAt,
+		OtpVerifiedAt:    who.OtpVerifiedAt,
 		Signals:          signals,
 		CampaignID:       campaignID,
 		CandidateID:      req.CandidateID,
@@ -161,11 +162,21 @@ func (h *handlers) castVote(w http.ResponseWriter, r *http.Request) {
 func (h *handlers) writeVoteError(w http.ResponseWriter, r *http.Request, err error) {
 	var ve *voting.ValidationError
 	var ad *voting.AccessDeniedError
+	var otpReq *voting.OtpRequiredError
 	switch {
 	case errors.As(err, &ve):
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", ve.Reason)
 	case errors.As(err, &ad):
 		writeError(w, http.StatusForbidden, ad.Code(), ad.Error())
+	case errors.As(err, &otpReq):
+		writeJSON(w, http.StatusPreconditionRequired, map[string]any{
+			"error": errorDetail{Code: "EMAIL_OTP_REQUIRED", Message: otpReq.Error()},
+			"challenge": map[string]any{
+				"channel":         "EMAIL",
+				"action":          "STEP_UP",
+				"max_age_seconds": otpReq.MaxAgeSeconds,
+			},
+		})
 	case errors.Is(err, voting.ErrCampaignNotFound):
 		writeError(w, http.StatusNotFound, "CAMPAIGN_NOT_FOUND", err.Error())
 	case errors.Is(err, voting.ErrCandidateNotFound):

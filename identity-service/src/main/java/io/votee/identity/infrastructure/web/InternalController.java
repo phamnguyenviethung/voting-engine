@@ -33,7 +33,7 @@ class InternalController {
 
     record RotateResponse(String kid) {}
 
-    record AccessRequest(@NotNull IdentityLevel identityLevel, Set<Role> roles) {}
+    record AccessRequest(@NotNull IdentityLevel identityLevel, Set<Role> roles, Boolean emailOtpRequired) {}
 
     @PostMapping("/internal/v1/keys/rotate")
     RotateResponse rotate() {
@@ -42,6 +42,7 @@ class InternalController {
 
     @PutMapping("/internal/v1/accounts/{id}/access")
     IdentityResponses.MeResponse updateAccess(@PathVariable UUID id, @Valid @RequestBody AccessRequest req) {
-        return IdentityResponses.MeResponse.of(access.updateAccess(id, req.identityLevel(), req.roles()));
+        var updated = access.updateAccess(id, req.identityLevel(), req.roles(), req.emailOtpRequired());
+        return IdentityResponses.MeResponse.of(updated, access.providersOf(updated.id()));
     }
 }

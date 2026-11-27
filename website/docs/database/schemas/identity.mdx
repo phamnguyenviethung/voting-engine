@@ -22,11 +22,11 @@ identity-service là nơi duy nhất giữ thông tin cá nhân (email, số đi
 
 ## 2. Sơ đồ tổng quan
 
-![Mô hình thực thể quan hệ của schema identity: bảng gốc account (id PK, email, email_canonical UNIQUE, password_hash, identity_level, roles, email_verified_at, login_attempts, locked_until, phone UNIQUE) có quan hệ 1 đến nhiều với refresh_token (token_hash PK, family_id, account_id FK, used_at, revoked_at), verification_challenge và phone_release; cùng bảng đứng riêng signing_key (kid PK, status, valid_until).](/img/diagrams/schema-identity.svg)
+![Mô hình thực thể quan hệ của schema identity: bảng gốc account (id PK, email, email_canonical UNIQUE, password_hash nullable, identity_level, roles, email_otp_required, email_verified_at, login_attempts, locked_until, phone UNIQUE) có quan hệ 1 đến nhiều với refresh_token, external_identity, auth_challenge, verification_challenge và phone_release; cùng nhóm bảng đứng riêng không có khoá ngoại account gồm signing_key, oidc_auth_state và verification_send_usage.](/img/diagrams/schema-identity.svg)
 
 *Hình 1. Mô hình thực thể quan hệ của schema `identity`. Nguồn: `website/diagrams/schema-identity.html`.*
 
-**Cách đọc.** `account` là gốc: refresh token, mã xác minh và số điện thoại đã gỡ đều thuộc về một account (khoá ngoại, cùng service). `signing_key` đứng riêng vì khoá ký không thuộc người dùng nào. `verification_send_usage` (bộ đếm số mã gửi theo phạm vi và ngày) không có khoá ngoại.
+**Cách đọc.** `account` là gốc: phiên làm mới (`refresh_token`), liên kết OIDC (`external_identity`), challenge đăng nhập/đặt lại mật khẩu (`auth_challenge`), mã xác minh (`verification_challenge`) và số điện thoại đã gỡ (`phone_release`) đều thuộc về một account (khoá ngoại, cùng service). Nhóm bên phải không giữ khoá ngoại tới `account`: `signing_key` giữ khoá ký JWKS, `oidc_auth_state` lưu trạng thái PKCE ngắn hạn trước khi biết người dùng là ai, còn `verification_send_usage` đếm lượt gửi OTP theo nhiều phạm vi và ngày.
 
 **Sơ đồ không cho thấy:** các index và cách `email_canonical` được tính.
 
@@ -39,10 +39,11 @@ identity-service là nơi duy nhất giữ thông tin cá nhân (email, số đi
 | `id` | `uuid` | Là `sub` của token | khoá chính |
 | `email` | `text` | Địa chỉ gõ vào, giữ chữ thường | không null |
 | `email_canonical` | `text` | Hộp thư thật sau khi chuẩn hoá theo quy tắc từng nhà cung cấp (alias Gmail `+1`, dấu chấm) | `NOT NULL UNIQUE`; thay cho `UNIQUE (email)` |
-| `password_hash` | `text` | Chỉ lưu băm (bcrypt) | không null |
+| `password_hash` | `text` | Chỉ lưu băm (bcrypt); null với tài khoản tạo qua OIDC chưa đặt mật khẩu | nullable |
 | `identity_level` | `text` | `ACCOUNT` hoặc `VERIFIED_ACCOUNT` | `CHECK` |
 | `roles` | `text` | Danh sách vai trò cách nhau bằng dấu phẩy (`ADMIN`, `AUDITOR`) | mặc định rỗng |
 | `email_verified_at` | `timestamptz` | Null nghĩa là chưa đăng nhập được; chưa xác minh thì không dùng được | nullable |
+| `email_otp_required` | `boolean` | Bật yêu cầu xác thực Email OTP khi đăng nhập cho tài khoản | `NOT NULL DEFAULT false` |
 | `login_attempts`, `locked_until` | `integer`, `timestamptz` | Đếm lần đăng nhập sai và thời hạn khoá | `login_attempts >= 0` |
 | `phone` | `text` | Số E.164, chỉ ghi sau khi xác minh | `UNIQUE` |
 
@@ -59,11 +60,17 @@ identity-service là nơi duy nhất giữ thông tin cá nhân (email, số đi
 - **Vai trò:** khoá ký access token. `status` là `ACTIVE` hoặc `RETIRED`, `valid_until` đặt khi nghỉ hưu: hết thời gian chồng lấn trong JWKS. Khoá riêng lưu trong cơ sở dữ liệu chỉ để phát triển; môi trường thật dùng KMS hoặc HSM.
 - **Lựa chọn đáng chú ý:** `signing_key_one_active ON ((true)) WHERE status = 'ACTIVE'` là index unique **một phần trên hằng số**: đúng một dòng được `ACTIVE`. Khi nhiều instance cùng khởi động và cùng sinh khoá, một bên thắng ở ràng buộc này.
 
-### `verification_challenge`, `verification_send_usage`, `phone_release`
+### `verification_challenge`, `verification_send_usage`, `phone_release`, `auth_challenge`
 
-- `verification_challenge`: mã dùng một lần, chỉ lưu `code_hash`; `attempts` đếm số lần đoán; chỉ mã mới nhất của (account, kênh) có hiệu lực (index `(account_id, channel, created_at DESC)`). `ON DELETE CASCADE` theo account.
-- `verification_send_usage`: bộ đếm số mã gửi theo phạm vi và ngày, khoá `(scope_key, day)`, tăng bằng conditional upsert giống `vote_quota_usage`; `day` là `date` vì đó là bộ đếm theo ngày.
+- `verification_challenge`: mã dùng một lần, chỉ lưu `code_hash`, phân tách theo `purpose` (`EMAIL_VERIFICATION`, `PHONE_VERIFICATION`, `PASSWORD_RESET`, `EMAIL_OTP`); `attempts` đếm số lần đoán; chỉ mã mới nhất của `(account, purpose)` có hiệu lực (index `(account_id, purpose, created_at DESC, id DESC)`). `ON DELETE CASCADE` theo account.
+- `verification_send_usage`: bộ đếm số mã gửi theo phạm vi và ngày (`ACCOUNT`, `TARGET`, `TARGET_HOUR`, `BUDGET:EMAIL`, `BUDGET:PHONE`), khoá `(scope_key, day)`, tăng bằng conditional upsert giống `vote_quota_usage`; `day` là `date` vì đó là bộ đếm theo ngày.
+- `auth_challenge`: token thách thức ngắn hạn dùng một lần (chỉ lưu `token_hash` SHA-256) cho `PASSWORD_RESET` và `LOGIN_OTP`, kèm `auth_method` và `send_count` để giới hạn số lần gửi OTP trên mỗi phiên thách thức. Tiêu thụ nguyên tử bằng `UPDATE ... WHERE consumed_at IS NULL AND expires_at > :now RETURNING ...`.
 - `phone_release`: số điện thoại một account đã gỡ; account khác không gắn được số đó cho tới khi hết thời gian cách ly. Index `(phone, released_at DESC)` để kiểm tra lần gỡ gần nhất.
+
+### `external_identity`, `oidc_auth_state`
+
+- `external_identity`: liên kết định danh OIDC bên ngoài `(provider, provider_subject)` (khoá chính) với `account_id` (`UNIQUE (account_id, provider)`, `ON DELETE CASCADE`), lưu lần đăng nhập gần nhất `last_login_at`.
+- `oidc_auth_state`: lưu `state_hash` (SHA-256 của OIDC `state`), `nonce`, PKCE `code_verifier`, và `redirect_uri` trong thời hạn ngắn (10 phút), tiêu thụ nguyên tử một lần khi hoàn tất callback. Job `AuthStateCleanup` dọn định kỳ các dòng quá hạn trên cả `auth_challenge` và `oidc_auth_state`.
 
 ## 4. Quyết định xuyên các bảng
 

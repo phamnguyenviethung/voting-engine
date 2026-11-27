@@ -37,6 +37,15 @@ public record Email(String value) {
         return value.substring(value.lastIndexOf('@') + 1);
     }
 
+    /** Hides most of the local part while keeping enough for the owner to recognize their mailbox. */
+    public String masked() {
+        int at = value.lastIndexOf('@');
+        String local = value.substring(0, at);
+        String domain = value.substring(at + 1);
+        if (local.length() <= 1) return "***@" + domain;
+        return local.charAt(0) + "***@" + domain;
+    }
+
     /**
      * The mailbox this address delivers to: the provider's tag removed where the provider supports
      * tags, and for Gmail the dots removed and googlemail.com folded into gmail.com.

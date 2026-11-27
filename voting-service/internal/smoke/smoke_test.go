@@ -116,17 +116,28 @@ func newAccount(t *testing.T) account {
 // mailedCode reads the verification code identity-service mailed to the address, from Mailpit's API. The code is in
 // the subject ("Votee verification code: 123456").
 func mailedCode(t *testing.T, email string) string {
+	return mailedCodeWithPrefix(t, email, "Votee verification code:")
+}
+
+func mailedCodeWithPrefix(t *testing.T, email, subjectPrefix string) string {
 	t.Helper()
 	var code string
-	eventually(t, "the verification mail for "+email, 15*time.Second, func() bool {
+	eventually(t, subjectPrefix+" for "+email, 15*time.Second, func() bool {
 		r := call(t, "GET", mailpitURL+"/api/v1/search?query="+url.QueryEscape("to:\""+email+"\""), nil, nil)
 		messages, _ := r.body["messages"].([]any)
 		if r.status != 200 || len(messages) == 0 {
 			return false
 		}
-		subject, _ := messages[0].(map[string]any)["Subject"].(string)
-		code = subject[strings.LastIndex(subject, " ")+1:]
-		return len(code) == 6
+		for _, m := range messages {
+			subject, _ := m.(map[string]any)["Subject"].(string)
+			if strings.HasPrefix(subject, subjectPrefix) {
+				code = subject[strings.LastIndex(subject, " ")+1:]
+				if len(code) == 6 {
+					return true
+				}
+			}
+		}
+		return false
 	})
 	return code
 }
@@ -321,6 +332,46 @@ func TestFullFlow(t *testing.T) {
 	}
 	if r := call(t, "GET", voteURL+"/v1/me/votes", nil, map[string]string{"Authorization": "Bearer " + payer.token}); r.status != 200 {
 		t.Fatalf("a token signed by the retired key stays valid during the overlap: %d %s", r.status, r.raw)
+	}
+
+	// 3b. Account security: password reset revokes prior refresh tokens, and Email OTP challenge gates sign-in.
+	secUser := newAccount(t)
+	if r := call(t, "POST", identityURL+"/v1/auth/password-reset/request", map[string]any{"email": secUser.email}, nil); r.status != 202 {
+		t.Fatalf("password reset request: %d %s", r.status, r.raw)
+	}
+	resetCode := mailedCodeWithPrefix(t, secUser.email, "Votee password reset code:")
+	vr := call(t, "POST", identityURL+"/v1/auth/password-reset/verify", map[string]any{"email": secUser.email, "code": resetCode}, nil)
+	if vr.status != 200 || str(vr.body, "reset_token") == "" {
+		t.Fatalf("password reset verify: %d %s", vr.status, vr.raw)
+	}
+	newPassword := "smoke-reset-password-" + uuid.NewString()[:8]
+	if r := call(t, "POST", identityURL+"/v1/auth/password-reset/confirm",
+		map[string]any{"reset_token": str(vr.body, "reset_token"), "new_password": newPassword}, nil); r.status != 204 {
+		t.Fatalf("password reset confirm: %d %s", r.status, r.raw)
+	}
+	if r := call(t, "POST", identityURL+"/v1/auth/login", map[string]any{"email": secUser.email, "password": secUser.password}, nil); r.status != 401 {
+		t.Fatalf("old password should fail after reset: %d %s", r.status, r.raw)
+	}
+	secLogin := call(t, "POST", identityURL+"/v1/auth/login", map[string]any{"email": secUser.email, "password": newPassword}, nil)
+	if secLogin.status != 200 {
+		t.Fatalf("login with reset password: %d %s", secLogin.status, secLogin.raw)
+	}
+	if r := call(t, "PUT", identityURL+"/v1/accounts/me/email-otp", map[string]any{"enabled": true},
+		map[string]string{"Authorization": "Bearer " + str(secLogin.body, "access_token")}); r.status != 200 {
+		t.Fatalf("enable email otp: %d %s", r.status, r.raw)
+	}
+	ch := call(t, "POST", identityURL+"/v1/auth/login", map[string]any{"email": secUser.email, "password": newPassword}, nil)
+	if ch.status != 428 || str(ch.body, "error", "code") != "EMAIL_OTP_REQUIRED" {
+		t.Fatalf("login with email otp enabled: %d %s", ch.status, ch.raw)
+	}
+	challengeToken := str(ch.body, "challenge", "challenge_token")
+	if r := call(t, "POST", identityURL+"/v1/auth/email-otp/request", map[string]any{"challenge_token": challengeToken}, nil); r.status != 202 {
+		t.Fatalf("request login email otp: %d %s", r.status, r.raw)
+	}
+	otpCode := mailedCodeWithPrefix(t, secUser.email, "Votee sign-in code:")
+	if r := call(t, "POST", identityURL+"/v1/auth/email-otp/verify",
+		map[string]any{"challenge_token": challengeToken, "code": otpCode}, nil); r.status != 200 || str(r.body, "access_token") == "" {
+		t.Fatalf("verify login email otp: %d %s", r.status, r.raw)
 	}
 
 	// 4. Live ranking: Beta 3 + 30 = 33, Alpha 2.

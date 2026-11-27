@@ -19,6 +19,8 @@ public interface RefreshTokenRepository {
     Optional<UUID> familyOf(String tokenHash);
 
     /** Revokes every token of the family. */
-
     void revokeFamily(UUID familyId, Instant now);
+
+    /** Revokes every active refresh token of the account across all sessions/devices. */
+    void revokeAllByAccount(UUID accountId, Instant now);
 }

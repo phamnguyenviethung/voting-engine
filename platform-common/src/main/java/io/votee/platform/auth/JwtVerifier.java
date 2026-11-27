@@ -3,6 +3,7 @@ package io.votee.platform.auth;
 import java.text.ParseException;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
@@ -96,6 +97,9 @@ public final class JwtVerifier {
         }
         List<String> roles = c.getStringListClaim("roles");
         Set<String> roleSet = roles == null ? Set.of() : new HashSet<>(roles);
-        return new Caller(sub, type, parsed, Set.copyOf(roleSet));
+        List<String> amr = c.getStringListClaim("amr");
+        Long otpEpoch = c.getLongClaim("otp_verified_at");
+        Instant otpVerifiedAt = otpEpoch == null ? null : Instant.ofEpochSecond(otpEpoch);
+        return new Caller(sub, type, parsed, Set.copyOf(roleSet), amr == null ? List.of() : List.copyOf(amr), otpVerifiedAt);
     }
 }

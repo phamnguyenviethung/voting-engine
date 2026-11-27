@@ -1,6 +1,7 @@
 package io.votee.identity.application;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import io.votee.identity.application.port.Clock;
@@ -30,9 +31,13 @@ public class TokenIssuer {
     }
 
     public TokenPair forAccount(Account account, UUID family) {
+        return forAccount(account, family, List.of(), null);
+    }
+
+    public TokenPair forAccount(Account account, UUID family, List<String> authMethods, Instant otpVerifiedAt) {
         Instant now = clock.now();
         String access = signer.sign(new AccessClaims(account.subject(), ACCOUNT, account.level(), account.roles(), now,
-                now.plus(policy.accessTokenTtl()), account.createdAt()));
+                now.plus(policy.accessTokenTtl()), account.createdAt(), authMethods, otpVerifiedAt));
         String refresh = opaque.newRefreshToken();
         refreshTokens.insert(new RefreshToken(opaque.hash(refresh), family, account.id(), now.plus(policy.refreshTokenTtl())), now);
         return new TokenPair(access, now.plus(policy.accessTokenTtl()), refresh, ACCOUNT, account.level().name());
