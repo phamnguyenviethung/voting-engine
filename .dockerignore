@@ -1,8 +1,12 @@
 .git
-**/target
-**/node_modules
-voting-service/bin
+.gitignore
+.github
+.idea
+.vscode
+.DS_Store
 website
 docs
-.claude
-.agents
+*.md
+**/target
+voting-service/bin
+deploy/asn/*.tsv

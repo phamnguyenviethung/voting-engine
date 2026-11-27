@@ -19,7 +19,7 @@ Trước gateway, frontend phải gọi năm origin (`:8080` đến `:8084`), kh
 
 | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
 |---|---|---|
-| Trình duyệt gọi 5 origin | Thêm CORS vào từng service: lặp 5 lần, cookie guest `httpOnly` của identity không được gửi tới service khác | Một origin duy nhất |
+| Trình duyệt gọi 5 origin | Thêm CORS vào từng service: lặp 5 lần, khó đồng bộ origin và header được phép | Một origin duy nhất |
 | `/internal/v1/keys/rotate`, `/internal/v1/refunds` mở trên port công khai | Ghi chú "chỉ cho phép trong mạng nội bộ": không có gì thực thi | Allowlist ở gateway, token cho `/internal/**`, không publish port |
 | Gửi lại `POST` vote khi lỗi mạng | Gateway tự retry mọi request: có thể nhân đôi vote hoặc order | Chỉ retry `GET`; client giữ `Idempotency-Key` |
 | Webhook của provider ký trên raw body | Gateway đọc và ghi lại body: chữ ký sai | Gateway không sửa body; giới hạn riêng 1 MiB |
@@ -45,7 +45,7 @@ Trước gateway, frontend phải gọi năm origin (`:8080` đến `:8084`), kh
 
 Route đáng chú ý:
 
-- `GET /v1/campaigns/{id}/packages` đi tới payment-service (catalog cho guest, chỉ package đang bán). campaign-service có cùng đường dẫn cho admin (mọi package) nhưng gateway chỉ công bố một.
+- `GET /v1/campaigns/{id}/packages` đi tới payment-service (catalog công khai, chỉ package đang bán). campaign-service có cùng đường dẫn cho admin (mọi package) nhưng gateway chỉ công bố một.
 - `GET /v1/public/campaigns` và `GET /v1/public/campaigns/{id}` không cần token; đường dẫn tách khỏi `/v1/campaigns/**` vì filter xác thực khớp theo path chứ không theo method.
 - `/v1/campaigns/{id}/me/quota` đi tới voting-api.
 
@@ -57,9 +57,9 @@ Phương án đã cân nhắc: Spring Cloud Gateway (thêm JVM và một module 
 |---|---|---|
 | Không `/internal/**` nào được chuyển tiếp từ gateway | Route `prefix: /internal` và default deny trong `deploy/gateway/envoy.yaml`; `TestGateway` | Đóng `/internal/**` |
 | `/internal/**` luôn cần token đúng; service không khởi động khi thiếu token | `InternalAuthProperties` (fail closed), `InternalAuthFilter`; `withInternalToken` trong Go | Phòng thủ nhiều lớp |
-| Không service Votee nào ngoài gateway có `ports` trong `stack` | `deploy/docker-compose.stack.yml`, kiểm bằng cách gọi `:8080` đến `:8084` từ host (bị từ chối). PostgreSQL, Kafka, Redis vẫn publish `15432`, `19092`, `16379` từ `deploy/docker-compose.yml` | Cô lập |
+| Không service Votee nào ngoài gateway có `ports` trong `stack` | `deploy/docker-compose.stack.yml`, kiểm bằng cách gọi `:8080` đến `:8084` từ host (bị từ chối). Năm instance PostgreSQL, Kafka, Redis vẫn publish `15432`–`15436`, `19092`, `16379` từ `deploy/docker-compose.yml` | Cô lập |
 | `POST` không bao giờ bị gateway retry | Chỉ `retry_policy` trên route `GET` | Retry |
-| Body và `Set-Cookie`, `Retry-After`, `Idempotency-Key`, `Idempotent-Replayed` đi qua nguyên vẹn | Gateway không có filter nào sửa chúng | Webhook, guest cookie |
+| Body và `Retry-After`, `Idempotency-Key`, `Idempotent-Replayed` đi qua nguyên vẹn | Gateway không có filter nào sửa chúng | Webhook, retry |
 
 ## 4. Data model / DB
 
@@ -72,7 +72,7 @@ Không áp dụng: gateway không giữ trạng thái và không có schema. Rat
 | `deploy/gateway/envoy.yaml` | Listener công khai `:8000`, allowlist route, cluster theo tên service, listener docs `:8001` |
 | `deploy/docker-compose.yml` | Service `gateway` ở chế độ service chạy trên host (`extra_hosts` trỏ tên về host) |
 | `deploy/docker-compose.stack.yml` | Toàn bộ service và worker trong container, `migrate`, `kafka-topics`, `smoke`; trong các service của Votee chỉ gateway publish port |
-| `deploy/docker/spring.Dockerfile`, `deploy/docker/go.Dockerfile` | Image của từng service Spring và image Go chung cho voting-api, worker, migrate |
+| `deploy/docker/spring.Dockerfile`, `deploy/docker/go.Dockerfile` | Image cô lập cho từng service Spring và multi-target image Go tách riêng `voting-api`, `voting-worker`, `voting-migrate` |
 | `platform-common/src/main/java/io/votee/platform/internal/InternalAuthFilter.java` | Kiểm `X-Votee-Internal-Token` (so sánh constant-time, chuẩn hoá path trước khi so prefix) |
 | `voting-service/internal/httpapi/router.go` | `withInternalToken` cho listener nội bộ của voting-api |
 

@@ -35,7 +35,7 @@ description: Process, thứ tự khởi động, job định kỳ và cách xử
 | identity-service | `java -jar identity-service.jar` | nhiều (khoá ký trong DB) |
 | payment-service | `java -jar payment-service.jar` | nhiều (webhook dedupe bằng primary key) |
 
-Thứ tự khởi động (process chạy trên host): `make infra-up` (gồm gateway, khởi động được khi upstream chưa có) → `make migrate` → `make kafka-topics` → Spring services (Flyway) → voting-api + workers. Chế độ `make stack-up` tự lo thứ tự này (`migrate` và `kafka-topics` là job chạy một lần), và là chế độ duy nhất cô lập: trong các service của Votee chỉ gateway publish port (PostgreSQL, Kafka và Redis vẫn publish `15432`, `19092`, `16379` từ `docker-compose.yml`). Mọi service dùng chung `VOTEE_INTERNAL_TOKEN` cho `/internal/**`.
+Thứ tự khởi động (process chạy trên host): `make infra-up` (gồm gateway, khởi động được khi upstream chưa có) → `make migrate` → `make kafka-topics` → Spring services (Flyway) → voting-api + workers. Chế độ `make stack-up` tự lo thứ tự này (`migrate` và `kafka-topics` là job chạy một lần), và là chế độ duy nhất cô lập: trong các service của Votee chỉ gateway publish port (năm PostgreSQL instance, Kafka và Redis vẫn publish `15432`–`15436`, `19092`, `16379` từ `docker-compose.yml`). Mọi service dùng chung `VOTEE_INTERNAL_TOKEN` cho `/internal/**`.
 
 ## Job định kỳ & reconciliation
 

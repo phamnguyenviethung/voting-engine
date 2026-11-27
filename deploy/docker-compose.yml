@@ -1,30 +1,65 @@
 name: votee
 
+x-postgres: &postgres
+  image: postgres:17-alpine
+  environment:
+    POSTGRES_DB: votee
+    POSTGRES_USER: postgres
+    POSTGRES_PASSWORD: postgres
+  command:
+    - postgres
+    - -c
+    - shared_preload_libraries=pg_stat_statements
+    - -c
+    - log_lock_waits=on
+    - -c
+    - deadlock_timeout=200ms
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U postgres -d votee"]
+    interval: 5s
+    timeout: 3s
+    retries: 20
+
 services:
-  postgres:
-    image: postgres:17-alpine
-    environment:
-      POSTGRES_DB: votee
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+  postgres-voting:
+    <<: *postgres
     ports:
-      - "${VOTEE_PG_PORT:-15432}:5432"
-    command:
-      - postgres
-      - -c
-      - shared_preload_libraries=pg_stat_statements
-      - -c
-      - log_lock_waits=on
-      - -c
-      - deadlock_timeout=200ms
+      - "${VOTEE_VOTING_PG_PORT:-${VOTEE_PG_PORT:-15432}}:5432"
     volumes:
-      - ./postgres/init:/docker-entrypoint-initdb.d:ro
-      - postgres-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d votee"]
-      interval: 5s
-      timeout: 3s
-      retries: 20
+      - ./postgres/init/voting:/docker-entrypoint-initdb.d:ro
+      - postgres-voting-data:/var/lib/postgresql/data
+
+  postgres-campaign:
+    <<: *postgres
+    ports:
+      - "${VOTEE_CAMPAIGN_PG_PORT:-15433}:5432"
+    volumes:
+      - ./postgres/init/campaign:/docker-entrypoint-initdb.d:ro
+      - postgres-campaign-data:/var/lib/postgresql/data
+
+  postgres-credit:
+    <<: *postgres
+    ports:
+      - "${VOTEE_CREDIT_PG_PORT:-15434}:5432"
+    volumes:
+      - ./postgres/init/credit:/docker-entrypoint-initdb.d:ro
+      - postgres-credit-data:/var/lib/postgresql/data
+
+  postgres-identity:
+    <<: *postgres
+    ports:
+      - "${VOTEE_IDENTITY_PG_PORT:-15435}:5432"
+    volumes:
+      - ./postgres/init/identity:/docker-entrypoint-initdb.d:ro
+      - postgres-identity-data:/var/lib/postgresql/data
+
+  postgres-payment:
+    <<: *postgres
+    ports:
+      - "${VOTEE_PAYMENT_PG_PORT:-15436}:5432"
+    volumes:
+      - ./postgres/init/payment:/docker-entrypoint-initdb.d:ro
+      - postgres-payment-data:/var/lib/postgresql/data
 
   kafka:
     image: apache/kafka:4.1.0
@@ -102,5 +137,9 @@ services:
       retries: 20
 
 volumes:
-  postgres-data:
+  postgres-voting-data:
+  postgres-campaign-data:
+  postgres-credit-data:
+  postgres-identity-data:
+  postgres-payment-data:
   kafka-data:

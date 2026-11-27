@@ -157,14 +157,14 @@ nothing is invalidated until a person confirms one.
 4. Decide within the campaign's `review_period_seconds`: after that the result is CERTIFIED, and a confirmation becomes
    a public correction.
 
-**Existing development volume and the `integrity` schema.** `deploy/postgres/init` creates it only for a new volume.
+**Existing development volume and the `integrity` schema.** `deploy/postgres/init/voting` creates it only for a new volume.
 Once, before `make migrate` or `make stack-up`:
-`docker compose -f deploy/docker-compose.yml exec postgres psql -U postgres -d votee -c "CREATE SCHEMA IF NOT EXISTS integrity AUTHORIZATION voting_service; ALTER ROLE voting_service SET search_path = voting, ranking, integrity"`.
+`docker compose -f deploy/docker-compose.yml exec postgres-voting psql -U postgres -d votee -c "CREATE SCHEMA IF NOT EXISTS integrity AUTHORIZATION voting_service; ALTER ROLE voting_service SET search_path = voting, ranking, integrity"`.
 
 **Existing development volume and the `voting_worker` role.** Also created only for a new volume. Once, as superuser, then
 set `VOTEE_WORKER_DATABASE_URL` (the stack file already does):
 `CREATE ROLE voting_worker LOGIN PASSWORD 'voting_worker' CONNECTION LIMIT 40`, then the last statements of
-`deploy/postgres/init/01-schemas.sql` (search path, `GRANT USAGE` and the two `ALTER DEFAULT PRIVILEGES`), and
+`deploy/postgres/init/voting/01-init.sql` (search path, `GRANT USAGE` and the two `ALTER DEFAULT PRIVILEGES`), and
 `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA voting, ranking, integrity TO voting_worker` for the tables that exist.
 
 ## Recovery drill (verified)

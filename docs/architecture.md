@@ -10,7 +10,7 @@ Legend: **[R]** confirmed requirement · **[D]** decision · **[A]** assumption.
 ## 1. Scope
 
 The system covers the voting domain, identity and access, and package purchase: campaigns and
-candidates, voting rules and access policy, vote acceptance, quota, idempotency, accounts and guests,
+candidates, voting rules and access policy, vote acceptance, quota, idempotency, accounts and credentials,
 vote package purchase, paid voting through per-campaign credits, live and final ranking, domain
 events, and audit records. CMS features, an admin UI, eKYC and real money settlement with a payment
 provider are out of scope.
@@ -26,7 +26,7 @@ provider are out of scope.
   `credit-service`, `identity-service`, `payment-service`.
 - **[D]** Credit is scoped per `(account, campaign)`; purchased votes are not a shared wallet
   across campaigns.
-- **[D]** Paid votes are tied to an account. If `paid_vote_price > 0`, guests are blocked.
+- **[D]** All votes (free and paid) require an authenticated account (`ACCOUNT` or `VERIFIED_ACCOUNT`).
 - **[D]** Vote packages are campaign configuration; payment keeps no second price catalogue.
 
 ### Assumptions
@@ -48,10 +48,10 @@ provider are out of scope.
 | `voting-worker` | Go | One subcommand per worker: `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `idempotency-cleanup`, `outbox-cleanup`, plus operations commands (`kafka-topics`, `ranking-rebuild`, `ranking-reconcile`, `ranking-cache-warm`) |
 | `campaign-service` | Java / Spring Boot | Campaign lifecycle, candidates, versioned rule sets, scheduler, finalization orchestration, the access policy (`min_identity`), vote packages |
 | `credit-service` | Java / Spring Boot | Credit accounts, reservations, credit ledger, capture/release, reservation expiry, balances per `(account, campaign)`, refunds of unspent credit; grants only by consuming `PaymentConfirmed` |
-| `identity-service` (`:8083`) | Java / Spring Boot | Accounts, credentials, PII, email and phone verification, verification level, login lockout, JWT and refresh tokens, JWKS, guest identities, admin identities |
+| `identity-service` (`:8083`) | Java / Spring Boot | Accounts, credentials, PII, email and phone verification, verification level, login lockout, JWT and refresh tokens, JWKS, admin identities |
 | `payment-service` (`:8084`) | Java / Spring Boot | Orders (price snapshot), provider integration, webhooks, reconciliation, chargeback debt; outbox for `PaymentConfirmed` |
 | `gateway` (`:8000`) | Envoy | The one public origin: allowlisted routes to the five services above, CORS, limits and timeouts; `/internal/**` is never forwarded. It does not authenticate; services verify tokens themselves |
-| PostgreSQL | — | Source of truth (one instance, one schema per context) |
+| PostgreSQL | — | Source of truth (5 dedicated instances: voting, campaign, credit, identity, payment) |
 | Kafka | — | Domain event distribution |
 | Redis | — | Live ranking cache and rate limiting |
 | Mailpit | — | Development only: catches identity-service's mail (verification codes); UI on `:18025` |
@@ -72,14 +72,13 @@ Ports `:8083` and `:8084` were proposed in the scope change and are in use; conf
 | Ranking projection | Go worker | `candidate_tally`, `applied_ledger_entry`, Redis sorted sets | `ranking` |
 | Campaign & Rules | campaign-service | `campaign` (with embedded current rules), `candidate`, `rule_set_history`, `campaign_transition`, `outbox_event`; the access policy is part of the rule set, `vote_package` | `campaign` |
 | Credit | credit-service | `credit_account`, `credit_reservation`, `credit_ledger_entry` (append-only, unique per operation); all keyed by `(account_id, campaign_id)` (migration V2) | `credit` |
-| Identity | identity-service | accounts (canonical email, verified phone), credentials, PII, verification level, verification challenges and send counters, phone releases, refresh tokens, guest identities, admin identities, signing keys | `identity` |
+| Identity | identity-service | accounts (canonical email, verified phone), credentials, PII, verification level, verification challenges and send counters, phone releases, refresh tokens, admin identities, signing keys | `identity` |
 | Payment | payment-service | `payment_order`, `payment_debt`, `webhook_event` (dedupe), `outbox_event` | `payment` |
 
 Rules:
 
-- **[D]** A service writes only to its own schema. Cross-context communication is through
-  HTTP APIs or Kafka events. Separate schemas on one instance keep local development simple;
-  splitting into separate databases later requires no code change.
+- **[D]** A service writes only to its own schema on its dedicated PostgreSQL instance. Cross-context communication is through
+  HTTP APIs or Kafka events. Separate instances keep both logical boundaries and physical resources (CPU, IOPS, connection caps) isolated per context.
 - **[D]** PII (email, phone, national ID if ever collected) lives only in `identity`. Voting
   and campaign never store PII.
 - **[D]** Voting Core is the sole authority for vote validity. Kafka and Redis are never
@@ -226,9 +225,8 @@ DRAFT | SCHEDULED → CANCELLED
   optional paid cap per period. campaign-service validates them with the same rules as
   Voting Core, so no snapshot is ever rejected downstream. Both sides run the shared vectors in
   `contracts/rules/rules-validation.json` and must flag the same fields, so the two validations cannot drift apart.
-- The rule set has an **access policy**: `min_identity` (`GUEST | ACCOUNT |
-  VERIFIED_ACCOUNT`), versioned like the other rules. If `paid_vote_price > 0`, guests are blocked
-  entirely. campaign-service rejects such a rule set on write and voting-api re-checks it from the
+- The rule set has an **access policy**: `min_identity` (`ACCOUNT |
+  VERIFIED_ACCOUNT`, defaulting to `ACCOUNT`), versioned like the other rules. campaign-service validates it on write and voting-api re-checks it from the
   snapshot; both implementations must change together. The policy is enforced **before** quota and
   credit checks.
 - Two more rules:
@@ -440,7 +438,7 @@ Deviations from the initial plan:
   every `/internal/**` request needs the shared `X-Votee-Internal-Token` (the services do not start without
   `votee.internal.token`; voting-api's internal listener checks the same header). In the `stack` deployment
   (`make stack-up`) only the gateway publishes a port among the Votee services; PostgreSQL, Kafka and Redis keep the host ports that
-  `deploy/docker-compose.yml` publishes (`15432`, `19092`, `16379`). A caller that holds the token and reaches a service port can
+  `deploy/docker-compose.yml` publishes (`15432`–`15436`, `19092`, `16379`). A caller that holds the token and reaches a service port can
   still call `/internal/**`: the token is a shared secret, not a per-caller identity.
 - **No Toxiproxy.** Credit-service failures are injected in Go tests with an in-process fake
   (timeouts, insufficient credit, state changes mid-reservation) and an HTTP test server.

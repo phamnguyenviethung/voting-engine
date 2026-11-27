@@ -5,8 +5,8 @@ description: Mỗi context sở hữu dữ liệu nào, vì sao mỗi service m�
 ---
 
 :::tip[TL;DR]
-- **Sáu context:** Voting, Ranking projection, Campaign & Rules, Credit, Identity, Payment. Mỗi context một schema trên cùng một PostgreSQL instance.
-- **Điều luôn đúng:** không service nào ghi vào schema của service khác; ranh giới được cơ sở dữ liệu thực thi bằng role riêng cho từng service. Voting Core là nơi duy nhất quyết định một vote hợp lệ.
+- **Sáu context:** Voting, Ranking projection, Campaign & Rules, Credit, Identity, Payment. Mỗi bounded context có một PostgreSQL instance độc lập (`postgres-voting`, `postgres-campaign`, `postgres-credit`, `postgres-identity`, `postgres-payment`), kèm schema và role riêng.
+- **Điều luôn đúng:** không service nào ghi vào cơ sở dữ liệu của service khác; ranh giới được thực thi cả ở tầng hạ tầng (instance riêng) lẫn tầng PostgreSQL role/schema. Voting Core là nơi duy nhất quyết định một vote hợp lệ.
 - **Giải case:** [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5), [C7](../business/campaign#c7), [C11](../business/credit#c11), [C16](../business/results#c16).
 - **Cần biết trước:** [Architecture overview](./overview), [Service communication](./communication).
 - **Từ khoá:** `bounded context`, `data ownership`, `database per service`, `read model`, `projection`, `authoritative data`.
@@ -54,35 +54,29 @@ Khi nhiều service dùng chung dữ liệu, câu hỏi "ai được sửa dòng
 | Ranking projection | Go worker | điểm theo candidate, ledger entry đã áp dụng, Redis sorted set | `ranking` | <span className="badge-derived">derived</span> | [C16](../business/results#c16) |
 | Campaign & Rules | campaign-service | campaign (kèm rule set và chính sách truy cập), candidate, lịch sử chuyển trạng thái, lịch sử rule set, vote package, outbox | `campaign` | <span className="badge-strong">authoritative</span> | [C7](../business/campaign#c7), [C9](../business/campaign#c9) |
 | Credit | credit-service | tài khoản credit, reserve, credit ledger; khoá theo (người dùng, campaign) | `credit` | <span className="badge-strong">authoritative</span> | [C11](../business/credit#c11), [C12](../business/credit#c12) |
-| Identity | identity-service | tài khoản (thông tin cá nhân), guest, refresh token, khoá ký | `identity` | <span className="badge-strong">authoritative</span> | [C8](../business/identity#c8), [C19](../business/identity#c19) |
+| Identity | identity-service | tài khoản (thông tin cá nhân), refresh token, khoá ký | `identity` | <span className="badge-strong">authoritative</span> | [C8](../business/identity#c8), [C19](../business/identity#c19) |
 | Payment | payment-service | order, nợ chargeback, bản ghi webhook, outbox | `payment` | <span className="badge-strong">authoritative</span> | [C13](../business/payment#c13), [C15](../business/payment#c15) |
 
 Ba loại dữ liệu có ba cách đối xử. **Authoritative** là nguồn sự thật, được bảo vệ chặt. **Replica** là bản sao để đọc tại chỗ, chấp nhận trễ. **Derived** là dữ liệu derived, mất thì dựng lại. Phân loại này quyết định mức độ cẩn trọng khi sửa: sai ở dữ liệu authoritative là sai kết quả, sai ở dữ liệu derived thì dựng lại.
 
-### 2.3 Quyết định: mỗi service một schema, thực thi bằng role
+### 2.3 Quyết định: mỗi bounded context một PostgreSQL instance và role riêng
 
-**Vấn đề.** Quy ước "đừng ghi vào schema của người khác" bị phá dễ dàng nếu không có gì thực thi.
+**Vấn đề.** Trước đây các context dùng chung một PostgreSQL instance với nhiều schema. Dù ranh giới logic đã tách bằng role, tất cả vẫn chia sẻ chung CPU, disk IOPS và giới hạn kết nối (một truy vấn quét nặng ở worker hay service khác có thể gây hiệu ứng *noisy neighbor* lên `voting-api` và tạo điểm lỗi đơn lẻ).
 
-**Lựa chọn.** Mỗi service có một role PostgreSQL riêng và chỉ sở hữu schema của mình:
+**Lựa chọn.** Tách thành năm PostgreSQL 17 instance độc lập (một instance cho Voting Core quản lý ba schema `voting`, `ranking`, `integrity`, cùng bốn instance riêng cho `campaign`, `credit`, `identity`, `payment`). Mỗi instance chỉ chứa role và schema của đúng context đó:
 
-```sql title="deploy/postgres/init/01-schemas.sql"
-CREATE ROLE voting_service   LOGIN PASSWORD 'voting_service';
-CREATE ROLE campaign_service LOGIN PASSWORD 'campaign_service';
-CREATE ROLE credit_service   LOGIN PASSWORD 'credit_service';
-CREATE ROLE identity_service LOGIN PASSWORD 'identity_service';
-CREATE ROLE payment_service  LOGIN PASSWORD 'payment_service';
+```sql title="deploy/postgres/init/voting/01-init.sql (và 4 script tương ứng ở campaign, credit, identity, payment)"
+CREATE ROLE voting_service LOGIN PASSWORD 'voting_service';
+CREATE ROLE voting_worker  LOGIN PASSWORD 'voting_worker' CONNECTION LIMIT 40;
 
-CREATE SCHEMA voting   AUTHORIZATION voting_service;
-CREATE SCHEMA ranking  AUTHORIZATION voting_service;
-CREATE SCHEMA campaign AUTHORIZATION campaign_service;
-CREATE SCHEMA credit   AUTHORIZATION credit_service;
-CREATE SCHEMA identity AUTHORIZATION identity_service;
-CREATE SCHEMA payment  AUTHORIZATION payment_service;
+CREATE SCHEMA voting    AUTHORIZATION voting_service;
+CREATE SCHEMA ranking   AUTHORIZATION voting_service;
+CREATE SCHEMA integrity AUTHORIZATION voting_service;
 ```
 
-**Phương án khác: mỗi service một database riêng.** Cô lập mạnh hơn, nhưng thêm chi phí vận hành khi phát triển cục bộ. Một instance với nhiều schema giữ việc chạy local đơn giản; vì không có truy vấn xuyên schema, tách thành nhiều database sau này không đòi hỏi đổi code.
+**Phương án khác: giữ một instance chung với nhiều schema.** Đơn giản hơn về số container khi chạy local, nhưng không cô lập được tài nguyên vật lý và không thể scale hoặc backup/restore độc lập từng database.
 
-**Đánh đổi.** Dùng chung một instance nghĩa là chung tài nguyên (CPU, kết nối); một service nặng tải có thể ảnh hưởng service khác. Ranh giới logic được thực thi, ranh giới vật lý thì chưa.
+**Đánh đổi.** Phát triển local cần thêm năm container PostgreSQL nhẹ trong `docker-compose.yml` (cổng `15432`–`15436`). Đổi lại, mỗi service đạt cô lập cả về logic lẫn vật lý; `voting_worker` vẫn giữ `CONNECTION LIMIT 40` ngay trong `postgres-voting` để không chiếm hết kết nối của `voting-api`.
 
 ### 2.4 Quyết định: không chia sẻ domain code giữa các service Spring
 

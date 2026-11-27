@@ -5,9 +5,9 @@ spring:
   application:
     name: credit-service
   datasource:
-    url: jdbc:postgresql://localhost:15432/votee?currentSchema=credit
-    username: credit_service
-    password: credit_service
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:15434/votee?currentSchema=credit}
+    username: ${SPRING_DATASOURCE_USERNAME:credit_service}
+    password: ${SPRING_DATASOURCE_PASSWORD:credit_service}
   flyway:
     schemas: credit
     default-schema: credit

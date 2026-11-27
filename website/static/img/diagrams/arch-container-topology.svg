@@ -171,8 +171,8 @@
 
         <rect x="472" y="948" width="96" height="12" rx="2" fill="#f5f5f5"/>
         <text x="520" y="957" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">REGISTER, LOGIN,</text>
-        <rect x="498" y="960" width="44" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="520" y="969" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">GUEST</text>
+        <rect x="492" y="960" width="56" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="520" y="969" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">REFRESH</text>
 
         <!-- api -.-> idsvc -->
         <rect x="468" y="892" width="68" height="12" rx="2" fill="#f5f5f5"/>
@@ -362,7 +362,7 @@
         <rect x="1132" y="148" width="24" height="12" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
         <text x="1144" y="157" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DB</text>
         <text x="1186" y="564" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PostgreSQL</text>
-        <text x="1186" y="582" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">per-service schema</text>
+        <text x="1186" y="582" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">per-service DB</text>
 
         <!-- Legend strip -->
         <line x1="24" y1="1048" x2="1248" y2="1048" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.10"/>

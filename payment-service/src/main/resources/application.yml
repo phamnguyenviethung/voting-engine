@@ -5,9 +5,9 @@ spring:
   application:
     name: payment-service
   datasource:
-    url: jdbc:postgresql://localhost:15432/votee?currentSchema=payment
-    username: payment_service
-    password: payment_service
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:15436/votee?currentSchema=payment}
+    username: ${SPRING_DATASOURCE_USERNAME:payment_service}
+    password: ${SPRING_DATASOURCE_PASSWORD:payment_service}
   flyway:
     schemas: payment
     default-schema: payment
@@ -27,7 +27,7 @@ votee:
     token: ${VOTEE_INTERNAL_TOKEN:}   # secret for /internal/**; the service does not start without it
   auth:
     jwks-url: http://localhost:8083/.well-known/jwks.json
-    min-identity: ACCOUNT          # paying needs an account; guests get 403 ACCOUNT_REQUIRED
+    min-identity: ACCOUNT          # paying needs an account
     # the provider calls the webhook without a token; its signature is the credential
     public-paths: "/actuator/**,/internal/**,/v1/webhooks/**,/v3/api-docs*,/v3/api-docs/**,/swagger-ui/**,/swagger-ui.html"
   payment:

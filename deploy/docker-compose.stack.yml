@@ -8,9 +8,9 @@ x-token: &token
 
 x-go-env: &go-env
   <<: *token
-  VOTEE_DATABASE_URL: postgres://voting_service:voting_service@postgres:5432/votee?sslmode=disable
-  # The workers connect as their own role (deploy/postgres/init): capped connections, load visible apart from voting-api.
-  VOTEE_WORKER_DATABASE_URL: postgres://voting_worker:voting_worker@postgres:5432/votee?sslmode=disable
+  VOTEE_DATABASE_URL: postgres://voting_service:voting_service@postgres-voting:5432/votee?sslmode=disable
+  # The workers connect as their own role (deploy/postgres/init/voting): capped connections, load visible apart from voting-api.
+  VOTEE_WORKER_DATABASE_URL: postgres://voting_worker:voting_worker@postgres-voting:5432/votee?sslmode=disable
   VOTEE_KAFKA_BROKERS: kafka:29092
   VOTEE_REDIS_ADDR: redis:6379
   VOTEE_CREDIT_URL: http://credit-service:8082
@@ -33,12 +33,11 @@ x-spring-env: &spring-env
 x-spring: &spring
   restart: unless-stopped
   depends_on: &spring-deps
-    postgres: { condition: service_healthy }
     kafka: { condition: service_healthy }
 
-# One image for voting-api and every worker; `migrate` builds it and runs first, the rest only use it.
+# Workers share one image; `kafka-topics` builds it and runs before every worker.
 x-go: &go
-  image: votee/voting-service:dev
+  image: votee/voting-worker:dev
   pull_policy: never
   restart: unless-stopped
   environment: *go-env
@@ -50,23 +49,31 @@ x-go: &go
 services:
   # ---- one-shot jobs ----
   migrate:
-    <<: *go
-    build: { context: .., dockerfile: deploy/docker/go.Dockerfile }
+    image: votee/voting-migrate:dev
+    build: { context: .., dockerfile: deploy/docker/go.Dockerfile, target: voting-migrate }
     pull_policy: build
+    environment: *go-env
     command: ["voting-migrate"]
     restart: "no"
-    depends_on: { postgres: { condition: service_healthy } }
+    depends_on: { postgres-voting: { condition: service_healthy } }
 
   kafka-topics:
-    <<: *go
+    image: votee/voting-worker:dev
+    build: { context: .., dockerfile: deploy/docker/go.Dockerfile, target: voting-worker }
+    pull_policy: build
+    environment: *go-env
     command: ["voting-worker", "kafka-topics"]
     restart: "no"
     depends_on: { kafka: { condition: service_healthy } }
 
   # ---- Voting Core ----
   voting-api:
-    <<: *go
+    image: votee/voting-api:dev
+    build: { context: .., dockerfile: deploy/docker/go.Dockerfile, target: voting-api }
+    pull_policy: build
+    restart: unless-stopped
     command: ["voting-api"]
+    depends_on: *go-deps
     environment:
       <<: *go-env
       VOTEE_ASN_DB: ${VOTEE_ASN_DB:-}   # e.g. /asn/ip2asn-combined.tsv after `make asn-download`
@@ -110,7 +117,7 @@ services:
     image: votee/identity-service:dev
     environment:
       <<: *spring-env
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/votee?currentSchema=identity
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-identity:5432/votee?currentSchema=identity
       VOTEE_IDENTITY_BOOTSTRAP_ADMIN_EMAIL: admin@votee.local
       VOTEE_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD: admin-password-change-me
       VOTEE_IDENTITY_MAIL_PROVIDER: smtp     # verification codes go to Mailpit
@@ -118,6 +125,7 @@ services:
       SPRING_MAIL_PORT: "1025"
     depends_on:
       <<: *spring-deps
+      postgres-identity: { condition: service_healthy }
       mailpit: { condition: service_healthy }
     healthcheck: &spring-health
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8083/actuator/health"]
@@ -131,7 +139,10 @@ services:
     image: votee/campaign-service:dev
     environment:
       <<: *spring-env
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/votee?currentSchema=campaign
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-campaign:5432/votee?currentSchema=campaign
+    depends_on:
+      <<: *spring-deps
+      postgres-campaign: { condition: service_healthy }
     healthcheck:
       <<: *spring-health
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/actuator/health"]
@@ -142,8 +153,11 @@ services:
     image: votee/credit-service:dev
     environment:
       <<: *spring-env
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/votee?currentSchema=credit
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-credit:5432/votee?currentSchema=credit
       VOTEE_CREDIT_VOTING_INTERNAL_URL: http://voting-api:8090
+    depends_on:
+      <<: *spring-deps
+      postgres-credit: { condition: service_healthy }
     healthcheck:
       <<: *spring-health
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8082/actuator/health"]
@@ -154,13 +168,16 @@ services:
     image: votee/payment-service:dev
     environment:
       <<: *spring-env
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/votee?currentSchema=payment
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-payment:5432/votee?currentSchema=payment
       VOTEE_PAYMENT_CAMPAIGN_URL: http://campaign-service:8081
       VOTEE_PAYMENT_CREDIT_URL: http://credit-service:8082
       VOTEE_PAYMENT_PROVIDER: ${VOTEE_PAYMENT_PROVIDER:-fake}   # fake | sepay (sandbox)
       VOTEE_SEPAY_MERCHANT_ID: ${VOTEE_SEPAY_MERCHANT_ID:-}
       VOTEE_SEPAY_SECRET_KEY: ${VOTEE_SEPAY_SECRET_KEY:-}
       VOTEE_SEPAY_IPN_SECRET_KEY: ${VOTEE_SEPAY_IPN_SECRET_KEY:-}
+    depends_on:
+      <<: *spring-deps
+      postgres-payment: { condition: service_healthy }
     healthcheck:
       <<: *spring-health
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8084/actuator/health"]

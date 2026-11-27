@@ -44,9 +44,9 @@ make run-finalizer  # final tallies
 make run-sweeper    # abandoned paid vote attempts
 ```
 
-`make run-identity` and `make run-payment` need the `identity` and `payment` schemas and roles from `deploy/postgres/init/01-schemas.sql`. On a
-database volume created before that file had them, run `make infra-reset` (it destroys local data) or
-create them by hand. Flyway migration V2 of credit-service also refuses to run while the credit tables
+`make run-identity` and `make run-payment` connect to their own PostgreSQL instances initialized from `deploy/postgres/init/<service>/01-init.sql`. On a
+volume created before the split into per-service PostgreSQL instances, run `make infra-reset` (it destroys local data) so each
+instance initializes its schema cleanly. Flyway migration V2 of credit-service also refuses to run while the credit tables
 hold rows.
 
 Clients call the gateway on `http://localhost:8000` (`VOTEE_GATEWAY_PORT`). It serves only the public API and answers
@@ -65,7 +65,7 @@ API documentation of each service, in development: `http://voting.localhost:8001
 `campaign`, `credit`, `identity`, `payment`). With the services on the host as above, they also keep their own ports
 (`:8080`–`:8084`); that mode is for debugging and does not isolate them.
 
-Host ports avoid clashing with other local services: PostgreSQL `15432` (`VOTEE_PG_PORT`),
+Host ports avoid clashing with other local services: PostgreSQL `15432` (voting, `VOTEE_VOTING_PG_PORT` / `VOTEE_PG_PORT`), `15433` (campaign), `15434` (credit), `15435` (identity), `15436` (payment),
 Kafka `19092`, Redis `16379` (`VOTEE_REDIS_PORT`).
 
 ## Test

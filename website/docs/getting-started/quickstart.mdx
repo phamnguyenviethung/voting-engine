@@ -6,9 +6,9 @@ description: Chạy hạ tầng, các service và test của Votee trên máy lo
 
 :::tip[TL;DR]
 - Cần Docker, Go 1.27+, JDK 25 (`JAVA_HOME` trỏ tới JDK 25), Node 22 (chỉ cho trang docs này).
-- Cách nhanh nhất: `make stack-up` chạy toàn bộ trong container, trong các service của Votee chỉ gateway `:8000` mở ra ngoài (PostgreSQL, Kafka, Redis vẫn mở `15432`, `19092`, `16379`); `make smoke` chạy luồng đầy đủ từ bên trong network. Để gỡ lỗi từng process: `make infra-up && make migrate && make kafka-topics`, rồi chạy từng process trong terminal riêng.
+- Cách nhanh nhất: `make stack-up` chạy toàn bộ trong container, trong các service của Votee chỉ gateway `:8000` mở ra ngoài (năm PostgreSQL instance mở `15432`–`15436`, Kafka `19092`, Redis `16379`); `make smoke` chạy luồng đầy đủ từ bên trong network. Để gỡ lỗi từng process: `make infra-up && make migrate && make kafka-topics`, rồi chạy từng process trong terminal riêng.
 - Client luôn gọi gateway `localhost:8000`; `/internal/**` không đi qua gateway và cần `X-Votee-Internal-Token`.
-- Port host tránh đụng service khác: PostgreSQL `15432`, Kafka `19092`, Redis `16379`, gateway `8000`.
+- Port host tránh đụng service khác: PostgreSQL `15432`–`15436` (lần lượt cho voting, campaign, credit, identity, payment), Kafka `19092`, Redis `16379`, gateway `8000`.
 - **Cần biết trước:** [Tổng quan Votee](./overview). Không bắt buộc đọc hết nghiệp vụ trước khi chạy thử.
 - **Từ khoá:** `docker compose`, `make stack-up`, `smoke test`, `gateway`, `Idempotency-Key`.
 :::
@@ -23,7 +23,7 @@ make migrate        # schema voting + ranking (goose, embedded)
 make kafka-topics   # topic + .dlq, auto-create của broker đã tắt
 ```
 
-`deploy/postgres/init/01-schemas.sql` tạo một role và một schema cho mỗi bounded context (`voting_service` → `voting`, `ranking`; `campaign_service` → `campaign`; `credit_service` → `credit`; `identity_service` → `identity`; `payment_service` → `payment`). Volume tạo trước khi có `identity`/`payment` cần `make infra-reset` (xoá dữ liệu local) hoặc tạo tay hai role/schema đó; migration V2 của credit-service từ chối chạy khi các bảng credit còn dòng cũ. Spring service tự chạy Flyway cho schema của mình khi khởi động.
+Các script trong `deploy/postgres/init/{voting,campaign,credit,identity,payment}/01-init.sql` khởi tạo từng PostgreSQL instance kèm role và schema riêng cho mỗi bounded context (`voting_service` → `voting`, `ranking`, `integrity`; `campaign_service` → `campaign`; `credit_service` → `credit`; `identity_service` → `identity`; `payment_service` → `payment`). Volume tạo trước khi tách thành năm PostgreSQL instance cần `make infra-reset` (xoá dữ liệu local) để từng instance khởi tạo sạch; migration V2 của credit-service từ chối chạy khi các bảng credit còn dòng cũ. Spring service tự chạy Flyway cho schema của mình khi khởi động.
 
 ## 2. Các process
 

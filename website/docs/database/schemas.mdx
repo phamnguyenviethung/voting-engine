@@ -1,11 +1,11 @@
 ---
 title: Schemas & ownership
 sidebar_position: 1
-description: Bảy schema trên một PostgreSQL instance, ai sở hữu schema nào, ba loại dữ liệu và thứ tự đọc các trang database.
+description: Bảy schema phân bố trên năm PostgreSQL instance, ai sở hữu schema nào, ba loại dữ liệu và thứ tự đọc các trang database.
 ---
 
 :::tip[TL;DR]
-- **Làm gì:** một PostgreSQL 17 instance, **bảy schema**: `voting`, `ranking`, `integrity` (Go), `campaign`, `credit`, `identity`, `payment` (mỗi Spring service một schema). Mỗi schema thuộc một role riêng.
+- **Làm gì:** năm PostgreSQL 17 instance độc lập (mỗi bounded context một instance) chứa **bảy schema**: `voting`, `ranking`, `integrity` (Go trên `postgres-voting`), cùng `campaign`, `credit`, `identity`, `payment` (mỗi Spring service một instance và một schema riêng). Mỗi schema thuộc một role riêng.
 - **Điều luôn đúng:** một service chỉ ghi vào schema của mình; bảng lịch sử (vote, ledger, kết quả) chỉ thêm, không sửa, và cơ sở dữ liệu thực thi điều đó bằng trigger.
 - **Giải case:** [C1](../business/voting#c1), [C5](../business/voting#c5), [C7](../business/campaign#c7), [C11](../business/credit#c11), [C13](../business/payment#c13), [C16](../business/results#c16), [C18](../business/results#c18).
 - **Cần biết trước:** [Bounded contexts](../architecture/bounded-contexts).
@@ -64,6 +64,6 @@ Phân loại này quyết định mức cẩn trọng: ví dụ `ranking` không
 
 ## 5. Tham chiếu & đọc tiếp
 
-- `deploy/postgres/init/01-schemas.sql`: tạo role và schema cho mỗi context.
+- `deploy/postgres/init/{voting,campaign,credit,identity,payment}/01-init.sql`: tạo role và schema trên từng PostgreSQL instance riêng cho mỗi context.
 
 **Đọc tiếp:** [Nguyên tắc thiết kế schema](./principles).

@@ -1,16 +1,20 @@
-# One image per Spring service: docker build -f deploy/docker/spring.Dockerfile --build-arg MODULE=campaign-service .
+# One isolated image build per Spring service:
+#   docker build -f deploy/docker/spring.Dockerfile --build-arg MODULE=campaign-service .
+#
+# Only copies the parent POM, platform-common, and the requested MODULE directory so edits
+# to sibling services never invalidate this service's Docker build cache.
 FROM eclipse-temurin:25-jdk-noble AS build
 ARG MODULE
 WORKDIR /src
 COPY mvnw pom.xml ./
 COPY .mvn .mvn
 COPY platform-common platform-common
-COPY campaign-service campaign-service
-COPY credit-service credit-service
-COPY identity-service identity-service
-COPY payment-service payment-service
+COPY ${MODULE} ${MODULE}
 RUN --mount=type=cache,target=/root/.m2,sharing=locked \
-    ./mvnw -B -q -pl ${MODULE} -am -DskipTests package \
+    test -n "${MODULE}" \
+ && ./mvnw -B -q -N install \
+ && ./mvnw -B -q -f platform-common/pom.xml -DskipTests install \
+ && ./mvnw -B -q -f ${MODULE}/pom.xml -DskipTests package \
  && cp ${MODULE}/target/${MODULE}-*-SNAPSHOT.jar /app.jar
 
 FROM eclipse-temurin:25-jre-noble

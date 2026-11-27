@@ -5,9 +5,9 @@ spring:
   application:
     name: campaign-service
   datasource:
-    url: jdbc:postgresql://localhost:15432/votee?currentSchema=campaign
-    username: campaign_service
-    password: campaign_service
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:15433/votee?currentSchema=campaign}
+    username: ${SPRING_DATASOURCE_USERNAME:campaign_service}
+    password: ${SPRING_DATASOURCE_PASSWORD:campaign_service}
   jpa:
     open-in-view: false
     hibernate:
