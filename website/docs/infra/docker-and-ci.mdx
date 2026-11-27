@@ -1,0 +1,122 @@
+---
+title: Đóng gói Docker & CI pipeline
+description: Cách Votee giữ monorepo nhưng tách độc lập Docker build cache và CI workflow cho từng service Java, Go, gateway và tài liệu.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** đóng gói image và chạy CI theo từng service thay vì gom chéo toàn bộ monorepo vào một Docker context và một job CI chung.
+- **Invariant chính:** sửa một file trong service A không làm mất Docker cache của service B và không kích hoạt job CI của service B; chỉ khi sửa `platform-common`, `pom.xml` gốc hoặc `contracts` thì pipeline mới kiểm tra chéo các service phụ thuộc.
+- **Cấu hình:** `deploy/docker/spring.Dockerfile`, `deploy/docker/go.Dockerfile`, `.dockerignore`, `.github/workflows/ci.yml`, `pom.xml`.
+- **Cần biết trước:** [Tổng quan hạ tầng](./overview), [Code structure](../architecture/code-structure).
+- **Từ khoá:** `selective COPY`, `multi-target Dockerfile`, `dorny/paths-filter`, `maven reactor`.
+:::
+
+## 1. Bối cảnh
+
+Votee dùng mô hình monorepo để các thay đổi hợp đồng sự kiện (`contracts/`) và kiểm tra tích hợp có thể diễn ra trong cùng một pull request. Tuy nhiên, nếu viết Dockerfile và CI thiếu chọn lọc, monorepo dễ rơi vào bẫy *build coupling*: sửa một dòng code ở `payment-service` khiến Docker build lại cả bốn Spring image và GitHub Actions chạy lại toàn bộ test suite dù các service còn lại không đổi.
+
+| Vấn đề ban đầu | Nguyên nhân | Cách giải quyết |
+|---|---|---|
+| Docker cache của 4 Spring service bị xoá chéo nhau | `spring.Dockerfile` copy đủ 4 thư mục service vào context build | Chỉ `COPY` `pom.xml`, `.mvn`, `mvnw`, `platform-common` và đúng `${MODULE}` |
+| Container Go nào cũng mang đủ cả 3 binary (`voting-api`, `voting-worker`, `voting-migrate`) | Một runtime stage duy nhất copy cả `/out/` | Tách `deploy/docker/go.Dockerfile` thành 3 target stage riêng trên `alpine:3.23` |
+| CI chạy full `./mvnw install` và Go test cho mọi commit | Workflow `.github/workflows/ci.yml` không phân nhánh theo file thay đổi | Dùng `dorny/paths-filter@v3` kích hoạt có điều kiện từng job & matrix service Java |
+| Context gửi vào Docker daemon mang theo docs, website và artifact local | Thiếu `.dockerignore` | Thêm `.dockerignore` loại bỏ `website/`, `docs/`, `**/target` và thư mục `bin/` sinh khi build |
+
+## 2. Sơ đồ luồng CI theo đường dẫn thay đổi
+
+```mermaid
+flowchart TD
+  Push["Push / Pull Request"] --> Changes["Job: changes (dorny/paths-filter)"]
+
+  Changes -->|"voting-service/** or contracts/** or go.Dockerfile"| GoJob["voting-service: gofmt + go vet + go test -race + 3 Docker targets"]
+  Changes -->|"platform-common/** or pom.xml or contracts/**"| AllJava["java_matrix = all 4 Spring services"]
+  Changes -->|"only <service>-service/**"| OneJava["java_matrix = changed service only"]
+
+  AllJava --> JavaJob["Job java (matrix): ./mvnw -pl <svc> -am install + Docker build"]
+  OneJava --> JavaJob
+
+  Changes -->|"deploy/gateway/** or docker-compose*.yml or init SQL"| GWJob["gateway: compose config + envoy --mode validate"]
+  Changes -->|"website/**"| DocsJob["docs: check-paths + check-tone + docusaurus build"]
+```
+
+*Hình 1. Pipeline `.github/workflows/ci.yml` lọc job và matrix theo thư mục thay đổi.*
+
+**Cách đọc.** Bước đầu tiên `changes` kiểm tra danh sách tệp thay đổi. Thay đổi cục bộ trong một service Java chỉ tạo ra một phần tử trong `java_matrix`; ngược lại, thay đổi ở lớp hạ tầng dùng chung (`platform-common/`), cấu hình Maven gốc (`pom.xml`) hoặc `contracts/` sẽ mở rộng matrix để kiểm chứng cả bốn Spring service (và `voting-service` nếu `contracts/` đổi). Nếu không có module Java nào bị ảnh hưởng (`java_any == 'false'`), job `java` bị bỏ qua hoàn toàn để tránh lỗi matrix rỗng trên GitHub Actions.
+
+**Sơ đồ không cho thấy:** mỗi job tích hợp (`voting-service`, `java`) tự bật container service tạm `postgres:17-alpine` (`15432`), `apache/kafka:4.1.0` (`19092`) và riêng Go thêm `redis:7-alpine` (`16379`) ngay trong GitHub Actions runner; tài liệu sửa trên `docs/` tiếng Anh hiện không nằm trong bộ lọc `website/**`.
+
+## 3. Các quyết định thiết kế
+
+### 3.1 Cô lập Dockerfile của Spring services trong Maven monorepo
+
+:::info[Khái niệm: Multi-stage & Multi-target Docker build]
+**Multi-stage build** chia Dockerfile thành giai đoạn biên dịch (chứa JDK/Go compiler) và giai đoạn chạy thật (chỉ chứa JRE hoặc Alpine runtime) để ảnh nhỏ và an toàn hơn.
+Khi tách nhiều target ở cuối (`--target`), nhiều image có thể chia sẻ chung phần tải dependency nhưng chỉ đóng gói đúng binary mình cần.
+:::
+
+**Vấn đề & cách ngây thơ.** Root `pom.xml` khai báo `<modules>` cho cả 5 module Java (`platform-common`, `campaign-service`, `credit-service`, `identity-service`, `payment-service`). Nếu trong `spring.Dockerfile` không copy các module anh em mà lại gọi thẳng `./mvnw -pl campaign-service -am package` từ `pom.xml` gốc, Maven báo lỗi ngay vì tìm không thấy các thư mục con đã khai báo trong `<modules>`. Vì vậy bản Dockerfile cũ buộc phải `COPY` cả 4 service trước khi build, khiến mọi thay đổi ở service này phá hỏng cache của cả 3 service kia.
+
+**Phương án đã xét:**
+1. *Xuất bản `platform-common` lên Maven registry riêng (GitHub Packages / Nexus) và bỏ `<parent>`/`<modules>` nối 4 service ở root `pom.xml`.* Cô lập 100% ở mức Git/Maven, nhưng tăng chi phí vận hành registry và mỗi lần sửa `platform-common` phải bump version qua hai bước thay vì một PR duy nhất.
+2. *Giữ root `pom.xml` reactor cho `./mvnw install` toàn cục, nhưng bên trong `spring.Dockerfile` chỉ copy đúng `platform-common` và `${MODULE}`.*
+
+**Lựa chọn.** Áp dụng phương án 2 trong `deploy/docker/spring.Dockerfile`:
+
+```dockerfile title="deploy/docker/spring.Dockerfile"
+COPY mvnw pom.xml ./
+COPY .mvn .mvn
+COPY platform-common platform-common
+COPY ${MODULE} ${MODULE}
+RUN --mount=type=cache,target=/root/.m2,sharing=locked \
+    test -n "${MODULE}" \
+ && ./mvnw -B -q -N install \
+ && ./mvnw -B -q -f platform-common/pom.xml -DskipTests install \
+ && ./mvnw -B -q -f ${MODULE}/pom.xml -DskipTests package \
+ && cp ${MODULE}/target/${MODULE}-*-SNAPSHOT.jar /app.jar
+```
+
+Nhờ cờ `-N` (`--non-recursive`), lệnh đầu chỉ cài `pom.xml` gốc vào `~/.m2` cục bộ mà không đọc danh sách `<modules>` anh em; bước hai build và install `platform-common`; bước ba build riêng `${MODULE}` thành executable fat JAR, rồi stage runtime `eclipse-temurin:25-jre-noble` chạy dưới user không đặc quyền `votee` (`uid 10001`).
+
+**Đánh đổi.** Khi `platform-common` thay đổi, cả 4 Docker image Spring vẫn phải build lại một lần `platform-common` trong container (được tăng tốc nhờ BuildKit cache `/root/.m2`). Đổi lại, mọi chỉnh sửa nội bộ trong 1 service Java hoàn toàn không động vào layer của 3 service còn lại, đồng thời lập trình viên vẫn giữ nguyên `./mvnw -B install` và atomic PR.
+
+### 3.2 Tách Go thành 3 target image trong `go.Dockerfile`
+
+**Lựa chọn.** `deploy/docker/go.Dockerfile` dùng chung layer `base` để `COPY voting-service/go.mod voting-service/go.sum` và `go mod download`, sau đó tách 3 stage biên dịch (`build-api`, `build-worker`, `build-migrate`) và 3 runtime stage độc lập (`voting-api`, `voting-worker`, `voting-migrate`) dựa trên `alpine:3.23` chạy user `votee` (`uid 10001`).
+
+Trong `deploy/docker-compose.stack.yml`:
+- `migrate` build target `voting-migrate`.
+- `voting-api` build target `voting-api`.
+- `kafka-topics` build target `voting-worker` (`pull_policy: build`), còn 8 long-running worker dùng chung `image: votee/voting-worker:dev` với `pull_policy: never` để chỉ build một lần mà vẫn tách container/process khi chạy.
+
+**Đánh đổi.** Không phải duy trì 3 file `go.*.Dockerfile` lặp cấu hình download module, trong khi mỗi runtime image vẫn gọn tối đa và không chứa thừa binary migration bên trong API container.
+
+### 3.3 Lọc `.dockerignore` và tách CI theo module
+
+- `.dockerignore` loại bỏ `.git`, `website`, `docs`, `*.md`, `**/target`, thư mục `bin/` tạo bởi `make build` và `deploy/asn/*.tsv`. Nhờ đó build context gửi vào Docker daemon giữ mức hàng trăm kilobyte thay vì copy nhầm file build local hay thư mục tài liệu vào cache key.
+- `.github/workflows/ci.yml` chuyển job Java từ `./mvnw -B install` toàn bộ sang `strategy.matrix.service` chỉ chạy `./mvnw -B -pl ${{ matrix.service }} -am install` kèm bước kiểm tra `docker build` tương ứng, và tách job `gateway` (chạy `docker compose ... config` + Envoy `--mode validate`) và `docs` (`check-paths`, `check-tone`, `docusaurus build`).
+
+## 4. Kiểm chứng
+
+| Lệnh | Mục đích |
+|---|---|
+| `docker build -f deploy/docker/spring.Dockerfile --build-arg MODULE=campaign-service .` | Kiểm tra build độc lập 1 Spring service không cần thư mục service anh em |
+| `docker build -f deploy/docker/go.Dockerfile --target voting-api .` | Kiểm tra build riêng runtime image `voting-api` (tương tự với `voting-worker`, `voting-migrate`) |
+| `docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.stack.yml config` | Kiểm tra cú pháp và liên kết service trong hai file Compose |
+| `./mvnw -B -q -pl campaign-service -am install` | Chạy unit + integration test chỉ cho `platform-common` và `campaign-service` |
+| `make stack-up && make smoke` | Build toàn bộ image, chạy 5 PostgreSQL + stack đầy đủ và kiểm tra luồng end-to-end |
+
+## 5. Rút ra & từ khoá
+
+- Trong monorepo Maven, kết hợp `./mvnw -N install` và gọi từng `-f <module>/pom.xml` cho phép bỏ hoàn toàn việc copy source anh em vào Dockerfile mà không làm mất reactor build trên máy dev.
+- Lọc CI bằng `paths-filter` giữ tốc độ phản hồi nhanh theo từng service trong khi vẫn tự động kiểm tra diện rộng mỗi khi sửa `platform-common` hoặc `contracts`.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `./mvnw -N install` | Cài root parent POM vào `.m2` mà không phân giải các `<modules>` con | `deploy/docker/spring.Dockerfile` |
+| `.dockerignore` | Danh sách loại trừ tệp thừa khỏi context trước khi gửi sang Docker BuildKit | [Deployment](../architecture/deployment) |
+| `pull_policy: never` | Ép Compose dùng lại image vừa được service khác (`kafka-topics`) build sẵn | `deploy/docker-compose.stack.yml` |
+
+## 6. Tham chiếu & đọc tiếp
+
+- `deploy/docker/spring.Dockerfile`, `deploy/docker/go.Dockerfile`, `.dockerignore`, `.github/workflows/ci.yml`, `pom.xml`
+- **Đọc tiếp:** [Runbook](../operations/runbook) để xem cách khởi động, giám sát và khắc phục sự cố khi stack đang chạy.

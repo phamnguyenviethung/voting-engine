@@ -181,6 +181,18 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       collapsible: false,
       collapsed: false,
+      label: 'Hạ tầng',
+      link: {
+        type: 'generated-index',
+        slug: '/infra',
+        description: 'Năm PostgreSQL instance độc lập, Kafka KRaft, Redis, đóng gói Docker và CI pipeline.',
+      },
+      items: ['infra/overview', 'infra/databases-and-messaging', 'infra/docker-and-ci'],
+    },
+    {
+      type: 'category',
+      collapsible: false,
+      collapsed: false,
       label: 'Vận hành',
       link: {
         type: 'generated-index',

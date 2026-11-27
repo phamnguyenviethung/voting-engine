@@ -47,24 +47,24 @@ Một hệ thống nhiều thành phần cần được chạy theo hai cách kh
 |---|---|---|---|
 | `8000` | gateway (API công khai) | có | có |
 | `127.0.0.1:8001` | gateway, cổng tài liệu API (Swagger UI theo `<service>.localhost`) | không | có, chỉ loopback |
-| `15432` | PostgreSQL (`VOTEE_PG_PORT`) | có | có |
+| `15432`–`15436` | Năm PostgreSQL instance (`15432` voting, `15433` campaign, `15434` credit, `15435` identity, `15436` payment) | có | có |
 | `19092` | Kafka, listener `EXTERNAL` | có | có |
 | `16379` | Redis (`VOTEE_REDIS_PORT`) | có | có |
 | `8080` đến `8084`, `8090` | `voting-api` và các service Spring | có (process trên máy) | không |
 
-Ba cổng hạ tầng `15432`, `19092`, `16379` được chọn để tránh đụng các container PostgreSQL, Kafka, Redis khác trên cùng máy. Chúng vẫn mở ở chế độ `stack` vì file compose của stack không gỡ chúng. Trong mạng của compose, các container gọi nhau bằng tên: `postgres:5432`, `kafka:29092`, `redis:6379`, `credit-service:8082`, `identity-service:8083`, `voting-api:8090`.
+Các cổng hạ tầng `15432`–`15436`, `19092`, `16379` được chọn để tránh đụng các container PostgreSQL, Kafka, Redis khác trên cùng máy. Chúng vẫn mở ở chế độ `stack` vì file compose của stack không gỡ chúng. Trong mạng của compose, các container gọi nhau bằng tên: `postgres-voting:5432`, `postgres-campaign:5432`, `postgres-credit:5432`, `postgres-identity:5432`, `postgres-payment:5432`, `kafka:29092`, `redis:6379`, `credit-service:8082`, `identity-service:8083`, `voting-api:8090`.
 
 ### 2.3 Thứ tự khởi động của `stack`
 
-![Đồ thị phụ thuộc khởi động của chế độ stack từ trái sang phải: PostgreSQL healthy mở khoá migrate chạy một lần và Spring services; Kafka healthy mở khoá kafka-topics chạy một lần và Spring services; Redis healthy cùng migrate và kafka-topics mở khoá Go services and workers; cuối cùng cả Go services và Spring services đều sẵn sàng thì gateway mới nhận yêu cầu.](/img/diagrams/arch-stack-startup.svg)
+![Đồ thị phụ thuộc khởi động của chế độ stack từ trái sang phải: các PostgreSQL instance healthy mở khoá migrate chạy một lần và Spring services; Kafka healthy mở khoá kafka-topics chạy một lần và Spring services; Redis healthy cùng migrate và kafka-topics mở khoá Go services and workers; cuối cùng cả Go services và Spring services đều sẵn sàng thì gateway mới nhận yêu cầu.](/img/diagrams/arch-stack-startup.svg)
 
 *Hình 2. Thứ tự phụ thuộc khởi động giữa hạ tầng, tác vụ một lần, các service và gateway trong chế độ `stack`. Nguồn: `website/diagrams/arch-stack-startup.html`.*
 
-**Cách đọc.** Mỗi mũi tên là một điều kiện chờ. `migrate` và `kafka-topics` chạy một lần để tạo schema và topic (Kafka tắt tự tạo topic nên phải tạo tường minh). Service Go chỉ chạy khi cả hai xong và Redis sẵn sàng. Service Spring chờ PostgreSQL và Kafka. Gateway chờ cả năm service healthy rồi mới nhận yêu cầu, nên không có yêu cầu nào chạm vào một service chưa sẵn sàng.
+**Cách đọc.** Mỗi mũi tên là một điều kiện chờ. `migrate` và `kafka-topics` chạy một lần để tạo schema và topic (Kafka tắt tự tạo topic nên phải tạo tường minh). Service Go chỉ chạy khi `migrate` trên `postgres-voting`, `kafka-topics` và Redis sẵn sàng. Mỗi service Spring chỉ chờ đúng PostgreSQL instance của mình và Kafka. Gateway chờ cả năm service healthy rồi mới nhận yêu cầu, nên không có yêu cầu nào chạm vào một service chưa sẵn sàng.
 
 **Sơ đồ không cho thấy:** các worker cụ thể. `stack` chạy `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `integrity-ingest`, `integrity-scan`; `idempotency-cleanup` không có trong file compose và chạy bằng tay khi cần (`make cleanup-once`).
 
-Về image: một image Go dùng chung cho `voting-api`, mọi worker, `migrate` và `kafka-topics` (`deploy/docker/go.Dockerfile`); mỗi service Spring một image build từ `deploy/docker/spring.Dockerfile` với tham số `MODULE`. Một image Go chung giúp một lần build phục vụ nhiều tiến trình.
+Về image: `deploy/docker/go.Dockerfile` dùng một build stage chung rồi xuất ra ba runtime image riêng (`voting-api`, `voting-worker`, `voting-migrate`) để container nào chỉ chứa đúng binary của nó. Tương tự, `deploy/docker/spring.Dockerfile` build từng service Spring bằng tham số `MODULE` và chỉ `COPY` `platform-common` cùng đúng thư mục `MODULE`, nên thay đổi ở một service không làm mất Docker cache của các service khác.
 
 ### 2.4 Cô lập `/internal/**`
 
@@ -101,6 +101,6 @@ make stack-down     # dừng stack
 
 ## 5. Tham chiếu & đọc tiếp
 
-- `deploy/docker-compose.yml`, `deploy/docker-compose.stack.yml`, `deploy/docker/go.Dockerfile`, `deploy/docker/spring.Dockerfile`
+- `deploy/docker-compose.yml`, `deploy/docker-compose.stack.yml`, `deploy/docker/go.Dockerfile`, `deploy/docker/spring.Dockerfile`, `.github/workflows/ci.yml`
 
-**Đọc tiếp:** [Bounded contexts](./bounded-contexts) để quay lại câu hỏi ai sở hữu dữ liệu nào.
+**Đọc tiếp:** [Tổng quan hạ tầng](../infra/overview) để đi sâu vào 5 PostgreSQL instance, Docker build cô lập và CI pipeline, hoặc [Bounded contexts](./bounded-contexts) để quay lại câu hỏi ai sở hữu dữ liệu nào.

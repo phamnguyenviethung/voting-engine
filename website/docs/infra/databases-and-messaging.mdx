@@ -1,0 +1,121 @@
+---
+title: Lưu trữ độc lập, Kafka & Redis
+description: Cách Votee cô lập năm PostgreSQL instance, phân quyền role, cấu hình Kafka KRaft và dùng Redis ephemeral không làm ảnh hưởng tính đúng.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** giữ cô lập dữ liệu cả ở tầng logic (role, schema) lẫn tầng vật lý (5 PostgreSQL container riêng) kết hợp Kafka KRaft tắt auto-create topic và Redis cache không lưu đĩa.
+- **Invariant chính:** không service nào ghi sang DB của service khác; worker nặng của Voting Core bị chặn trần ở `CONNECTION LIMIT 40` để không cướp kết nối của `voting-api`; mất Redis hoặc chậm Kafka không làm sai dữ liệu nguồn.
+- **Code & config:** `deploy/docker-compose.yml`, `deploy/postgres/init/voting/01-init.sql`, `campaign-service/src/main/resources/application.yml`, `voting-service/internal/platform/config/config.go`.
+- **Cần biết trước:** [Tổng quan hạ tầng](./overview), [Bounded contexts & data ownership](../architecture/bounded-contexts).
+- **Từ khoá:** `noisy neighbor`, `search_path`, `pg_stat_statements`, `KRaft`, `ephemeral Redis`.
+:::
+
+## 1. Bối cảnh
+
+Trong giai đoạn đầu phát triển, năm bounded context của Votee đặt chung trên một PostgreSQL instance và chia nhau qua schema. Khi hệ thống phải chạy các truy vấn quét tín hiệu gian lận (`integrity-scan`), dựng lại projection (`ranking-rebuild`), hoặc xử lý giao dịch ở service khác cùng lúc với lưu lượng vote lớn, việc dùng chung một DB server bộc lộ ba rủi ro: tranh chấp tài nguyên, chung ngưỡng `max_connections` và tạo điểm lỗi đơn lẻ.
+
+| Thành phần | Vấn đề giải quyết | Cách cấu hình |
+|---|---|---|
+| 5 PostgreSQL 17 instance | Chống *noisy neighbor*, tách vòng đời nâng cấp và backup theo từng service | 5 service Compose riêng (`15432`–`15436`) kèm script init riêng từng thư mục |
+| Role `voting_service` vs `voting_worker` | Không để tác vụ nền làm cạn connection pool của HTTP API | Worker chạy bằng role `voting_worker` có `CONNECTION LIMIT 40` |
+| Kafka 4.1.0 KRaft | Giao tiếp sự kiện bền vững, kiểm soát chặt tên topic và số partition | Tắt auto-create topic; khởi tạo tường minh 6 partitions + `.dlq` qua `kafka-topics` |
+| Redis 7 (`--appendonly no`) | Tốc độ đọc live ranking, rate limit và PoW guard | Coi như bộ nhớ tạm; khi mất dữ liệu hệ thống tự fallback về PostgreSQL |
+
+:::info[Khái niệm: Noisy neighbor]
+Tình trạng nhiều thành phần dùng chung một máy chủ (CPU, disk IOPS, connection pool) khiến tải nặng hoặc lỗi từ một thành phần làm giảm hiệu năng của thành phần khác.
+Trong Votee, một đợt quét dài từ `integrity-scan` hoặc migration nặng ở `payment-service` có thể làm chậm giao dịch vote nếu nằm chung một PostgreSQL instance.
+Tách thành 5 instance độc lập giúp mỗi bounded context có trần tài nguyên riêng; xem thêm [Bounded contexts](../architecture/bounded-contexts).
+:::
+
+## 2. Thiết kế
+
+### 2.1 Quyết định: năm PostgreSQL instance độc lập thay vì một instance chung
+
+**Vấn đề & cách ngây thơ.** Cách đơn giản nhất khi phát triển local là bật một container PostgreSQL rồi chia schema cho từng service. Tuy nhiên, `postgres:5432` lúc này trở thành nơi gánh chung tải của luồng vote, projection, lịch chạy campaign, tài khoản identity và đơn hàng thanh toán; khi 1 DB bảo trì hoặc quá tải, cả hệ thống bị ảnh hưởng.
+
+**Lựa chọn.** `deploy/docker-compose.yml` định nghĩa YAML anchor `x-postgres` và tách ra năm container độc lập:
+
+| Instance | Port trên host | Schema sở hữu | Role & phân quyền | Thư mục init |
+|---|---|---|---|---|
+| `postgres-voting` | `15432` (`VOTEE_VOTING_PG_PORT` / `VOTEE_PG_PORT`) | `voting`, `ranking`, `integrity` | `voting_service` (chủ sở hữu, chạy migration), `voting_worker` (`CONNECTION LIMIT 40`, quyền DML qua `ALTER DEFAULT PRIVILEGES`) | `deploy/postgres/init/voting/01-init.sql` |
+| `postgres-campaign` | `15433` (`VOTEE_CAMPAIGN_PG_PORT`) | `campaign` | `campaign_service` (`search_path = campaign`) | `deploy/postgres/init/campaign/01-init.sql` |
+| `postgres-credit` | `15434` (`VOTEE_CREDIT_PG_PORT`) | `credit` | `credit_service` (`search_path = credit`) | `deploy/postgres/init/credit/01-init.sql` |
+| `postgres-identity` | `15435` (`VOTEE_IDENTITY_PG_PORT`) | `identity` | `identity_service` (`search_path = identity`) | `deploy/postgres/init/identity/01-init.sql` |
+| `postgres-payment` | `15436` (`VOTEE_PAYMENT_PG_PORT`) | `payment` | `payment_service` (`search_path = payment`) | `deploy/postgres/init/payment/01-init.sql` |
+
+Tất cả các instance dùng chung bộ tham số PostgreSQL 17 hỗ trợ chẩn đoán dưới tải cao:
+- `pg_stat_statements`: theo dõi truy vấn chậm và tần suất câu lệnh theo từng DB riêng.
+- `log_lock_waits=on` và `deadlock_timeout=200ms`: phát hiện sớm tranh chấp khoá hàng khi vote đồng thời.
+- `REVOKE ALL ON SCHEMA public FROM PUBLIC`: không service nào vô tình tạo bảng ngoài schema riêng của nó.
+
+Cấu hình ứng dụng hỗ trợ sẵn biến môi trường ghi đè nhưng mặc định trỏ thẳng vào đúng cổng host khi chạy local bằng `make run-*`:
+
+```yaml title="campaign-service/src/main/resources/application.yml"
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:15433/votee?currentSchema=campaign}
+    username: ${SPRING_DATASOURCE_USERNAME:campaign_service}
+    password: ${SPRING_DATASOURCE_PASSWORD:campaign_service}
+```
+
+Còn ở chế độ `stack` (`deploy/docker-compose.stack.yml`), mỗi service chỉ đặt `depends_on` tới đúng instance PostgreSQL của riêng nó kèm Kafka, nhờ đó việc khởi động hay lỗi ở một database phụ không chặn các service khác.
+
+**Đánh đổi.** Máy phát triển local cần chạy 5 container `postgres:17-alpine` thay vì 1 container. Đổi lại, cấu trúc local phản ánh đúng mô hình tách database từng service khi đưa lên production mà không phải sửa code ứng dụng.
+
+### 2.2 Quyết định: giữ một PostgreSQL quản trị chung cho integration test
+
+**Vấn đề.** Mỗi integration test package của Go (`internal/platform/testdb/testdb.go`) và Java (`platform-common/src/test/java/io/votee/platform/testing/DatabaseFixture.java`) tạo một database tạm `votee_test_<random>` hoặc `<prefix>_<uuid>`, chạy migration rồi xoá khi kết thúc. Nếu bắt test runner nối vào 5 container Postgres khác nhau trong CI, workflow phải bật thêm 4 service container vô ích cho những job chỉ test một service.
+
+**Lựa chọn.** Giữ cổng `15432` cho `postgres-voting` ở local và service `postgres` duy nhất ở `.github/workflows/ci.yml`. Cả `testdb.go` (`VOTEE_TEST_ADMIN_DATABASE_URL`) lẫn `DatabaseFixture.java` (`VOTEE_TEST_ADMIN_JDBC_URL`) đều nối tới `localhost:15432/postgres` bằng quyền superuser test để tự tạo database trắng riêng cho từng suite.
+
+### 2.3 Quyết định: Kafka KRaft tắt auto-create topic & Redis không lưu đĩa
+
+:::info[Khái niệm: KRaft]
+Chế độ vận hành của Apache Kafka từ bản 3.x trở lên tự quản lý metadata cluster bằng Raft nội bộ mà không cần cụm ZooKeeper riêng.
+Nhờ vậy Votee chỉ cần một container `kafka` duy nhất trong `deploy/docker-compose.yml` cho cả broker lẫn controller.
+Xem cách cấu hình consumer và DLQ tại [Platform Common](../platform-common/kafka-errors).
+:::
+
+**Kafka (`apache/kafka:4.1.0`):**
+- Chạy kết hợp `KAFKA_PROCESS_ROLES: broker,controller` với hai listener tách biệt: `INTERNAL://:29092` cho giao tiếp giữa container trong mạng Compose (`kafka:29092`) và `EXTERNAL://:19092` cho process chạy trên host (`localhost:19092`).
+- Đặt `KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"` với `KAFKA_NUM_PARTITIONS: 6`. Lý do (suy luận từ cấu hình và `runKafkaTopics` trong `voting-service/cmd/voting-worker/main.go`): nếu cho phép tự tạo topic, chỉ một lỗi gõ sai tên biến topic sẽ tự sinh topic mới chỉ có 1 partition và không có `.dlq` đi kèm. Thay vào đó, lệnh một lần `voting-worker kafka-topics` tạo tường minh cả topic chính lẫn topic `.dlq`.
+
+**Redis (`redis:7-alpine`):**
+- Chạy với `redis-server --appendonly no` (không bật AOF/RDB persistence chủ động cho cache), phản ánh đúng nguyên tắc kiến trúc của Votee: Redis **không phải nguồn sự thật**.
+- Khi Redis khởi động lại hoặc trắng dữ liệu, `voting-api` đọc live ranking fallback về PostgreSQL rồi tự hâm nóng cache, còn rate limiter cấu hình fail-open để không chặn voter hợp lệ (xem [Runbook](../operations/runbook)).
+
+## 3. Code walkthrough & cấu hình môi trường
+
+| Biến / Cấu hình | Nơi dùng | Mặc định ở local (`make run-*`) | Giá trị trong `stack` |
+|---|---|---|---|
+| `VOTEE_DATABASE_URL` | `voting-service/internal/platform/config/config.go` (`voting-api`, `voting-migrate`) | `postgres://voting_service:...@localhost:15432/votee` | `@postgres-voting:5432/votee` |
+| `VOTEE_WORKER_DATABASE_URL` | `voting-service/cmd/voting-worker/main.go` | Kế thừa `VOTEE_DATABASE_URL` | `voting_worker` tại `@postgres-voting:5432/votee` |
+| `SPRING_DATASOURCE_URL` | 4 file `application.yml` của Java services | `localhost:15433`–`15436` theo từng service | `@postgres-<service>:5432/votee` |
+| `VOTEE_KAFKA_BROKERS` / `SPRING_KAFKA_BOOTSTRAP_SERVERS` | Go & Spring consumers/outbox relay | `localhost:19092` | `kafka:29092` |
+| `VOTEE_REDIS_ADDR` | `voting-api`, `ranking-projector`, `ranking-cache-warm` | `localhost:16379` | `redis:6379` |
+
+## 4. Failure modes & phục hồi
+
+| Tình huống | Ảnh hưởng | Cách phục hồi |
+|---|---|---|
+| Một DB phụ (ví dụ `postgres-payment` hoặc `postgres-campaign`) ngừng | Chỉ service sở hữu DB đó báo lỗi/unhealthy; `voting-api` tiếp tục nhận free vote từ `campaign_snapshot` đã đồng bộ trên `postgres-voting` | Khởi động lại container DB gặp sự cố (`docker compose -f deploy/docker-compose.yml up -d postgres-payment`) |
+| Worker Go chiếm quá nhiều kết nối trong `postgres-voting` | Bị chặn cứng ở ngưỡng `CONNECTION LIMIT 40` của role `voting_worker`; pool của `voting-api` vẫn trống | Giảm concurrency flag hoặc số worker replica đang chạy |
+| Nâng cấp từ volume cũ (1 PostgreSQL) lên bản 5 instance | Thiếu schema/role mới trên các container Postgres mới hoặc port cũ còn giữ container mồ côi | Dừng container mồ côi và khởi tạo sạch: `docker compose -f deploy/docker-compose.yml down --remove-orphans` (hoặc `make infra-reset` nếu chấp nhận xoá volume local) |
+| Kafka khởi động nhưng service báo thiếu topic | Broker từ chối auto-create topic | Chạy lại one-shot job: `make kafka-topics` |
+
+## 5. Rút ra & từ khoá
+
+- Cô lập database thực sự gồm cả **tách instance theo bounded context** lẫn **giới hạn connection theo vai trò** (`voting_service` vs `voting_worker`).
+- Không giữ trạng thái bền vững trên Redis giúp vận hành Redis gọn nhẹ mà vẫn khôi phục được toàn bộ dữ liệu từ sổ ledger PostgreSQL.
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `CONNECTION LIMIT` | Ngưỡng số kết nối đồng thời tối đa cấp riêng cho một PostgreSQL role | `deploy/postgres/init/voting/01-init.sql` |
+| `search_path` | Thứ tự schema mặc định gắn vào role để SQL không phải viết lặp tiền tố schema | [Nguyên tắc thiết kế schema](../database/principles) |
+| `KAFKA_AUTO_CREATE_TOPICS_ENABLE` | Cờ tắt tạo topic ngẫu nhiên tại broker để ép dùng `voting-worker kafka-topics` | `deploy/docker-compose.yml` |
+
+## 6. Tham chiếu & đọc tiếp
+
+- `deploy/docker-compose.yml`, `deploy/docker-compose.stack.yml`, `deploy/postgres/init/voting/01-init.sql`
+- **Đọc tiếp:** [Đóng gói Docker & CI pipeline](./docker-and-ci) để xem cách từng service được đóng gói và kiểm thử độc lập trong monorepo.
