@@ -1,31 +1,41 @@
 ---
 title: End-to-end flows
 sidebar_position: 5
-description: Sáu luồng nghiệp vụ chính chạy xuyên các thành phần, mỗi luồng một trang có sequence diagram và phân tích.
+description: Bản đồ kết nối sáu luồng nghiệp vụ xuyên suốt vòng đời một campaign Votee, cùng bậc thang độ phức tạp từ một transaction đơn đến saga, webhook và kiểm toán append-only.
 ---
 
 :::tip[TL;DR]
-- Sáu luồng nghiệp vụ chính, mỗi luồng một trang riêng với sequence diagram, cách đọc và phân tích vì sao các bước đi theo thứ tự đó.
-- Đọc phần này sau [Service communication](./communication) và [Consistency](./consistency): mỗi luồng là các quy tắc ở đó áp dụng vào một tình huống cụ thể.
-- **Cần biết trước:** [Architecture overview](./overview), [Service communication](./communication), [Consistency](./consistency).
-- **Từ khoá:** `sequence`, `transaction`, `saga`, `outbox`, `finalization`.
+- Sáu luồng nghiệp vụ nối toàn bộ nguyên tắc của [Bounded contexts](./bounded-contexts), [Consistency](./consistency), [Service communication](./communication) và [Event catalog](./event-catalog) vào các tình huống thực tế của **Giọng ca của năm**.
+- Các luồng vừa tạo thành một vòng đời khép kín của campaign, vừa tăng dần độ phức tạp kiến trúc từ một transaction đơn lẻ đến saga xuyên service và sửa sai bất biến.
+- **Cần biết trước:** [Consistency](./consistency), [Service communication](./communication), [Event catalog](./event-catalog).
+- **Từ khoá:** `sequence`, `transaction`, `saga`, `outbox`, `webhook`, `closing barrier`, `append-only`.
 :::
 
-## 1. Sáu luồng
+## 1. Sáu luồng nối nhau thành vòng đời campaign
 
-Mỗi luồng trả lời một câu hỏi về cách các thành phần phối hợp để giải một nhóm case.
+Các nguyên tắc về năm PostgreSQL instance, `READ COMMITTED`, HTTP đồng bộ và tám loại sự kiện Kafka chỉ thực sự hiện rõ khi đặt vào chuỗi sự kiện thật của **Giọng ca của năm**. Chi tạo campaign và cấu hình rule set; An mua gói 20 vote qua cổng thanh toán; An gửi free vote rồi paid vote cho Mai; đến `20:00:00`, hệ thống đợi qua hàng rào đóng sổ rồi tính `final tally`; sau đó Dũng xác nhận một cụm vote gian lận và phát hành phiên bản kết quả điều chỉnh.
 
-| Luồng | Câu hỏi | Các thành phần chính | Case |
-|---|---|---|---|
-| [Free vote](./flows/free-vote) | Một vote của An được chấp nhận và lên ranking thế nào? | gateway, `voting-api`, PostgreSQL, Kafka, `ranking-projector` | [C1](../business/voting#c1) đến [C5](../business/voting#c5), [C8](../business/identity#c8), [C16](../business/results#c16) |
-| [Paid vote](./flows/paid-vote) | Credit và vote thuộc hai hệ thống thì không mất, không trừ hai lần bằng cách nào? | `voting-api`, `credit-service`, Kafka | [C10](../business/credit#c10), [C11](../business/credit#c11), [C12](../business/credit#c12) |
-| [Credit purchase](./flows/credit-purchase) | Thanh toán xong, credit đến tay An thế nào, kể cả khi thông báo bị trùng? | `payment-service`, cổng thanh toán, Kafka, `credit-service` | [C11](../business/credit#c11), [C13](../business/payment#c13), [C14](../business/credit#c14), [C15](../business/payment#c15) |
-| [Campaign change](./flows/campaign-sync) | Chi tạm dừng campaign, vote biết bằng cách nào? | `campaign-service`, Kafka, `campaign-sync`, Voting Core | [C6](../business/campaign#c6), [C7](../business/campaign#c7), [C9](../business/campaign#c9) |
-| [Finalization](./flows/finalization) | Campaign đóng, final tally được tính khi nào và ra sao? | scheduler, Kafka, `finalizer`, `campaign-service` | [C17](../business/results#c17) |
-| [Vote invalidation](./flows/correction) | Vote gian lận bị huỷ sau khi đã công bố, kết quả đổi thế nào? | operator, `voting-api`, Kafka | [C18](../business/results#c18) |
+![Bản đồ kết nối sáu luồng nghiệp vụ theo bốn chặng vòng đời: Chặng 1 Chuẩn bị và nạp credit gồm Campaign change (C6, C7, C9) phát snapshot và Credit purchase (C11, C13 đến C15) cấp số dư; Chặng 2 Nhận vote gồm Free vote (C1 đến C8, C16) và Paid vote saga (C10 đến C12) cùng ghi vào vote ledger; Chặng 3 Đóng và chốt gồm Finalization (C17) chạy sau mốc ends_at cộng 10 giây; Chặng 4 Hậu kiểm gồm Vote invalidation (C18) ghi thêm ledger entry âm và phiên bản tally mới.](/img/diagrams/arch-flows-map.svg)
 
-## 2. Đọc các luồng thế nào
+*Hình 1. Mối liên kết giữa sáu luồng nghiệp vụ xuyên bốn chặng vòng đời của một campaign và các mã case C1 đến C18. Nguồn: `website/diagrams/arch-flows-map.html`.*
 
-Các luồng nối với nhau thành một vòng đời: campaign được **chuẩn bị và thay đổi** (luồng thay đổi campaign), người dùng **mua credit** (mua gói) rồi **vote** (miễn phí hoặc trả phí), hệ thống **chốt kết quả** khi campaign đóng, và nếu có gian lận thì **huỷ vote**. Trong các sequence diagram, bước được đánh số theo thứ tự, và khung màu (khi có) đánh dấu các bước nằm trong cùng một transaction cơ sở dữ liệu.
+**Cách đọc.** Đọc từ trái sang phải theo vòng đời thực tế: `Campaign change` cung cấp bản sao cấu hình (`snapshot vN`) cho cả hai luồng vote đồng thời gửi lệnh `FinalizationRequested` sang chặng chốt sổ; `Credit purchase` nạp số dư vào `credit-service` làm nguồn cho `Paid vote`. Ở giữa là hai luồng lõi cùng đổ dữ liệu bất biến vào `voting.vote_ledger_entry`. Chặng ba (`Finalization`) đóng sổ từ chính bảng ledger đó, và chặng bốn (`Vote invalidation`) tạo phiên bản kết quả kế tiếp mà không sửa bản ghi cũ.
 
-**Đọc tiếp:** [Free vote](./flows/free-vote), luồng nền tảng mà các luồng còn lại phát triển thêm.
+**Sơ đồ không cho thấy:** nhánh từ chối, sự cố đứt kết nối giữa chừng và các cơ chế tự phục hồi (`attempt-sweeper`, đối soát thanh toán, retry khi snapshot chưa kịp đồng bộ); từng trang luồng có sơ đồ tuần tự và phân tích sự cố riêng.
+
+## 2. Đọc theo bậc thang độ phức tạp
+
+Mặc dù vòng đời thực tế bắt đầu từ lúc tạo campaign, thứ tự sáu trang con dưới đây được sắp theo **bậc thang độ phức tạp phân tán** để mỗi trang chỉ cộng thêm đúng một lớp bài toán mới lên nền trang trước:
+
+| Thứ tự | Luồng | Lớp bài toán mới được thêm vào | Thành phần tham gia chính | Case |
+|---|---|---|---|---|
+| 1 | [Free vote](./flows/free-vote) | Nền tảng một service, một transaction (`idempotency`, đa `quota` với `SAVEPOINT`, outbox sang ranking) | Envoy, `voting-api`, `postgres-voting`, Kafka, `ranking-projector`, Redis | [C1](../business/voting#c1) đến [C8](../business/identity#c8), [C16](../business/results#c16) |
+| 2 | [Paid vote](./flows/paid-vote) | Saga xuyên hai service (`Txn A` → HTTP `reserve` → `Txn B`), cửa sổ sự cố và giao thức `/resolution` | `voting-api`, `credit-service`, `attempt-sweeper`, Kafka | [C10](../business/credit#c10), [C11](../business/credit#c11), [C12](../business/credit#c12) |
+| 3 | [Credit purchase](./flows/credit-purchase) | Tích hợp tiền thật bên ngoài: chụp giá, webhook trùng hoặc sai thứ tự (`OrderPlan`), đối soát và nợ chargeback | `payment-service`, `campaign-service`, cổng thanh toán, Kafka, `credit-service` | [C11](../business/credit#c11), [C13](../business/payment#c13), [C14](../business/credit#c14), [C15](../business/payment#c15) |
+| 4 | [Campaign change](./flows/campaign-sync) | Đồng bộ cấu hình bằng full snapshot có phiên bản, `@Version` lạc quan và giờ tính tại chỗ bằng `now()` | `campaign-service`, Kafka, `campaign-sync`, `postgres-voting` | [C6](../business/campaign#c6), [C7](../business/campaign#c7), [C9](../business/campaign#c9) |
+| 5 | [Finalization](./flows/finalization) | Phối hợp đóng sổ theo thời gian: `closing barrier`, 3 điều kiện bắt buộc, watermark, checksum và `CERTIFIED` | `campaign-service` scheduler, Kafka, `finalizer`, `postgres-voting` | [C17](../business/results#c17) |
+| 6 | [Vote invalidation](./flows/correction) | Sửa sai không phá huỷ dữ liệu gốc: ledger entry âm theo lô 500, advisory lock dùng chung và phiên bản tally mới | Operator, `voting-api` (`:8090`), `integrity-scan`, Kafka | [C18](../business/results#c18) |
+
+Trong các sơ đồ tuần tự của sáu trang sau, bước được đánh số theo trình tự thời gian từ trên xuống, mũi tên nét liền biểu thị lời gọi đồng bộ, mũi tên nét đứt biểu thị phản hồi hoặc sự kiện bất đồng bộ qua Kafka, còn khung `ALT` hoặc `OPT` đánh dấu các nhánh rẽ điều kiện.
+
+**Đọc tiếp:** [Flow: free vote](./flows/free-vote), nơi toàn bộ đường nhận vote lõi chạy gọn trong một transaction 5 giây trước khi mở rộng sang saga ở trang kế tiếp.

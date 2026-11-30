@@ -65,11 +65,11 @@ Hai nhánh chạy song song với hành trình này:
 
 ## 4. Các thành phần
 
-![Tổng quan kiến trúc Votee: voter, admin và payment provider đi qua gateway Envoy; gateway chuyển request tới voting-api (Go) và bốn service Spring Boot; voting-worker và các service trao đổi event qua Kafka; mọi service ghi vào PostgreSQL, Voting Core dùng thêm Redis.](/img/diagrams/architecture-overview.svg)
+![Toàn cảnh kiến trúc Votee: Voter, Admin và Payment provider đi qua Envoy gateway cổng 8000 tới voting-api (Go) và bốn service Spring Boot (campaign, credit, payment, identity); Operator gọi trực tiếp cổng nội bộ 8090 của voting-api kèm token; mỗi service sở hữu một PostgreSQL 17 instance riêng, trao đổi sự kiện qua Kafka KRaft, còn Voting Core dùng thêm Redis 7 cho live ranking, rate limit và PoW.](/img/diagrams/arch-system-overview.svg)
 
-*Hình 2. Tổng quan hệ thống. Nguồn: `website/diagrams/architecture-overview.drawio`.*
+*Hình 2. Tổng quan hệ thống với năm PostgreSQL 17 instance độc lập, Kafka KRaft, Redis 7 và Envoy gateway. Nguồn: `website/diagrams/arch-system-overview.html`.*
 
-**Cách đọc.** Người dùng, admin và cổng thanh toán chỉ gặp gateway. Phía sau là năm nhóm xử lý, mỗi nhóm sở hữu dữ liệu của riêng mình: vote và ranking (Go), danh tính, campaign, thanh toán và credit (bốn service Spring Boot). Các nhóm trao đổi sự kiện qua Kafka; tất cả đều ghi vào PostgreSQL, trong đó mỗi nhóm chỉ ghi vào schema của mình. Redis chỉ giữ cache ranking và bộ đếm giới hạn tốc độ.
+**Cách đọc.** Người dùng, admin và cổng thanh toán chỉ đi qua gateway Envoy, còn operator gọi thẳng cổng nội bộ `:8090` kèm token. Phía sau là năm nhóm xử lý, mỗi nhóm sở hữu một PostgreSQL 17 instance độc lập: Voting Core bằng Go (`voting-api` cùng 9 worker nền) và bốn service Spring Boot (danh tính, campaign, thanh toán, credit). Các nhóm trao đổi sự kiện qua Kafka; Redis chỉ giữ cache ranking, bộ đếm giới hạn tốc độ và chống dùng lại PoW.
 
 | Thành phần | Trách nhiệm | Trang |
 |---|---|---|

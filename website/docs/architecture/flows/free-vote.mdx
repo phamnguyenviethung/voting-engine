@@ -2,61 +2,83 @@
 title: "Flow: free vote"
 sidebar_label: Free vote
 sidebar_position: 1
-description: Một free vote đi từ gateway tới một transaction PostgreSQL, rồi qua outbox và Kafka tới ranking.
+description: Luồng xử lý một free vote từ Envoy qua kiểm tra JWT, PoW, một transaction PostgreSQL 5 giây (idempotency, Decide, đa quota với SAVEPOINT, outbox) tới cập nhật ranking bất đồng bộ.
 ---
 
 :::tip[TL;DR]
-- **Làm gì:** nhận một free vote trong **một** transaction, rồi đưa nó tới ranking bằng sự kiện bất đồng bộ.
-- **Điều luôn đúng:** `201` chỉ trả sau `COMMIT`; ranking chậm hơn vote nhưng không bao giờ ảnh hưởng việc vote được chấp nhận.
+- **Luồng chính:** một free vote được kiểm tra quyền, chống trùng, trừ quota và ghi sổ điểm cùng sự kiện trong **đúng một transaction PostgreSQL** giới hạn `5s`; bảng `live ranking` cập nhật bất đồng bộ phía sau qua outbox và Kafka.
+- **Điều luôn đúng:** mã `201 Created` chỉ rời `voting-api` sau khi `COMMIT` hoàn tất; lỗi Redis hay trễ Kafka không làm sai quyết định nhận vote.
 - **Giải case:** [C1](../../business/voting#c1), [C2](../../business/voting#c2), [C3](../../business/voting#c3), [C4](../../business/voting#c4), [C5](../../business/voting#c5), [C6](../../business/campaign#c6), [C7](../../business/campaign#c7), [C8](../../business/identity#c8), [C16](../../business/results#c16).
-- **Cần biết trước:** [Service communication](../communication), [Consistency](../consistency).
-- **Từ khoá:** `idempotency key`, `conditional upsert`, `transactional outbox`, `SKIP LOCKED`, `projection`.
+- **Cần biết trước:** [End-to-end flows](../flows), [Consistency](../consistency).
+- **Từ khoá:** `idempotency key`, `conditional upsert`, `SAVEPOINT`, `transactional outbox`, `SKIP LOCKED`, `fail open`, `projection`.
 :::
 
-## 1. Tình huống
+## 1. Tình huống cụ thể
 
-An còn lượt miễn phí và bấm "Vote" cho Mai. Luồng này đi từ cú bấm đến lúc vote của An làm Mai tăng điểm trên ranking. Đây là luồng nền tảng: mọi luồng khác (paid vote, chốt kết quả) đều xây trên nó.
+Trong campaign **Giọng ca của năm** (ví dụ minh hoạ: mỗi voter có `10` free vote mỗi ngày và tối đa `5` free vote cho cùng một candidate mỗi ngày, tính theo múi giờ `Asia/Ho_Chi_Minh`), An đã dùng 8 lượt hôm nay, trong đó 4 lượt dành cho Mai. Giờ An gửi yêu cầu vote thêm cho Mai. Luồng free vote phải đồng thời trả lời chắc chắn yêu cầu đó hợp lệ hay không, chịu được việc mạng yếu làm ứng dụng gửi trùng yêu cầu, và không bị nghẽn ngay cả khi hàng nghìn người khác cũng đang bấm cho Mai vào cùng một giây.
 
-## 2. Luồng
+## 2. Sơ đồ tuần tự
 
-![Luồng tuần tự 19 bước của một free vote: bước 1-3 Client gửi POST votes qua gateway và rate limit Redis tại voting-api; bước 4-14 trong một transaction PostgreSQL chiếm idempotency key và rẽ nhánh ALT key đã tồn tại (replay Idempotent-Replayed: true) hoặc key mới (nạp snapshot, gọi Decide(), trừ quota có điều kiện, ghi vote, ledger và outbox VoteAccepted, COMMIT và trả 201 Created); bước 15-19 outbox-relay đọc bằng FOR UPDATE SKIP LOCKED đẩy lên Kafka để ranking-projector cập nhật tally và Redis ZADD.](/img/diagrams/flow-free-vote.svg)
+![Luồng tuần tự 19 bước của một free vote: bước 1 đến 3 Client gửi POST votes qua gateway và rate limit Redis tại voting-api; bước 4 đến 14 trong một transaction PostgreSQL chiếm idempotency key và rẽ nhánh ALT key đã tồn tại (replay Idempotent-Replayed: true) hoặc key mới (nạp snapshot, gọi Decide(), trừ quota có điều kiện, ghi vote, ledger và outbox VoteAccepted, COMMIT và trả 201 Created); bước 15 đến 19 outbox-relay đọc bằng FOR UPDATE SKIP LOCKED đẩy lên Kafka để ranking-projector cập nhật tally và Redis ZADD.](/img/diagrams/flow-free-vote.svg)
 
-*Hình 1. Luồng tuần tự 19 bước xử lý free vote trong một transaction và cập nhật ranking bất đồng bộ. Nguồn: `website/diagrams/flow-free-vote.html`.*
+*Hình 1. Luồng tuần tự 19 bước của free vote từ yêu cầu HTTP tới một transaction PostgreSQL và nhánh cập nhật `live ranking` bất đồng bộ. Nguồn: `website/diagrams/flow-free-vote.html`.*
 
-**Cách đọc.** Bước 1 đến 3 là cổng vào: gateway chuyển yêu cầu (không bao giờ gửi lại `POST`), `voting-api` kiểm tra giới hạn tốc độ bằng Redis. Bước 4 đến 13 là **một transaction**: hệ thống đọc giờ của cơ sở dữ liệu, chiếm idempotency key, đọc cấu hình campaign, ra quyết định bằng hàm thuần `Decide()`, trừ quota, ghi vote cùng ledger entry điểm và sự kiện, rồi `COMMIT`. Chỉ lúc đó An mới nhận `201`. Phần còn lại (bước 15 trở đi) là bất đồng bộ: relay đẩy sự kiện ra Kafka, `ranking-projector` cập nhật điểm và Redis.
+**Cách đọc.** Bước 1 đến 3 diễn ra trước khi mở transaction cơ sở dữ liệu: Envoy định tuyến `POST /v1/campaigns/{id}/votes` (không bao giờ tự retry `POST`), `voting-api` kiểm tra chữ ký JWT cục bộ qua JWKS và bộ đếm tốc độ theo tài khoản trên Redis (`20/s`). Bước 4 đến 14 nằm trọn trong một transaction `READ COMMITTED` bị cắt cứng sau `5s`: lấy mốc `now()` từ DB, chiếm `idempotency_record`, nạp `campaign_snapshot` cùng `candidate_snapshot`, chạy hàm thuần `Decide()`, trừ các phạm vi quota trong một `SAVEPOINT`, ghi `vote`, `vote_ledger_entry` và `outbox_event`, rồi `COMMIT`. Bước 15 đến 19 tách hoàn toàn khỏi thời gian chờ của An: `outbox-relay` khoá từng lô bằng `FOR UPDATE SKIP LOCKED` đẩy sang Kafka, còn `ranking-projector` cộng điểm vào `ranking.candidate_tally` và cập nhật Redis qua script Lua chống ghi lùi phiên bản.
 
-**Sơ đồ không cho thấy:** bước kiểm tra proof of work với yêu cầu đến từ mạng đáng ngờ, sự kiện `VoteSignalsRecorded` được ghi cùng transaction cho bộ hậu kiểm gian lận, và các nhánh bị từ chối.
+**Sơ đồ không cho thấy:** bước kiểm tra proof of work (`428 POW_REQUIRED`) trước transaction với lưu lượng từ mạng hosting hoặc mạng vượt ngưỡng `300` vote/phút (`VOTEE_POW_NETWORK_VOTES_PER_MIN`), bước kiểm tra `otp_max_age_seconds` (`428 EMAIL_OTP_REQUIRED`), sự kiện thứ hai `VoteSignalsRecorded` ghi vào outbox trong cùng transaction để nuôi hệ thống hậu kiểm gian lận, và nhánh lỗi `409`/`422`.
 
-## 3. Vì sao các bước đi theo thứ tự này
+## 3. Phân tích trình tự bên trong đường nhận vote
 
-**Chiếm idempotency key ngay đầu transaction.** Nếu hai yêu cầu cùng mã đến sát nhau, yêu cầu thứ hai chờ ở chỉ mục unique cho tới khi yêu cầu đầu commit rồi nhận lại đúng kết quả đó. Nếu kiểm tra mã ở cuối, cả hai cùng thấy "chưa dùng" và vote bị tính hai lần ([C1](../../business/voting#c1)). Chi tiết: [Idempotency](../../voting-service/idempotency).
+Thứ tự từng bước trong sơ đồ không mang tính tuỳ ý; đổi chỗ hai bước bất kỳ đều mở ra một lỗ hổng concurrency hoặc làm hỏng tính nhất quán.
 
-**Một transaction cho vote, điểm, quota và sự kiện.** Chia thành các bước riêng thì sự cố giữa chừng để lại vote thiếu điểm hoặc thiếu sự kiện ([C5](../../business/voting#c5)). Trong transaction không có lời gọi mạng nào (không Kafka, không Redis, không service khác), và transaction có giới hạn thời gian 5 giây, để một lần chậm không giữ khoá lâu. Chi tiết: [Vote acceptance](../../voting-service/vote-acceptance).
+### Chiếm `idempotency_record` ngay đầu transaction và ranh giới replay
 
-**Quota bằng một câu lệnh có điều kiện.** 40 yêu cầu của An chỉ có 10 thắng, vì mỗi lần trừ là một câu `INSERT … ON CONFLICT DO UPDATE … WHERE used + n <= limit` ([C3](../../business/voting#c3)). Chi tiết: [Quota](../../voting-service/quota).
+Ngay khi mở transaction, `voting-api` chèn một dòng `idempotency_record` ở trạng thái `IN_PROGRESS` với khoá chính `(actor_id, campaign_id, 'CAST_VOTE', idempotency_key)` cùng dấu vân tay `SHA-256` của `(candidate_id, vote_type, vote_count)` qua câu lệnh `INSERT ... ON CONFLICT DO NOTHING`. Nếu An mất mạng rồi bấm lại khiến hai yêu cầu mang cùng `Idempotency-Key` đến cách nhau vài mili giây, yêu cầu thứ hai **bị chặn ngay trên chỉ mục unique** cho tới khi yêu cầu đầu tiên `COMMIT` hoặc `ROLLBACK`. Khi yêu cầu đầu commit xong (đã đổi dòng đó thành `COMPLETED`), yêu cầu thứ hai thấy `RowsAffected == 0`, đọc lại kết cục vừa lưu và trả về kèm header `Idempotent-Replayed: true` (hoặc trả `422 IDEMPOTENCY_KEY_REUSED` nếu yêu cầu sau lén đổi từ Mai sang Nam, [C2](../../business/voting#c2)). Nhờ cập nhật `IN_PROGRESS` → `COMPLETED` trước khi commit, không transaction nào khác từng nhìn thấy trạng thái `IN_PROGRESS` lơ lửng.
 
-**Ranking cập nhật bằng sự kiện, không nằm trong transaction vote.** Nếu mỗi vote cập nhật tổng của candidate trong cùng transaction, mọi vote cho Mai tranh nhau một dòng. Tách ra, quota chỉ có một dòng đếm theo người vote (tranh chấp theo từng người, không theo candidate), còn tổng theo candidate được dẫn xuất bất đồng bộ ([C16](../../business/results#c16)). Đánh đổi: ranking chậm vài trăm mili giây.
+Một quy tắc quan trọng là phân biệt **lỗi nào bị đóng băng vào `idempotency_record`, lỗi nào không**:
+- Các từ chối nghiệp vụ (`409` như `QUOTA_EXCEEDED`, `CAMPAIGN_NOT_ACCEPTING_VOTES`, `CANDIDATE_NOT_ELIGIBLE`) được lưu thành kết cục cuối cùng của key đó để mọi bản retry vẫn trả câu trả lời nhất quán; muốn thử lại khi campaign mở lại phải tạo một key mới.
+- Các lỗi xác thực và truy cập (`400`, `401`, `403`, `428 POW_REQUIRED`, `428 EMAIL_OTP_REQUIRED`), không tìm thấy snapshot (`404`, phòng trường hợp snapshot chưa kịp đồng bộ) và lỗi hạ tầng (`503`) **không lưu thành kết cục cuối**, cho phép ứng dụng của An giải xong thử thách PoW/OTP hoặc chờ hạ tầng hồi phục rồi gửi lại nguyên văn cùng key cũ.
 
-## 4. Khi có sự cố
+### Một câu `LEFT JOIN` và thứ tự đánh giá thuần của `Decide()`
 
-| Tình huống | Hệ thống làm gì | Phục hồi |
+Dưới `READ COMMITTED`, hai câu `SELECT` nối tiếp nhau nhìn thấy hai snapshot dữ liệu khác nhau. Vì vậy `voting-service/internal/voting/pgstore/tx.go` đọc cả `campaign_snapshot` lẫn `candidate_snapshot` trong đúng một câu `LEFT JOIN`, loại bỏ hoàn toàn nguy cơ đối chiếu trạng thái campaign của phiên bản cũ với danh sách candidate của phiên bản mới.
+
+Sau khi có dữ liệu, hàm thuần `voting.Decide()` (`voting-service/internal/voting/decision.go`) đánh giá các điều kiện theo thứ tự chặt chẽ trước khi đụng vào bộ đếm quota: kiểm tra `min_identity` (`ACCOUNT` hoặc `VERIFIED_ACCOUNT`), kiểm tra tuổi tài khoản tối thiểu `min_account_age_seconds` (so với claim `acct_created_at`, thiếu claim sẽ fail closed trả `403 ACCOUNT_TOO_NEW`), kiểm tra dấu thời gian xác thực OTP gần nhất `otp_max_age_seconds` (thiếu hoặc quá hạn trả `428 EMAIL_OTP_REQUIRED`), sau đó mới kiểm tra cửa sổ thời gian `starts_at <= now() < ends_at` (chấp nhận cả `SCHEDULED` lẫn `ACTIVE`), trạng thái candidate và giới hạn số vote mỗi lần gửi. Sắp xếp như vậy giúp yêu cầu chưa đủ điều kiện truy cập thất bại sớm mà không làm bẩn `idempotency_record` hay tranh khoá dòng quota.
+
+### Đa phạm vi quota, `SAVEPOINT` và thứ tự khoá chống deadlock
+
+Quay lại ví dụ đầu trang: An còn `2` lượt trong quota toàn campaign (`8/10`) nhưng chỉ còn `1` lượt cho riêng Mai (`4/5`). Nếu An gửi một yêu cầu `vote_count = 2` cho Mai ([C4](../../business/voting#c4)), `voting-api` phải trừ đồng thời hai dòng trong `vote_quota_usage`:
+1. `FREE_ACTOR_CAMPAIGN:<campaign>:<An>`: `8 + 2 <= 10` (thành công, dòng bị cập nhật lên `10`).
+2. `FREE_ACTOR_CANDIDATE:<campaign>:<Mai>:<An>`: `4 + 2 <= 5` (thất bại, trả về 0 dòng).
+
+Nếu chỉ chạy câu SQL nối tiếp trong cùng transaction, khi bước 2 thất bại, bước 1 đã cộng nhầm quota campaign của An lên 10; ngược lại nếu huỷ toàn bộ transaction ngoài thì `idempotency_record` lưu lỗi `409 QUOTA_EXCEEDED` cũng bị mất theo. Votee giải bài toán này bằng cách bọc vòng lặp trừ quota trong một **`SAVEPOINT`** (`sp, err := r.tx.Begin(ctx)` ở `pgstore/tx.go`): chỉ cần bất kỳ scope nào trả về `pgx.ErrNoRows`, `sp.Rollback(ctx)` hoàn tác sạch mọi dòng quota đã trừ trong vòng lặp mà vẫn giữ nguyên transaction ngoài để commit `idempotency_record` mang trạng thái `REJECTED (QUOTA_EXCEEDED)`. Song song đó, `Decide()` luôn sắp xếp danh sách `QuotaClaim` theo thứ tự tăng dần của `ScopeKey` trước khi chạy SQL, bảo đảm hai yêu cầu song song của cùng một voter luôn khoá các dòng quota theo một chiều duy nhất và không bao giờ tạo deadlock vòng tròn.
+
+### Không có lời gọi mạng trong transaction và tách `ranking` ra ngoài
+
+Bên trong transaction 5 giây của free vote, `voting-api` tuyệt đối không gọi Redis, Kafka hay bất kỳ service nào khác. Nếu cập nhật trực tiếp tổng điểm của Mai ngay trong transaction vote, toàn bộ hàng nghìn voter bấm cho Mai cùng lúc sẽ xếp hàng chờ khoá trên **đúng một dòng điểm của Mai** (*hot row contention*). Bằng cách tách `live ranking` sang `ranking-projector` qua outbox và Kafka, điểm tranh chấp khoá trong transaction vote thu hẹp xuống mức **một dòng quota cho từng voter** (An chỉ tranh khoá với chính các yêu cầu song song của An), còn các đợt cộng điểm cho Mai được gom lô tới 1.000 bản ghi rồi cập nhật một lần mỗi lô.
+
+Cái giá của thiết kế này là bảng `live ranking` chạy chậm hơn lượt bấm của An vài trăm mili giây. Chi tiết từng module trong đường ghi nằm ở [Vote acceptance](../../voting-service/vote-acceptance), [Idempotency](../../voting-service/idempotency), [Quota](../../voting-service/quota) và [Ranking](../../voting-service/ranking).
+
+## 4. Ứng xử khi gặp sự cố
+
+| Tình huống sự cố | Hành vi của hệ thống | Cách phục hồi |
 |---|---|---|
-| Redis lỗi khi kiểm tra giới hạn tốc độ | Cho yêu cầu đi qua (fail open); quota vote vẫn đúng vì nằm ở PostgreSQL | Khôi phục Redis |
-| Sự cố giữa bước 4 và `COMMIT` | Transaction bị huỷ, không có gì được ghi; client gửi lại cùng mã | Không cần thao tác |
-| Kafka không nhận khi relay đẩy | Sự kiện nằm lại trong outbox; vote đã được chấp nhận | Relay đẩy lại khi Kafka trở lại |
-| Sự kiện đến projector hai lần | Projector bỏ qua theo `ledger_entry_id` | Không cần thao tác |
+| Redis sập khi kiểm tra rate limit (`20/s`) hoặc PoW replay guard | Cho yêu cầu đi tiếp (`fail open`); giới hạn quota nghiệp vụ vẫn chính xác tuyệt đối vì nằm trong `postgres-voting` | Khôi phục Redis; đường vote không gián đoạn |
+| `voting-api` sập hoặc DB cắt timeout 5 giây trước khi `COMMIT` | PostgreSQL huỷ toàn bộ transaction (không có vote, không trừ quota, không giữ idempotency) | Client gửi lại với đúng `Idempotency-Key` cũ |
+| Kết nối mạng đứt ngay sau khi `COMMIT` xong nhưng trước khi client nhận `201` | Vote và `idempotency_record` (`COMPLETED`) đã nằm trên đĩa | Client gửi lại cùng key và nhận lại đúng kết quả cũ kèm header `Idempotent-Replayed: true` |
+| Kafka tạm không khả dụng khi `outbox-relay` đẩy tin | Sự kiện `VoteAccepted` và `VoteSignalsRecorded` nằm an toàn trong `outbox_event`; An vẫn nhận `201` bình thường | Relay tự đẩy bù khi Kafka hoạt động trở lại |
+| `ranking-projector` nhận trùng `VoteAccepted` hoặc ghi Redis sai thứ tự | PostgreSQL bỏ qua trùng theo `applied_ledger_entry(entry_id)`; script Lua của Redis từ chối ghi nếu version (`entries_applied`) nhỏ hơn bản đang lưu | Tự động, không cần thao tác |
 
 ## 5. Rút ra & từ khoá
 
-Điều đáng nhớ: đường nhận vote ngắn và chỉ phụ thuộc PostgreSQL; mọi thứ khác (ranking, credit, phân tích) đi sau bằng sự kiện.
+Đường nhận free vote giữ được độ trễ thấp và tính đúng tuyệt đối vì nó giữ phạm vi đồng bộ ở mức nhỏ nhất có thể: một transaction duy nhất trên `postgres-voting`, khoá tranh chấp chỉ ở mức từng voter, và mọi công việc cập nhật bảng tổng hợp hay phân tích gian lận đều đi qua outbox.
 
 | Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
 |---|---|---|
-| `Idempotency-Key` | Mã riêng của một lần bấm để nhận ra bản gửi lại | [Idempotency](../../voting-service/idempotency) |
-| `SKIP LOCKED` | Bỏ qua dòng đang bị khoá, dùng để nhiều relay không giẫm chân nhau | [Outbox](../../voting-service/outbox) |
-| `fail open` | Khi thành phần phụ lỗi thì cho đi qua thay vì chặn | [HTTP API](../../voting-service/http-api) |
-| `projection` | Dữ liệu derived từ sự kiện, dựng lại được | [Ranking](../../voting-service/ranking) |
+| `Idempotency-Key` | Mã định danh một ý định gửi yêu cầu để nhận ra bản gửi lại và replay đúng kết quả | [Idempotency](../../voting-service/idempotency) |
+| `SAVEPOINT` | Điểm rollback cục bộ bên trong transaction để huỷ phần quota đã trừ dở mà vẫn ghi kết cục từ chối | [Quota](../../voting-service/quota) |
+| `SKIP LOCKED` | Bỏ qua dòng đang bị khoá để nhiều `outbox-relay` lấy lô song song không giẫm chân nhau | [Outbox](../../voting-service/outbox) |
+| `fail open` | Khi lớp bảo vệ phụ (Redis) lỗi thì cho lưu lượng đi qua thay vì làm gián đoạn dịch vụ chính | [HTTP API](../../voting-service/http-api) |
+| `projection` | Bảng tổng hợp dẫn xuất từ sổ gốc, dựng lại được hoàn toàn khi cần | [Ranking](../../voting-service/ranking) |
 
-Chi tiết từng module: [Vote acceptance](../../voting-service/vote-acceptance), [Idempotency](../../voting-service/idempotency), [Quota](../../voting-service/quota), [Outbox](../../voting-service/outbox), [Ranking](../../voting-service/ranking).
-
-**Đọc tiếp:** [Paid vote](./paid-vote), nơi luồng này thêm một bước giữ credit ở service khác.
+**Đọc tiếp:** [Flow: paid vote](./paid-vote) để xem đường nhận vote này mở rộng thành một saga ba bước ra sao khi cần trừ thêm credit nằm ở một database khác.

@@ -1,87 +1,106 @@
 ---
 title: Code structure
 sidebar_position: 8
-description: "Cách mọi service chia code thành domain, application và infrastructure, vì sao bất biến cần cơ sở dữ liệu vẫn nằm ở SQL, và cách kiểm thử ép quy tắc đó."
+description: "Cấu trúc Hexagonal bên trong mỗi service Go và Java của Votee: tách luật thuần khỏi hạ tầng, giữ bất biến đồng thời trong SQL nguyên tử sau cổng repository và ép ranh giới bằng ArchUnit cùng archtest."
 ---
 
 :::tip[TL;DR]
-- **Làm gì:** mỗi service chia code thành ba lớp với phụ thuộc hướng vào trong: **domain** (luật thuần), **application** (một method cho mỗi use case) và **infrastructure** (adapter: HTTP, Kafka, SQL).
-- **Điều luôn đúng:** domain không biết Spring, JPA, HTTP, Kafka hay SQL; các adapter không gọi nhau; bất biến cần cơ sở dữ liệu vẫn là một câu SQL có điều kiện, không bao giờ đọc, sửa trong bộ nhớ rồi ghi lại.
+- **Cấu trúc thống nhất:** cả `voting-service` (Go) lẫn bốn service Spring Boot (Java) đều chia mã nguồn thành ba lớp với chiều phụ thuộc hướng vào trong: **domain** (luật nghiệp vụ thuần), **application** (một method cho mỗi use case) và **infrastructure** (adapter HTTP, Kafka, SQL, scheduler).
+- **Lựa chọn thực dụng:** luật không cần đồng thời chạy trong domain thuần để test trong vài mili giây; bất biến cần đồng thời (số dư credit không âm, quota không vượt) vẫn là **một câu SQL có điều kiện nguyên tử** đặt sau cổng repository, không bao giờ nạp lên bộ nhớ rồi ghi lại.
+- **Ép luật tự động:** quy tắc phụ thuộc được kiểm chứng trong CI bởi 4 bài test trong `voting-service/internal/archtest/arch_test.go` và bộ luật ArchUnit `ArchitectureTest` trên cả 4 service Spring.
 - **Giải case:** [C5](../business/voting#c5), [C11](../business/credit#c11).
-- **Code:** `voting-service/internal/archtest/arch_test.go`, `campaign-service/src/test/java/io/votee/campaign/ArchitectureTest.java`.
-- **Cần biết trước:** [Bounded contexts](./bounded-contexts), [Consistency](./consistency).
-- **Từ khoá:** `layered architecture`, `ports and adapters`, `domain model`, `ArchUnit`, `dependency rule`.
+- **Cần biết trước:** [Bounded contexts & data ownership](./bounded-contexts), [Consistency](./consistency).
+- **Từ khoá:** `hexagonal architecture`, `ports and adapters`, `pure domain`, `dependency rule`, `ArchUnit`, `atomic repository port`.
 :::
 
-## 1. Bối cảnh & case cần giải
+## 1. Giữ mã nguồn sạch mà không đánh mất tính đúng dưới đồng thời
 
-*Tình huống:* thêm một luật vào campaign (ví dụ tuổi account tối thiểu) phải sửa đúng một chỗ, kiểm thử được mà không dựng Spring hay cơ sở dữ liệu, và không làm hỏng việc số dư credit không bao giờ âm.
+Khi Chi yêu cầu bổ sung một luật mới cho **Giọng ca của năm** (ví dụ buộc voter phải xác thực Email OTP trong 5 phút gần nhất qua `otp_max_age_seconds` hay tài khoản đủ tuổi `min_account_age_seconds`), kỹ sư chỉ nên phải sửa đúng một nơi trong lõi nghiệp vụ và kiểm thử hàng chục trường hợp biên trong vài mili giây mà không cần khởi động Spring hay PostgreSQL. Đồng thời, khi mở rộng mã nguồn, một thao tác đọc số dư credit lên bộ nhớ rồi trừ bằng code Java tuyệt đối không được phép xuất hiện, vì nó sẽ làm vỡ bất biến số dư không âm ngay khi hai paid vote của An đến cùng lúc.
 
-| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
+| Case | Tình huống phát triển thực tế | Cách làm ngây thơ và điểm hỏng | Cách tổ chức trong Votee |
 |---|---|---|---|
-| [C5](../business/voting#c5) | Luật chấp nhận vote phải kiểm thử nhanh và chính xác | Luật xen lẫn SQL và HTTP: mỗi test luật phải dựng cả cơ sở dữ liệu | Domain thuần, test bằng unit test |
-| [C11](../business/credit#c11) | Số dư credit không bao giờ âm dưới đồng thời | Load số dư, đổi trong bộ nhớ rồi lưu (load-modify-save): các thao tác đồng thời cùng thấy "đủ" | Bất biến nằm trong một câu `UPDATE … WHERE` sau cổng repository |
+| [C5](../business/voting#c5) | Thêm hoặc sửa quy tắc chấp nhận vote (tuổi tài khoản, bước OTP, biên giờ đóng) | Viết lẫn luật nghiệp vụ với handler HTTP và câu SQL: mỗi ca kiểm thử biên giờ phải dựng cả database, chậm và dễ sót nhánh | Tách hàm thuần `voting.Decide()` nhận thời gian `now` làm tham số, chạy unit test thuần không phụ thuộc hạ tầng |
+| [C11](../business/credit#c11) | Bảo vệ bất biến `available >= 0` và quota không vượt khi 40 yêu cầu đến song song | Áp dụng mô hình DDD "sách giáo khoa" nạp aggregate lên bộ nhớ, trừ rồi lưu (`load-modify-save`): dễ rò rỉ race condition dưới `READ COMMITTED` | Giữ bất biến đồng thời trong một câu SQL có điều kiện nằm sau method mang tên nghiệp vụ của cổng repository |
 
-## 2. Thiết kế
+:::info[Khái niệm: Hexagonal architecture (Ports and Adapters)]
+**Hexagonal architecture** (kiến trúc lục giác, hay *Ports and Adapters*) tách lõi nghiệp vụ ra khỏi các chi tiết bên ngoài (HTTP, SQL, Kafka). Lõi nghiệp vụ chỉ giao tiếp qua các interface trừu tượng gọi là **port** (như ổ cắm điện chuẩn), còn từng công nghệ cụ thể là một **adapter** cắm vào ổ đó. Nhờ chiều phụ thuộc chỉ hướng từ ngoài vào trong, lõi nghiệp vụ có thể kiểm thử độc lập và thay đổi công nghệ giao tiếp mà không sửa luật.
+Chi tiết áp dụng thực tế ở [Voting Service: overview](../voting-service/overview) và [Campaign Service: overview](../campaign-service/overview).
+:::
+
+## 2. Kiến trúc ba lớp và chiều phụ thuộc hướng vào trong
 
 ![Kiến trúc phân lớp lục giác (hexagonal) bên trong mỗi service: Inbound adapters (HTTP, Kafka listeners, schedulers) gọi Application (mỗi use case một method), Application gọi Domain thuần (aggregates, rules, events, ports), và Outbound adapters (SQL repositories, outbox, HTTP clients) hiện thực (implements) các cổng của cả Application lẫn Domain.](/img/diagrams/arch-code-structure.svg)
 
-*Hình 1. Cấu trúc code phân lớp lục giác và chiều phụ thuộc hướng vào trong. Nguồn: `website/diagrams/arch-code-structure.html`.*
+*Hình 1. Ba lớp bên trong mỗi service Votee và chiều phụ thuộc hướng vào trong. Nguồn: `website/diagrams/arch-code-structure.html`.*
 
-**Cách đọc.** Mũi tên liền là "gọi"; mũi tên đứt là "hiện thực cổng". Adapter vào (controller, listener, bộ hẹn giờ) gọi application; application nạp aggregate qua cổng, gọi method của domain rồi biến kết quả thành tác dụng phụ qua cổng ra (đồng hồ, audit log, publisher, client của service khác). Adapter ra hiện thực các cổng đó. Domain không phụ thuộc vào bất cứ thứ gì ở ngoài.
+**Cách đọc.** Mũi tên liền biểu thị chiều gọi thực thi; mũi tên đứt biểu thị chiều hiện thực interface (port). Inbound adapter (HTTP controller, Kafka consumer, scheduler) chuyển dữ liệu từ bên ngoài thành command rồi gọi lớp Application. Application mở ranh giới transaction, nạp dữ liệu qua port, gọi hàm luật thuần trong Domain, rồi đẩy tác dụng phụ (ghi DB, ghi outbox, gọi HTTP nội bộ) qua outbound port. Outbound adapter nằm ở vòng ngoài hiện thực các port đó; Domain ở trung tâm không biết sự tồn tại của bất kỳ framework hay thư viện mạng nào.
 
-**Sơ đồ không cho thấy:** tên package cụ thể. Java dùng `domain/{model,event,exception,repository}`, `application[/port]` và `infrastructure/{persistence,messaging,web,client,scheduling,config}`; Go dùng `internal/voting` (domain), `internal/voting/app` (use case và cổng `TxRunner` và `Tx`) và `internal/voting/pgstore` (adapter).
+**Sơ đồ không cho thấy:** ánh xạ tên package cụ thể giữa hai ngôn ngữ và cách tách ranh giới giữa logic thuần với câu SQL nguyên tử (xem bảng dưới và Hình 2).
 
-### Quyết định thiết kế chính
+| Lớp | Vai trò | 4 service Spring Boot (Java) | `voting-service` (Go) |
+|---|---|---|---|
+| **Domain** | Aggregate, value object, hàm luật thuần, sự kiện domain, ngoại lệ nghiệp vụ, repository port | `domain/{model,event,exception,repository}` | `internal/voting`, `internal/integrity` |
+| **Application** | Một method cho mỗi use case, ranh giới `@Transactional` / `TxRunner`, outbound port (`Clock`, HTTP client) | `application`, `application/port` | `internal/voting/app` (`Service`, port `TxRunner`, `Tx`) |
+| **Infrastructure** | Inbound adapter (web, Kafka listener, scheduler) và outbound adapter (SQL, outbox, HTTP client, config) | `infrastructure/{persistence,messaging,web,client,scheduling,config}` | `pgstore`, `httpapi`, `creditclient`, `campaignsync`, `finalizer`, `outbox`, `ranking`, `integrity/*` |
 
-#### Quyết định: domain thuần, tách entity JPA khỏi domain
+## 3. Thực tế chạy một request xuyên ba lớp: Go so với Java
 
-**Vấn đề.** Domain cần kiểm thử được mà không cần framework, và không nên phụ thuộc vào mô hình lưu trữ.
+Để thấy rõ sự khác biệt giữa kiến trúc lục giác "sách giáo khoa" và cách Votee vận dụng thực dụng dưới `READ COMMITTED`, xét hai yêu cầu thật chạy qua hệ thống: An gửi free vote vào `voting-api` (Go) và `voting-api` gọi giữ 20 credit sang `credit-service` (Java).
 
-**Phương án khác.** Đặt annotation JPA lên chính lớp domain: ít code ánh xạ hơn, nhưng domain phụ thuộc vào mô hình lưu trữ (collection lazy, constructor không tham số, trường `@Version`).
+![Đối chiếu trực tiếp một request xuyên ba lớp ở Go và Java: hàng trên theo dõi luồng nhận vote trong voting-service từ internal/httpapi vào internal/voting/app, gọi hàm thuần voting.Decide() (0 import hạ tầng) rồi gọi nguyên tử Tx.ClaimQuotas() trong pgstore với SAVEPOINT và ON CONFLICT DO UPDATE; hàng dưới theo dõi luồng reserve credit trong credit-service từ infrastructure/web vào ReserveCreditService, gọi domain thuần Reservation/ReservationTtl rồi chạy câu UPDATE credit_account WHERE available >= :amt trong JdbcCreditAccountRepository mà không nạp số dư lên bộ nhớ.](/img/diagrams/arch-hexagonal-trace.svg)
 
-**Lựa chọn.** campaign-service giữ một mô hình lưu trữ JPA riêng và ánh xạ sang aggregate `Campaign` Java thuần; ở Go, package `voting` không import gì khác trong repo. Domain nhận thời gian làm tham số nên điều khiển được trong test.
+*Hình 2. So sánh đường đi thực tế của một yêu cầu qua Inbound → Application → Pure Domain và Atomic SQL behind Port ở Go và Java. Nguồn: `website/diagrams/arch-hexagonal-trace.html`.*
 
-**Đánh đổi.** Có thêm lớp ánh xạ (nhỏ). Đổi lại domain test như unit test thuần.
+**Cách đọc.** Mỗi hàng cho thấy lớp Application tách đôi công việc rất dứt khoát: mọi kiểm tra không cần trạng thái đồng thời đi vào khối cam (**Pure Domain**, cột 3A), còn mọi phép trừ có điều kiện tranh chấp đồng thời đi thẳng xuống khối xanh (**Atomic SQL behind Port**, cột 3B) dưới tên một hành vi nghiệp vụ cụ thể thay vì cặp `findById` / `save` chung chung.
 
-#### Quyết định: bất biến cần cơ sở dữ liệu vẫn ở trong SQL
+**Sơ đồ không cho thấy:** lớp `CampaignJpaEntity` trung gian trong `campaign-service` (nơi duy nhất dùng JPA để tận dụng `@Version` và tách hẳn entity lưu trữ khỏi aggregate `Campaign` Java thuần).
 
-**Vấn đề.** Số dư không âm và quota không vượt chỉ đúng nếu kiểm tra và ghi là một thao tác nguyên tử.
+## 4. Phân tích bốn quyết định tổ chức mã nguồn
 
-**Phương án khác.** Mô hình DDD "sách giáo khoa": load aggregate credit, đổi trong bộ nhớ, lưu lại cùng khoá bi quan. Nó chuyển bất biến từ một câu lệnh có điều kiện sang code ứng dụng cộng một giao thức khoá.
+### Bất biến đồng thời ở lại trong SQL thay vì mô hình load-modify-save
 
-**Lựa chọn.** Domain quyết định thay đổi nào là hợp lệ; cổng repository mở ra một thao tác nguyên tử làm cho nó đúng dưới đồng thời (`UPDATE … WHERE available >= :amount`, `UPDATE … WHERE state = 'RESERVED'`, upsert quota, `FOR UPDATE`, `@Version`). Không bao giờ nạp số dư hay quota vào bộ nhớ rồi lưu lại. Các thao tác đọc và bảo trì theo tập (lịch sử vote, tính final tally, sao chép snapshot, dọn idempotency) là phương thức adapter nằm sau interface do nơi gọi khai báo.
+Theo cách tiếp cận DDD truyền thống, `ReserveCreditService` sẽ gọi `account = accounts.findById(key)`, gọi `account.reserve(20)` để kiểm tra `available >= 20` trong RAM Java, rồi gọi `accounts.save(account)`. Mô hình đó bộc lộ hai điểm yếu nghiêm trọng khi chạy đồng thời ở `READ COMMITTED`: nếu quên gắn khoá bi quan `FOR UPDATE`, hai yêu cầu song song cùng đọc `available = 20` và trừ thành `-20`; còn nếu bắt application phải nhớ gắn khoá bi quan ở đúng thứ tự, chi tiết khoá cơ sở dữ liệu lại rò rỉ ngược lên lớp nghiệp vụ.
 
-**Đánh đổi.** Cổng repository có những method mang tên thao tác nghiệp vụ thay vì CRUD chung. Đổi lại bất biến nằm ở một chỗ và được kiểm thử đồng thời.
+Votee giữ nguyên tắc rõ ràng: **Domain quyết định sự thay đổi có ý nghĩa gì, còn cổng repository thực thi phép biến đổi nguyên tử trong PostgreSQL.** Do đó, interface repository trong Votee mang tên thao tác nghiệp vụ cụ thể (`ClaimQuotas`, `reserve`, `transitionFromReserved`, `refundAvailable`) thay vì cặp CRUD tổng quát. Ở tầng adapter, `JdbcCreditAccountRepository` thực thi một câu `UPDATE ... WHERE available >= :amount`, còn `pgstore` thực thi `SAVEPOINT` kèm `INSERT ... ON CONFLICT DO UPDATE ... WHERE used + EXCLUDED.used <= $8`. Cái giá là giao diện repository có nhiều method chuyên biệt hơn, đổi lại không có bất kỳ kẽ hở race condition nào giữa bước đọc và bước ghi.
 
-#### Quyết định: chia theo lớp trong mỗi service, không chia theo tính năng
+### Domain thuần nhận thời gian làm tham số và cách chọn giữa JPA với JDBC/`pgx`
 
-**Lựa chọn.** Mỗi service là một bounded context với vài use case, nên bố cục theo lớp trong service dễ đi tìm hơn là chia theo tính năng.
+Cả `voting.Decide(campaign, candidate, cmd, now)` (Go) lẫn các phương thức trên `Campaign`, `OrderPlan`, `Reservation` (Java) đều **không bao giờ gọi `time.Now()` hay `Instant.now()` bên trong domain** mà nhận mốc thời gian từ lớp Application (nguồn gốc từ đồng hồ PostgreSQL `now()`). Nhờ vậy, hàng trăm bài test biên giờ (như `19:59:59.999` được chấp nhận, `20:00:00.000` bị từ chối) chạy thuần trên CPU trong vài mili giây mà không phụ thuộc đồng hồ máy chạy CI.
 
-**Đánh đổi.** Khi một service lớn dần, chia theo tính năng có thể hợp hơn; quyết định này phù hợp với kích thước hiện tại.
+Ở tầng persistence, Votee không ép một công cụ duy nhất cho mọi service:
+- `campaign-service` là nơi duy nhất dùng JPA vì cần khoá lạc quan `@Version` cho các lệnh sửa đồng thời của admin, nhưng vẫn **tách riêng `CampaignJpaEntity` khỏi lớp domain `Campaign`** để không rò rỉ annotation JPA, constructor không tham số hay collection lazy vào lõi nghiệp vụ.
+- `credit-service`, `identity-service` và `payment-service` dùng thẳng `JdbcClient` (SQL tường minh), còn `voting-service` dùng thẳng `pgx`, vì phần lớn thao tác là các câu lệnh nguyên tử đặc thù PostgreSQL (`ON CONFLICT`, `RETURNING`, `LEAST`, `FOR UPDATE SKIP LOCKED`, writable CTE) mà ORM chỉ làm mờ đi.
 
-## 3. Invariants
+### Chia package theo lớp thay vì chia theo tính năng
 
-| Invariant | Ai đảm bảo | Case |
-|---|---|---|
-| Domain không import Spring, JPA, HTTP, Kafka, SQL | `ArchitectureTest` (ArchUnit) ở mỗi service Spring; `TestDomainIsPure` ở Go | [C5](../business/voting#c5) |
-| Use case chỉ phụ thuộc domain và hợp đồng sự kiện | `TestUseCasesDependOnlyOnDomainAndContracts` ở Go | [C5](../business/voting#c5) |
-| Các adapter không gọi nhau | `TestAdaptersDoNotDependOnEachOther` ở Go | [C5](../business/voting#c5) |
-| Số dư và quota không bao giờ nạp vào bộ nhớ rồi lưu lại | Thiết kế cổng repository, kiểm thử đồng thời | [C11](../business/credit#c11) |
+Bên trong mỗi service, mã nguồn được tổ chức theo lớp (`domain`, `application`, `infrastructure`) thay vì chia thành các thư mục dọc theo từng tính năng (`vote/`, `quota/`, `finalization/`). Lý do nằm ở quy mô ranh giới: mỗi service vốn đã là một bounded context gọn với một nhóm nhỏ use case xoay quanh một vài bảng dữ liệu, nên bố cục theo lớp giúp lập trình viên mới mở bất kỳ service nào trong năm service cũng gặp ngay cùng một bản đồ thư mục và rất dễ viết luật kiểm tra phụ thuộc tự động theo tên package. Nếu trong tương lai một service phình lớn thành nhiều phân hệ độc lập (ví dụ `voting-service` tách thêm nhiều module con bên cạnh `voting` và `integrity`), việc chuyển sang chia theo tính năng ở lớp trên rồi chia theo lớp ở bên trong từng tính năng sẽ cần được xem xét lại.
 
-## 4. Rút ra & từ khoá
+### Ép quy tắc kiến trúc bằng kiểm thử tự động trong CI
 
-Điều đáng nhớ: quy tắc kiến trúc chỉ có giá trị khi có test ép nó, và tách "luật" khỏi "cách thực thi nguyên tử" cho phép domain thuần mà vẫn đúng dưới đồng thời.
+Một sơ đồ phân lớp vẽ trên wiki rất dễ bị phá vỡ chỉ sau vài tháng chạy tiến độ (một controller gọi thẳng repository để lấy nhanh một trường dữ liệu, hay một worker import thẳng `pgstore` thay vì đi qua port). Votee biến các ranh giới trên Hình 1 thành **bài test tự động chạy trên mỗi lần build**:
+
+| Service & tệp test | Luật kiến trúc được ép cứng |
+|---|---|
+| `voting-service/internal/archtest/arch_test.go` | `TestDomainIsPure`: `internal/voting` cấm import mọi `internal/*`, `pgx`, `kgo`, `redis`, `net/http`, `encoding/json`<br/>`TestUseCasesDependOnlyOnDomainAndContracts`: `internal/voting/app` chỉ được dùng `internal/voting` và `internal/events`, cấm `pgx` và `net/http`<br/>`TestAdaptersDoNotDependOnEachOther`: cấm 7 cặp phụ thuộc chéo giữa `pgstore`, `httpapi`, `creditclient`, `campaignsync`, `finalizer`, `integritystore`, `ingest`<br/>`TestIntegrityDomainIsPure`: `internal/integrity` chỉ được dùng `internal/voting`, cấm mọi thư viện I/O |
+| `campaign-service/src/test/java/io/votee/campaign/ArchitectureTest.java` | 4 luật ArchUnit: `domainIsPlainJava`, `applicationDependsOnlyOnDomainAndTransactions`, `webDoesNotReachIntoPersistence`, `messagingDoesNotReachIntoPersistence` |
+| `credit-service/src/test/java/io/votee/credit/ArchitectureTest.java` | Cùng 4 luật ArchUnit tương đương như `campaign-service` |
+| `identity-service/src/test/java/io/votee/identity/ArchitectureTest.java` | `domainIsPlainJava` (nghiêm ngặt hơn: chỉ cho phép `java..` và `domain..`, cấm cả `Uuid7`), `applicationDependsOnlyOnDomainAndTransactions`, `webDoesNotReachIntoPersistence`, `securityDoesNotReachIntoPersistence` |
+| `payment-service/src/test/java/io/votee/payment/ArchitectureTest.java` | `domainIsPlainJava` (chỉ `java..` và `domain..`), `applicationDependsOnlyOnDomainAndTransactions`, `webDoesNotReachIntoPersistence`, `providerDoesNotReachIntoPersistence` |
+
+## 5. Rút ra & từ khoá
+
+Kiến trúc phân lớp chỉ duy trì được sức sống khi đi kèm hai điều kiện: đủ thực dụng để không ép các bất biến đồng thời rời khỏi câu SQL nguyên tử của PostgreSQL, và đủ nghiêm khắc để mọi vi phạm chiều phụ thuộc đều làm đỏ CI ngay lúc lập trình viên viết code.
 
 | Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
 |---|---|---|
-| `layered architecture` | Chia code thành lớp, phụ thuộc một chiều | [Voting Service](../voting-service/overview) |
-| `ports and adapters` | Domain khai báo cổng, adapter hiện thực chúng | [Campaign Service](../campaign-service/overview) |
-| `dependency rule` | Phụ thuộc chỉ trỏ vào trong | [Platform Common](../platform-common/overview) |
-| `ArchUnit` | Thư viện kiểm thử quy tắc kiến trúc của Java | [Campaign Service](../campaign-service/overview) |
+| `hexagonal architecture` | Tách lõi nghiệp vụ khỏi hạ tầng qua port và adapter với phụ thuộc hướng vào trong | [Voting Service](../voting-service/overview), [Campaign Service](../campaign-service/overview) |
+| `dependency rule` | Vòng ngoài được biết vòng trong, vòng trong tuyệt đối không import vòng ngoài | [Platform Common](../platform-common/overview) |
+| `atomic repository port` | Cổng repository khai báo thao tác nghiệp vụ chạy bằng một câu SQL nguyên tử thay vì nạp lên bộ nhớ | [Concurrency patterns](../database/concurrency-patterns) |
+| `ArchUnit` | Thư viện kiểm thử tự động các quy tắc phụ thuộc package trong Java | `campaign-service`, `credit-service`, `identity-service`, `payment-service` |
 
-## 5. Tham chiếu & đọc tiếp
+## 6. Tham chiếu & đọc tiếp
 
-- `voting-service/internal/archtest/arch_test.go`, `campaign-service/src/test/java/io/votee/campaign/ArchitectureTest.java`
+- [Architecture §5.9 (EN)](/reference/architecture): mô tả tiếng Anh về cấu trúc phân lớp.
+- `voting-service/internal/archtest/arch_test.go` và lớp `ArchitectureTest` ở bốn service Spring (`campaign-service`, `credit-service`, `identity-service`, `payment-service`).
 
-**Đọc tiếp:** [Voting Service: overview](../voting-service/overview) để xem cấu trúc này áp dụng cho Voting Core.
+**Đọc tiếp:** [Identity Service: overview](../identity-service/overview) để chuyển sang thiết kế chi tiết của từng service theo đúng thứ tự luồng nghiệp vụ, hoặc [Voting Service: overview](../voting-service/overview) để xem ngay kiến trúc lục giác này vận hành trên đường nhận vote lõi.

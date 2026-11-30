@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Storage &amp; Messaging Roles · Architecture</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1280px; width: 100%; min-width: 0; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 1280px; display: block; }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · Data Tier Boundaries</p>
+    <h1>Why PostgreSQL, Kafka &amp; Redis never substitute for each other</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-storage-roles-title arch-storage-roles-desc">
+        <title id="arch-storage-roles-title">Storage and messaging tier boundaries</title>
+        <desc id="arch-storage-roles-desc">Three-tier comparison showing PostgreSQL 17 as durable source of truth, Kafka KRaft as replayable async event distribution, and Redis 7 as ephemeral low-latency cache and rate limiter, with explicit forbidden uses and outage impact for each tier.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+        </defs>
+
+        <!-- Clean paper background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- Left vertical authority axis -->
+        <line x1="60" y1="88" x2="60" y2="416" stroke="#4f5d75" stroke-width="1" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+        <rect x="20" y="64" width="80" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="60" y="74" fill="#bf4520" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.10em">AUTHORITY ↑</text>
+        <rect x="20" y="424" width="80" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="60" y="434" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.10em">SPEED / LOSS ↓</text>
+
+        <!-- Column headers -->
+        <text x="148" y="64" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">TIER &amp; PROMISE</text>
+        <text x="416" y="64" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">USED FOR</text>
+        <text x="720" y="64" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">NEVER USED FOR</text>
+        <text x="992" y="64" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">IF IT GOES DOWN</text>
+        <line x1="128" y1="76" x2="1240" y2="76" stroke="rgba(45,49,66,0.14)" stroke-width="0.8"/>
+
+        <!-- Flow arrows between tiers on far right / left transition -->
+        <line x1="244" y1="196" x2="244" y2="220" stroke="#bf4520" stroke-width="1.2" marker-end="url(#arrow-accent)"/>
+        <line x1="244" y1="320" x2="244" y2="344" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- Tier 1: PostgreSQL 17 (focal coral) -->
+        <rect x="128" y="92" width="1112" height="104" rx="8" fill="#f5f5f5"/>
+        <rect x="128" y="92" width="1112" height="104" rx="8" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
+        <line x1="396" y1="108" x2="396" y2="180" stroke="rgba(191,69,32,0.22)" stroke-width="0.8"/>
+        <line x1="700" y1="108" x2="700" y2="180" stroke="rgba(191,69,32,0.22)" stroke-width="0.8"/>
+        <line x1="972" y1="108" x2="972" y2="180" stroke="rgba(191,69,32,0.22)" stroke-width="0.8"/>
+
+        <rect x="144" y="106" width="84" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.55)" stroke-width="0.8"/>
+        <text x="186" y="115" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SOURCE OF TRUTH</text>
+        <text x="144" y="142" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">PostgreSQL 17 (5x)</text>
+        <text x="144" y="162" fill="#bf4520" font-size="9" font-family="'Geist Mono', monospace">ACID · durable · authoritative</text>
+        <text x="144" y="178" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">1 dedicated instance per context</text>
+
+        <text x="416" y="124" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', sans-serif">Decisions &amp; durable state</text>
+        <text x="416" y="144" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">vote · ledger · quota · idempotency</text>
+        <text x="416" y="160" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">credit · campaign · orders · outbox</text>
+        <text x="416" y="176" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">DB clock now() · 5s tx timeout</text>
+
+        <text x="720" y="124" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', sans-serif">Cross-service fan-out</text>
+        <text x="720" y="144" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">no cross-schema joins or FKs</text>
+        <text x="720" y="160" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">no polling by external services</text>
+        <text x="720" y="176" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">outbox bridges into Kafka</text>
+
+        <text x="992" y="124" fill="#bf4520" font-size="11" font-weight="600" font-family="'Geist', sans-serif">Fail closed (503)</text>
+        <text x="992" y="144" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">votes pause; zero data corruption</text>
+        <text x="992" y="160" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">clients retry with same key</text>
+        <text x="992" y="176" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">cannot be rebuilt from Kafka/Redis</text>
+
+        <!-- Tier 2: Kafka KRaft -->
+        <rect x="128" y="220" width="1112" height="100" rx="8" fill="#f5f5f5"/>
+        <rect x="128" y="220" width="1112" height="100" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <line x1="396" y1="236" x2="396" y2="304" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <line x1="700" y1="236" x2="700" y2="304" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <line x1="972" y1="236" x2="972" y2="304" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+
+        <rect x="144" y="234" width="68" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
+        <text x="178" y="243" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PROPAGATION</text>
+        <text x="144" y="270" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">Kafka 4.1 (KRaft)</text>
+        <text x="144" y="290" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">at-least-once · replayable log</text>
+        <text x="144" y="306" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">5 topics + 5 .dlq · murmur2 key</text>
+
+        <text x="416" y="252" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', sans-serif">Decoupled fan-out &amp; replay</text>
+        <text x="416" y="272" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">VoteAccepted -> ranking &amp; credit</text>
+        <text x="416" y="288" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">snapshots · tallies · PaymentConfirmed</text>
+        <text x="416" y="304" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">VoteSignalsRecorded -> integrity</text>
+
+        <text x="720" y="252" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', sans-serif">Vote validity or sync RPC</text>
+        <text x="720" y="272" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">never consulted to accept a vote</text>
+        <text x="720" y="288" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">no request/reply for reservation</text>
+        <text x="720" y="304" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">not primary audit storage</text>
+
+        <text x="992" y="252" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', sans-serif">Outbox buffers, votes continue</text>
+        <text x="992" y="272" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">events wait in PG outbox_event</text>
+        <text x="992" y="288" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">ranking/capture lags temporarily</text>
+        <text x="992" y="304" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">relay drains once broker recovers</text>
+
+        <!-- Tier 3: Redis 7 -->
+        <rect x="128" y="344" width="1112" height="100" rx="8" fill="#f5f5f5"/>
+        <rect x="128" y="344" width="1112" height="100" rx="8" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1" stroke-dasharray="4,3"/>
+        <line x1="396" y1="360" x2="396" y2="428" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <line x1="700" y1="360" x2="700" y2="428" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+        <line x1="972" y1="360" x2="972" y2="428" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+
+        <rect x="144" y="358" width="60" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.40)" stroke-width="0.8"/>
+        <text x="174" y="367" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">ACCELERATOR</text>
+        <text x="144" y="394" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">Redis 7</text>
+        <text x="144" y="414" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">fast · ephemeral · disposable</text>
+        <text x="144" y="430" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">Lua version-guarded ZSET (30d TTL)</text>
+
+        <text x="416" y="376" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', sans-serif">Read speed &amp; edge guards</text>
+        <text x="416" y="396" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">live top-N ranking sorted sets</text>
+        <text x="416" y="412" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">per-actor rate limit (20/s)</text>
+        <text x="416" y="428" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">PoW single-use replay guard</text>
+
+        <text x="720" y="376" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', sans-serif">Quota or idempotency</text>
+        <text x="720" y="396" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">never enforces vote quota caps</text>
+        <text x="720" y="412" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">never stores idempotency keys</text>
+        <text x="720" y="428" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">never holds final tally truth</text>
+
+        <text x="992" y="376" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', sans-serif">Fail open + PG fallback</text>
+        <text x="992" y="396" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">ranking falls back to PG &amp; re-warms</text>
+        <text x="992" y="412" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">rate limit &amp; PoW guard fail open</text>
+        <text x="992" y="428" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">flush/restart causes zero data loss</text>
+
+        <!-- Legend strip -->
+        <line x1="40" y1="484" x2="1240" y2="484" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <text x="40" y="504" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">DESIGN RULE</text>
+        <text x="148" y="504" fill="#4f5d75" font-size="9.5" font-family="'Geist', sans-serif">Data flows downward from PostgreSQL through Kafka to Redis. Correctness never depends on a lower tier.</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

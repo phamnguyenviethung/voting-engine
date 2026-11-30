@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 1280 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-gateway-defense-title arch-gateway-defense-desc" id="arch-gateway-defense-root">
+        <title id="arch-gateway-defense-title">Five defense layers from Envoy edge to internal services</title>
+        <desc id="arch-gateway-defense-desc">Five-layer defense-in-depth stack: L1 Envoy path normalization rejecting escaped slashes, L2 method and path allowlist with default 404 deny, L3 tiered IPv4 /32 and IPv6 /64 rate limits and raw body buffer limits, L4 private stack network isolation with zero published service ports, and L5 service-level InternalAuthFilter (order 5) and local JWKS BearerAuthFilter (order 10).</desc>
+        <defs>
+      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
+      #arch-gateway-defense-root { --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      #arch-gateway-defense-root { font-family: var(--font-sans); color: var(--color-ink); }
+      #arch-gateway-defense-root .diagram-container { width: 100%; overflow-x: auto; }
+      @media print {
+#arch-gateway-defense-root .diagram-container { overflow-x: visible; }
+}</style>
+          <marker id="arch-gateway-defense-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+          </marker>
+          <marker id="arch-gateway-defense-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+          </marker>
+        </defs>
+
+        <!-- Clean paper background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- Left direction indicator (request flow top -> down) -->
+        <line x1="68" y1="88" x2="68" y2="444" stroke="#4f5d75" stroke-width="1.1" marker-end="url(#arch-gateway-defense-arrow)"/>
+        <rect x="20" y="56" width="96" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="68" y="66" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.10em">REQUESTS ↓</text>
+        <rect x="20" y="452" width="96" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="68" y="462" fill="#bf4520" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.10em">SERVICE CODE</text>
+
+        <!-- Column headings -->
+        <text x="152" y="56" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LAYER</text>
+        <text x="276" y="56" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">CONTROL &amp; MECHANISM</text>
+        <text x="820" y="56" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">WHAT IT STOPS / FAILURE CODE</text>
+        <line x1="136" y1="68" x2="1240" y2="68" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.12"/>
+
+        <!-- L1: Path Normalization -->
+        <rect x="136" y="80" width="1104" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <line x1="252" y1="92" x2="252" y2="136" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.12"/>
+        <line x1="800" y1="92" x2="800" y2="136" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.12"/>
+        <text x="156" y="110" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.12em">L1 · EDGE</text>
+        <text x="156" y="128" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">Envoy HCM</text>
+        <text x="276" y="108" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', sans-serif">Path normalization &amp; peer IP trust</text>
+        <text x="276" y="128" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">normalize_path · merge_slashes · REJECT_REQUEST on %2F · xff_num_trusted_hops: 0</text>
+        <text x="820" y="108" fill="#2d3142" font-size="10.5" font-weight="600" font-family="'Geist', sans-serif">Stops /%2Finternal, //internal, .., spoofed XFF</text>
+        <text x="820" y="128" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">400 Bad Request / real TCP peer appended to XFF</text>
+
+        <!-- L2: Allowlist & Default Deny -->
+        <rect x="136" y="160" width="1104" height="68" rx="6" fill="#ececec" stroke="#2d3142" stroke-width="1"/>
+        <line x1="252" y1="172" x2="252" y2="216" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.12"/>
+        <line x1="800" y1="172" x2="800" y2="216" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.12"/>
+        <text x="156" y="190" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.12em">L2 · EDGE</text>
+        <text x="156" y="208" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">Envoy Router</text>
+        <text x="276" y="188" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', sans-serif">Method + regex allowlist &amp; default deny</text>
+        <text x="276" y="208" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">explicit /internal -&gt; 404 · fallback / -&gt; 404 · cors_rejected empty cluster</text>
+        <text x="820" y="188" fill="#2d3142" font-size="10.5" font-weight="600" font-family="'Geist', sans-serif">Stops unlisted endpoints &amp; foreign CORS origins</text>
+        <text x="820" y="208" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">404 ROUTE_NOT_FOUND · 503 (no CORS headers)</text>
+
+        <!-- L3: Tiered Rate Limit & Body Buffer -->
+        <rect x="136" y="240" width="1104" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <line x1="252" y1="252" x2="252" y2="296" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.12"/>
+        <line x1="800" y1="252" x2="800" y2="296" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.12"/>
+        <text x="156" y="270" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.12em">L3 · EDGE</text>
+        <text x="156" y="288" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">Envoy Filters</text>
+        <text x="276" y="268" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', sans-serif">Tiered rate limits &amp; raw body bounds</text>
+        <text x="276" y="288" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">IPv4 /32 &amp; IPv6 /64: 100/s · 30/m auth · 10/m OTP/signup · body 64 KiB (1 MiB webhook)</text>
+        <text x="820" y="268" fill="#2d3142" font-size="10.5" font-weight="600" font-family="'Geist', sans-serif">Stops edge floods, OTP spam &amp; oversized payloads</text>
+        <text x="820" y="288" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">429 RATE_LIMITED (Retry-After) · 413 PAYLOAD_TOO_LARGE</text>
+
+        <!-- L4: Private Network Isolation (FOCAL CORAL) -->
+        <rect x="136" y="320" width="1104" height="68" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <line x1="252" y1="332" x2="252" y2="376" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.22"/>
+        <line x1="800" y1="332" x2="800" y2="376" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.22"/>
+        <text x="156" y="350" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.12em">L4 · NETWORK</text>
+        <text x="156" y="368" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', monospace">Docker Stack</text>
+        <text x="276" y="348" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', sans-serif">Private stack network (primary boundary)</text>
+        <text x="276" y="368" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', monospace">only Envoy publishes :8000 · zero host ports on voting/campaign/credit/identity/payment</text>
+        <text x="820" y="348" fill="#bf4520" font-size="10.5" font-weight="600" font-family="'Geist', sans-serif">Blocks direct host/internet hits on :8080-:8084, :8090</text>
+        <text x="820" y="368" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">TCP connection refused outside private network</text>
+
+        <!-- L5: Service Auth Filters -->
+        <rect x="136" y="400" width="1104" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <line x1="252" y1="412" x2="252" y2="456" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.12"/>
+        <line x1="800" y1="412" x2="800" y2="456" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.12"/>
+        <text x="156" y="430" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.12em">L5 · SERVICE</text>
+        <text x="156" y="448" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">Go &amp; Spring</text>
+        <text x="276" y="428" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', sans-serif">Internal token (order 5) + Local JWKS JWT (order 10)</text>
+        <text x="276" y="448" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace">constant-time X-Votee-Internal-Token · RS256 JWKS verify + campaign access policy</text>
+        <text x="820" y="428" fill="#2d3142" font-size="10.5" font-weight="600" font-family="'Geist', sans-serif">Second gate if request enters private network</text>
+        <text x="820" y="448" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace">401 INTERNAL_TOKEN_REQUIRED · 401/403/428 auth</text>
+
+        <!-- Legend strip -->
+        <line x1="40" y1="504" x2="1240" y2="504" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.10"/>
+        <text x="40" y="526" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">PRINCIPLE</text>
+        <text x="136" y="526" fill="#4f5d75" font-size="9.5" font-family="'Geist', sans-serif">No single layer is trusted alone: even if a request slips past Envoy into the private network, L5 still enforces constant-time internal token and JWT checks.</text>
+      </svg>

@@ -2,63 +2,76 @@
 title: "Flow: finalization"
 sidebar_label: Finalization
 sidebar_position: 5
-description: Khi campaign đóng, final tally chỉ được tính khi chắc chắn không còn vote hợp lệ nào đang được ghi.
+description: "Cơ chế bắt tay chốt kết quả campaign giữa campaign-service và finalizer của Voting Core: ba điều kiện bắt buộc, closing barrier 10s, single-statement CTE với watermark và checksum, cùng giai đoạn CERTIFIED."
 ---
 
 :::tip[TL;DR]
-- **Làm gì:** sau giờ đóng, `campaign-service` yêu cầu chốt; finalizer của Voting Core tính kết quả từ ledger khi đủ ba điều kiện, rồi báo ngược lại để campaign sang `FINALIZED`.
-- **Điều luôn đúng:** kết quả không bỏ sót vote nào được chấp nhận; yêu cầu chốt lặp lại không tạo kết quả mới; kết quả có phiên bản và mã kiểm tra.
+- **Cơ chế:** khi qua `ends_at + 10s`, `campaign-service` chuyển campaign sang `FINALIZING` và phát `FinalizationRequested`; worker `finalizer` của Voting Core chỉ tính kết quả từ `vote_ledger_entry` khi đủ ba điều kiện tại chỗ, rồi phát `FinalTallyComputed` để `campaign-service` hoàn tất sang `FINALIZED` (và `CERTIFIED` nếu có thời gian xem xét).
+- **Điều luôn đúng:** không một vote `201 Created` nào bị bỏ sót khỏi `final tally`; yêu cầu chốt gửi lặp không tạo phiên bản mới khi watermark không đổi; mọi phiên bản kết quả đều mang mã kiểm tra MD5 và không bao giờ bị sửa đè.
 - **Giải case:** [C17](../../business/results#c17).
 - **Cần biết trước:** [Campaign change](./campaign-sync), [Consistency](../consistency).
-- **Từ khoá:** `closing barrier`, `grace period`, `advisory lock`, `watermark`, `checksum`, `tally version`.
+- **Từ khoá:** `closing barrier`, `grace period`, `advisory lock`, `watermark`, `MD5 checksum`, `tally version`, `CERTIFIED`.
 :::
 
-## 1. Tình huống
+## 1. Hai tình huống biên vào đúng giây đóng campaign
 
-Campaign "Giọng ca của năm" đóng lúc 20:00:00. An bấm vote lúc 19:59:59.9 và transaction vừa kịp commit sau giờ đóng. Final tally phải có vote đó; và không được công bố khi `voting-api` vẫn đang ghi dở các vote khác.
+Campaign **Giọng ca của năm** theo lịch đóng vào `20:00:00`. Đúng `19:59:59.9`, An bấm gửi lượt vote cuối cho Mai; transaction vượt qua kiểm tra `now() < 20:00:00` nhưng mãi đến `20:00:02.4` mới `COMMIT` xuống đĩa. Trong một kịch bản khác, Chi bấm lệnh kết thúc sớm campaign lúc `19:30:00`: ở phía `campaign-service`, campaign lập tức chuyển `ENDED`, nhưng bản tin `CampaignSnapshotPublished` báo đóng cửa có thể vẫn đang nằm trên đường Kafka chưa tới `campaign-sync` của Voting Core. Nếu `finalizer` tính kết quả ngay khi thấy lệnh từ `campaign-service`, cả hai tình huống đều có nguy cơ tạo ra bảng tổng kết thiếu vote hợp lệ ([C17](../../business/results#c17)).
 
-## 2. Luồng
+## 2. Sơ đồ tuần tự bắt tay chốt kết quả
 
-![Luồng tuần tự chốt kết quả campaign: campaign scheduler chuyển ENDED ở now >= ends_at và FINALIZING ở now >= ends_at + 10s rồi phát CampaignSnapshotPublished và FinalizationRequested qua Kafka; finalizer nhận lệnh, lấy advisory lock và kiểm tra snapshot cục bộ cùng closing barrier trong khối ALT, retry với ErrNotCaughtUp hoặc ErrBarrierNotPassed cho tới khi đủ điều kiện để tính final_tally_run, final_tally và outbox trong một câu lệnh; campaign-service nhận FinalTallyComputed và chuyển FINALIZING sang FINALIZED.](/img/diagrams/flow-finalization.svg)
+![Luồng tuần tự chốt kết quả campaign: campaign scheduler chuyển ENDED ở mốc now lớn hơn hoặc bằng ends_at và FINALIZING ở mốc now lớn hơn hoặc bằng ends_at cộng 10 giây rồi phát CampaignSnapshotPublished và FinalizationRequested qua Kafka; finalizer nhận lệnh, lấy advisory lock và kiểm tra snapshot cục bộ cùng closing barrier trong khối ALT, retry với ErrNotCaughtUp hoặc ErrBarrierNotPassed cho tới khi đủ điều kiện để tính final_tally_run, final_tally và outbox trong một câu lệnh; campaign-service nhận FinalTallyComputed và chuyển FINALIZING sang FINALIZED.](/img/diagrams/flow-finalization.svg)
 
-*Hình 1. Luồng chốt kết quả và closing barrier giữa `campaign-service`, Kafka và finalizer của Voting Core. Nguồn: `website/diagrams/flow-finalization.html`.*
+*Hình 1. Giao thức bắt tay chốt kết quả giữa `campaign-service` và worker `finalizer` của Voting Core qua Kafka. Nguồn: `website/diagrams/flow-finalization.html`.*
 
-**Cách đọc.** Bộ hẹn giờ của `campaign-service` chuyển campaign sang `ENDED` khi qua giờ đóng, rồi sang `FINALIZING` sau thêm 10 giây, và phát `FinalizationRequested`. Finalizer nhận lệnh, khoá campaign bằng advisory lock và kiểm tra ba điều kiện. Nếu chưa đủ, nó thử lại sau. Nếu đủ, nó tính kết quả trong **một câu lệnh** từ ledger, lưu thành một phiên bản mới kèm mã kiểm tra. `campaign-service` nhận `FinalTallyComputed` và chuyển campaign sang `FINALIZED`.
+**Cách đọc.** Khi đồng hồ `DbClock` vượt qua `ends_at`, scheduler của `campaign-service` chuyển trạng thái sang `ENDED` và phát snapshot. Sau thêm `10s` (`finalization-grace`), scheduler chuyển tiếp sang `FINALIZING` và ghi đồng thời `CampaignSnapshotPublished` cùng `FinalizationRequested{snapshot_version}` vào outbox. Worker `finalizer` nhận lệnh, chiếm khoá logic `pg_advisory_xact_lock` theo `campaign_id`, rồi kiểm tra ba điều kiện trên chính `postgres-voting`. Nếu chưa thoả, nó trả lỗi tạm thời (`ErrNotCaughtUp` hoặc `ErrBarrierNotPassed`) để consumer backoff và thử lại. Khi đủ cả ba điều kiện, `finalizer` tổng hợp trực tiếp từ `voting.vote_ledger_entry` bằng một câu lệnh CTE duy nhất, lưu vào `final_tally_run` + `final_tally` cùng outbox `FinalTallyComputed`. Phía `campaign-service` nhận sự kiện đó và chốt trạng thái sang `FINALIZED`.
 
-**Sơ đồ không cho thấy:** campaign đặt thời gian xem xét (kết quả tạm thời rồi mới `CERTIFIED`, xem [Ranking & final tally](../../business/results)), và việc huỷ vote sau khi chốt (xem [Vote invalidation](./correction)).
+**Sơ đồ không cho thấy:** giai đoạn chờ xem xét (`review_period_seconds`) giữ kết quả ở trạng thái tạm thời cho tới khi scheduler chuyển tiếp sang `CERTIFIED`, và luồng tạo phiên bản điều chỉnh khi operator huỷ vote gian lận (xem [Flow: vote invalidation](./correction)).
 
-## 3. Vì sao thiết kế như vậy
+## 3. Phân tích các chốt bảo vệ của quá trình chốt sổ
 
-**Ba điều kiện trước khi tính.** Finalizer chỉ tính khi: (1) snapshot của **chính Voting Core** đã đạt phiên bản trong lệnh chốt; (2) campaign đã đóng; (3) đã qua `ends_at + grace`. Điều kiện (1) tồn tại vì lệnh kết thúc thủ công đến Voting Core bất đồng bộ: `campaign-service` có thể đã `ENDED` trong khi Voting Core vẫn đang nhận vote. Không được tin trạng thái của service khác khi quyết định kết quả ([C17](../../business/results#c17)).
+### Ba điều kiện bắt buộc tại Voting Core (không tin mù quáng trạng thái của service khác)
 
-**Closing barrier.** Mọi transaction vote bị cắt sau 5 giây, và `grace` (10 giây) lớn hơn 5 giây. Qua `ends_at + grace`, không còn transaction nào có thể commit một vote hợp lệ. Cấu hình Go từ chối giá trị `grace` không thoả điều kiện này. Chi tiết: [Consistency](../consistency).
+Trong `voting-service/internal/voting/pgstore/final.go`, `ComputeFinalTally` chỉ cho phép chạy phép tính khi **chính cơ sở dữ liệu `postgres-voting`** xác nhận đủ ba điều kiện:
+1. **Snapshot cục bộ đã bắt kịp (`local.snapshot_version >= req.SnapshotVersion`):** Đây là chốt chặn cho kịch bản Chi bấm kết thúc sớm lúc `19:30:00`. Vì `campaign-sync` và `finalizer` là hai consumer group độc lập cùng đọc topic `votee.campaign.campaign-events.v1`, `finalizer` hoàn toàn có thể nhận `FinalizationRequested` nhanh hơn `campaign-sync` vài chục mili giây. Trong khoảng vài chục mili giây đó, `voting-api` vẫn nhìn thấy snapshot cũ (`ACTIVE`) và tiếp tục nhận vote mới. Nếu `finalizer` không kiểm tra phiên bản cục bộ, nó sẽ chốt thiếu những lượt vote cuối cùng này. Khi gặp `ErrNotCaughtUp`, `finalizer` trả về lỗi tạm thời để thử lại (thực tế smoke test của dự án chạm đúng cuộc đua này và hội tụ sau một lần retry khoảng ~100 ms).
+2. **Trạng thái đã đóng:** bản sao cục bộ nằm trong tập `{'ENDED', 'FINALIZING', 'FINALIZED', 'CERTIFIED'}` (nếu không thì trả `ErrCampaignNotClosed`).
+3. **Đã qua `closing barrier` (`now() >= ends_at + 10s`):** như chứng minh ở [Consistency](../consistency#closing-barrier), mọi vote transaction của `voting-api` bị cắt cứng bởi PostgreSQL ở mốc `transaction_timeout = 5s`. Qua mốc `ends_at + 10s`, không một transaction bắt đầu trước `ends_at` nào còn khả năng `COMMIT` thêm dòng mới vào `vote_ledger_entry` (gồm cả vote lúc `19:59:59.9` của An commit ở `20:00:02.4`).
 
-**Tính từ ledger, không từ ranking.** Ranking là dữ liệu derived và có thể trễ hoặc lệch. Tính từ ledger trong một câu lệnh, kèm mốc (watermark) và mã kiểm tra, cho kết quả chứng minh được khớp dữ liệu gốc.
+### Tính trực tiếp từ sổ gốc `vote_ledger_entry` bằng một câu lệnh kèm watermark và checksum
 
-**Advisory lock theo campaign, dùng chung với việc huỷ vote.** Việc chốt và việc huỷ vote không chạy đồng thời trên cùng một campaign, nên kết quả không bị xé giữa chừng.
+Một phương án nhanh hơn về mặt CPU là copy thẳng điểm từ bảng `ranking.candidate_tally` để công bố làm kết quả cuối. Votee bác bỏ cách đó vì `ranking` là projection bất đồng bộ: tại thời điểm chốt, `ranking-projector` có thể vẫn đang trễ hàng nghìn bản tin Kafka hoặc đang chạy `ranking-rebuild`.
 
-**Đánh đổi.** Final tally chỉ có sau ít nhất `grace` giây kể từ giờ đóng. Đổi lại không có vote hợp lệ nào bị bỏ sót.
+Thay vào đó, `finalizer` (được cấp `transaction_timeout = 1m` để đủ thời gian quét ledger lớn) chạy một câu lệnh **single-statement CTE** trên chính `voting.vote_ledger_entry` (tính mọi dòng có `entry_id <= ledger_watermark`):
+- Cộng dồn `points_delta` và số vote (`VOTE_ACCEPTED` cộng `vote_count`, `VOTE_INVALIDATED` trừ `vote_count`).
+- Xếp hạng đồng điểm bằng `rank() OVER (ORDER BY points DESC)` (hai candidate cùng điểm nhận cùng thứ hạng).
+- Tính dấu vân tay kiểm toán `MD5` trên chuỗi đã sắp xếp cố định theo `candidate_id` (`candidate_id:points:votes`), giúp mọi bên kiểm toán độc lập tự chạy lại phép tổng hợp từ ledger và đối chiếu ra đúng một chuỗi hash.
+- **Chống trùng bằng watermark:** trước khi chạy CTE, `finalizer` lấy `watermark = coalesce(max(entry_id), 0)`. Nếu phiên bản `final_tally_run` mới nhất đã mang đúng `ledger_watermark` đó, lời gọi `FinalizationRequested` lặp lại trả ngay phiên bản cũ (`created = false`) mà không tạo bản ghi hay phát sự kiện dư thừa.
 
-## 4. Khi có sự cố
+### Khoá logic dùng chung với luồng huỷ vote và khoảng thời gian xem xét (`CERTIFIED`)
 
-| Tình huống | Hệ thống làm gì | Phục hồi |
+Cả `ComputeFinalTally` lẫn nhánh huỷ vote (`InvalidateVote` / `InvalidateVotes`) đều chiếm độc quyền cùng một khoá logic theo campaign: `pg_advisory_xact_lock(0x46494e4c /* "FINL" */, hashtext(campaign_id))`. Nhờ dùng chung không gian khoá này, nếu Dũng bấm huỷ một loạt vote đúng tích tắc `finalizer` đang tổng hợp ledger, hai tác vụ xếp hàng tuần tự thay vì tạo ra hai phiên bản kết quả chéo nhau.
+
+Đối với các giải thưởng nhạy cảm cần hậu kiểm trước khi công bố rộng rãi, Chi có thể cấu hình `review_period_seconds > 0` (tối đa 30 ngày). Khi đó `FinalTallyComputed` vẫn đưa campaign sang `FINALIZED`, nhưng bảng kết quả được đánh dấu tạm thời (`Official: false`): công chúng gọi API kết quả nhận `409 RESULT_UNDER_REVIEW`, trong khi `AUDITOR` và `ADMIN` vẫn đọc được để đối chiếu các hồ sơ gian lận. Nếu phát hiện gian lận trong khung giờ này, việc huỷ vote tạo ra phiên bản kết quả mới trước khi công chúng từng thấy số liệu sai. Hết khoảng `review_period_seconds`, scheduler của `campaign-service` tự chuyển campaign sang `CERTIFIED` và mở kết quả chính thức cho tất cả mọi người.
+
+## 4. Ứng xử khi gặp sự cố
+
+| Tình huống sự cố | Hành vi của hệ thống | Cách phục hồi |
 |---|---|---|
-| Snapshot của Voting Core chưa đạt phiên bản yêu cầu | `ErrNotCaughtUp`, thử lại | Tự động khi snapshot đến |
-| Chưa qua closing barrier | `ErrBarrierNotPassed`, thử lại | Tự động |
-| Lệnh chốt đến hai lần | Chỉ tính kết quả mới khi mốc ledger đổi | Không cần thao tác |
-| `FinalTallyComputed` đến hai lần | Bỏ qua phiên bản nhỏ hơn hoặc bằng phiên bản đã ghi | Không cần thao tác |
+| `FinalizationRequested` đến trước khi `campaign-sync` cập nhật bản đóng cửa | `finalizer` gặp `ErrNotCaughtUp`, không commit offset và retry với exponential backoff (`100ms` đến `10s`) | Tự động hoàn tất sau khi `campaign-sync` cập nhật snapshot (~100 ms) |
+| Đồng hồ `postgres-voting` chậm hơn `postgres-campaign` vài trăm mili giây nên chưa qua mốc `+ 10s` | `finalizer` gặp `ErrBarrierNotPassed` và retry với backoff | Tự động hoàn tất sau vài trăm mili giây |
+| `FinalizationRequested` đến hai lần từ Kafka | Kiểm tra `ledger_watermark` không đổi → trả phiên bản đã có, không tạo run mới và không phát sự kiện trùng | Tự động |
+| `FinalTallyComputed` đến `campaign-service` hai lần hoặc sai thứ tự phiên bản | `campaign-service` bỏ qua mọi bản tin có `tally_version` nhỏ hơn hoặc bằng phiên bản đã ghi | Tự động |
+| `finalizer` sập ngay sau khi `COMMIT` `final_tally_run` nhưng trước khi commit Kafka offset | Outbox đã lưu `FinalTallyComputed` cùng transaction; lần nhận lại `FinalizationRequested` thấy watermark đã khớp và bỏ qua | Tự động |
 
 ## 5. Rút ra & từ khoá
 
-Điều đáng nhớ: muốn chắc "không còn gì đang chạy" thì phải chờ lâu hơn thời gian tối đa của việc đang chạy, và quyết định cuối cùng phải dựa vào dữ liệu gốc của chính mình.
+Để chắc chắn một tập dữ liệu đã "đóng hẳn" trong hệ thống phân tán, không thể chỉ dựa vào tín hiệu báo đóng từ một service khác: bên chốt sổ phải tự kiểm tra bản sao trạng thái của chính mình đã bắt kịp và chờ vượt quá thời gian sống tối đa của mọi giao dịch đang chạy (`grace > transaction_timeout`).
 
 | Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
 |---|---|---|
-| `closing barrier` | Khoảng chờ sau giờ đóng để mọi transaction vote kịp kết thúc | [Consistency](../consistency) |
-| `advisory lock` | Khoá logic theo khoá số, không gắn với dòng nào | [Concurrency patterns](../../database/concurrency-patterns) |
-| `watermark` | Mốc ledger lớn nhất đã được tính | [Finalization](../../voting-service/finalization) |
-| `tally version` | Phiên bản của kết quả, mỗi điều chỉnh tạo phiên bản mới | [Finalization](../../voting-service/finalization) |
+| `closing barrier` | Mốc `ends_at + 10s` bảo đảm mọi vote transaction 5s đều đã kết thúc trước khi tính kết quả | [Consistency](../consistency#closing-barrier) |
+| `advisory lock` | Khoá logic theo mã số (`0x46494e4c`, `campaign_id`) để tuần tự hoá chốt sổ và huỷ vote | [Concurrency patterns](../../database/concurrency-patterns) |
+| `watermark` | `max(entry_id)` của sổ ledger đã đưa vào phiên bản kết quả, dùng cho idempotency và kiểm toán | [Finalization](../../voting-service/finalization) |
+| `MD5 checksum` | Mã băm cố định theo thứ tự `candidate_id` chứng minh bảng kết quả khớp sổ gốc | [Finalization](../../voting-service/finalization) |
+| `CERTIFIED` | Trạng thái kết quả chính thức sau khi kết thúc khoảng xem xét `review_period_seconds` | [Finalization handshake](../../campaign-service/finalization-handshake) |
 
-Chi tiết: [Finalization](../../voting-service/finalization), [Finalization handshake](../../campaign-service/finalization-handshake).
-
-**Đọc tiếp:** [Vote invalidation](./correction), điều xảy ra khi phát hiện vote giả sau khi final tally đã được tính.
+**Đọc tiếp:** [Flow: vote invalidation](./correction) để xem điều gì xảy ra khi Dũng phát hiện một đợt gian lận sau khi final tally đã được tính và phải điều chỉnh bảng tổng kết mà không xoá lịch sử.

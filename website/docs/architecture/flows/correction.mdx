@@ -2,63 +2,78 @@
 title: "Flow: vote invalidation"
 sidebar_label: Vote invalidation
 sidebar_position: 6
-description: Huỷ một vote bằng ledger entry âm và kết quả phiên bản mới, không bao giờ sửa hay xoá vote gốc.
+description: "Quy trình huỷ vote gian lận không phá huỷ lịch sử: tín hiệu ẩn danh và hồ sơ review_case, ghi thêm ledger entry âm theo lô tối đa 500 vote dưới advisory lock, và phát hành phiên bản tally mới."
 ---
 
 :::tip[TL;DR]
-- **Làm gì:** operator huỷ vote; hệ thống ghi thêm ledger entry trừ điểm và, nếu campaign đã có final tally, tính một phiên bản kết quả mới kèm lý do.
-- **Điều luôn đúng:** vote gốc không bao giờ bị sửa hay xoá; mỗi vote chỉ huỷ được một lần; mọi phiên bản kết quả cũ vẫn xem lại được.
+- **Cơ chế:** khi operator xác nhận huỷ vote gian lận qua cổng nội bộ `:8090`, Voting Core ghi thêm `ledger entry` `VOTE_INVALIDATED` mang `points_delta` âm vào sổ gốc (tối đa `500` vote mỗi transaction), phát `VoteInvalidated` để cập nhật ranking, và nếu campaign đã có `final tally` thì tính ngay một phiên bản kết quả mới (`tally_version + 1`) kèm lý do trong cùng transaction.
+- **Điều luôn đúng:** dòng `vote` và `vote_ledger_entry` gốc không bao giờ bị sửa hay xoá (bị chặn bằng trigger PostgreSQL); mỗi vote chỉ bị huỷ tối đa một lần; mọi phiên bản kết quả cũ vẫn lưu nguyên để kiểm toán.
 - **Giải case:** [C18](../../business/results#c18).
 - **Cần biết trước:** [Finalization](./finalization).
-- **Từ khoá:** `append-only`, `compensating entry`, `invalidation`, `advisory lock`, `audit trail`.
+- **Từ khoá:** `append-only`, `compensating entry`, `batch invalidation`, `advisory lock`, `human-in-the-loop`, `audit trail`.
 :::
 
-## 1. Tình huống
+## 1. Điều chỉnh kết quả sau khi hoàn tất chốt sổ mà không xoá dấu vết
 
-Kết quả "Giọng ca của năm" đã được chốt. Dũng phát hiện một loạt vote của các tài khoản giả đều dồn vào một candidate. Các vote đó phải bị huỷ mà không xoá dấu vết, và ai xem kết quả cũng thấy được vì sao nó đổi.
+Kết quả phiên bản đầu tiên (`tally_version = 1`) của **Giọng ca của năm** đã được tính xong: ví dụ minh hoạ Mai dẫn đầu với `1.050` điểm, Nam đứng thứ hai với `980` điểm và Oanh đạt `720` điểm. Trong khung thời gian xem xét (hoặc thậm chí sau khi đã công bố), worker hậu kiểm `integrity-scan` phát hiện một cụm `120` vote bất thường cùng xuất phát từ một dải mạng và cụm tài khoản mới lập dồn vào Mai, nên mở một `review_case`. Dũng (operator) kiểm tra bằng chứng và bấm xác nhận (`CONFIRM`). Hệ thống phải trừ đúng `120` điểm của Mai để đưa bảng kết quả sang `tally_version = 2` (Nam lên hạng 1 với `980` điểm, Mai xuống hạng 2 với `930` điểm), nhưng đồng thời bất kỳ `auditor` nào vào đối soát một tháng sau vẫn phải thấy trọn vẹn vì sao kết quả đổi từ phiên bản 1 sang phiên bản 2 ([C18](../../business/results#c18)).
 
-## 2. Luồng
+## 2. Sơ đồ tuần tự huỷ vote và hiệu chỉnh kết quả
 
 ![Luồng tuần tự huỷ vote và hiệu chỉnh kết quả: Operator gọi POST /internal/v1/votes/{id}/invalidate tới voting-api (internal), lấy advisory lock dùng chung với finalizer, ghi thêm dòng VOTE_INVALIDATED âm vào ledger với ON CONFLICT DO NOTHING và outbox VoteInvalidated; trong nhánh OPT khi campaign đã có final tally, ghi phiên bản tally mới kèm outbox FinalTallyComputed; Kafka đưa sự kiện tới projector trừ điểm và campaign-service ghi nhận hiệu chỉnh.](/img/diagrams/flow-correction.svg)
 
-*Hình 1. Luồng huỷ vote bằng ledger entry âm và cập nhật phiên bản kết quả qua Kafka. Nguồn: `website/diagrams/flow-correction.html`.*
+*Hình 1. Luồng huỷ vote bằng `ledger entry` đối ứng âm trên cổng nội bộ `:8090` và lan truyền phiên bản kết quả điều chỉnh qua Kafka. Nguồn: `website/diagrams/flow-correction.html`.*
 
-**Cách đọc.** Operator gọi cổng nội bộ của `voting-api` (không đi qua gateway). Hệ thống lấy cùng advisory lock mà finalizer dùng, ghi **thêm** một ledger entry âm vào ledger (`ON CONFLICT DO NOTHING` làm mỗi vote chỉ huỷ được một lần) và một sự kiện `VoteInvalidated`. Nếu campaign đã có final tally, hệ thống tính ngay một phiên bản kết quả mới với lý do. Cuối cùng, ranking trừ điểm và `campaign-service` ghi nhận điều chỉnh.
+**Cách đọc.** Lệnh huỷ vote chỉ tồn tại trên cổng nội bộ `:8090` của `voting-api` (Envoy chặn toàn bộ `/internal/**` từ bên ngoài, buộc phải đi trong mạng riêng kèm `X-Votee-Internal-Token`). Bên trong transaction, `voting-api` chiếm `pg_advisory_xact_lock` dùng chung với `finalizer`, ghi thêm một dòng `VOTE_INVALIDATED` mang điểm âm vào `voting.vote_ledger_entry` bằng `ON CONFLICT (vote_id, entry_type) DO NOTHING` và ghi `VoteInvalidated` vào outbox. Nếu campaign đã có `final_tally_run`, ngay trong cùng transaction đó hệ thống chạy `correctFinalTally` để sinh `tally_version + 1` kèm `reason` và ghi `FinalTallyComputed` vào outbox. Phía sau, Kafka đưa `VoteInvalidated` tới `ranking-projector` để trừ điểm live ranking và đưa `FinalTallyComputed` tới `campaign-service` để ghi nhận bản điều chỉnh.
 
-**Sơ đồ không cho thấy:** huỷ theo lô (một vụ gian lận thường gồm hàng trăm vote) và hồ sơ nghi vấn do bộ hậu kiểm mở sẵn cho operator xác nhận.
+**Sơ đồ không cho thấy:** quy trình phát hiện bất thường trước đó (`VoteSignalsRecorded` → `integrity-ingest` → `integrity-scan` mở `review_case`) và cơ chế gom lô tối đa `500` vote mỗi transaction khi Dũng bấm `CONFIRM` một hồ sơ gian lận hàng loạt.
 
-## 3. Vì sao thiết kế như vậy
+## 3. Phân tích bốn quyết định kiến trúc của quy trình sửa sai
 
-**Ghi thêm, không sửa.** Nếu sửa hoặc xoá dòng vote, lịch sử mất đi và kết quả đã công bố bị đổi âm thầm. Vote và ledger bị chặn sửa và xoá bằng trigger ở cơ sở dữ liệu. Huỷ vote là thêm một ledger entry âm, nên mọi phiên bản kết quả đều dựng lại được từ ledger ([C18](../../business/results#c18)).
+### Ghi thêm `ledger entry` âm và khoá bất biến ở tầng database trigger
 
-**Cùng advisory lock với việc chốt.** Huỷ vote và chốt kết quả không chạy đồng thời trên một campaign, nên phiên bản kết quả mới luôn phản ánh một trạng thái nhất quán của ledger.
+Cách đơn giản nhất để loại bỏ 120 vote gian lận là chạy `DELETE FROM voting.vote WHERE ...` hoặc `UPDATE voting.vote SET status = 'INVALID'`. Khi làm vậy, lịch sử bị ghi đè: nếu một tuần sau có tranh chấp pháp lý hỏi "vì sao Mai từng có 1.050 điểm ở bản công bố đầu tiên?", hệ thống không còn dữ liệu gốc để giải trình.
 
-**Huỷ theo lô, một phiên bản kết quả cho mỗi lô.** Huỷ từng vote một sẽ tạo hàng trăm phiên bản kết quả và auditor phải đọc từng phiên bản. Một lô (tối đa 500 vote mỗi transaction) tạo đúng một phiên bản.
+Votee giữ sổ vote theo nguyên tắc **append-only** giống sổ kế toán kép:
+- Các bảng `voting.vote` và `voting.vote_ledger_entry` gắn trigger `voting.forbid_mutation()` chặn cứng `UPDATE`, `DELETE` và `TRUNCATE` ngay trong PostgreSQL (`voting-service/migrations/00002_append_only_audit.sql`); các bảng `final_tally_run` và `final_tally` cũng có trigger chặn `UPDATE` và `DELETE`.
+- Huỷ một vote nghĩa là **thêm** một dòng `VOTE_INVALIDATED` có `points_delta = -vote.points` và trường `reason` giải trình lý do. Ràng buộc unique `(vote_id, entry_type)` kết hợp `ON CONFLICT DO NOTHING` bảo đảm dù Dũng bấm hai lần hoặc gọi lặp API, cùng một vote không bao giờ bị trừ điểm hai lần.
 
-**Người xác nhận, không phải máy.** Bộ phát hiện chỉ mở hồ sơ; một operator xác nhận mới huỷ vote. Hệ thống không bao giờ "shadow ban" (báo thành công nhưng âm thầm không tính vote).
+### Huỷ theo lô tối đa 500 vote: cân bằng giữa gọn kiểm toán và trần timeout 5 giây
 
-**Thời gian xem xét.** Campaign có thể đặt `review_period_seconds`: kết quả sau khi chốt chỉ tạm thời và công chúng chưa thấy cho tới khi campaign sang `CERTIFIED`, nên gian lận lộ ra trong thời gian đó không thành "đính chính công khai".
+Trong thực tế, một vụ gian lận hiếm khi chỉ có một vote lẻ mà thường gồm hàng trăm tới hàng nghìn vote. Điều này tạo ra hai cực đối lập khi chọn kích thước transaction (`voting-service/internal/voting/pgstore/final.go`):
+- **Huỷ từng vote một (batch = 1):** huỷ 120 vote sẽ tạo ra `120` phiên bản `final_tally` liên tiếp (`v2` đến `v121`) và `120` sự kiện `FinalTallyComputed`, biến lịch sử kiểm toán thành một danh sách nhiễu dài dằng dặc.
+- **Gom toàn bộ vào một transaction duy nhất (batch không giới hạn):** nếu một vụ gian lận có 20.000 vote, một transaction khổng lồ vừa chèn 20.000 `ledger entry`, vừa ghi 20.000 sự kiện outbox, vừa tính lại tally sẽ vượt quá giới hạn cứng `transaction_timeout = 5s` của `voting-api` và thất bại hoàn toàn.
 
-**Đánh đổi.** Lượt vote đã dùng không được hoàn lại và credit đã dùng không được trả: quota và credit đã tiêu giữ nguyên; hoàn tiền là một quy trình nghiệp vụ khác (xem [Credit purchase](./credit-purchase)).
+Votee chọn hằng số `invalidationBatch = 500`: mỗi transaction huỷ tối đa `500` vote và tạo đúng **một** phiên bản kết quả điều chỉnh cho cả lô đó. Với ví dụ 120 vote gian lận cho Mai, toàn bộ vụ việc nằm gọn trong 1 transaction an toàn dưới 5 giây và chỉ sinh đúng `tally_version = 2`. Đồng thời, việc dùng chung `pg_advisory_xact_lock(0x46494e4c, hashtext(campaign_id))` với `finalizer` bảo đảm một lô huỷ vote không bao giờ chạy chồng lên thời điểm `finalizer` đang tính `tally_version = 1`.
 
-## 4. Khi có sự cố
+### Con người xác nhận (`human-in-the-loop`) thay vì tự động huỷ hoặc shadow ban
 
-| Tình huống | Hệ thống làm gì | Phục hồi |
+Hệ thống hậu kiểm (`integrity-ingest` nhận `VoteSignalsRecorded` chứa prefix mạng đã băm HMAC IPv4 `/24` hoặc IPv6 `/64`, không lưu IP thô và tự xoá sau `90` ngày; `integrity-scan` chạy định kỳ mỗi `1m` trong `stack` với cửa sổ `48h`) **chỉ mở hồ sơ `review_case`**, tuyệt đối không tự động huỷ vote. Hệ thống cũng không dùng kỹ thuật "shadow ban" (trả `201 Created` giả cho voter nhưng âm thầm không cộng điểm).
+
+Lý do mang tính cả kỹ thuật lẫn vận hành: trên mạng di động Việt Nam, hàng trăm khán giả hợp lệ cùng ngồi trong trường quay có thể đi chung một địa chỉ CGNAT hoặc cùng một dải `/24`. Một bộ luật tự động dễ bắn nhầm người thật, còn shadow ban phá hỏng nguyên tắc cốt lõi của Votee rằng mọi mã `201 Created` phải đi kèm một bản ghi vote thật trong sổ kiểm toán. Khi có `review_period_seconds`, khoảng thời gian chờ xem xét cho Dũng đủ thời gian rà soát và bấm `CONFIRM` trước khi campaign chuyển sang `CERTIFIED`, nên gian lận bị loại bỏ sạch mà không cần đính chính công khai.
+
+### Tách bạch huỷ vote khỏi hoàn quota và hoàn credit
+
+Khi 120 vote gian lận bị huỷ, **quota đã dùng không được cộng lại và credit đã tiêu không được tự động trả về**. Nếu huỷ vote tự động hoàn trả quota hay credit, chính kẻ gian lận sẽ được nạp lại lượt để tiếp tục thử tấn công, đồng thời đường huỷ vote của Voting Core sẽ bị kéo dính vào một saga ngược phức tạp sang `credit-service`. Trong kiến trúc Votee, hoàn tiền là một quy trình nghiệp vụ độc lập nằm ở [Flow: credit purchase](./credit-purchase) và chỉ áp dụng cho phần credit chưa sử dụng.
+
+## 4. Ứng xử khi gặp sự cố
+
+| Tình huống sự cố | Hành vi của hệ thống | Cách phục hồi |
 |---|---|---|
-| Huỷ cùng một vote hai lần | Ledger entry thứ hai bị bỏ qua (`ON CONFLICT DO NOTHING`) | Không cần thao tác |
-| Huỷ vote đúng lúc finalizer đang tính | Một bên chờ bên kia nhờ advisory lock | Tự động |
-| Gọi cổng nội bộ thiếu token | `401 INTERNAL_TOKEN_REQUIRED` | Cấu hình đúng `X-Votee-Internal-Token` |
+| Gọi huỷ cùng một `vote_id` hai lần liên tiếp | Ràng buộc `UNIQUE (vote_id, entry_type)` với `ON CONFLICT DO NOTHING` bỏ qua lần thứ hai | Tự động, không trừ điểm hai lần |
+| Dũng bấm `CONFIRM` đúng lúc `finalizer` đang tính `tally_version = 1` | Một bên tự động chờ bên kia kết thúc nhờ dùng chung `pg_advisory_xact_lock` theo `campaign_id` | Tự động |
+| Gọi cổng `:8090` thiếu hoặc sai `X-Votee-Internal-Token` | `withInternalToken` từ chối ngay với `401 INTERNAL_TOKEN_REQUIRED` | Kiểm tra cấu hình secret nội bộ `VOTEE_INTERNAL_TOKEN` |
+| Lô gian lận lớn hơn 500 vote (ví dụ 1.200 vote) | `InvalidateVotes` tự cắt thành 3 lô (`500 + 500 + 200`), mỗi lô một transaction an toàn dưới 5 giây và tạo 3 phiên bản nối tiếp | Tự động; nếu gián đoạn giữa lô 2, gọi lại idempotent sẽ bỏ qua 500 vote đã huỷ ở lô 1 |
 
 ## 5. Rút ra & từ khoá
 
-Điều đáng nhớ: sửa sai bằng cách thêm ledger entry đối ứng thay vì sửa dòng cũ giữ được lịch sử, và những tác vụ không nên chạy đồng thời nên dùng chung một khoá.
+Sửa sai bằng `ledger entry` đối ứng giữ nguyên vẹn lịch sử để kiểm toán, còn việc chia lô 500 kết hợp khoá logic dùng chung với `finalizer` giữ cho thao tác vận hành nặng không vi phạm giới hạn `transaction_timeout = 5s` của đường nóng và không làm xé đôi các phiên bản kết quả.
 
 | Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
 |---|---|---|
-| `append-only` | Chỉ thêm dữ liệu, không sửa hay xoá | [Schemas & ownership](../../database/schemas) |
-| `compensating entry` | Ledger entry đối ứng để huỷ tác dụng của ledger entry trước | [Accounts, ledger & reservations](../../credit-service/accounts-ledger-reservations) |
-| `audit trail` | Vết kiểm toán: ai làm gì, khi nào, vì sao | [Finalization](../../voting-service/finalization) |
+| `append-only` | Bảng chỉ cho phép chèn mới, mọi lệnh sửa/xoá bị trigger PostgreSQL chặn cứng | [Schemas & ownership](../../database/schemas) |
+| `compensating entry` | `ledger entry` đối ứng mang giá trị âm để trung hoà `ledger entry` trước đó mà vẫn giữ dấu vết | [Accounts, ledger & reservations](../../credit-service/accounts-ledger-reservations) |
+| `batch invalidation` | Chia nhỏ danh sách huỷ thành từng lô tối đa 500 vote để vừa gọn phiên bản tally vừa an toàn dưới timeout 5s | [Finalization](../../voting-service/finalization) |
+| `human-in-the-loop` | Máy phát hiện và mở hồ sơ nghi vấn, con người xác nhận mới thực thi huỷ vote | [Integrity review](../../voting-service/integrity-review) |
+| `audit trail` | Dấu vết đầy đủ ai làm gì, lúc nào và vì sao, đọc được qua quyền `AUDITOR` | [Finalization](../../voting-service/finalization) |
 
-Chi tiết: [Finalization](../../voting-service/finalization), [Finalization handshake](../../campaign-service/finalization-handshake).
-
-**Đọc tiếp:** [API gateway](../api-gateway) để thấy cổng vào bảo vệ các đường nội bộ như đường huỷ vote này ra sao.
+**Đọc tiếp:** [API gateway & cô lập mạng](../api-gateway) để xem cổng Envoy bảo vệ toàn bộ biên truy cập công khai và cô lập những tuyến nhạy cảm như cổng huỷ vote `:8090` này ra sao.

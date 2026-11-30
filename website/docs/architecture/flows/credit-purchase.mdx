@@ -2,66 +2,86 @@
 title: "Flow: credit purchase"
 sidebar_label: Credit purchase
 sidebar_position: 3
-description: Từ order, webhook của cổng thanh toán đến credit được cộng, kể cả khi thông báo đến trùng, sai thứ tự hoặc ngân hàng đòi lại tiền.
+description: Luồng mua gói credit từ chụp giá lúc tạo order, chống trùng và hội tụ webhook sai thứ tự bằng OrderPlan, đối soát order treo, hoàn tiền phần chưa dùng và xử lý nợ chargeback.
 ---
 
 :::tip[TL;DR]
-- **Làm gì:** payment-service tạo order với giá chụp lúc tạo, nhận kết quả từ cổng thanh toán, rồi báo cho `credit-service` cấp credit bằng sự kiện `PaymentConfirmed`.
-- **Điều luôn đúng:** thông báo đến trùng, trễ hay sai thứ tự đều hội tụ về cùng một trạng thái order; credit chỉ được cấp một lần; chargeback không bao giờ tạo số dư âm.
+- **Luồng chính:** `payment-service` hỏi giá `vote package` từ `campaign-service`, chụp cứng giá vào `payment_order`, xác thực chữ ký webhook từ cổng thanh toán, chuyển order sang `PAID` bằng hàm thuần `OrderPlan`, rồi phát `PaymentConfirmed` qua outbox để `credit-service` cấp credit idempotent.
+- **Điều luôn đúng:** webhook đến trùng, trễ hay sai thứ tự đều hội tụ về cùng một trạng thái; mỗi order chỉ cấp credit đúng một lần theo khoá `payment:<order_id>`; khiếu nại ngân hàng (chargeback) không bao giờ làm số dư credit bị âm.
 - **Giải case:** [C11](../../business/credit#c11), [C13](../../business/payment#c13), [C14](../../business/credit#c14), [C15](../../business/payment#c15).
 - **Cần biết trước:** [Paid vote](./paid-vote), [Event catalog](../event-catalog).
-- **Từ khoá:** `webhook`, `price snapshot`, `transactional outbox`, `reconciliation`, `chargeback`, `idempotent grant`.
+- **Từ khoá:** `webhook`, `price snapshot`, `OrderPlan`, `reconciliation`, `chargeback debt`, `settlement order`, `idempotent grant`.
 :::
 
-## 1. Tình huống
+## 1. Dòng tiền thật và tính bất định của đối tác bên ngoài
 
-An chọn gói 20 vote, thanh toán qua cổng thanh toán và chờ credit. Tiền đi qua một hệ thống bên ngoài, nên thông báo kết quả có thể đến hai lần, đến trễ hoặc không đến. Luồng này cho thấy payment-service và credit-service giữ được tiền khớp credit trong mọi trường hợp đó.
+An muốn mua gói `20` vote cho **Giọng ca của năm** với giá minh hoạ `20.000 VND`. Khác với các luồng nội bộ, giao dịch thanh toán phụ thuộc vào một bên thứ ba nằm ngoài tầm kiểm soát của Votee (cổng thanh toán `fake` ký HMAC trong phát triển hoặc `sepay` sandbox qua IPN). Trong thực tế, cổng thanh toán có thể gửi trùng thông báo thành công hai lần cách nhau 10 mili giây, gửi thông báo thất bại chậm hơn thông báo thành công, gửi thẳng thông báo tranh chấp (`DISPUTED`), hoặc thậm chí im lặng hẳn do rớt mạng mà không gửi webhook nào. Song song đó, Chi có thể vừa chỉnh giá gói 20 vote lên `30.000 VND` ngay khi An đang nhập OTP ngân hàng.
 
-## 2. Luồng
+## 2. Sơ đồ tuần tự mua gói và cấp credit
 
-![Luồng tuần tự 10 bước mua credit: bước 1-4 Buyer tạo order ở payment-service, service hỏi giá từ campaign-service, chụp giá vào order PENDING và trả checkout_url; bước 5-7 Provider gửi webhook ký HMAC, payment-service chống trùng theo (provider, event_id), khoá order, tính OrderPlan và chuyển order sang PAID cùng outbox PaymentConfirmed trong một transaction; bước 8-10 relay đẩy qua Kafka để credit-service thực hiện GRANT idempotent theo payment:order_id.](/img/diagrams/flow-credit-purchase.svg)
+![Luồng tuần tự 10 bước mua credit: bước 1 đến 4 Buyer tạo order ở payment-service, service hỏi giá từ campaign-service, chụp giá vào order PENDING và trả checkout_url; bước 5 đến 7 Provider gửi webhook ký HMAC, payment-service chống trùng theo (provider, event_id), khoá order, tính OrderPlan và chuyển order sang PAID cùng outbox PaymentConfirmed trong một transaction; bước 8 đến 10 relay đẩy qua Kafka để credit-service thực hiện GRANT idempotent theo payment:order_id.](/img/diagrams/flow-credit-purchase.svg)
 
-*Hình 1. Luồng tuần tự 10 bước tạo order, xử lý webhook thanh toán và cấp credit idempotent. Nguồn: `website/diagrams/flow-credit-purchase.html`.*
+*Hình 1. Luồng tuần tự 10 bước từ lúc An tạo order chụp giá tới lúc `credit-service` cộng credit qua Kafka. Nguồn: `website/diagrams/flow-credit-purchase.html`.*
 
-**Cách đọc.** Bước 1 đến 4 là tạo order: payment-service hỏi campaign-service giá của gói và **chụp** giá cùng số credit vào order, rồi trả địa chỉ thanh toán cho người mua. Bước 5 đến 7 là xử lý thông báo: payment-service ghi nhận thông báo, khoá order, tính trạng thái mới bằng một hàm thuần (`OrderPlan`), chuyển order sang `PAID` và ghi sự kiện `PaymentConfirmed` trong **cùng một transaction**. Bước 8 đến 10 là cấp credit: relay đẩy sự kiện ra Kafka, `credit-service` nhận và cộng credit cho đúng cặp (người dùng, campaign).
+**Cách đọc.** Bước 1 đến 4 khởi tạo order: `payment-service` kiểm tra tài khoản An không vướng khoản nợ chargeback nào trong campaign này, gọi `GET /internal/v1/campaigns/{c}/packages` sang `campaign-service` (connect `2s`, read `3s`, không retry) rồi **chụp cứng** giá tiền, đơn vị tiền tệ và số credit vào dòng `payment_order` ở trạng thái `PENDING`. Bước 5 đến 7 diễn ra trong một transaction duy nhất khi webhook tới: xác thực chữ ký trên raw body (Envoy đảm bảo không chỉnh sửa body và mở giới hạn riêng `1 MiB`), chèn `(provider, event_id)` vào `webhook_event`, khoá dòng order `FOR UPDATE`, đối chiếu số tiền, tính trạng thái mới qua `OrderPlan`, rồi ghi đồng thời trạng thái `PAID` và bản ghi outbox `PaymentConfirmed`. Bước 8 đến 10 chạy bất đồng bộ qua Kafka để `credit-service` thực hiện `GRANT` cho đúng cặp `(account_id, campaign_id)`.
 
-**Sơ đồ không cho thấy:** nhánh thất bại, hoàn tiền, chargeback và đối soát (xem mục 3 và 4); cổng thanh toán giả lập chỉ dùng khi phát triển.
+**Sơ đồ không cho thấy:** nhánh webhook trùng/sai thứ tự, tiến trình đối soát chạy mỗi `60s`, quy trình hoàn tiền phần chưa dùng (`POST /internal/v1/refunds`) và vòng đời nợ chargeback.
 
-## 3. Vì sao thiết kế như vậy
+## 3. Phân tích năm chốt chặn giữ tiền luôn khớp credit
 
-**Order chụp giá lúc tạo.** Nếu tính giá lúc thanh toán thì tiền đã thu và số credit được cấp có thể thuộc hai mức giá khác nhau khi Chi đổi giá gói giữa chừng. Order lưu giá và số credit ngay lúc tạo; đổi giá sau đó không ảnh hưởng order cũ ([C13](../../business/payment#c13)).
+### Chụp giá tại thời điểm tạo order (Price snapshot)
 
-**Ghi nhận thông báo trước khi xử lý.** Cổng thanh toán gửi thông báo ít nhất một lần và không bảo đảm thứ tự. Mỗi thông báo được ghi vào `webhook_event (provider, event_id)` ngay đầu transaction; thông báo trùng hoặc đồng thời xếp hàng ở khoá chính và chỉ một lần được áp dụng. Trạng thái mới của order tính bằng hàm thuần từ (trạng thái hiện tại, sự kiện), nên mọi thứ tự đến đều hội tụ về cùng kết quả.
+Nếu `payment-service` chỉ lưu `package_id` rồi đến lúc nhận webhook mới hỏi lại `campaign-service` xem gói đó bao nhiêu credit, việc Chi đổi giá hoặc đổi số credit của gói giữa chừng sẽ khiến số tiền An vừa bị trừ ở ngân hàng lệch với số credit được cộng ([C13](../../business/payment#c13)). Chụp toàn bộ `(amount, currency, credits)` vào `payment_order` ngay bước tạo order giúp order trở thành một chứng từ bất biến độc lập với mọi thay đổi bảng giá sau đó.
 
-**Sự kiện qua outbox, không gọi `credit-service` ngay.** Gọi trực tiếp trong lúc xử lý thông báo thì một bên chậm làm thông báo thất bại và cổng thanh toán gửi lại. Ghi `PaymentConfirmed` vào outbox cùng transaction với order `PAID` bảo đảm sự kiện tồn tại khi và chỉ khi order thật sự `PAID`.
+### Ghi `webhook_event` đầu transaction và phân loại hai tình huống bất thường
 
-**Cấp credit idempotent.** `credit-service` cộng credit với khoá `payment:<order_id>`; sự kiện đến hai lần chỉ cộng một lần. Sự kiện không áp dụng được (ví dụ số credit bằng 0) chuyển vào DLQ thay vì bị bỏ lặng lẽ.
+Cả hai provider (`FakePaymentProvider` dùng `X-Fake-Signature` HMAC-SHA256 và `SepayPaymentProvider` dùng `X-Secret-Key` IPN, cả hai so sánh bằng `MessageDigest.isEqual` chống timing attack) đều đi chung vào `ProviderEventService`. Bên trong transaction:
+1. Chèn `(provider, event_id)` vào `webhook_event` bằng `ON CONFLICT DO NOTHING`. Hai webhook trùng đến song song sẽ xếp hàng trên khoá chính; bản thứ hai nhận `DUPLICATE` và trả `200 OK` ngay mà không chạm vào order.
+2. Khoá dòng order bằng `SELECT ... FOR UPDATE`. Điểm tinh tế nằm ở xử lý ngoại lệ: nếu không tìm thấy `order_id` (`OrderNotFoundException`), toàn bộ transaction **bị rollback luôn cả dòng `webhook_event`** để khi cổng thanh toán gửi lại sau (nếu webhook đến trước lúc giao dịch tạo order kịp commit) vẫn được xử lý bình thường. Ngược lại, nếu tìm thấy order nhưng số tiền trong webhook `SUCCEEDED` lệch với `amount` đã chụp (`AMOUNT_MISMATCH`), `payment-service` **giữ lại dòng `webhook_event`** và không cộng credit, tránh việc cổng thanh toán gửi lặp mãi một bản tin sai số tiền trong khi kỹ sư vận hành điều tra.
 
-**Chargeback là khoản nợ, không thu hồi credit.** Khi ngân hàng đòi lại tiền, order chuyển sang `DISPUTED` và mở một khoản nợ chặn mua tiếp trong campaign đó. Credit đã cấp không bị lấy lại để số dư không âm và các vote đã tính giữ nguyên. Tất toán nợ bằng một order riêng đúng số tiền nợ, không cấp credit ([C15](../../business/payment#c15)).
+### Hàm thuần `OrderPlan` hội tụ mọi thứ tự webhook và mô hình nợ chargeback
 
-**Đánh đổi.** Credit đến sau thông báo một khoảng ngắn (sự kiện bất đồng bộ), nên trong lúc chờ yêu cầu hoàn tiền nhận `GRANT_PENDING`. Chargeback không thu hồi credit đã dùng nên thiệt hại được ghi nhận như nợ.
+![Hai phần của bài toán hội tụ thanh toán và chargeback: bên trái là máy trạng thái hàm thuần OrderPlan hội tụ PENDING, FAILED, PAID và DISPUTED bất chấp thứ tự webhook đến trước hay sau; bên phải là vòng đời khoản nợ payment_debt bốn bước từ mở nợ theo (account, campaign), chặn mua gói mới trong campaign đó, thanh toán qua DEBT_SETTLEMENT order cấp 0 credit, tới khi nợ chuyển SETTLED mà số dư credit không bao giờ bị âm.](/img/diagrams/flow-payment-convergence.svg)
 
-## 4. Khi có sự cố
+*Hình 2. Quy tắc hội tụ trạng thái của `OrderPlan` khi webhook đến lệch thứ tự (trái) và cách xử lý chargeback thành khoản nợ thay vì trừ âm credit (phải). Nguồn: `website/diagrams/flow-payment-convergence.html`.*
 
-| Tình huống | Hệ thống làm gì | Phục hồi |
+**Cách đọc.** Nửa trái minh hoạ hàm thuần `OrderPlan` (`payment-service/src/main/java/io/votee/payment/domain/model/OrderPlan.java`): trạng thái `FAILED` không khoá chết order nếu `SUCCEEDED` đến muộn (ví dụ thẻ thử lỗi ở lần đầu rồi ngân hàng xác nhận ở lần sau), trong khi `PAID` luôn phớt lờ `FAILED` đến trễ. Trường hợp cực đoan nhất là webhook `DISPUTED` đến trước cả `SUCCEEDED` (đường đứt nét phía dưới): `OrderPlan` đặt đồng thời `confirmsPayment = true` và `opensDebt = true`, đưa order sang `DISPUTED` ngay lập tức để mọi webhook `SUCCEEDED` đến sau đều thành no-op. Nửa phải nối từ `DISPUTED` sang chu trình 4 bước của bảng `payment_debt`.
+
+**Sơ đồ không cho thấy:** nhánh hoàn tiền một phần `PAID` → `REFUNDED` (khi An xin hoàn lại phần credit chưa tiêu) và bộ đối soát tự động cho các order nằm `PENDING` quá lâu.
+
+### Vì sao chargeback ghi thành khoản nợ thay vì trừ âm số dư hay huỷ vote
+
+Khi ngân hàng đòi lại `20.000 VND` của An sau khi An đã tiêu 15 trong 20 credit để paid vote cho Mai ([C15](../../business/payment#c15)), có ba lựa chọn thiết kế:
+- **Thu hồi ngược các vote đã tính:** vi phạm tính minh bạch của sổ vote và có thể đảo ngược thứ hạng sau khi campaign đã công bố final tally chỉ vì tranh chấp thẻ.
+- **Trừ thẳng 20 credit làm số dư âm (`-15`):** phá vỡ bất biến nền tảng `available >= 0` của `credit-service` và đẩy logic thu hồi nợ ngân hàng vào bảng số dư bình chọn.
+- **Giữ nguyên sổ credit lẫn sổ vote, mở một bản ghi `payment_debt` tại `payment-service` (lựa chọn của Votee):** `payment_debt` mang `UNIQUE(order_id)` ở trạng thái `OPEN`, chặn `CreateOrderService` tạo thêm bất kỳ order mua gói nào cho cặp `(An, Giọng ca của năm)` trong khi các campaign khác không bị ảnh hưởng. Khi muốn mở khoá, An thanh toán một **settlement order** (`kind = 'DEBT_SETTLEMENT'`, `credits = 0` bị ràng buộc bằng `CHECK` trong PostgreSQL); khi thanh toán xong, nợ chuyển `SETTLED` và **không phát `PaymentConfirmed`** nên không cộng thêm credit nào.
+
+### Đối soát order treo và hoàn tiền phần chưa dùng
+
+Webhook có thể rơi mất vĩnh viễn trên mạng. Do đó `ReconciliationJob` của `payment-service` chạy định kỳ mỗi `60s` (lô `100` đơn), hỏi cổng thanh toán trạng thái của mọi order ở `PENDING` quá `15 phút` và đẩy kết quả qua **đúng cùng đường `ProviderEventService`** với mã tổng hợp `reconcile:<orderId>:<type>`, nên đối soát và webhook không bao giờ tạo hai nhánh logic khác nhau (đơn không tồn tại ở cổng thanh toán quá `24 giờ` bị đóng sang `FAILED`).
+
+Khi An yêu cầu hoàn tiền một order đã `PAID` ([C14](../../business/credit#c14)), `RefundOrderService` gọi `POST /internal/v1/refunds` sang `credit-service` **bên ngoài DB transaction** (connect `2s`, read `5s`). `credit-service` khoá dòng `credit_account FOR UPDATE` và trừ đúng `LEAST(granted, available)` (tuyệt đối không chạm vào phần `reserved` đang chạy saga). Nếu `PaymentConfirmed` vừa phát ra vài chục mili giây trước và `credit-service` chưa kịp cộng, lời gọi nhận `404` và `payment-service` trả về `GRANT_PENDING` để thử lại sau thay vì hoàn nhầm `0`.
+
+## 4. Ứng xử khi gặp sự cố
+
+| Tình huống sự cố | Hành vi của hệ thống | Cách phục hồi |
 |---|---|---|
-| Thông báo thành công đến hai lần | Lần hai bị bỏ qua theo `(provider, event_id)` | Không cần thao tác |
-| Thông báo thất bại đến sau thông báo thành công | Hàm `OrderPlan` giữ order ở `PAID` | Không cần thao tác |
-| Thông báo không bao giờ đến | Đối soát hỏi cổng thanh toán và đi qua cùng đường xử lý với webhook | Tự động theo lịch |
-| `PaymentConfirmed` đến `credit-service` hai lần | Khoá `payment:<order_id>` ngăn cấp hai lần | Không cần thao tác |
-| Người mua đã có khoản nợ chargeback | Không tạo được order mua mới trong campaign đó | Tất toán nợ bằng order riêng |
+| Cổng thanh toán gửi trùng webhook `SUCCEEDED` | Khoá chính `(provider, event_id)` chặn ở đầu transaction, trả `200` idempotent | Tự động |
+| Webhook `FAILED` đến sau `SUCCEEDED`, hoặc `SUCCEEDED` đến sau `DISPUTED` | `OrderPlan` trả kết quả rỗng (no-op), giữ trạng thái hội tụ đúng | Tự động |
+| Webhook bị rớt hoàn toàn trên đường mạng | `ReconciliationJob` quét order `PENDING` quá 15 phút mỗi 60 giây và hỏi lại cổng thanh toán | Tự động theo lịch |
+| `PaymentConfirmed` đến `credit-service` hai lần | Ràng buộc `UNIQUE (entry_type, reference)` với `payment:<order_id>` ngăn cộng lần hai; bản tin credit bằng 0 đi vào `.dlq` | Tự động |
+| `credit-service` đang chậm đúng lúc nhận webhook `PAID` | Webhook không gọi `credit-service` trực tiếp mà chỉ ghi outbox `PaymentConfirmed`, trả `200` nhanh về cổng thanh toán | Relay đẩy sang Kafka khi `credit-service` sẵn sàng |
 
 ## 5. Rút ra & từ khoá
 
-Điều đáng nhớ: với dữ liệu đến từ bên ngoài, phải thiết kế để thứ tự và số lần đến không quan trọng (xử lý bằng hàm thuần và khoá chống trùng), và phải có đường đối soát cho thông báo không bao giờ đến.
+Làm việc với đối tác thanh toán bên ngoài đồng nghĩa phải chấp nhận ba giả định khắc nghiệt: thông báo có thể trùng, có thể đảo thứ tự và có thể không bao giờ tới. Tách việc tiếp nhận webhook (chống trùng + outbox nhanh) khỏi việc cấp credit, kết hợp máy trạng thái thuần hội tụ và một job đối soát định kỳ biến ba giả định đó thành hành vi xác định hoàn toàn.
 
 | Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
 |---|---|---|
-| `webhook` | Lời gọi ngược từ bên ngoài báo kết quả | [Payment Service](../../payment-service/overview) |
-| `price snapshot` | Chụp giá lúc tạo order, không đổi theo gói về sau | [Payment Service](../../payment-service/overview) |
-| `reconciliation` | Đối soát để phát hiện thông báo bị mất | [Payment Service](../../payment-service/overview) |
-| `chargeback` | Ngân hàng đòi lại tiền sau giao dịch | [Thanh toán](../../business/payment) |
+| `price snapshot` | Lưu cứng giá, tiền tệ và số credit vào order ngay lúc khởi tạo | [Payment Service](../../payment-service/overview) |
+| `OrderPlan` | Hàm thuần tính trạng thái kế tiếp và tác dụng phụ từ `(trạng thái hiện tại, sự kiện)` để hội tụ thứ tự sai | [Payment Service](../../payment-service/overview) |
+| `reconciliation` | Tác vụ chủ động hỏi lại đối tác các order treo quá hạn để vá các webhook bị thất lạc | [Payment Service](../../payment-service/overview) |
+| `chargeback debt` | Khoản nợ mở theo `(account, campaign)` chặn mua mới thay vì cho phép số dư credit bị âm | [Thanh toán](../../business/payment) |
+| `settlement order` | Order thanh toán đúng số tiền nợ chargeback, có `credits = 0` và không phát `PaymentConfirmed` | [Payment Service](../../payment-service/overview) |
 
-Chi tiết: [Payment Service](../../payment-service/overview), [Accounts, ledger & reservations](../../credit-service/accounts-ledger-reservations).
-
-**Đọc tiếp:** [Campaign change](./campaign-sync), luồng đưa cấu hình campaign tới Voting Core.
+**Đọc tiếp:** [Flow: campaign change](./campaign-sync) để xem các thay đổi cấu hình campaign, rule set và trạng thái từ `campaign-service` đi sang Voting Core như thế nào mà không bị phiên bản cũ ghi đè.

@@ -1,73 +1,112 @@
 ---
 title: Event catalog
 sidebar_position: 4
-description: Mọi sự kiện của hệ thống, topic, khoá chia partition, producer, consumer và khoá chống trùng.
+description: Hợp đồng chi tiết của 5 Kafka topic, 8 loại sự kiện, bài toán chọn partition key cân bằng giữa thứ tự và hotspot, chống trùng theo dữ kiện nghiệp vụ và chính sách DLQ.
 ---
 
 :::tip[TL;DR]
-- Tám loại sự kiện trên năm topic (mỗi topic có một topic `.dlq`). Hợp đồng là JSON Schema trong `contracts/events/`.
-- Mọi sự kiện có **envelope** chung: `event_id` (UUIDv7), `event_type`, `schema_version`, `aggregate_id`, `occurred_at`, `trace_id`, `payload`.
-- Gửi **at-least-once**, nên mọi consumer **xử lý trùng được**, chống trùng theo **chính sự thật** (mã ledger entry, phiên bản snapshot, trạng thái reserved) chứ không theo mã tin nhắn.
+- **Hợp đồng:** 8 loại sự kiện chạy trên 5 topic chính (mỗi topic 6 partition, kèm một topic `.dlq` tương ứng); schema JSON định nghĩa chuẩn tại `contracts/events/`.
+- **Envelope thống nhất:** mọi bản tin mang `event_id` (UUIDv7), `event_type`, `schema_version`, `aggregate_id`, `occurred_at`, `trace_id` và `payload`, kèm Kafka header `event_id` và `event_type`.
+- **An toàn dưới at-least-once:** không consumer nào lưu bảng `event_id` để khử trùng; thay vào đó mỗi consumer chống trùng bằng chính dữ kiện nghiệp vụ (`ledger_entry_id`, `snapshot_version`, `tally_version`, `state = 'RESERVED'`, `payment:<order_id>`).
 - **Giải case:** [C7](../business/campaign#c7), [C10](../business/credit#c10), [C12](../business/credit#c12), [C13](../business/payment#c13), [C16](../business/results#c16), [C17](../business/results#c17), [C18](../business/results#c18).
 - **Cần biết trước:** [Service communication](./communication), [Consistency](./consistency).
-- **Từ khoá:** `event`, `topic`, `partition key`, `envelope`, `idempotent consumer`, `DLQ`, `schema evolution`.
+- **Từ khoá:** `event`, `topic`, `partition key`, `envelope`, `idempotent consumer`, `DLQ`, `poison message`, `schema evolution`.
 :::
 
-## 1. Bối cảnh
+## 1. Hợp đồng cho kênh bất đồng bộ
 
-Sự kiện là cách các thành phần báo cho nhau "điều này đã xảy ra" mà không phải gọi nhau. Vì sự kiện đến ít nhất một lần và có thể sai thứ tự giữa các partition, mỗi sự kiện phải cho phép consumer quyết định đúng mà không cần biết lịch sử gửi.
+Ở [Service communication](./communication), mọi sự thật đã commit (vote được chấp nhận, thanh toán thành công, cấu hình campaign đổi) đều đi qua bảng outbox rồi ra Kafka theo mô hình **at-least-once**. Tuy nhiên, chỉ đưa bản tin lên Kafka chưa đủ để hệ thống đúng: nhiều bản sao `outbox-relay` có thể đọc xen kẽ các lô bản tin, consumer group có thể rebalance giữa chừng, và một topic có 6 partition không bao giờ giữ thứ tự xuyên partition. Vì vậy hợp đồng sự kiện của Votee được thiết kế xoay quanh ba trụ cột: chọn đúng **partition key**, chống trùng bằng **bản chất nghiệp vụ**, và phân tách rạch ròi **lỗi poison với lỗi tạm thời**.
 
-## 2. Thiết kế
-
-### 2.1 Từ producer tới consumer
+## 2. Bản đồ producer, topic và consumer
 
 ![Luồng event qua năm Kafka topic: Voting Core phát VoteSignalsRecorded vào vote-signals tới integrity-ingest; phát VoteAccepted, VoteInvalidated và CreditReleaseRequested vào vote-events tới ranking-projector và credit-service; phát FinalTallyComputed vào tally-events quay lại campaign-service; payment-service phát PaymentConfirmed vào payment-events tới credit-service; campaign-service phát CampaignSnapshotPublished và FinalizationRequested vào campaign-events tới campaign-sync và finalizer.](/img/diagrams/arch-event-catalog.svg)
 
-*Hình 1. Luồng event từ ba producer qua năm Kafka topic tới các consumer (kèm nhánh `tally-events` quay về `campaign-service`). Nguồn: `website/diagrams/arch-event-catalog.html`.*
+*Hình 1. Luồng phân phối tám loại sự kiện từ ba producer qua năm Kafka topic tới bảy nhóm consumer. Nguồn: `website/diagrams/arch-event-catalog.html`.*
 
-**Cách đọc.** Mỗi topic gom các sự kiện cùng một producer và cùng một nhóm consumer. `vote-events` là topic nặng nhất: nuôi ranking và việc capture hoặc trả lại credit. `campaign-events` đi từ campaign sang Voting Core (bản sao cấu hình và lệnh chốt kết quả). `tally-events` đi ngược lại để campaign biết kết quả đã tính. `payment-events` chỉ có một việc: cấp credit. `vote-signals` mang tín hiệu ẩn danh của từng vote (mạng đã băm, loại trình duyệt, tuổi tài khoản) tới bộ hậu kiểm gian lận.
+**Cách đọc.** Mỗi topic gom các sự kiện có cùng nguồn phát và cùng tính chất tiêu thụ. `votee.voting.vote-events.v1` chịu lưu lượng lớn nhất vì mang toàn bộ biến động vote phục vụ song song hai nhóm độc lập: `ranking-projector` cộng điểm và `credit-service` xử lý capture/release. `votee.campaign.campaign-events.v1` và `votee.voting.tally-events.v1` tạo thành vòng phản hồi khép kín giữa `campaign-service` và Voting Core. Hai topic còn lại phục vụ hai luồng chuyên biệt: `payment-events` cấp credit và `vote-signals` đưa tín hiệu ẩn danh sang hệ thống hậu kiểm gian lận.
 
-**Sơ đồ không cho thấy:** khoá chia partition và khoá chống trùng của từng sự kiện; xem hai bảng dưới.
+**Sơ đồ không cho thấy:** 5 topic `.dlq` đi kèm, thuật toán chia partition Murmur2 và khoá chống trùng của từng consumer; các nội dung này nằm ở hai mục kế tiếp.
 
-### 2.2 Topic
+## 3. Bài toán chọn partition key: thứ tự so với điểm nóng
 
-| Topic | Số partition | Sự kiện | Khoá chia partition | Case |
+:::info[Khái niệm: Partition key và thứ tự trong Kafka]
+Một Kafka topic được chia thành nhiều **partition** (như 6 làn thu ngân chạy song song). Kafka chỉ bảo đảm thứ tự đến trước ra trước **bên trong từng partition**, và mọi bản tin có cùng **partition key** sẽ luôn rơi vào cùng một partition. Chọn key quá rộng (cả campaign chung 1 key) thì 5 làn kia ngồi không; chọn key quá nhỏ (ngẫu nhiên) thì mất thứ tự liên quan.
+Chi tiết cấu hình broker ở [Lưu trữ độc lập, Kafka & Redis](../infra/databases-and-messaging).
+:::
+
+| Topic (6 partition + `.dlq`) | Tạo bởi | Sự kiện | Partition key | Consumer group | Case |
+|---|---|---|---|---|---|
+| `votee.voting.vote-events.v1` | `voting-worker kafka-topics`, `credit-service` | `voting.VoteAccepted`, `voting.VoteInvalidated` | `candidate_id` | `votee-ranking-projector`, `votee-credit-service` | [C10](../business/credit#c10), [C16](../business/results#c16) |
+| | | `voting.CreditReleaseRequested` | `attempt_id` (`reservation_key`) | `votee-credit-service` | [C12](../business/credit#c12) |
+| `votee.campaign.campaign-events.v1` | `voting-worker kafka-topics`, `campaign-service` | `campaign.CampaignSnapshotPublished`, `campaign.FinalizationRequested` | `campaign_id` | `votee-voting-campaign-sync`, `votee-voting-finalizer` | [C7](../business/campaign#c7), [C17](../business/results#c17) |
+| `votee.voting.tally-events.v1` | `voting-worker kafka-topics`, `campaign-service` | `voting.FinalTallyComputed` | `campaign_id` | `votee-campaign-service` | [C17](../business/results#c17), [C18](../business/results#c18) |
+| `votee.payment.payment-events.v1` | `payment-service`, `credit-service` | `payment.PaymentConfirmed` | `campaign_id` | `votee-credit-service-payments` | [C13](../business/payment#c13) |
+| `votee.voting.vote-signals.v1` | `voting-worker kafka-topics` | `voting.VoteSignalsRecorded` | `campaign_id` | `votee-voting-integrity-ingest` | [C18](../business/results#c18) |
+
+Kafka broker tắt hoàn toàn cơ chế tự tạo topic (`KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"`). Bốn topic thuộc nhóm Voting và Campaign cùng các `.dlq` tương ứng được tạo tường minh qua `voting-worker kafka-topics` trước khi worker khởi động; topic `payment-events` cùng `.dlq` được khai báo tường minh bằng `KafkaAdmin` ở `payment-service` và `credit-service`. Cả Go (`franz-go` với `StickyKeyPartitioner`) lẫn Java (`DefaultPartitioner`) đều dùng cùng hàm băm **Murmur2**, bảo đảm cùng một key luôn đi vào đúng cùng một partition bất kể producer viết bằng ngôn ngữ nào.
+
+![Chiến lược chia partition bằng Murmur2 trên 6 partition: VoteAccepted và VoteInvalidated chia theo candidate_id để trải tải của Mai, Nam, Oanh ra nhiều partition mà vẫn giữ một writer cho mỗi dòng candidate_tally; CreditReleaseRequested chia theo attempt_id; còn snapshot, tally, payment và signals chia theo campaign_id; bên phải giải thích cơ chế bảo đảm ranking giao hoán và loại trừ xung đột giữa capture và release dù nằm khác partition.](/img/diagrams/arch-partition-ordering.svg)
+
+*Hình 2. Cách chia partition theo ba loại khoá (`candidate_id`, `attempt_id`, `campaign_id`) và lý do hệ thống vẫn an toàn khi sự kiện thuộc cùng một topic rơi vào các partition khác nhau. Nguồn: `website/diagrams/arch-partition-ordering.html`.*
+
+**Cách đọc.** Ba khối bên trái là ba cách chọn partition key; cột giữa mô tả sự phân bổ vào 6 partition; ba khối bên phải tóm tắt bảo chứng mà từng nhóm consumer nhận được.
+
+**Sơ đồ không cho thấy:** trường hợp `outbox-relay` chạy nhiều bản sao song song khiến hai lô bản tin của cùng một key bị đẩy xen kẽ nhau (vì ID outbox được cấp trước khi transaction commit). Vì lý do đó, partition key giúp tối ưu cục bộ và giữ thứ tự trong trường hợp phổ biến, nhưng tính đúng đắn cuối cùng luôn được bảo vệ thêm bởi logic idempotent ở phía consumer.
+
+### Phân tích hai quyết định chia partition đáng chú ý
+
+**1. Tại sao `VoteAccepted` và `VoteInvalidated` chia theo `candidate_id` thay vì `campaign_id` hay `actor_id`?**
+Nếu lấy `campaign_id` làm khoá cho `vote-events`, toàn bộ hàng nghìn vote mỗi giây của chiến dịch **Giọng ca của năm** sẽ dồn hết vào đúng 1 trong 6 partition, bỏ phí 5 partition còn lại và làm `ranking-projector` nghẽn cổ chai. Ngược lại, nếu chia theo `actor_id` (tài khoản của An), các vote cho Mai sẽ rải khắp 6 partition và nhiều bản sao `ranking-projector` sẽ liên tục khoá chồng nhau trên đúng một dòng `ranking.candidate_tally` của Mai.
+
+Chọn `candidate_id` cân bằng giữa hai thái cực đó: trong trạng thái ổn định, toàn bộ vote cho Mai đi vào một partition (một consumer duy nhất gom lô tối đa 1.000 bản ghi rồi cập nhật dòng của Mai đúng một lần mỗi lô), còn Nam và Oanh chạy song song trên các partition khác. Điểm yếu vẫn tồn tại nếu một ngôi sao nổi bật chiếm 90% tổng số vote của cả giải: partition của người đó vẫn thành điểm nóng. Dù vậy, ngay cả khi consumer rebalance làm hai bản tin của Mai xử lý lệch thứ tự tạm thời, phép cộng điểm (`+points` của `VoteAccepted` và `-points` của `VoteInvalidated`) có **tính giao hoán**, nên tổng điểm cuối cùng vẫn hội tụ chính xác.
+
+**2. `VoteAccepted` chia theo `candidate_id` còn `CreditReleaseRequested` chia theo `attempt_id`: nằm khác partition có gây race condition ở `credit-service` không?**
+Trên cùng topic `votee.voting.vote-events.v1`, hai sự kiện này có thể rơi vào hai partition khác nhau (chẳng hạn Partition 0 và Partition 3 ở Hình 2) và được hai luồng của `credit-service` xử lý song song. Điều này vẫn hoàn toàn an toàn nhờ hai chốt chặn độc lập trong mã nguồn:
+- Ở phía phát, `Voting Core` khoá dòng `voting.vote_attempt` bằng `SELECT ... FOR UPDATE` trước khi quyết định. Một `attempt_id` chỉ chuyển sang **tối đa một** trạng thái kết thúc duy nhất (`ACCEPTED` phát `VoteAccepted`, hoặc `REJECTED`/`ABANDONED` phát `CreditReleaseRequested`), nên hai sự kiện này không bao giờ cùng tồn tại cho cùng một reservation.
+- Ở phía nhận (`credit-service/src/main/java/io/votee/credit/application/SettleReservationService.java`), mọi lệnh capture hay release đều chạy câu cập nhật có điều kiện `UPDATE credit_reservation SET state = :target WHERE ... AND state = 'RESERVED' RETURNING ...`. Giả sử có lỗi lập trình khiến cả hai cùng tới, chỉ lệnh đầu tiên đổi được trạng thái, lệnh thứ hai lập tức gặp `SettlementOutcome.CONFLICT` và ghi log lỗi nghiêm trọng mà không động vào số dư.
+
+Thêm một chi tiết quan trọng trong `credit-service/src/main/java/io/votee/credit/infrastructure/messaging/VoteEventsListener.java`: nếu `VoteAccepted` (paid) không tìm thấy `reservation_id`, listener ném `PoisonEventException` đẩy thẳng sang DLQ vì một paid vote hợp lệ không bao giờ tồn tại nếu chưa có reservation commit trước đó. Ngược lại, nếu `CreditReleaseRequested` không tìm thấy `reservation_key`, listener coi đó là **no-op hợp lệ**: một lần thử bị timeout lúc reserve có thể bị `attempt-sweeper` bỏ dở trước khi yêu cầu reserve muộn kịp tới `credit-service`, và nếu yêu cầu reserve đó về sau vẫn kịp tạo bản ghi thì tác vụ kiểm tra hết hạn (`ReservationExpiryJob`) sẽ gọi `/resolution` và tự release nốt.
+
+## 4. Chống trùng theo sự thật nghiệp vụ thay vì bảng `event_id`
+
+Khi xây dựng idempotent consumer, cách tiếp cận quen thuộc nhất là tạo một bảng chung `processed_events(event_id PRIMARY KEY)`: mỗi khi nhận bản tin, consumer chèn `event_id` vào bảng này trong cùng transaction, nếu trùng khoá chính thì bỏ qua.
+
+Votee từ chối mẫu bảng `event_id` vì hai khuyết điểm thực tế:
+1. **Không chặn được sự kiện tái phát sinh:** nếu một tác vụ vận hành phát lại sự kiện hoặc một lệnh `ranking-rebuild` đã tính trực tiếp các `ledger entry` từ `voting.vote_ledger_entry`, bản tin Kafka cũ hoặc bản tin sinh lại mang `event_id` mới sẽ lọt qua bảng `processed_events` và bị cộng điểm lần hai.
+2. **Bảng phình to vô hạn:** vì không thể chắc khi nào một bản ghi cũ trong Kafka bị phát lại (đó cũng là lý do bảng `applied_ledger_entry` chưa xoá dữ liệu cũ), bảng lưu mọi `event_id` sẽ tăng trưởng tuyến tính theo tổng số sự kiện toàn hệ thống mà không mang lại thông tin nghiệp vụ nào.
+
+Thay vì bám vào mã bọc của bản tin, mỗi consumer trong Votee gắn điều kiện chống trùng trực tiếp vào **định danh của sự thật nghiệp vụ**:
+
+| Sự kiện | Producer | Consumer | Cơ chế chống trùng theo sự thật nghiệp vụ | Case |
 |---|---|---|---|---|
-| `votee.voting.vote-events.v1` | 6 | `voting.VoteAccepted`, `voting.VoteInvalidated` | `candidate_id` | [C10](../business/credit#c10), [C16](../business/results#c16) |
-| | | `voting.CreditReleaseRequested` | `attempt_id` (= `reservation_key`) | [C12](../business/credit#c12) |
-| `votee.campaign.campaign-events.v1` | 6 | `campaign.CampaignSnapshotPublished`, `campaign.FinalizationRequested` | `campaign_id` | [C7](../business/campaign#c7), [C17](../business/results#c17) |
-| `votee.voting.tally-events.v1` | 6 | `voting.FinalTallyComputed` | `campaign_id` | [C17](../business/results#c17), [C18](../business/results#c18) |
-| `votee.payment.payment-events.v1` | 6 | `payment.PaymentConfirmed` | `campaign_id` | [C13](../business/payment#c13) |
-| `votee.voting.vote-signals.v1` | 6 | `voting.VoteSignalsRecorded` | `campaign_id` | [C18](../business/results#c18) |
+| `voting.VoteAccepted` | Voting Core (outbox cùng tx vote) | `ranking-projector`; `credit-service` (chỉ `PAID`) | Projector chèn `ledger_entry_id` vào `ranking.applied_ledger_entry` (`ON CONFLICT DO NOTHING`); Credit chạy `UPDATE ... WHERE state = 'RESERVED'` | [C10](../business/credit#c10), [C16](../business/results#c16) |
+| `voting.VoteInvalidated` | Voting Core (`InvalidateVote` / `InvalidateVotes`) | `ranking-projector` | `ledger_entry_id` vào `ranking.applied_ledger_entry` | [C16](../business/results#c16), [C18](../business/results#c18) |
+| `voting.CreditReleaseRequested` | Voting Core (từ chối ở `Txn B` hoặc `attempt-sweeper`) | `credit-service` | `UPDATE credit_reservation ... WHERE reservation_key = ? AND state = 'RESERVED'` (`NOT_FOUND` bỏ qua an toàn) | [C12](../business/credit#c12) |
+| `voting.FinalTallyComputed` | Voting Core (`finalizer`, điều chỉnh sau huỷ vote) | `campaign-service` | Bỏ qua mọi bản tin có `tally_version` nhỏ hơn hoặc bằng phiên bản đã lưu | [C17](../business/results#c17), [C18](../business/results#c18) |
+| `campaign.CampaignSnapshotPublished` | `campaign-service` (mỗi lần `touch()`) | `campaign-sync` | Upsert có điều kiện chỉ ghi đè khi `snapshot_version` mới lớn hơn bản đang lưu | [C7](../business/campaign#c7) |
+| `campaign.FinalizationRequested` | `campaign-service` (`ENDED` → `FINALIZING`) | `finalizer` | Chờ `snapshot_version` cục bộ đủ mới và chỉ tạo tally mới khi `ledger_watermark` thay đổi | [C17](../business/results#c17) |
+| `voting.VoteSignalsRecorded` | Voting Core (outbox cùng tx vote) | `integrity-ingest` | Khoá chính `vote_id` (`ON CONFLICT DO NOTHING`) | [C18](../business/results#c18) |
+| `payment.PaymentConfirmed` | `payment-service` (outbox cùng tx `PAID`) | `credit-service` | `UNIQUE (entry_type, reference)` với `reference = 'payment:' || order_id`; lỗi không áp dụng được chuyển DLQ | [C11](../business/credit#c11), [C13](../business/payment#c13) |
 
-**Vì sao khoá chia partition quan trọng.** Kafka chỉ bảo đảm thứ tự trong một partition, và cùng một khoá luôn vào cùng một partition. Chọn khoá chính là chọn "những sự kiện nào cần giữ đúng thứ tự với nhau": các sự kiện của cùng một campaign (`campaign_id`), của cùng một candidate (`candidate_id`) hoặc của cùng một lần thử vote (`attempt_id`). Go và Java dùng cùng thuật toán chia khoá (murmur2), nên một khoá luôn vào cùng một partition dù producer viết bằng ngôn ngữ nào.
+Đánh đổi của cách này là không có một đoạn middleware chống trùng chung cho mọi consumer: khi thêm một sự kiện mới, lập trình viên phải tự phân tích bản chất nghiệp vụ để chọn đúng khoá bất biến. Bù lại, chống trùng vẫn chính xác kể cả khi phát lại toàn bộ lịch sử Kafka sau một lần `ranking-rebuild`.
 
-Mỗi topic có thêm `<topic>.dlq` cho bản ghi lỗi không xử lý được. Topic được tạo tường minh bằng `voting-worker kafka-topics` (broker tắt tự tạo topic).
+## 5. Phân tách lỗi poison với lỗi tạm thời và chính sách DLQ
 
-### 2.3 Sự kiện
+:::info[Khái niệm: Dead-letter queue (DLQ) và poison message]
+**Poison message** là bản tin bị hỏng cấu trúc, sai phiên bản schema hoặc vi phạm bất biến nên có thử lại bao nhiêu lần vẫn thất bại (như một lá thư ghi địa chỉ không tồn tại). **Dead-letter queue (DLQ)** là một topic phụ (`<topic>.dlq`) dùng để tách riêng các bản tin hỏng đó sang một bên cho kỹ sư điều tra, tránh việc một lá thư lỗi làm tắc nghẽn cả băng chuyền thư.
+Chi tiết ở [Kafka error handling & DLQ](../platform-common/kafka-errors).
+:::
 
-| Sự kiện | Producer | Consumer | Chống trùng | Case |
-|---|---|---|---|---|
-| `voting.VoteAccepted` | Voting Core (outbox, cùng transaction với vote) | ranking-projector; credit-service (chỉ vote `PAID`) | Projector: `ledger_entry_id` vào `applied_ledger_entry`. Credit: `UPDATE … WHERE state = 'RESERVED'` | [C10](../business/credit#c10), [C16](../business/results#c16) |
-| `voting.VoteInvalidated` | Voting Core (`InvalidateVote`) | ranking-projector | `ledger_entry_id` | [C16](../business/results#c16), [C18](../business/results#c18) |
-| `voting.CreditReleaseRequested` | Voting Core (lần thử bị từ chối hoặc bỏ dở) | credit-service | `UPDATE … WHERE reservation_key = ? AND state = 'RESERVED'` | [C12](../business/credit#c12) |
-| `voting.FinalTallyComputed` | Voting Core (finalizer, điều chỉnh) | campaign-service | Bỏ qua `tally_version` nhỏ hơn hoặc bằng phiên bản đã ghi | [C17](../business/results#c17), [C18](../business/results#c18) |
-| `campaign.CampaignSnapshotPublished` | campaign-service (mỗi thay đổi) | campaign-sync | Chỉ áp dụng nếu `snapshot_version` lớn hơn | [C7](../business/campaign#c7) |
-| `campaign.FinalizationRequested` | campaign-service (`ENDED` sang `FINALIZING`) | finalizer | Chỉ tính kết quả mới khi mốc ledger (watermark) đổi | [C17](../business/results#c17) |
-| `voting.VoteSignalsRecorded` | Voting Core (outbox, cùng transaction với vote) | integrity-ingest (nhóm `votee-voting-integrity-ingest`) | `vote_id` | [C18](../business/results#c18) |
-| `payment.PaymentConfirmed` | payment-service (outbox, cùng transaction với order `PAID`) | credit-service (nhóm `votee-credit-service-payments`) | `UNIQUE (entry_type, reference)` với reference `payment:<order_id>`; sự kiện không áp dụng được chuyển vào DLQ | [C11](../business/credit#c11), [C13](../business/payment#c13) |
+Cả consumer Go (`voting-service/internal/platform/kafka/consumer.go`) lẫn consumer Java (`platform-common/src/main/java/io/votee/platform/kafka/KafkaErrorHandling.java`) đều áp dụng cùng một nguyên tắc phân loại lỗi và chỉ commit offset sau khi hiệu ứng xuống PostgreSQL đã commit:
 
-### 2.4 Quyết định: chống trùng theo sự thật, không theo mã tin nhắn
+- **Lỗi poison** (JSON lỗi cú pháp, thiếu trường bắt buộc, `schema_version` chưa hỗ trợ, paid vote thiếu `reservation_id`, `PaymentConfirmed` có số credit bằng 0): chuyển thẳng sang `<topic>.dlq` kèm các header chẩn đoán (`dlq_error`, `dlq_original_topic`, `dlq_original_partition`, `dlq_original_offset`), rồi commit offset để partition chạy tiếp.
+- **Lỗi tạm thời (transient)** (PostgreSQL mất kết nối, `finalizer` gặp `ErrNotCaughtUp` hoặc `ErrBarrierNotPassed`, DLQ tạm không ghi được): **không bao giờ bỏ qua**. Consumer thử lại vô hạn với exponential backoff (`100ms` tới `10s` ở Go; `200ms` tới `10s` ở Java) và chấp nhận partition bị trễ cho tới khi hạ tầng phục hồi, vì bỏ qua một bản tin hợp lệ sẽ làm mất dữ liệu vĩnh viễn.
 
-**Vấn đề.** Một sự kiện có thể đến hai lần, và một sự kiện gửi lại có thể mang `event_id` khác.
+Một chi tiết vận hành rút ra từ bài diễn tập chaos (`kill -9` một worker giữa chừng): consumer Go đặt `SessionTimeout = 15s` (ngắn hơn mặc định `45s` của `franz-go`) kết hợp `BlockRebalanceOnPoll`. Khi một worker bị dừng đột ngột, broker chỉ mất tối đa 15 giây để phát hiện và chuyển partition sang thành viên còn sống, trong khi một lô đang xử lý dở không bao giờ bị rebalance cắt ngang.
 
-**Phương án khác: lưu mọi `event_id` đã xử lý.** Đơn giản về ý tưởng, nhưng bảng này lớn dần, và `event_id` mới của một sự kiện gửi lại vẫn lọt qua.
+## 6. Envelope chung, payload 8 sự kiện và tiến hoá schema
 
-**Lựa chọn.** Mỗi consumer chống trùng bằng chính dữ kiện nghiệp vụ: ledger entry đã áp dụng (`ledger_entry_id`), phiên bản đã lớn hơn (`snapshot_version`, `tally_version`) hoặc trạng thái đã đổi (`state = 'RESERVED'`). Bản thân phép xử lý đã là điều kiện chống trùng.
-
-**Đánh đổi.** Mỗi consumer phải tự thiết kế khoá chống trùng riêng, không có cơ chế chung. Đổi lại, chống trùng đúng ngay cả khi `event_id` thay đổi và không cần bảng lưu mã tin nhắn.
-
-### 2.5 Envelope
+Mọi sự kiện đều bọc trong một envelope thống nhất (`contracts/events/envelope.schema.json`), đồng thời đặt `event_id` và `event_type` vào Kafka header để lọc hoặc debug mà không cần giải mã JSON:
 
 ```go title="voting-service/internal/events/events.go"
 type Envelope struct {
@@ -81,94 +120,94 @@ type Envelope struct {
 }
 ```
 
-Header Kafka `event_id` và `event_type` cũng được đặt để debug và định tuyến mà không phải đọc nội dung.
-
-### 2.6 Nội dung chính
+### Chi tiết payload từng sự kiện
 
 <details>
-<summary><code>voting.VoteAccepted</code> v1</summary>
+<summary><code>voting.VoteAccepted</code> v1 (<code>contracts/events/voting.VoteAccepted.v1.schema.json</code>)</summary>
 
-| Field | Ghi chú |
+| Trường | Ý nghĩa |
 |---|---|
-| `vote_id`, `campaign_id`, `candidate_id`, `actor_id` | |
+| `vote_id`, `campaign_id`, `candidate_id`, `actor_id` | Định danh vote, campaign, candidate và tài khoản voter (`sub`) |
 | `vote_type` | `FREE` hoặc `PAID` |
-| `vote_count`, `points` | `points = vote_count × points_per_vote` |
-| `accepted_at` | Thời điểm transaction của cơ sở dữ liệu |
-| `ledger_entry_id` | **Khoá chống trùng** của projector |
-| `campaign_snapshot_version`, `rule_set_version` | Kiểm toán: vote được quyết định theo phiên bản nào |
-| `attempt_id`, `reservation_id`, `credit_amount` | Chỉ cho paid vote; credit-service capture theo `reservation_id` |
+| `vote_count`, `points` | Số vote trong lần gửi và điểm quy đổi (`points = vote_count × points_per_vote`) |
+| `accepted_at` | Mốc thời gian `now()` của transaction trên `postgres-voting` |
+| `ledger_entry_id` | Khoá chống trùng của `ranking-projector` |
+| `campaign_snapshot_version`, `rule_set_version` | Dấu vết kiểm toán: vote được chấp nhận dưới phiên bản luật nào |
+| `attempt_id`, `reservation_id`, `credit_amount` | Chỉ có ở paid vote; `credit-service` dùng `reservation_id` để capture |
 
 </details>
 
 <details>
-<summary><code>voting.VoteInvalidated</code> v1</summary>
+<summary><code>voting.VoteInvalidated</code> v1 (<code>contracts/events/voting.VoteInvalidated.v1.schema.json</code>)</summary>
 
-`vote_id`, `campaign_id`, `candidate_id`, `ledger_entry_id`, `points_delta` (âm), `vote_count` (số vote bị trừ), `reason`, `invalidated_at`.
-
-</details>
-
-<details>
-<summary><code>voting.CreditReleaseRequested</code> v1</summary>
-
-`reservation_key` (= `attempt_id`, bắt buộc), `reservation_id` (có thể trống nếu chưa từng ghi nhận reserve), `account_id`, `reason` (mã từ chối, ví dụ `QUOTA_EXCEEDED`, `ATTEMPT_ABANDONED`).
+`vote_id`, `campaign_id`, `candidate_id`, `ledger_entry_id`, `points_delta` (số âm), `vote_count` (số vote bị trừ), `reason`, `invalidated_at`.
 
 </details>
 
 <details>
-<summary><code>voting.FinalTallyComputed</code> v1</summary>
+<summary><code>voting.CreditReleaseRequested</code> v1 (<code>contracts/events/voting.CreditReleaseRequested.v1.schema.json</code>)</summary>
 
-`campaign_id`, `tally_version`, `checksum` (MD5), `ledger_watermark`, `entry_count`, `reason`, `computed_at`, `standings[]` (`rank`, `candidate_id`, `points`, `vote_count`).
-
-</details>
-
-<details>
-<summary><code>campaign.CampaignSnapshotPublished</code> v1</summary>
-
-Toàn bộ trạng thái campaign (truyền trạng thái bằng sự kiện): `campaign_id`, `name`, `status`, `starts_at`, `ends_at`, `timezone`, `snapshot_version`, `rule_set_version`, `rules`, `candidates[]` (`candidate_id`, `name`, `status`).
+`reservation_key` (`= attempt_id`, bắt buộc), `reservation_id` (có thể trống nếu lần thử bị bỏ dở trước khi ghi nhận mã reservation), `account_id`, `reason` (ví dụ `QUOTA_EXCEEDED`, `ACCESS_DENIED`, `ATTEMPT_ABANDONED`).
 
 </details>
 
 <details>
-<summary><code>campaign.FinalizationRequested</code> v1</summary>
+<summary><code>voting.FinalTallyComputed</code> v1 (<code>contracts/events/voting.FinalTallyComputed.v1.schema.json</code>)</summary>
 
-`campaign_id`, `ends_at`, `snapshot_version`: finalizer chỉ chạy khi snapshot của chính Voting Core đạt phiên bản này.
-
-</details>
-
-<details>
-<summary><code>voting.VoteSignalsRecorded</code> v1</summary>
-
-`vote_id`, `campaign_id`, `candidate_id`, `actor_id`, `actor_type` (`ACCOUNT`), `vote_type`, `vote_count`, `points`, `accepted_at`, `user_agent_family`, và tuỳ chọn `account_created_at`, `network_key`, `asn`, `hosting_network`. Không chứa địa chỉ client: `network_key` là giá trị băm có khoá của dải IPv4 /24 hoặc IPv6 /64. Hợp đồng: `contracts/events/voting.VoteSignalsRecorded.v1.schema.json`.
+`campaign_id`, `tally_version`, `checksum` (MD5 theo thứ tự `candidate_id`), `ledger_watermark`, `entry_count`, `reason`, `computed_at`, `standings[]` (`rank`, `candidate_id`, `points`, `vote_count`).
 
 </details>
 
 <details>
-<summary><code>payment.PaymentConfirmed</code> v1</summary>
+<summary><code>campaign.CampaignSnapshotPublished</code> v1 (<code>contracts/events/campaign.CampaignSnapshotPublished.v1.schema.json</code>)</summary>
 
-`order_id`, `account_id` (subject của token), `campaign_id`, `credits`, `amount`, `currency`: giá và số credit là **snapshot lúc tạo order**. Hợp đồng: `contracts/events/payment.PaymentConfirmed.v1.schema.json`.
+Mang toàn bộ trạng thái campaign (*event-carried state transfer*): `campaign_id`, `name`, `status` (gồm cả `CERTIFIED`), `starts_at`, `ends_at`, `timezone`, `snapshot_version`, `rule_set_version`, `rules` (gồm quota, giá, `min_identity`, `min_account_age_seconds`, `otp_max_age_seconds`, `ranking_freeze_seconds`, `review_period_seconds`), `candidates[]` (`candidate_id`, `name`, `status`).
 
 </details>
 
-### 2.7 Thay đổi hợp đồng
+<details>
+<summary><code>campaign.FinalizationRequested</code> v1 (<code>contracts/events/campaign.FinalizationRequested.v1.schema.json</code>)</summary>
 
-- Consumer kiểm tra `schema_version`; phiên bản không hỗ trợ bị coi là bản ghi không xử lý được (poison) và chuyển vào DLQ, partition vẫn tiếp tục chạy.
-- Thay đổi không tương thích dùng loại sự kiện hoặc phiên bản mới; hậu tố `.v1` của topic chừa đường chuyển sang `.v2`.
+`campaign_id`, `ends_at`, `snapshot_version`: `finalizer` từ chối tính (`ErrNotCaughtUp`) nếu `campaign_snapshot` cục bộ của Voting Core chưa đạt tối thiểu phiên bản này.
 
-## 3. Rút ra & từ khoá
+</details>
 
-Ba điều đáng nhớ: sự kiện đến ít nhất một lần nên chống trùng theo sự thật; khoá chia partition quyết định thứ tự được giữ; hợp đồng có phiên bản để đổi dần mà không làm gãy consumer.
+<details>
+<summary><code>voting.VoteSignalsRecorded</code> v1 (<code>contracts/events/voting.VoteSignalsRecorded.v1.schema.json</code>)</summary>
+
+`vote_id`, `campaign_id`, `candidate_id`, `actor_id`, `actor_type` (`ACCOUNT`), `vote_type`, `vote_count`, `points`, `accepted_at`, `user_agent_family`, cùng các trường tuỳ chọn `account_created_at`, `network_key` (HMAC-SHA256 băm của prefix IPv4 `/24` hoặc IPv6 `/64`, không lưu IP thô), `asn`, `hosting_network`.
+
+</details>
+
+<details>
+<summary><code>payment.PaymentConfirmed</code> v1 (<code>contracts/events/payment.PaymentConfirmed.v1.schema.json</code>)</summary>
+
+`order_id`, `account_id`, `campaign_id`, `credits`, `amount`, `currency`: toàn bộ là dữ liệu chụp cứng lúc tạo order.
+
+</details>
+
+### Quy tắc tiến hoá schema (`schema_version`)
+
+- Thêm trường tuỳ chọn mới giữ nguyên `schema_version = 1` để các consumer cũ bỏ qua trường lạ mà không gãy.
+- Consumer luôn kiểm tra `schema_version`; nếu nhận phiên bản vượt quá mức hỗ trợ, bản tin bị coi là poison và chuyển sang `.dlq` thay vì làm treo cả consumer group.
+- Thay đổi phá vỡ tương thích buộc phải tăng `schema_version` hoặc tạo loại sự kiện mới; hậu tố `.v1` trên tên topic chừa sẵn đường di cư song song sang `.v2` mà không làm trộn lẫn bản tin.
+
+## 7. Rút ra & từ khoá
+
+Một thiết kế event-driven vững chắc không dựa vào giả định rằng Kafka sẽ giao đúng một lần và đúng thứ tự toàn cục. Chọn partition key giúp phân tán tải và giảm tranh chấp khoá ở trường hợp thường gặp, còn tính đúng đắn cuối cùng nằm ở sự kết hợp giữa khoá chống trùng theo nghiệp vụ và ranh giới rõ ràng giữa poison (đẩy DLQ) với lỗi tạm thời (thử lại cho tới khi xong).
 
 | Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
 |---|---|---|
-| `partition key` | Khoá quyết định partition, giữ thứ tự theo khoá | [Outbox](../voting-service/outbox) |
-| `envelope` | Lớp bọc chung của mọi sự kiện | [Platform Common](../platform-common/overview) |
-| `event-carried state transfer` | Sự kiện mang toàn bộ trạng thái, consumer giữ bản mới nhất | [Campaign snapshot](../voting-service/campaign-snapshot) |
-| `idempotent consumer` | Consumer xử lý trùng không đổi kết quả | [Kafka errors](../platform-common/kafka-errors) |
-| `DLQ` | Topic cho bản ghi lỗi không xử lý được | [Kafka errors](../platform-common/kafka-errors) |
+| `partition key` | Khoá quyết định partition trong Kafka, cân bằng giữa giữ thứ tự và phân tán tải | [Outbox](../voting-service/outbox) |
+| `envelope` | Vỏ bọc chuẩn hoá metadata chung cho mọi loại sự kiện | [Platform Common: Events](../platform-common/events) |
+| `event-carried state transfer` | Gửi toàn bộ trạng thái mới nhất trong sự kiện để consumer không phải ghép delta | [Campaign snapshot](../voting-service/campaign-snapshot) |
+| `poison message` | Bản tin hỏng không thể xử lý dù thử lại bao nhiêu lần, cần tách sang DLQ | [Kafka errors](../platform-common/kafka-errors) |
+| `DLQ` | Topic `<topic>.dlq` hứng các bản tin poison để tránh tắc partition chính | [Kafka errors](../platform-common/kafka-errors) |
 
-## 4. Tham chiếu & đọc tiếp
+## 8. Tham chiếu & đọc tiếp
 
-- `contracts/events/envelope.schema.json` và các `*.v1.schema.json`
-- [Kafka error handling & DLQ](../platform-common/kafka-errors)
+- `contracts/events/envelope.schema.json` và tám tệp `contracts/events/*.v1.schema.json`.
+- `voting-service/internal/platform/kafka/consumer.go`, `platform-common/src/main/java/io/votee/platform/kafka/KafkaErrorHandling.java`.
+- [Kafka error handling & DLQ](../platform-common/kafka-errors) và [Platform: BatchConsumer](../voting-service/platform).
 
-**Đọc tiếp:** [End-to-end flows](./flows) để xem các sự kiện này xuất hiện ở đâu trong từng luồng nghiệp vụ.
+**Đọc tiếp:** [End-to-end flows](./flows) để thấy toàn bộ bảy bounded context, ranh giới consistency, kênh HTTP và 8 loại sự kiện vừa phân tích ghép lại thành 6 luồng nghiệp vụ hoàn chỉnh.

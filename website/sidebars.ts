@@ -52,9 +52,9 @@ const sidebars: SidebarsConfig = {
       },
       items: [
         'architecture/overview',
-        'architecture/communication',
         'architecture/bounded-contexts',
         'architecture/consistency',
+        'architecture/communication',
         'architecture/event-catalog',
         {
           type: 'category',

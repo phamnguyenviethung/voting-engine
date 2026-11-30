@@ -45,7 +45,7 @@ Chi tiết: [Quota](../voting-service/quota).
 **Tình huống liên quan:** [C1](./voting#c1), [C2](./voting#c2).
 
 - Mỗi lần bấm vote mang một mã định danh riêng. Gửi lại với cùng mã đó không tạo thêm vote và nhận lại đúng kết quả của lần đầu.
-- Mọi lời từ chối là final tally của mã đó, kể cả khi lý do phụ thuộc thời gian như hết quota hoặc campaign đang tạm dừng. Muốn thử lại phải là một lần bấm mới, với mã mới.
+- Mọi lời từ chối nghiệp vụ là kết cục cuối của mã đó, kể cả khi lý do phụ thuộc thời gian như hết quota hoặc campaign đang tạm dừng. Muốn thử lại phải là một lần bấm mới, với mã mới.
 - Nếu gửi lại cùng mã nhưng nội dung khác (đổi candidate, đổi số vote), hệ thống từ chối và báo lỗi.
 
 Chi tiết: [Idempotency](../voting-service/idempotency).
