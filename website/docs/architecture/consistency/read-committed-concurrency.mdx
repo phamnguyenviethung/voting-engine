@@ -1,0 +1,42 @@
+---
+title: READ COMMITTED & đồng thời
+sidebar_label: READ COMMITTED concurrency
+sidebar_position: 1
+description: Vì sao Votee dùng READ COMMITTED kết hợp câu lệnh SQL có điều kiện nguyên tử, EvalPlanQual, SAVEPOINT và một câu LEFT JOIN thay cho SERIALIZABLE.
+---
+
+:::tip[TL;DR]
+- **Cơ chế lõi:** giữ mức cô lập mặc định `READ COMMITTED` kết hợp câu SQL nguyên tử (`ON CONFLICT DO UPDATE ... WHERE`), `SAVEPOINT` và một câu `LEFT JOIN` đọc snapshot.
+- **Lợi ích:** triệt tiêu race condition vượt quota mà không phát sinh lỗi `SQLSTATE 40001` hay vòng lặp retry toàn bộ transaction như `SERIALIZABLE`.
+- **Giải case:** [C1](../../business/voting#c1), [C3](../../business/voting#c3), [C4](../../business/voting#c4).
+- **Cần biết trước:** [Consistency model & transaction boundaries](../consistency).
+- **Từ khoá:** `READ COMMITTED`, `EvalPlanQual`, `conditional upsert`, `SAVEPOINT`, `SERIALIZABLE`.
+:::
+
+## 1. Tranh chấp quota dưới `READ COMMITTED`
+
+:::info[Khái niệm: Isolation level (READ COMMITTED)]
+**Isolation level** quy định hai transaction chạy song song nhìn thấy dữ liệu chưa commit của nhau tới mức nào. Dưới **READ COMMITTED** (mặc định của PostgreSQL), mỗi câu lệnh SQL thấy toàn bộ dữ liệu đã commit tính tới thời điểm câu lệnh đó bắt đầu chạy. Ngược lại, **SERIALIZABLE** theo dõi xung đột đọc/ghi trên toàn phạm vi dữ liệu và huỷ một transaction bằng lỗi `40001` nếu thấy khả năng ảnh hưởng chéo. Chi tiết ở [Concurrency patterns](../../database/concurrency-patterns).
+:::
+
+Xét tình huống thực tế của An trong chiến dịch **Giọng ca của năm**: quota miễn phí là `10` vote mỗi ngày, An đã dùng `9` lượt (`used = 9`), và hai yêu cầu `R1`, `R2` (mỗi yêu cầu gửi `+1` free vote) chạm `voting-api` gần như cùng một mili giây.
+
+![So sánh hai cách xử lý race condition dưới READ COMMITTED khi An đã dùng 9 trên 10 vote và hai request R1, R2 đến cùng lúc: bên trái là cách SELECT COUNT rồi INSERT khiến cả hai cùng thấy 9 và ghi thành 11 vote; bên phải là câu lệnh ON CONFLICT DO UPDATE kiểm tra used + 1 không vượt quá 10 khiến R2 phải chờ khoá dòng của R1, sau khi R1 commit PostgreSQL đánh giá lại điều kiện WHERE trên giá trị 10 thấy sai, trả về 0 dòng để R2 rollback về SAVEPOINT và lưu 409 QUOTA_EXCEEDED.](/img/diagrams/arch-read-committed-race.svg)
+
+*Hình 1. Dòng thời gian khi hai yêu cầu của An cùng tranh lượt vote thứ 10 dưới mức cô lập `READ COMMITTED`. Nguồn: `website/diagrams/arch-read-committed-race.html`.*
+
+**Cách đọc.** Khung bên trái minh hoạ lỗi *check-then-act*: câu `SELECT COUNT(*)` của `R1` và `R2` cùng chạy trước khi bên nào `COMMIT`, nên cả hai cùng thấy `9 < 10` và nối tiếp nhau `INSERT` thành 11 vote. Khung bên phải minh hoạ cách Votee cài đặt trong `voting-service/internal/voting/pgstore/tx.go`: `R1` giữ khoá dòng `(scope_key, period_start)` và tăng `used` lên `10`; `R2` bị PostgreSQL giữ chờ ngay trên dòng đó. Khi `R1` commit xong, PostgreSQL giải phóng khoá và **tự động đánh giá lại mệnh đề `WHERE` trên giá trị mới nhất vừa commit** (cơ chế *EvalPlanQual*): điều kiện `10 + 1 <= 10` sai, câu lệnh trả về 0 dòng (`pgx.ErrNoRows`). Lúc đó `voting-api` gọi `ROLLBACK TO SAVEPOINT` để hoàn lại mọi scope quota đã trừ dở mà vẫn giữ transaction ngoài tiếp tục lưu `409 QUOTA_EXCEEDED` vào `idempotency_record`.
+
+**Sơ đồ không cho thấy:** trường hợp lượt vote đầu tiên trong ngày khi chưa có dòng quota nào: hai transaction cùng `INSERT` sẽ đụng chỉ mục unique `(scope_key, period_start)`, transaction thứ hai tự chuyển sang nhánh `DO UPDATE` và vẫn đi qua đúng bước khoá dòng cùng đánh giá lại `WHERE`.
+
+## 2. Đối chiếu trực tiếp với `SERIALIZABLE`
+
+Nếu nâng transaction vote lên `SERIALIZABLE` để chặn lỗi *check-then-act*, PostgreSQL phải giữ khoá predicate (`SIREAD`) trên vùng đọc ghi của `vote_quota_usage`. Khi An dùng công cụ tự động bắn 40 yêu cầu cùng lúc ([C3](../../business/voting#c3)), phần lớn transaction tranh chấp bị PostgreSQL cắt ngang bằng `SQLSTATE 40001` (`serialization_failure`) thay vì trả lời ngay là hết quota. Mã ứng dụng buộc phải thêm vòng lặp retry toàn bộ transaction, chạy lại cả bước đọc snapshot lẫn kiểm tra idempotency, làm tăng tải CPU đúng lúc lưu lượng căng nhất.
+
+Với `READ COMMITTED` kết hợp câu SQL có điều kiện nguyên tử (`ON CONFLICT DO UPDATE ... WHERE`, `UPDATE ... WHERE available >= :amount`, `UPDATE ... WHERE state = 'RESERVED'`), kết quả vẫn chính xác 10/10 mà **không phát sinh một lỗi `40001` nào**: mỗi transaction tự kết thúc gọn gàng thành `201 Created` hoặc `409 QUOTA_EXCEEDED`.
+
+## 3. Đánh đổi kỷ luật lập trình và quy tắc một câu `LEFT JOIN`
+
+Dưới `READ COMMITTED`, đoạn code viết theo thói quen đọc dữ liệu ra bộ nhớ rồi mới ghi lại vẫn chạy qua unit test đơn luồng bình thường, nhưng sẽ rò rỉ dữ liệu khi chạy song song. Ngoài ra, vì mỗi câu SQL nhìn thấy một ảnh chụp dữ liệu riêng, hai câu `SELECT` nối tiếp nhau có thể thấy hai phiên bản khác nhau. Do đó `voting-service/internal/voting/pgstore/tx.go` bắt buộc nạp cả `campaign_snapshot` và `candidate_snapshot` trong **đúng một câu `LEFT JOIN`**, tránh kịch bản đọc trạng thái campaign phiên bản `v5` nhưng lại đọc danh sách candidate của phiên bản `v6` vừa commit xen giữa. Các mẫu truy vấn an toàn này được chuẩn hoá và ép kiểm thử đồng thời ở [Concurrency patterns](../../database/concurrency-patterns).
+
+**Đọc tiếp:** [DB clock & closing barrier](./time-and-closing-barrier) để xem cách giữ ranh giới thời gian chính xác quanh giờ đóng `20:00:00`.

@@ -1,0 +1,34 @@
+---
+title: Thứ tự khởi động & đóng gói Docker
+sidebar_label: Startup & packaging
+sidebar_position: 1
+description: Đồ thị depends_on trong chế độ stack, lý do tắt auto-create topic và ép one-shot kafka-topics, 8 worker chạy nền và tóm tắt cô lập Docker build.
+---
+
+:::tip[TL;DR]
+- **Khởi động có thứ tự:** bốn service Spring đợi DB + Kafka (và Mailpit); nhánh Go đợi `voting-migrate` + `kafka-topics` (`service_completed_successfully`); Envoy chỉ mở `:8000` khi cả năm service báo healthy.
+- **Tám worker trong `stack`:** `idempotency-cleanup` chạy thủ công (`make cleanup-once`), `integrity-scan` chạy `-interval 1m`.
+- **Cần biết trước:** [Deployment](../deployment).
+- **Từ khoá:** `depends_on`, `healthcheck`, `one-shot job`, `DOCKER build cache`.
+:::
+
+## 1. Đồ thị phụ thuộc khởi động và worker nền
+
+![Đồ thị phụ thuộc khởi động của chế độ stack từ trái sang phải: bốn PostgreSQL Spring và Mailpit mở khoá bốn service Spring Boot; postgres-voting healthy mở khoá one-shot voting-migrate; Kafka healthy mở khoá one-shot kafka-topics và bốn service Spring; Redis healthy cùng voting-migrate và kafka-topics hoàn tất mới mở khoá voting-api và tám worker Go; cuối cùng khi cả năm service đều healthy thì Envoy gateway mới mở cổng 8000 nhận yêu cầu.](/img/diagrams/arch-stack-startup.svg)
+
+*Hình 1. Đồ thị `depends_on` của chế độ `stack` bảo đảm schema, topic và healthcheck sẵn sàng trước khi gateway nhận traffic. Nguồn: `website/diagrams/arch-stack-startup.html`.*
+
+**Cách đọc.** Mỗi mũi tên là một điều kiện `depends_on` trong `deploy/docker-compose.stack.yml` (`service_healthy` cho dịch vụ chạy liên tục, `service_completed_successfully` cho tác vụ một lần). Bốn service Spring tự chạy Flyway trên database riêng; phía Go tách hai tác vụ one-shot chạy trước ứng dụng: `voting-migrate` (Goose trên `postgres-voting`) và `kafka-topics` (tạo 4 topic Voting/Campaign cùng `.dlq`). Cuối cùng, Envoy đợi `/healthz` (Go) và `/actuator/health` (Spring) của cả năm service để tránh loạt `503` giả lúc khởi động.
+
+**Sơ đồ không cho thấy:** worker thứ chín là `idempotency-cleanup` không chạy thường trực mà chạy qua `make cleanup-once`; tám worker bật sẵn gồm `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `outbox-cleanup`, `integrity-ingest` và `integrity-scan` (`-interval 1m`).
+
+Trong `deploy/docker-compose.yml`, Kafka tắt `KAFKA_AUTO_CREATE_TOPICS_ENABLE`. Nếu để bật tự tạo topic và không ép chờ `kafka-topics`, consumer khởi động sớm vài giây có thể khiến broker tự sinh topic với cấu hình mặc định hoặc thiếu `.dlq`, phá vỡ chiến lược 6 partition ở [Partitioning & ordering](../event-catalog/partitioning-and-ordering).
+
+## 2. Tóm tắt cô lập Docker build
+
+Để `make stack-up` và CI không phải build lại toàn bộ khi chỉ sửa một service, hai Dockerfile tách cache theo module:
+
+- `deploy/docker/go.Dockerfile` dùng một build stage chung rồi xuất thành **ba runtime image riêng** (`voting-api`, `voting-worker`, `voting-migrate`), mỗi container chỉ chứa đúng một nhị phân.
+- `deploy/docker/spring.Dockerfile` nhận `--build-arg MODULE=<tên-service>` và chỉ `COPY` `platform-common` cùng đúng thư mục `MODULE`, giữ nguyên layer cache của ba service Spring còn lại khi sửa một service. Chi tiết pipeline CI `paths-filter` xem tại [Đóng gói Docker & CI pipeline](../../infra/docker-and-ci).
+
+**Đọc tiếp:** [Code structure](../code-structure) để bước vào kiến trúc ba lớp bên trong mã nguồn từng service Go và Java.

@@ -1,0 +1,48 @@
+---
+title: Idempotency & DLQ
+sidebar_label: Idempotency & DLQ
+sidebar_position: 2
+description: Vì sao Votee chống trùng bằng sự thật nghiệp vụ thay cho bảng processed_events(event_id), chính sách poison .dlq với transient retry vô hạn và cấu hình rebalance Go.
+---
+
+:::tip[TL;DR]
+- **Chống trùng không dùng bảng `event_id`:** mọi consumer gắn điều kiện chống trùng vào khoá nghiệp vụ (`ledger_entry_id`, `snapshot_version`, `tally_version`, `state = 'RESERVED'`, `'payment:' || order_id`).
+- **Phân loại lỗi rõ ràng:** lỗi poison đẩy ngay sang `<topic>.dlq`; lỗi tạm thời (DB mất kết nối, `ErrNotCaughtUp`) thử lại vô hạn với backoff (`100ms..10s` ở Go, `200ms..10s` ở Java).
+- **Cần biết trước:** [Event catalog](../event-catalog).
+- **Từ khoá:** `idempotent consumer`, `poison message`, `DLQ`, `SessionTimeout`, `BlockRebalanceOnPoll`.
+:::
+
+## 1. Chống trùng theo sự thật nghiệp vụ thay vì bảng `event_id`
+
+Mẫu phổ biến nhất cho *idempotent consumer* là tạo một bảng chung `processed_events(event_id PRIMARY KEY)`: trước khi xử lý bản tin, consumer chèn `event_id`, gặp trùng khoá chính thì bỏ qua. Votee từ chối mẫu này vì hai nhược điểm thực tế:
+
+1. **Không chặn được sự kiện tái phát sinh:** sau khi chạy `ranking-rebuild` trực tiếp từ bảng `voting.vote_ledger_entry`, nếu phát lại sự kiện cũ hoặc bản tin sinh lại mang `event_id` mới, bảng `processed_events` không nhận ra và cộng trùng điểm lần hai.
+2. **Bảng phình vô hạn:** vì bản tin cũ có thể được phát lại sau nhiều tuần, bảng chỉ lưu `event_id` tăng trưởng tuyến tính theo toàn bộ lưu lượng sự kiện mà không mang giá trị nghiệp vụ.
+
+| Sự kiện | Consumer | Khoá chống trùng theo sự thật nghiệp vụ | Case |
+|---|---|---|---|
+| `voting.VoteAccepted` | `ranking-projector`; `credit-service` (`PAID`) | Chèn `ledger_entry_id` vào `ranking.applied_ledger_entry` (`ON CONFLICT DO NOTHING`); Credit chạy `UPDATE ... WHERE state = 'RESERVED'` | [C10](../../business/credit#c10), [C16](../../business/results#c16) |
+| `voting.VoteInvalidated` | `ranking-projector` | Chèn `ledger_entry_id` vào `ranking.applied_ledger_entry` | [C16](../../business/results#c16), [C18](../../business/results#c18) |
+| `voting.CreditReleaseRequested` | `credit-service` | `UPDATE credit_reservation ... WHERE reservation_key = ? AND state = 'RESERVED'` (`NOT_FOUND` bỏ qua an toàn) | [C12](../../business/credit#c12) |
+| `voting.FinalTallyComputed` | `campaign-service` | Bỏ qua bản tin có `tally_version` nhỏ hơn hoặc bằng phiên bản đang lưu | [C17](../../business/results#c17), [C18](../../business/results#c18) |
+| `campaign.CampaignSnapshotPublished` | `campaign-sync` | Upsert có điều kiện chỉ ghi đè khi `snapshot_version` mới lớn hơn bản cũ | [C7](../../business/campaign#c7) |
+| `campaign.FinalizationRequested` | `finalizer` | Chờ `snapshot_version` cục bộ đủ mới và chỉ tạo tally mới khi `ledger_watermark` thay đổi | [C17](../../business/results#c17) |
+| `voting.VoteSignalsRecorded` | `integrity-ingest` | Khoá chính `vote_id` (`ON CONFLICT DO NOTHING`) | [C18](../../business/results#c18) |
+| `payment.PaymentConfirmed` | `credit-service` | `UNIQUE (entry_type, reference)` với `reference = 'payment:' || order_id` | [C11](../../business/credit#c11), [C13](../../business/payment#c13) |
+
+Đánh đổi là lập trình viên phải chọn khoá chống trùng riêng cho từng sự kiện mới thay vì gắn một interceptor chung, bù lại hệ thống an toàn ngay cả khi phát lại toàn bộ lịch sử Kafka.
+
+## 2. Phân tách poison `.dlq` với lỗi tạm thời và rebalance
+
+:::info[Khái niệm: Dead-letter queue (DLQ) và poison message]
+**Poison message** là bản tin sai cú pháp, sai `schema_version` hoặc vi phạm bất biến nên thử lại mãi vẫn hỏng. **Dead-letter queue (DLQ)** là topic `<topic>.dlq` tách riêng bản tin hỏng sang một bên cho kỹ sư điều tra để partition chính tiếp tục chạy. Chi tiết ở [Kafka error handling & DLQ](../../platform-common/kafka-errors).
+:::
+
+Cả consumer Go (`voting-service/internal/platform/kafka/consumer.go`) lẫn Java (`KafkaErrorHandling.java`) đều chỉ commit offset sau khi transaction PostgreSQL đã commit thành công, đồng thời xử lý hai nhóm lỗi đối lập:
+
+- **Lỗi poison** (JSON lỗi, thiếu trường bắt buộc, `schema_version` chưa hỗ trợ, paid vote thiếu `reservation_id`, `PaymentConfirmed` có `credits` bằng `0`): đẩy ngay sang `<topic>.dlq` kèm header chẩn đoán (`dlq_error`, `dlq_original_topic`, `dlq_original_partition`, `dlq_original_offset`) rồi commit offset.
+- **Lỗi tạm thời (transient)** (mất kết nối PostgreSQL, `ErrNotCaughtUp`, `ErrBarrierNotPassed`, DLQ tạm thời không ghi được): thử lại vô hạn với exponential backoff (`100ms` tới `10s` ở Go; `200ms` tới `10s` ở Java) vì bỏ qua bản tin hợp lệ sẽ làm mất dữ liệu.
+
+Từ bài diễn tập chaos (`kill -9` một worker đang xử lý lô), consumer Go cấu hình `SessionTimeout = 15s` (nhanh hơn mặc định `45s` của `franz-go`) kết hợp `BlockRebalanceOnPoll` để vừa phát hiện worker chết trong `15s`, vừa không bị rebalance cắt ngang lô đang ghi dở.
+
+**Đọc tiếp:** [End-to-end flows](../flows) để ghép toàn bộ kiến trúc vào sáu luồng nghiệp vụ thực tế.

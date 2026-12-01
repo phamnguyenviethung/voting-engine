@@ -1,146 +1,70 @@
 ---
 title: Consistency model & transaction boundaries
 sidebar_position: 2
-description: Ranh giới strong và eventual consistency, vì sao READ COMMITTED kết hợp câu lệnh nguyên tử vượt trội SERIALIZABLE trong Votee, đồng hồ DB duy nhất và closing barrier.
+description: Đường biên giữa strong consistency trong một transaction cục bộ và eventual consistency kèm phổ độ trễ hữu hạn trên toàn hệ thống Votee.
 ---
 
 :::tip[TL;DR]
-- **Nhất quán ngay (strong):** mọi thay đổi nghiệp vụ, bản ghi kiểm toán và sự kiện outbox nằm trong **một** transaction PostgreSQL của **một** service; tuyệt đối không có transaction xuyên service (không dùng 2PC).
-- **Nhất quán sau một khoảng ngắn (eventual):** toàn bộ dữ liệu đi qua Kafka hoặc nằm trong JWT claim (`campaign_snapshot`, `live ranking`, capture/grant credit, trạng thái `FINALIZED`, `identity_level` trong token).
-- **Đúng đắn dưới đồng thời:** dùng `READ COMMITTED` kết hợp câu lệnh SQL có điều kiện nguyên tử, ràng buộc unique và `SAVEPOINT`, cùng một đồng hồ duy nhất `now()` của PostgreSQL và `closing barrier` (`10s > 5s`).
+- **Nhất quán ngay (strong):** mọi thay đổi nghiệp vụ, bản ghi kiểm toán và sự kiện outbox nằm trong **một** transaction PostgreSQL của **một** service; không có transaction xuyên service (không dùng 2PC).
+- **Nhất quán sau một khoảng ngắn (eventual):** toàn bộ dữ liệu đi qua Kafka hoặc nằm trong JWT claim (`campaign_snapshot`, `live ranking`, capture/grant credit, `FINALIZED`, claim `identity_level`).
+- **Chủ đề tách riêng:** cơ chế đồng thời `READ COMMITTED` ở [READ COMMITTED & đồng thời](./consistency/read-committed-concurrency); đồng hồ và hàng rào đóng sổ ở [DB clock & closing barrier](./consistency/time-and-closing-barrier).
 - **Giải case:** [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5), [C6](../business/campaign#c6), [C10](../business/credit#c10), [C16](../business/results#c16), [C17](../business/results#c17).
 - **Cần biết trước:** [Bounded contexts & data ownership](./bounded-contexts).
-- **Từ khoá:** `transaction`, `READ COMMITTED`, `eventual consistency`, `conditional upsert`, `DB clock`, `closing barrier`.
+- **Từ khoá:** `strong consistency`, `eventual consistency`, `transaction boundary`, `2PC`.
 :::
 
-## 1. Khi năm database độc lập không còn chung một transaction
+## 1. Đường biên giữa strong và eventual consistency
 
-Ở [Bounded contexts & data ownership](./bounded-contexts), dữ liệu được tách ra năm PostgreSQL 17 instance độc lập để giữ rõ quyền sở hữu và triệt tiêu hiệu ứng noisy neighbor. Hệ quả trực tiếp là hệ thống mất khả năng bao bọc một thao tác xuyên hai service trong cùng một transaction ACID: paid vote của An chạm cả `postgres-voting` lẫn `postgres-credit`; lệnh tạm dừng campaign của Chi ghi ở `postgres-campaign` nhưng ảnh hưởng tới quyết định nhận vote ở `postgres-voting`.
-
-Thay vì ép các database khoá chéo nhau bằng hai pha commit (2PC), Votee vạch một đường biên dứt khoát: bất biến nào sai là hỏng kết quả bình chọn hoặc mất tiền thì giữ **nhất quán ngay** trong một transaction duy nhất của một service; mọi thứ còn lại đi qua cơ chế **nhất quán sau một khoảng ngắn**, kèm biên độ trễ rõ ràng và phương án chịu lỗi khi đang trễ.
-
-| Case | Tình huống thực tế | Cách làm ngây thơ và điểm hỏng | Cơ chế giải quyết |
-|---|---|---|---|
-| [C5](../business/voting#c5) | Vote, điểm trong ledger, quota và sự kiện phát đi phải cùng tồn tại | Ghi vote trước, trừ quota ở bước sau rồi mới gọi Kafka: sự cố giữa chừng để lại vote không trừ quota hoặc vote không bao giờ lên ranking | Ghi toàn bộ vào `postgres-voting` trong đúng một transaction có outbox |
-| [C3](../business/voting#c3) | An có quota 10 free vote/ngày nhưng gửi 40 yêu cầu cùng lúc | Đếm `SELECT COUNT(*)` rồi mới `INSERT`: nhiều yêu cầu cùng thấy "còn chỗ" trước khi bên nào kịp commit | Câu lệnh `ON CONFLICT DO UPDATE ... WHERE` nguyên tử dưới `READ COMMITTED` |
-| [C6](../business/campaign#c6) | An bấm vote lúc `19:59:59.9`, sát giờ đóng `20:00:00` | Mỗi máy chủ đọc đồng hồ hệ điều hành riêng: lệch NTP vài trăm mili giây làm hai instance ra hai kết luận trái ngược | Mọi mốc thời gian quyết định đều đọc từ `SELECT now()` của PostgreSQL |
-| [C17](../business/results#c17) | Vote của An mở transaction lúc `19:59:59.9` nhưng `COMMIT` lúc `20:00:02.4` | Chốt sổ ngay lúc `20:00:00`: bỏ sót các vote đang commit dở dù chúng bắt đầu hợp lệ trước giờ đóng | `closing barrier`: đợi `ends_at + 10s` (lớn hơn `transaction_timeout = 5s`) |
+Khi các [bounded context giữ database độc lập](./bounded-contexts/database-isolation), một thao tác như paid vote của An hay lệnh tạm dừng campaign của Chi không thể bọc trong một transaction ACID chung. Thay vì dùng giao thức hai pha commit (2PC) gây khoá chéo giữa các database, Votee đặt đường biên rõ ràng: bất biến nào sai là hỏng kết quả bình chọn hoặc mất tiền thì giữ **nhất quán ngay** trong một transaction cục bộ; phần lan truyền sang service khác đi theo cơ chế **nhất quán sau một khoảng ngắn** với độ trễ hữu hạn.
 
 :::info[Khái niệm: Strong consistency và eventual consistency]
-**Strong consistency** nghĩa là ngay sau khi ghi thành công, mọi lần đọc tiếp theo lập tức thấy dữ liệu mới, giống rút tiền tại ATM và thấy số dư giảm ngay trên biên lai. **Eventual consistency** nghĩa là các nơi liên quan khớp nhau sau một khoảng trễ ngắn, giống bảng tỷ giá điện tử ngoài sảnh cập nhật chậm hơn vài giây so với máy chủ ngân hàng. Trong Votee, việc chấp nhận vote và trừ số dư credit dùng strong consistency; ranking, bản sao campaign và capture credit dùng eventual consistency.
-Chi tiết bảng mã lỗi và mẫu SQL ở [Concurrency patterns](../database/concurrency-patterns); tra nhanh ở [Glossary](../review/glossary).
+**Strong consistency** nghĩa là ngay sau khi ghi thành công, mọi lần đọc tiếp theo lập tức thấy dữ liệu mới, giống rút tiền tại ATM và thấy số dư giảm ngay trên biên lai. **Eventual consistency** nghĩa là các nơi liên quan khớp nhau sau một khoảng trễ ngắn, giống bảng tỷ giá ngoài sảnh cập nhật chậm vài giây so với máy chủ ngân hàng. Chi tiết ở [Glossary](../review/glossary).
 :::
-
-## 2. Ranh giới giữa strong và eventual consistency
 
 ![Ranh giới giữa strong và eventual consistency trong Votee: bên trái gồm năm phạm vi transaction READ COMMITTED cục bộ (Voting Core, Campaign, Credit, Payment, Identity); ở giữa là cầu nối Outbox Relay và Kafka gửi sự kiện at-least-once cùng luồng TTL của JWT; bên phải là năm loại dữ liệu eventual consistency với ngưỡng trễ cụ thể từ vài trăm mili giây đến tối đa 15 phút của token.](/img/diagrams/arch-consistency-boundary.svg)
 
 *Hình 1. Năm phạm vi transaction nhất quán ngay kết nối qua Outbox, Kafka và JWT TTL tới năm nhóm dữ liệu nhất quán sau một khoảng ngắn. Nguồn: `website/diagrams/arch-consistency-boundary.html`.*
 
-**Cách đọc.** Bên trái là năm hộp đại diện cho những thay đổi bắt buộc đúng ngay tại thời điểm `COMMIT`. Ngay khi `voting-api` trả `201 Created` cho An, bản ghi `idempotency_record`, bộ đếm `quota`, dòng `vote`, dòng `vote_ledger_entry` và bản ghi `outbox_event` đã cùng nằm bền vững trên đĩa. Sang bên phải là mọi hiệu ứng lan truyền sang nơi khác (ranking, capture credit, bản sao campaign, trạng thái `FINALIZED` và claim trong JWT): chúng cập nhật sau một khoảng trễ xác định và có quy tắc bảo vệ để khoảng trễ đó không làm sai dữ liệu gốc.
+**Cách đọc.** Bên trái là năm hộp đại diện cho những thay đổi bắt buộc đúng ngay lúc `COMMIT`: khi `voting-api` trả `201 Created`, bản ghi `idempotency_record`, bộ đếm `quota`, dòng `vote`, `vote_ledger_entry` và `outbox_event` đã cùng nằm bền vững trên đĩa. Bên phải là các hiệu ứng lan truyền sang nơi khác (ranking, capture credit, bản sao campaign, trạng thái `FINALIZED` và claim trong JWT).
 
-**Sơ đồ không cho thấy:** bước gọi HTTP đồng bộ `reserve` kẹp giữa `Txn A` và `Txn B` của paid vote (chi tiết ở [Flow: paid vote](./flows/paid-vote)).
+**Sơ đồ không cho thấy:** bước gọi HTTP đồng bộ `reserve` kẹp giữa `Txn A` và `Txn B` của paid vote (xem [Flow: paid vote](./flows/paid-vote)).
 
-### Bảng phạm vi transaction của từng context
+## 2. Phạm vi transaction cục bộ và phổ độ trễ
 
-Mỗi thao tác ghi trong Votee chỉ đóng gói những bảng thuộc cùng một bounded context trong đúng một transaction `READ COMMITTED`:
+Mỗi thao tác ghi chỉ chạm đúng các bảng thuộc một bounded context trong một transaction `READ COMMITTED`:
 
 | Context & thao tác | Các bản ghi commit nguyên tử trong cùng transaction | Case |
 |---|---|---|
 | Voting: free vote | `idempotency_record`, `vote_quota_usage`, `vote`, `vote_ledger_entry`, outbox `VoteAccepted` và `VoteSignalsRecorded` | [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5) |
 | Voting: paid vote (`Txn A`) | `idempotency_record` (`PENDING`) và `vote_attempt` (`PENDING_RESERVATION`, cố định sẵn `credit_amount`) | [C10](../business/credit#c10) |
 | Voting: paid vote (`Txn B`) | Khoá `vote_attempt` (`FOR UPDATE`), `vote_quota_usage`, `vote`, `vote_ledger_entry`, `idempotency_record` (`COMPLETED`), outbox `VoteAccepted` hoặc `CreditReleaseRequested` | [C10](../business/credit#c10) |
-| Voting: chốt kết quả (`finalizer`) | `pg_advisory_xact_lock`, `final_tally_run`, các dòng `final_tally`, outbox `FinalTallyComputed` | [C17](../business/results#c17) |
-| Campaign: lệnh quản trị / scheduler | Dòng `campaign` (khoá lạc quan `@Version`), `campaign_transition`, `rule_set_history`, outbox `CampaignSnapshotPublished` (và `FinalizationRequested` nếu vào `FINALIZING`) | [C9](../business/campaign#c9) |
-| Credit: reserve | `credit_reservation` (`ON CONFLICT DO NOTHING`), cập nhật có điều kiện `credit_account` (`WHERE available >= :amount`), `credit_ledger_entry` | [C11](../business/credit#c11) |
-| Credit: hoàn tiền | Khoá dòng `credit_account FOR UPDATE`, trừ `LEAST(:max, available)`, ghi `credit_ledger_entry` loại `REFUND` | [C14](../business/credit#c14) |
+| Voting: chốt kết quả (`finalizer`) | `pg_advisory_xact_lock`, `final_tally_run`, `final_tally`, outbox `FinalTallyComputed` | [C17](../business/results#c17) |
+| Campaign: quản trị / scheduler | `campaign` (`@Version`), `campaign_transition`, `rule_set_history`, outbox `CampaignSnapshotPublished` (và `FinalizationRequested` nếu vào `FINALIZING`) | [C9](../business/campaign#c9) |
+| Credit: reserve | `credit_reservation` (`ON CONFLICT DO NOTHING`), `credit_account` (`WHERE available >= :amount`), `credit_ledger_entry` | [C11](../business/credit#c11) |
+| Credit: hoàn tiền | Khoá `credit_account FOR UPDATE`, trừ `LEAST(:max, available)`, ghi `credit_ledger_entry` loại `REFUND` | [C14](../business/credit#c14) |
 | Payment: webhook | `webhook_event (provider, event_id)`, khoá `payment_order FOR UPDATE`, chuyển trạng thái theo `OrderPlan`, `payment_debt`, outbox `PaymentConfirmed` | [C13](../business/payment#c13), [C15](../business/payment#c15) |
-| Identity: làm mới token | Một câu `UPDATE refresh_token SET used_at = :now WHERE ... AND used_at IS NULL ... RETURNING` rồi cấp token mới; nếu trùng lặp thì thu hồi cả `family_id` | [C19](../business/identity#c19) |
+| Identity: làm mới token | Một câu `UPDATE refresh_token SET used_at = :now WHERE ... AND used_at IS NULL ... RETURNING`; nếu dùng lại thì thu hồi cả `family_id` | [C19](../business/identity#c19) |
 
-## 3. Vì sao `READ COMMITTED` đủ và tốt hơn `SERIALIZABLE`
-
-Một quan niệm khá phổ biến khi xử lý bài toán tranh chấp quota hay số dư là nâng mức cô lập lên `SERIALIZABLE` cho "an toàn tuyệt đối". Trong PostgreSQL, lựa chọn này có cái giá vận hành rất cao khi tải tập trung vào một dòng nóng, và thực tế Votee đạt đúng mức an toàn cần thiết ngay ở mức mặc định `READ COMMITTED`.
-
-:::info[Khái niệm: Isolation level (READ COMMITTED)]
-**Isolation level** quy định hai transaction chạy song song nhìn thấy dữ liệu chưa commit của nhau tới mức nào. Ở mức mặc định **READ COMMITTED** của PostgreSQL, mỗi câu lệnh SQL nhìn thấy toàn bộ dữ liệu đã commit tính tới đúng thời điểm câu lệnh đó bắt đầu chạy, giống việc mỗi lần hỏi số dư đều nhìn ảnh chụp sổ sách đã ghi nhận mới nhất. Ngược lại, **SERIALIZABLE** kiểm tra xung đột trên toàn bộ phạm vi đọc/ghi và huỷ một trong hai transaction nếu thấy khả năng ảnh hưởng chéo.
-Chi tiết mẫu câu lệnh ở [Concurrency patterns](../database/concurrency-patterns).
-:::
-
-Xét tình huống thực tế của An trong campaign **Giọng ca của năm**: quota miễn phí là `10` vote mỗi ngày, An đã dùng `9` lượt (`used = 9`), và hai yêu cầu `R1`, `R2` (mỗi yêu cầu gửi `+1` free vote) đến `voting-api` gần như cùng một mili giây.
-
-![So sánh hai cách xử lý race condition dưới READ COMMITTED khi An đã dùng 9 trên 10 vote và hai request R1, R2 đến cùng lúc: bên trái là cách SELECT COUNT rồi INSERT khiến cả hai cùng thấy 9 và ghi thành 11 vote; bên phải là câu lệnh ON CONFLICT DO UPDATE kiểm tra used + 1 không vượt quá 10 khiến R2 phải chờ khoá dòng của R1, sau khi R1 commit PostgreSQL đánh giá lại điều kiện WHERE trên giá trị 10 thấy sai, trả về 0 dòng để R2 rollback về SAVEPOINT và lưu 409 QUOTA_EXCEEDED.](/img/diagrams/arch-read-committed-race.svg)
-
-*Hình 2. So sánh dòng thời gian khi hai yêu cầu của An cùng tranh lượt vote thứ 10 dưới mức cô lập `READ COMMITTED`. Nguồn: `website/diagrams/arch-read-committed-race.html`.*
-
-**Cách đọc.** Khung bên trái minh hoạ lỗi *check-then-act*: câu `SELECT COUNT(*)` của `R1` và `R2` cùng chạy trước khi bên nào `COMMIT`, nên cả hai cùng nhận kết quả `9 < 10` và nối tiếp nhau `INSERT` thành 11 vote. Khung bên phải minh hoạ cách Votee thực thi trong `voting-service/internal/voting/pgstore/tx.go`: `R1` chạy câu lệnh upsert có điều kiện, giữ khoá dòng `(scope_key, period_start)` và tăng `used` lên `10`. `R2` chạy cùng câu lệnh nên bị PostgreSQL giữ chờ ngay trên dòng đó. Khi `R1` commit xong, PostgreSQL giải phóng khoá và **tự động đánh giá lại mệnh đề `WHERE` trên phiên bản mới nhất vừa commit** (cơ chế *EvalPlanQual* của PostgreSQL): biểu thức `10 + 1 <= 10` cho kết quả sai, câu lệnh trả về 0 dòng (`pgx.ErrNoRows`), `voting-api` gọi `ROLLBACK TO SAVEPOINT` để hoàn lại mọi scope quota đã trừ trước đó rồi ghi kết cục `409 QUOTA_EXCEEDED` vào `idempotency_record` trong cùng transaction.
-
-**Sơ đồ không cho thấy:** trường hợp chưa có dòng quota nào cho ngày hôm nay (lần vote đầu tiên trong ngày): hai transaction cùng chạy `INSERT` sẽ gặp xung đột trên chỉ mục unique `(scope_key, period_start)`, transaction thứ hai tự chuyển sang nhánh `DO UPDATE` và vẫn đi qua đúng cơ chế khoá dòng + đánh giá lại `WHERE`.
-
-### So sánh trực tiếp `READ COMMITTED` + SQL nguyên tử với `SERIALIZABLE`
-
-Nếu nâng transaction vote lên `SERIALIZABLE` để chống lỗi *check-then-act*, PostgreSQL phải theo dõi khoá predicate (`SIREAD`) cho mọi transaction đọc và ghi trên `vote_quota_usage`. Khi An dùng công cụ tự động bắn 40 yêu cầu cùng lúc ([C3](../business/voting#c3)), phần lớn các transaction tranh chấp bị PostgreSQL huỷ ngang bằng lỗi `SQLSTATE 40001` (`serialization_failure`) thay vì trả lời gọn là hết quota. Khi đó mã nguồn ứng dụng phải bọc thêm vòng lặp retry toàn bộ transaction, lặp lại cả bước đọc snapshot và kiểm tra idempotency, đẩy tải CPU và độ trễ lên cao đúng lúc lưu lượng căng nhất.
-
-Với `READ COMMITTED` kết hợp câu lệnh nguyên tử (`ON CONFLICT DO UPDATE ... WHERE`, `UPDATE ... WHERE available >= :amount`, `UPDATE ... WHERE state = 'RESERVED'`), kết quả vẫn chính xác tuyệt đối 10/10 mà **không phát sinh một lỗi `40001` nào**: mỗi transaction đều tự kết thúc gọn gàng thành `201 Created` hoặc `409 QUOTA_EXCEEDED`.
-
-Đánh đổi của lựa chọn này nằm ở kỷ luật lập trình. Dưới `READ COMMITTED`, một đoạn code mới viết theo thói quen đọc ra bộ nhớ rồi mới ghi lại vẫn biên dịch và chạy qua unit test đơn luồng bình thường, nhưng sẽ rò rỉ dữ liệu khi chạy song song. Hơn nữa, vì mỗi câu SQL trong `READ COMMITTED` nhìn thấy một snapshot riêng, hai câu `SELECT` liên tiếp trong cùng một transaction có thể đọc hai phiên bản dữ liệu khác nhau. Đó là lý do `voting-service/internal/voting/pgstore/tx.go` bắt buộc nạp cả `campaign_snapshot` và `candidate_snapshot` trong **đúng một câu `LEFT JOIN`**, tránh kịch bản đọc trạng thái campaign phiên bản `v5` nhưng lại đọc danh sách candidate của phiên bản `v6` vừa được `campaign-sync` commit xen giữa. Để bảo vệ kỷ luật này lâu dài, các mẫu truy vấn an toàn được chuẩn hoá và ép kiểm thử đồng thời ở [Concurrency patterns](../database/concurrency-patterns).
-
-## 4. Phổ độ trễ của dữ liệu eventual consistency
-
-Mọi dữ liệu nằm bên phải đường biên ở Hình 1 đều có một khoảng trễ ngắn. Điều làm hệ thống vẫn an toàn là **mỗi khoảng trễ đều có tác động hữu hạn và được xử lý tường minh**:
+Mọi dữ liệu bên phải ranh giới ở Hình 1 đều có một khoảng trễ ngắn nhưng tác động luôn hữu hạn và được xử lý tường minh:
 
 | Dữ liệu | Cơ chế cập nhật | Khoảng trễ tác động gì | Điều vẫn luôn đúng trong lúc trễ | Case |
 |---|---|---|---|---|
-| `campaign_snapshot` | `CampaignSnapshotPublished` | Lệnh tạm dừng (`PAUSE`) hoặc kết thúc sớm bằng tay của Chi có hiệu lực chậm vài trăm mili giây đến vài giây | Giờ mở và đóng theo lịch (`starts_at <= now() < ends_at`) chính xác tuyệt đối nhờ đồng hồ DB; trạng thái `SCHEDULED` vẫn nhận vote ngay khi tới giờ | [C6](../business/campaign#c6), [C7](../business/campaign#c7) |
-| Live ranking (PostgreSQL và Redis) | `VoteAccepted`, `VoteInvalidated` | Bảng điểm của Mai, Nam, Oanh chạy sau lượt bấm vote vài trăm mili giây | Việc chấp nhận vote và sổ gốc `vote_ledger_entry` không phụ thuộc; nếu ranking bị lệch có thể `ranking-rebuild` lại | [C16](../business/results#c16) |
-| Capture credit | `VoteAccepted` (paid vote) | Khoản credit vừa tiêu nằm ở trạng thái `reserved` lâu hơn một chút trước khi bị `capture` | Số dư `available` đã bị trừ ngay lúc `reserve`, nên An không thể tiêu hai lần cùng số credit đó | [C10](../business/credit#c10), [C12](../business/credit#c12) |
-| Cấp credit sau thanh toán | `PaymentConfirmed` | Order ở `payment-service` đã chuyển `PAID` nhưng số dư ở `credit-service` cộng sau vài trăm mili giây | Nếu có yêu cầu hoàn tiền đúng lúc credit chưa kịp cộng, `credit-service` báo `404` và `payment-service` trả `GRANT_PENDING` thay vì hoàn nhầm 0 đồng | [C13](../business/payment#c13), [C14](../business/credit#c14) |
-| Claim trong JWT (`identity_level`, `roles`) | Cấp lại khi làm mới token | Thay đổi vai trò hoặc `identity level` có hiệu lực chậm tối đa 15 phút (access token TTL) | Chữ ký RS256 và hạn sử dụng kiểm tra tức thì tại chỗ; đường nhận vote không phụ thuộc `identity-service` | [C8](../business/identity#c8), [C19](../business/identity#c19) |
-| Trạng thái campaign `FINALIZED` | `FinalTallyComputed` | Dòng trạng thái bên `campaign-service` cập nhật trễ vài giây | Bản `final tally` có phiên bản và mã kiểm tra đã sẵn sàng đọc trực tiếp từ `Voting Core` | [C17](../business/results#c17) |
+| `campaign_snapshot` | `CampaignSnapshotPublished` | Lệnh tạm dừng (`PAUSE`) hoặc đóng sớm bằng tay của Chi có hiệu lực chậm vài trăm ms đến vài giây | Giờ mở và đóng theo lịch chính xác tuyệt đối nhờ đồng hồ DB; trạng thái `SCHEDULED` vẫn nhận vote ngay khi tới giờ | [C6](../business/campaign#c6), [C7](../business/campaign#c7) |
+| Live ranking (PG & Redis) | `VoteAccepted`, `VoteInvalidated` | Bảng điểm của Mai, Nam, Oanh chạy sau lượt bấm vài trăm ms | Sổ gốc `vote_ledger_entry` không phụ thuộc; ranking dựng lại được bằng `ranking-rebuild` | [C16](../business/results#c16) |
+| Capture credit | `VoteAccepted` (paid vote) | Credit vừa tiêu ở trạng thái `reserved` lâu hơn chút trước khi `capture` | Số dư `available` đã bị trừ lúc `reserve`, nên An không thể tiêu hai lần | [C10](../business/credit#c10), [C12](../business/credit#c12) |
+| Cấp credit sau thanh toán | `PaymentConfirmed` | Order đã `PAID` nhưng số dư cộng sau vài trăm ms | Nếu hoàn tiền ngay lúc đó, `credit-service` báo `404` và `payment-service` trả `GRANT_PENDING` | [C13](../business/payment#c13), [C14](../business/credit#c14) |
+| Claim trong JWT | Cấp lại khi refresh token | Đổi vai trò hoặc `identity level` chậm tối đa `15m` (access token TTL) | Chữ ký RS256 và hạn token kiểm tra tức thì tại chỗ | [C8](../business/identity#c8), [C19](../business/identity#c19) |
+| Trạng thái `FINALIZED` | `FinalTallyComputed` | Dòng trạng thái bên `campaign-service` cập nhật trễ vài giây | Bản `final tally` có checksum đã sẵn sàng đọc từ `Voting Core` | [C17](../business/results#c17) |
 
-## 5. Một đồng hồ duy nhất: `now()` của PostgreSQL
+## 3. Hai bài toán đi kèm trong ranh giới nhất quán \{#closing-barrier}
 
-Xét campaign **Giọng ca của năm** đóng vào `20:00:00.000` theo múi giờ `Asia/Ho_Chi_Minh`. Khi chạy nhiều container ứng dụng, đồng hồ hệ điều hành giữa hai máy chủ hoàn toàn có thể lệch nhau vài trăm mili giây ngay cả khi đã bật NTP. Nếu `voting-api` dùng `time.Now()` của Go và `campaign-service` dùng `Instant.now()` của JVM, hai sự cố sẽ xuất hiện cùng lúc: cùng một khoảnh khắc `19:59:59.9`, một bản sao `voting-api` chấp nhận vote của An còn bản sao bên cạnh từ chối; đồng thời scheduler của `campaign-service` có thể tuyên bố `ENDED` trước khi `voting-api` thấy đã qua `20:00:00`.
+Đường biên trên kéo theo hai bài toán kỹ thuật chuyên sâu được tách thành hai trang riêng:
 
-Votee loại bỏ nguồn sai lệch này bằng cách lấy thời gian từ `SELECT now()` của PostgreSQL làm đồng hồ duy nhất (trong PostgreSQL, `now()` trả về thời điểm bắt đầu của chính transaction hiện tại, nên mọi kiểm tra bên trong một transaction đều dùng cùng một mốc thời gian bất biến):
+- **Giữ đúng đắn đồng thời ở mức `READ COMMITTED`:** dùng câu SQL điều kiện nguyên tử, `EvalPlanQual` và `SAVEPOINT` thay cho `SERIALIZABLE` tại [READ COMMITTED & đồng thời](./consistency/read-committed-concurrency).
+- **Đồng bộ thời gian khi đóng campaign (`closing barrier`):** lấy đồng hồ `SELECT now()` làm chuẩn duy nhất và đợi quá mốc `ends_at + 10s` (lớn hơn `transaction_timeout = 5s`) tại [DB clock & closing barrier](./consistency/time-and-closing-barrier).
 
-- Ở Voting Core, `txNow` trong `voting-service/internal/voting/pgstore/store.go` cung cấp mốc thời gian qua cổng `Tx.Now` cho bước kiểm tra khung giờ `[starts_at, ends_at)`, tính đầu ngày quota theo múi giờ campaign (`Asia/Ho_Chi_Minh`) và ghi trường `accepted_at`.
-- Ở `campaign-service`, `DbClock` tại `campaign-service/src/main/java/io/votee/campaign/infrastructure/persistence/DbClock.java` đọc `SELECT now()` cho toàn bộ vòng đời chuyển trạng thái.
-
-Cái giá là mọi thao tác nhạy cảm với thời gian đều phải nằm trong kết nối tới PostgreSQL, và khi năm database tách riêng thành năm PostgreSQL instance trên các host khác nhau trong môi trường phân tán lớn, độ lệch đồng hồ giữa `postgres-campaign` và `postgres-voting` vẫn có thể tồn tại ở mức vài chục mili giây. Đó cũng là một lý do khiến cơ chế chốt kết quả ở mục tiếp theo kết hợp cả `closing barrier` lẫn xác nhận phiên bản snapshot cục bộ của `Voting Core` thay vì chỉ tin đồng hồ bên `campaign-service`.
-
-## 6. Closing barrier: chặn mọi vote đang commit dở trước khi chốt kết quả \{#closing-barrier}
-
-Ngay cả khi mọi máy dùng chung đồng hồ, một tình huống biên vẫn xảy ra: transaction vote của An bắt đầu lúc `19:59:59.9` nên điều kiện `now() < 20:00:00` thoả mãn và vote được chấp nhận, nhưng do tranh chấp đĩa hoặc tải cao, lệnh `COMMIT` chỉ hoàn tất lúc `20:00:02.4`. Nếu bộ tính kết quả đọc bảng `vote_ledger_entry` ngay tại `20:00:00.1`, transaction của An chưa commit nên bị bỏ sót vĩnh viễn khỏi `final tally` dù ứng dụng của An nhận mã `201 Created`.
-
-![Biểu đồ tuần tự cơ chế closing barrier giữa Vote txn (bắt đầu trước ends_at), PostgreSQL và Scheduler / Finalizer: mọi vote transaction chịu transaction_timeout = 5s; giao dịch BEGIN khi now() < ends_at được chấp nhận và COMMIT chậm nhất ở ends_at + 5s; sau mốc ends_at + grace (10s > 5s), Scheduler / Finalizer mới chạy FINALIZING / compute tally khi không còn transaction nào có thể commit một vote hợp lệ.](/img/diagrams/arch-closing-barrier.svg)
-
-*Hình 3. Mối quan hệ giữa `transaction_timeout = 5s` của đường vote và khoảng chờ `grace = 10s` tạo nên closing barrier trước khi chốt kết quả. Nguồn: `website/diagrams/arch-closing-barrier.html`.*
-
-**Cách đọc.** Trục thời gian đi từ trên xuống dưới. Giao dịch vote bắt đầu trước `ends_at` được cấp tối đa `5s` để hoàn tất nhờ tham số `transaction_timeout = 5s` (tính năng của PostgreSQL 17+, đặt cứng trong `voting-service/internal/platform/postgres/postgres.go` cho mọi kết nối của `voting-api`). Quá 5 giây, chính PostgreSQL tự cắt transaction đó, nên không một vote hợp lệ nào có thể commit muộn hơn mốc `ends_at + 5s`. Bộ hẹn giờ của `campaign-service` và `finalizer` của Voting Core chỉ bắt đầu tính kết quả sau mốc `ends_at + grace` với `grace = 10s`. Khoảng đệm 5 giây dôi ra bảo đảm tập hợp vote trong `vote_ledger_entry` đã khép kín hoàn toàn.
-
-**Sơ đồ không cho thấy:** trường hợp Chi kết thúc campaign sớm bằng tay (khi đó `ends_at` lùi về thời điểm bấm nút, và `finalizer` phải chờ thêm điều kiện `campaign_snapshot` cục bộ đạt đủ phiên bản mới tính; xem [Flow: finalization](./flows/finalization)).
-
-Ràng buộc toán học `grace > transaction_timeout` được khoá cứng lúc khởi động ở cả hai phía: Go từ chối chạy nếu `VOTEE_FINALIZATION_GRACE <= 5s` (`voting-service/internal/platform/config/config.go`), còn Java từ chối nếu cấu hình nhỏ hơn `6s` (`campaign-service/src/main/java/io/votee/campaign/infrastructure/config/CampaignProperties.java`). Cùng nguyên tắc hàng rào này được áp dụng cho tính năng đóng băng `live ranking` công khai trước giờ đóng (`ranking_freeze_seconds`, `FreezeBarrier = 10s` trong `voting-service/internal/voting/audit.go`): trong 10 giây ngay sau mốc đóng băng, endpoint ranking trả `503 RANKING_FREEZING` kèm `Retry-After: 10` rồi mới lưu ảnh bảng đóng băng một lần duy nhất.
-
-Đánh đổi của `closing barrier` là `final tally` xuất hiện chậm hơn giờ đóng tối thiểu 10 giây. Trong thực tế sự kiện bình chọn, 10 giây là cái giá rất nhỏ để đổi lấy bằng chứng chắc chắn rằng không có một vote `201 Created` nào bị rơi ra ngoài bảng kết quả cuối.
-
-## 7. Rút ra & từ khoá
-
-Độ chính xác của hệ thống phân tán không nhất thiết phải trả giá bằng distributed transaction hay mức cô lập đắt đỏ nhất. Khi mỗi bất biến được gom về đúng một database, bảo vệ bằng câu SQL có điều kiện nguyên tử và chặn trần thời gian giao dịch bằng `transaction_timeout`, ngay cả `READ COMMITTED` vẫn giữ được tính nhất quán tuyệt đối trong biên mạnh và biên độ trễ kiểm soát được ở biên yếu.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `READ COMMITTED` | Mức cô lập mặc định của PostgreSQL: mỗi câu lệnh thấy dữ liệu đã commit tại thời điểm nó chạy | [Concurrency patterns](../database/concurrency-patterns) |
-| `conditional upsert` | Câu lệnh `INSERT ... ON CONFLICT DO UPDATE ... WHERE` vừa kiểm tra điều kiện vừa cập nhật nguyên tử | [Quota](../voting-service/quota) |
-| `SAVEPOINT` | Điểm đánh dấu để huỷ một phần công việc (như trừ quota) mà vẫn giữ transaction ngoài tiếp tục commit | [Idempotency](../voting-service/idempotency) |
-| `eventual consistency` | Dữ liệu giữa các thành phần khớp nhau sau một khoảng trễ có kiểm soát | [Outbox](../voting-service/outbox) |
-| `closing barrier` | Mốc `ends_at + grace` (`grace > transaction_timeout`) bảo đảm không còn vote transaction nào đang commit dở | [Finalization](../voting-service/finalization) |
-| `DB clock` | Dùng `now()` của PostgreSQL làm nguồn thời gian thống nhất thay cho đồng hồ hệ điều hành | [Campaign snapshot](../voting-service/campaign-snapshot) |
-
-## 8. Tham chiếu & đọc tiếp
+## 4. Tham chiếu & đọc tiếp
 
 - [Architecture §4, §5.1 đến §5.4 (EN)](/reference/architecture): mô tả tiếng Anh về ranh giới transaction và ngữ nghĩa thời gian.
-- [Concurrency patterns](../database/concurrency-patterns): bộ mẫu SQL nguyên tử và bài kiểm thử đồng thời.
-- `voting-service/internal/platform/postgres/postgres.go`, `voting-service/internal/voting/pgstore/tx.go`, `campaign-service/src/main/java/io/votee/campaign/infrastructure/persistence/DbClock.java`.
 
-**Đọc tiếp:** [Service communication](./communication) để xem các thành phần vượt qua ranh giới năm database này bằng HTTP đồng bộ hay sự kiện Kafka, và cách hệ thống ngăn một service lỗi kéo sập đường nhận vote.
+**Đọc tiếp:** [READ COMMITTED & đồng thời](./consistency/read-committed-concurrency) để xem hai yêu cầu cùng tranh lượt vote thứ 10 được giải quyết ra sao mà không gặp lỗi `40001`.

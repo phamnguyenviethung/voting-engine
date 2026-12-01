@@ -1,143 +1,49 @@
 ---
 title: API gateway & cô lập mạng
 sidebar_position: 6
-description: "Cổng Envoy duy nhất của Votee: allowlist mặc định từ chối, phân tầng rate limit IPv4 /32 và IPv6 /64, không xác thực JWT tại edge và phòng thủ năm lớp bảo vệ /internal/**."
+description: Cổng Envoy duy nhất của Votee trên cổng 8000 và 8001, lý do chọn Envoy, vì sao không xác thực JWT tại edge và cách tách tuyến đặc biệt.
 ---
 
 :::tip[TL;DR]
-- **Cổng công khai duy nhất:** Envoy (`:8000`) đứng trước cả năm service, chỉ chuyển tiếp các cặp `(method, path)` nằm trong allowlist, trả `404 ROUTE_NOT_FOUND` cho mọi đường dẫn còn lại (kể cả toàn bộ `/internal/**`), đồng thời xử lý CORS, timeout, giới hạn kích thước body và rate limit theo IP.
-- **Điều luôn đúng:** ở chế độ `stack`, chỉ `gateway` mở cổng ứng dụng ra ngoài host; mọi endpoint `/internal/**` yêu cầu `X-Votee-Internal-Token`; Envoy **không** xác thực JWT để mỗi service tự kiểm tra chữ ký qua JWKS và tự áp luật truy cập của riêng mình.
-- **Giải case:** thành phần bảo vệ biên hạ tầng (bổ trợ [C13](../business/payment#c13), [C18](../business/results#c18), [C19](../business/identity#c19), [C20](../business/identity#c20)).
-- **Code:** `deploy/gateway/envoy.yaml`, `deploy/docker-compose.stack.yml`, `platform-common/src/main/java/io/votee/platform/internal/InternalAuthFilter.java`, `voting-service/internal/httpapi/router.go`.
+- **Cổng công khai duy nhất:** Envoy (`:8000`) gom toàn bộ API trước năm service, xử lý CORS một origin, chuẩn hoá path và chỉ chuyển tiếp cặp `(method, path)` trong allowlist.
+- **Không xác thực JWT tại edge:** Envoy giữ trạng thái rỗng; từng service tự kiểm tra chữ ký RS256 qua JWKS và áp chính sách truy cập riêng theo từng campaign.
+- **Chủ đề tách riêng:** chuỗi phòng thủ năm lớp, phân tầng rate limit `/32` vs `/64`, `InternalAuthFilter`, bảng failure modes và FAQ ở [Phòng thủ biên & cô lập mạng](./api-gateway/edge-defense-and-isolation).
+- **Giải case:** bảo vệ biên hạ tầng cho [C13](../business/payment#c13), [C18](../business/results#c18), [C19](../business/identity#c19), [C20](../business/identity#c20).
 - **Cần biết trước:** [Service communication](./communication), [End-to-end flows](./flows).
-- **Từ khoá:** `api gateway`, `allowlist`, `default deny`, `defense in depth`, `CORS`, `rate limit`, `X-Forwarded-For`.
+- **Từ khoá:** `api gateway`, `allowlist`, `CORS`, `JWT`, `JWKS`.
 :::
 
-## 1. Bối cảnh và bài toán lớp biên
+## 1. Vai trò cổng vào và topology Envoy
 
-Trong giai đoạn đầu khi chưa có gateway, ứng dụng web phải gọi trực tiếp năm origin riêng biệt (`:8080` đến `:8084`), buộc cấu hình CORS phải lặp lại ở năm service. Nghiêm trọng hơn, các tuyến quản trị và nội bộ như `/internal/v1/keys/rotate` (xoay khoá ký token), `/internal/v1/refunds` (hoàn credit) hay `/internal/v1/votes/{id}/invalidate` (huỷ vote gian lận) nằm chung cổng mạng với API công khai, và riêng `credit-service` thậm chí không có bộ lọc JWT. Chỉ ghi chú "tuyến này chỉ gọi trong mạng nội bộ" là chưa đủ, vì một lỗi cấu hình reverse proxy hay một cổng bị mở nhầm đủ làm lộ toàn bộ API nội bộ ra ngoài.
-
-| Nguy cơ tại lớp biên | Cách làm ngây thơ và điểm hỏng | Cơ chế giải quyết |
-|---|---|---|
-| Trình duyệt phải gọi năm origin khác nhau | Bật CORS trong từng service: dễ lệch danh sách origin và danh sách header (`Idempotency-Key`, `X-Pow-Nonce`) giữa năm codebase | Gom toàn bộ API công khai sau một origin duy nhất `:8000` trên Envoy |
-| Endpoint mới hoặc `/internal/**` vô tình lộ ra Internet | Cấu hình danh sách chặn (denylist `/internal`): dễ bị vượt qua bằng `/%2Finternal`, `//internal`, `/v1/../internal` hoặc quên chặn tuyến mới thêm | Chuẩn hoá path, chặn `%2F`, dùng allowlist mặc định `404`, cô lập mạng ở `stack` và ép `X-Votee-Internal-Token` |
-| Đứt kết nối khi An bấm gửi vote `POST` | Bật retry tự động cho mọi HTTP method trên gateway: tạo retry storm khi DB chậm hoặc nhân đôi thao tác không có idempotency key | Envoy chỉ retry `GET` tối đa 1 lần; mọi `POST`/`PUT` do client tự kiểm soát |
-| Webhook thanh toán ký HMAC trên thân request nguyên bản | Middleware ở gateway đọc, parse rồi ghi lại JSON: làm thay đổi khoảng trắng hoặc thứ tự trường khiến chữ ký HMAC hỏng | Envoy chuyển nguyên văn raw body, mở riêng giới hạn bộ đệm `1 MiB` cho `/v1/webhooks/**` |
-
-:::info[Khái niệm: Default deny (allowlist) và defense in depth]
-**Default deny (allowlist)** nghĩa là mọi cánh cửa mặc định đều khoá và chỉ mở đúng những lối được ghi tên rõ ràng, khác với *denylist* (mở hết rồi cố nhớ để khoá từng chỗ nguy hiểm). **Defense in depth** (phòng thủ nhiều lớp) xếp nhiều rào chắn độc lập nối tiếp nhau để nếu một lớp bị cấu hình sai, lớp kế tiếp vẫn chặn được yêu cầu trái phép. Trong Votee, năm lớp từ Envoy đến filter nội bộ bảo vệ các tuyến nhạy cảm như huỷ vote và hoàn credit.
-Chi tiết cấu hình ở `deploy/gateway/envoy.yaml`; tra nhanh ở [Glossary](../review/glossary).
-:::
-
-## 2. Kiến trúc cổng vào và phòng thủ năm lớp
+Trước khi đặt Envoy, trình duyệt phải gọi trực tiếp năm origin (`:8080` đến `:8084`), làm cấu hình CORS phân tán năm nơi và đặt tuyến nhạy cảm (`/internal/v1/keys/rotate`, `/internal/v1/refunds`, `/internal/v1/votes/{id}/invalidate`) chung cổng mạng với API công khai. Envoy gom toàn bộ bề mặt truy cập về một cửa `:8000` (cộng cổng Swagger loopback `127.0.0.1:8001`) trong `deploy/gateway/envoy.yaml`.
 
 ![Kiến trúc API gateway và cô lập mạng: Frontend và provider đi qua cổng 8000 (nét liền) và Dev browser đi qua cổng 127.0.0.1:8001 (*.localhost, Swagger, nét đứt) vào gateway (Envoy) xử lý allowlist, CORS và limits. Bên trong private stack network (không mở cổng), gateway chuyển tiếp tới năm service (identity-service, voting-api, credit-service, payment-service, campaign-service), và các service gọi nội bộ qua /internal kèm token giữa payment-service tới campaign-service và credit-service cũng như hai chiều giữa voting-api và credit-service.](/img/diagrams/arch-api-gateway.svg)
 
-*Hình 1. Topology truy cập qua Envoy (`:8000` công khai và `127.0.0.1:8001` cho tài liệu API dev) và đường gọi nội bộ trong mạng riêng của `stack`. Nguồn: `website/diagrams/arch-api-gateway.html`.*
+*Hình 1. Topology truy cập qua Envoy (`:8000` công khai và `127.0.0.1:8001` cho tài liệu dev) cùng luồng nội bộ trong mạng riêng của `stack`. Nguồn: `website/diagrams/arch-api-gateway.html`.*
 
-**Cách đọc.** Mọi lưu lượng từ bên ngoài (voter, admin, cổng thanh toán) đều kết thúc tại Envoy `:8000` rồi mới được định tuyến vào mạng riêng của stack theo tên service (`STRICT_DNS`). Các mũi tên nội bộ giữa `voting-api`, `credit-service`, `payment-service` và `campaign-service` đi trực tiếp bên trong mạng riêng này kèm `X-Votee-Internal-Token` mà không vòng ra gateway. Cổng `127.0.0.1:8001` chỉ lắng nghe trên loopback để lập trình viên mở Swagger UI theo từng tên miền `<service>.localhost:8001`; đặc biệt, nút "Try it out" trong Swagger gửi `/v1/**` quay vòng vào chính listener `:8000` (`cluster: public_listener`), nên mọi thử nghiệm trên Swagger vẫn chịu đúng allowlist và rate limit như client thật.
+**Cách đọc.** Lưu lượng từ ngoài kết thúc tại Envoy `:8000` rồi định tuyến vào mạng riêng theo tên service (`STRICT_DNS`). Các lời gọi `/internal/**` đi thẳng giữa các container với header `X-Votee-Internal-Token` mà không vòng qua gateway. Riêng cổng `127.0.0.1:8001` phục vụ Swagger UI theo tên miền `<service>.localhost:8001`, và nút "Try it out" gửi `/v1/**` quay vòng qua listener `:8000` (`public_listener`) để chịu đúng allowlist và rate limit như client thật.
 
-**Sơ đồ không cho thấy:** thứ tự thực thi năm lớp lọc bên trong Envoy và bên trong từng service, được tách rõ ở Hình 2.
+**Sơ đồ không cho thấy:** năm lớp phòng thủ từ Envoy vào filter nội bộ và phân tầng rate limit IPv4/IPv6 (xem [Phòng thủ biên & cô lập mạng](./api-gateway/edge-defense-and-isolation)).
 
-![Năm lớp phòng thủ độc lập từ biên Envoy vào mã nguồn service: L1 Envoy chuẩn hoá path, gộp dấu gạch chéo, từ chối %2F và chỉ tin IP TCP thật; L2 Allowlist theo method và regex kèm mặc định 404 và cluster rỗng cors_rejected; L3 Phân tầng rate limit theo IPv4 /32 và IPv6 /64 (100/s mặc định, 30/phút login, 10/phút đăng ký và gửi OTP) cùng giới hạn body 64 KiB và 1 MiB cho webhook; L4 Cô lập mạng riêng trong Docker stack không mở cổng ứng dụng ra host; L5 InternalAuthFilter thứ tự 5 so sánh token constant-time và BearerAuthFilter thứ tự 10 kiểm tra JWT cục bộ bằng JWKS.](/img/diagrams/arch-gateway-defense.svg)
+## 2. Chọn Envoy và không xác thực JWT tại lớp biên
 
-*Hình 2. Chuỗi năm lớp phòng thủ độc lập từ biên Envoy xuống tận filter xác thực trong Go và Spring Boot. Nguồn: `website/diagrams/arch-gateway-defense.html`.*
-
-**Cách đọc.** Yêu cầu đi từ trên xuống dưới qua năm hàng rào độc lập (L1 đến L5). Lớp L4 (màu cam) là ranh giới chính ở môi trường `stack`: các service ứng dụng không mở bất kỳ cổng nào ra máy chủ bên ngoài. Nếu một yêu cầu vượt qua mạng nội bộ (hoặc khi chạy chế độ gỡ lỗi trên host chưa có L4), lớp L5 ngay trong từng service vẫn từ chối khi thiếu `X-Votee-Internal-Token` hoặc JWT hợp lệ.
-
-**Sơ đồ không cho thấy:** các lớp phòng thủ nghiệp vụ nằm sâu hơn bên trong từng service như khoá tài khoản sau 5 lần sai mật khẩu, progressive backoff gửi OTP hay proof of work của `voting-api`.
-
-## 3. Phân tích các quyết định thiết kế tại lớp biên
-
-### Vì sao chọn Envoy thay vì Spring Cloud Gateway hay Traefik
-
-Ba phương án phổ biến cho lớp gateway được đặt lên bàn cân theo yêu cầu cốt lõi của đường nhận vote:
-- **Spring Cloud Gateway:** quen thuộc với đội Java, nhưng buộc phải dựng thêm một module Maven và đặt một JVM chắn ngay trước `voting-api` viết bằng Go, làm mất lợi thế độ trễ thấp và mức tiêu thụ RAM nhẹ ở đường nóng.
-- **Traefik:** cấu hình tự động nhanh qua Docker label, nhưng khả năng tinh chỉnh chi tiết theo từng route cho retry policy, local token bucket phân tầng theo IPv4/IPv6 prefix và định dạng JSON lỗi chuẩn hoá khớp hệ thống yếu hơn Envoy.
-- **Envoy cấu hình tĩnh (`deploy/gateway/envoy.yaml`):** viết bằng C++, tiêu thụ tài nguyên thấp, hỗ trợ đầy đủ `path_with_escaped_slashes_action: REJECT_REQUEST`, rate limit đa tầng theo route, giới hạn bộ đệm theo route và kiểm tra hợp lệ cấu hình ngay trong CI bằng `make gateway-validate` (`envoy --mode validate`) mà không cần viết code ứng dụng.
-
-### Vì sao Envoy không xác thực JWT
-
-Nhiều hệ thống đặt bước kiểm tra JWT ngay tại API gateway để các service phía sau "yên tâm tin header `X-User-Id`". Votee chủ đích **không** làm vậy vì ba lý do thực tế:
-1. **Chính sách truy cập phụ thuộc dữ liệu nghiệp vụ từng campaign:** một token hợp lệ về chữ ký vẫn có thể bị từ chối ở `voting-api` vì campaign **Giọng ca của năm** yêu cầu `VERIFIED_ACCOUNT` (`403`), tài khoản chưa đủ `min_account_age_seconds` (`403 ACCOUNT_TOO_NEW`), hoặc thiếu dấu `otp_verified_at` mới trong `otp_max_age_seconds` (`428 EMAIL_OTP_REQUIRED`). Envoy không sở hữu `campaign_snapshot`, nên dù Envoy có verify JWT thì từng service vẫn phải giải mã lại claim để áp luật.
-2. **Tránh buộc gateway theo vòng xoay khoá JWKS:** giữ gateway hoàn toàn vô trạng thái và không phụ thuộc vào `identity-service` giúp lớp biên đơn giản, ổn định và không phát sinh điểm nghẽn mới khi xoay khoá ký.
-3. **Giữ phòng thủ sâu khi chạy nội bộ:** nếu một yêu cầu đi thẳng vào service trong mạng nội bộ (bỏ qua Envoy), bản thân service vẫn tự xác thực chữ ký RS256 của JWT và kiểm tra `X-Votee-Internal-Token`.
-
-### Phân tầng rate limit theo nhóm endpoint và cách che mặt nạ IPv4 `/32` với IPv6 `/64`
-
-Nếu chỉ đặt một mức rate limit chung `100` yêu cầu/giây cho mọi tuyến, kẻ xấu hoàn toàn có thể gửi 100 lệnh đăng ký tài khoản giả hoặc 100 lệnh gửi email OTP mỗi giây từ một máy chủ trước khi bị chặn. Trong `deploy/gateway/envoy.yaml`, bên dưới trần tổng `5.000` yêu cầu/giây cho toàn instance Envoy, giới hạn theo địa chỉ client được chia thành ba nấc riêng:
-- **Mặc định (`100/s`, burst `200`, `Retry-After: 1`):** áp dụng cho đọc ranking, gửi vote, xem campaign.
-- **Nhóm xác thực và thông tin nhạy cảm (`30/phút`, `Retry-After: 60`):** áp dụng cho đăng nhập (`/v1/auth/login`), xác minh OTP, đổi mật khẩu, xác nhận đặt lại mật khẩu và luồng Google OIDC (`/v1/auth/oidc/google/(start|callback)`).
-- **Nhóm tạo danh tính và gửi email ra ngoài (`10/phút`, `Retry-After: 60`):** áp dụng cho đăng ký tài khoản (`POST /v1/accounts`), gửi lại email xác minh, yêu cầu OTP và yêu cầu đặt lại mật khẩu, bổ trợ phía ngoài cho progressive backoff và ngân sách gửi email ngày của `identity-service`.
-
-Một chi tiết kỹ thuật đáng chú ý trong cấu hình Envoy là mặt nạ gom nhóm địa chỉ (`v4_prefix_mask_len: 32`, `v6_prefix_mask_len: 64`). Với IPv6, nhà mạng cấp cho mỗi thuê bao nguyên một dải `/64` chứa hàng tỷ địa chỉ; nếu đếm theo từng địa chỉ IPv6 đơn lẻ (`/128`), kẻ tấn công chỉ cần đổi đuôi địa chỉ sau mỗi request là vô hiệu hoá hoàn toàn bộ đếm. Ngược lại, với IPv4, hàng trăm người dùng di động Việt Nam thường dùng chung một địa chỉ IP qua CGNAT, nên phải giữ nguyên `/32` để tránh phạt nhầm cả một khu vực mạng. Song song đó, Envoy đặt `use_remote_address: true` và `xff_num_trusted_hops: 0` để luôn lấy IP kết nối TCP thật nối vào cuối header `X-Forwarded-For`, ngăn client tự bịa header này đánh lừa cả rate limit lẫn lớp PoW/hậu kiểm của `voting-api` (nơi đọc phần tử cuối cùng của `VOTEE_CLIENT_IP_HEADER`).
-
-### Các tuyến định tuyến đặc biệt và cơ chế chặn CORS không chạm upstream
-
-- **Phân tách đường dẫn trùng tên giữa hai service:** cả `payment-service` lẫn `campaign-service` đều có đường dẫn `GET /v1/campaigns/{id}/packages`, nhưng bản của `payment-service` là danh mục công khai chỉ hiện các gói đang mở bán, còn bản của `campaign-service` dành cho quản trị. Envoy chỉ công bố tuyến tới `payment-service`.
-- **Tách tuyến công khai không cần token:** `GET /v1/public/campaigns` và `GET /v1/public/campaigns/{id}` tách prefix khỏi `/v1/campaigns/**` vì bộ lọc xác thực của `campaign-service` khớp đường dẫn theo mẫu path (`AntPathMatcher`) kết hợp ngoại lệ `readRoles` cho `AUDITOR`.
-- **Chặn preflight CORS từ origin lạ ngay tại edge:** các origin hợp lệ được khai báo tường minh (kèm header `authorization`, `content-type`, `idempotency-key`, `x-pow-challenge`, `x-pow-nonce` và expose `idempotent-replayed`, `retry-after`, `x-request-id`). Mọi request `OPTIONS` từ origin lạ không được bộ lọc CORS trả lời và bị định tuyến thẳng vào `cluster: cors_rejected` (một cluster rỗng không có endpoint nào), trả `503` không kèm CORS header để trình duyệt tự chặn mà không tốn một chu kỳ CPU nào của service phía sau.
-- **Lọc nội bộ hai tầng:** ở cả bốn service Spring, `InternalAuthFilter` đăng ký ở thứ tự filter `5` (chạy trước `BearerAuthFilter` thứ tự `10`), tự chuẩn hoá lại URI (loại bỏ `//`, `.`, `..`) trước khi so khớp `/internal/**` và so sánh secret bằng `MessageDigest.isEqual` (constant-time chống timing attack). Nếu thiếu biến `VOTEE_INTERNAL_TOKEN`, service từ chối khởi động (fail closed).
-
-## 4. Invariants và kiểm chứng tự động
-
-| Invariant | Cơ chế thực thi & test chứng minh |
-|---|---|
-| Không đường dẫn `/internal/**` nào đi lọt qua Envoy (kể cả `%2F`, `//`, `..`) | `path_with_escaped_slashes_action: REJECT_REQUEST`, route `prefix: /internal` và default deny trong `deploy/gateway/envoy.yaml`; chứng minh bởi `TestGateway` |
-| Mọi lời gọi `/internal/**` buộc phải có `X-Votee-Internal-Token`; thiếu cấu hình thì không khởi động | `InternalAuthProperties`, `InternalAuthFilter` (Java) và `withInternalToken` (Go); chứng minh bởi `TestInternalAPINeedsTheToken` và `InternalAuthFilterTest.internalPathsNeedTheToken` |
-| Trong chế độ `stack`, không service ứng dụng nào ngoài Envoy mở cổng ra host | `deploy/docker-compose.stack.yml`; kiểm chứng bằng `make smoke` từ bên trong mạng riêng |
-| Envoy không bao giờ tự retry `POST` hoặc sửa đổi body webhook | `retry_policy` chỉ gắn trên tuyến `GET`; không có filter biến đổi body; giới hạn `1 MiB` riêng cho `/v1/webhooks/**` |
-
-```bash
-make gateway-validate   # kiểm tra cú pháp và ngữ nghĩa deploy/gateway/envoy.yaml bằng Envoy image
-make stack-up           # dựng toàn bộ hệ thống cô lập mạng
-make smoke              # chạy bộ smoke test (TestGateway, TestFullFlow) từ bên trong mạng stack
-```
-
-## 5. Failure modes và quan sát vận hành
-
-| Tình huống | Phản hồi từ Envoy | Khắc phục |
+| Lựa chọn gateway | Đặc điểm nổi bật | Lý do chọn hoặc loại |
 |---|---|---|
-| Service phía sau chết hoặc quá tải (`UF`/`UH`) | `503 TEMPORARILY_UNAVAILABLE` (JSON chuẩn hoá bởi `local_reply_config`) | Khôi phục service; client gửi lại cùng `Idempotency-Key` |
-| Service xử lý vượt timeout route (`3s` ranking/PoW, `10s` vote, `15s` còn lại) | `504 UPSTREAM_TIMEOUT` | Kiểm tra log theo `X-Request-Id` để tìm truy vấn chậm |
-| Thêm endpoint mới trong service nhưng quên khai báo route | `404 ROUTE_NOT_FOUND` | Bổ sung vào `deploy/gateway/envoy.yaml`, chạy `make gateway-validate` rồi khởi động lại gateway |
-| Một địa chỉ vượt ngưỡng token bucket | `429 RATE_LIMITED` kèm `Retry-After` (`1` hoặc `60`) | Client chờ hết cửa sổ thời gian |
-| Payload vượt `64 KiB` (hoặc `1 MiB` với webhook) | `413 PAYLOAD_TOO_LARGE` | Rút gọn payload từ phía client |
-| Thiếu hoặc sai `X-Votee-Internal-Token` ở tuyến nội bộ | `401 INTERNAL_TOKEN_REQUIRED` | Đồng bộ biến `VOTEE_INTERNAL_TOKEN` giữa các service |
+| **Spring Cloud Gateway** | Quen thuộc với hệ Java | Đặt thêm một JVM chắn trước `voting-api` (Go), tăng tiêu thụ bộ nhớ và độ trễ trên đường nóng |
+| **Traefik** | Cấu hình tự động theo Docker label | Tinh chỉnh chi tiết token bucket theo prefix IPv4/IPv6 và chuẩn hoá JSON lỗi từng route yếu hơn Envoy |
+| **Envoy (`envoy.yaml`)** | Viết bằng C++, cấu hình khai báo tĩnh | Hỗ trợ `REJECT_REQUEST` cho `%2F`, rate limit/buffer theo từng route và kiểm chứng bằng `make gateway-validate` |
 
-Envoy ghi access log dạng JSON ra `stdout` gồm `request_id` (khớp header `X-Request-Id` trả về cho client), `method`, `path`, `status`, `flags`, `duration_ms`, `upstream_ms`, `upstream` và `client`. Cổng admin `:9901` chỉ lắng nghe trên `127.0.0.1` bên trong container và tra cứu qua `make gateway-stats`. Vì gateway hoàn toàn không lưu trạng thái (rate limit nằm trong bộ nhớ từng instance), việc mở rộng ngang chỉ cần đặt nhiều bản sao Envoy phía sau load balancer.
+Bên cạnh đó, Envoy chủ đích **không** đọc hay kiểm tra JWT để nhồi header `X-User-Id` cho các service phía sau:
 
-## 6. Câu hỏi thường gặp
+1. **Quyền truy cập phụ thuộc dữ liệu campaign:** một token có chữ ký hợp lệ vẫn bị từ chối ở `voting-api` nếu campaign yêu cầu `VERIFIED_ACCOUNT` (`403`), tài khoản chưa đủ `min_account_age_seconds` (`403 ACCOUNT_TOO_NEW`) hoặc thiếu `otp_verified_at` mới trong `otp_max_age_seconds` (`428 EMAIL_OTP_REQUIRED`). Vì Envoy không giữ `campaign_snapshot`, từng service vẫn phải tự giải mã claim.
+2. **Giữ gateway vô trạng thái:** Envoy không phụ thuộc lịch tải JWKS từ `identity-service`.
+3. **Phòng thủ sâu:** khi một request đi qua mạng nội bộ, service vẫn tự kiểm tra chữ ký RS256 (xem [Chịu lỗi HTTP đồng bộ](./communication/sync-resilience)).
 
-<details>
-<summary>Token nội bộ dùng chung có thay thế được cô lập mạng không?</summary>
+## 3. Các tuyến định tuyến đặc biệt
 
-Không. `X-Votee-Internal-Token` là một secret dùng chung, không định danh riêng service nào đang gọi. Nó đóng vai trò rào chắn thứ hai (L5) để nếu một request vô tình vào được mạng riêng hoặc một cổng bị mở nhầm, kẻ gọi không biết secret vẫn bị chặn `401`. Lớp bảo vệ chính vẫn là cô lập mạng ở chế độ `stack` (L4), nơi các service không mở cổng ra ngoài. Nếu mở rộng lên môi trường production nhiều cụm, lớp này nên nâng cấp sang mTLS định danh từng service.
+- **Tách hai endpoint trùng path `packages`:** cả `payment-service` (danh mục gói đang bán cho voter) và `campaign-service` (quản trị) đều có `GET /v1/campaigns/{id}/packages`; Envoy chỉ mở đường này tới `payment-service`.
+- **Tách tuyến công khai không token:** `GET /v1/public/campaigns` và `/v1/public/campaigns/{id}` đứng riêng tiền tố so với `/v1/campaigns/**` để khớp quy tắc `AntPathMatcher` của `campaign-service` và ngoại lệ `readRoles` cho `AUDITOR`.
+- **Chặn CORS lạ ngay tại biên:** request `OPTIONS` từ origin không nằm trong danh sách cho phép (kèm các header `authorization`, `content-type`, `idempotency-key`, `x-pow-challenge`, `x-pow-nonce`) bị định tuyến thẳng tới `cluster: cors_rejected` rỗng để trả `503` không CORS header mà không tiêu tốn CPU của upstream.
+- **Giữ nguyên thân request webhook:** Envoy không parse lại JSON và mở riêng giới hạn bộ đệm `1 MiB` cho `/v1/webhooks/**` (các route khác `64 KiB`) để bảo toàn chữ ký HMAC của cổng thanh toán.
 
-</details>
-
-<details>
-<summary>Chạy các service trên máy lập trình (`make infra-up` + `make run-*`) có được cô lập mạng không?</summary>
-
-Không. Ở chế độ gỡ lỗi, từng process Go và Spring mở cổng trực tiếp trên máy (`:8080` đến `:8084`, `:8090`), nên chỉ còn lớp token bảo vệ `/internal/**`. Cô lập mạng thật chỉ tồn tại và được kiểm chứng ở chế độ `stack`.
-
-</details>
-
-## 7. Rút ra & từ khoá
-
-Đặt ranh giới rõ ràng giữa edge vô trạng thái (allowlist, giới hạn tốc độ, chuẩn hoá path) và service có ngữ cảnh nghiệp vụ (xác thực JWT cục bộ, kiểm tra chính sách truy cập theo campaign) giúp Envoy gọn nhẹ trên đường nóng mà vẫn duy trì đủ năm lớp bảo vệ độc lập.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `default deny` | Mặc định trả `404` cho mọi đường dẫn chưa khai báo trong allowlist | [Deployment](./deployment) |
-| `allowlist` | Danh sách cặp method và regex đường dẫn được phép đi qua gateway | [Service communication](./communication) |
-| `defense in depth` | Xếp nhiều lớp kiểm soát độc lập nối tiếp nhau để lỗi ở một lớp không mở toang hệ thống | [Deployment](./deployment) |
-| `X-Forwarded-For` | Header truyền IP client thật từ Envoy (`xff_num_trusted_hops: 0`) xuống `voting-api` cho PoW và hậu kiểm | [HTTP API](../voting-service/http-api) |
-
-## 8. Tham chiếu & đọc tiếp
-
-- [Bảng route công khai (EN)](/reference/api) và `deploy/gateway/envoy.yaml`.
-- `platform-common/src/main/java/io/votee/platform/internal/InternalAuthFilter.java`, `voting-service/internal/httpapi/router.go`.
-- [Runbook](../operations/runbook): xử lý sự cố và đọc chỉ số `make gateway-stats`.
-
-**Đọc tiếp:** [Deployment](./deployment) để xem hai chế độ chạy Docker Compose (`infra-up` và `stack-up`), cơ chế dùng chung một file `envoy.yaml` cho cả hai chế độ và thứ tự khởi động toàn hệ thống.
+**Đọc tiếp:** [Phòng thủ biên & cô lập mạng](./api-gateway/edge-defense-and-isolation) để xem năm lớp chặn `/internal/**`, cách chọn mặt nạ IPv4 `/32` vs IPv6 `/64` và bảng xử lý sự cố gateway.

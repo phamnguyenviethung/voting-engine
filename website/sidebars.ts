@@ -51,11 +51,48 @@ const sidebars: SidebarsConfig = {
         description: 'Bức tranh tổng thể: overview, ownership, consistency, event và các luồng end-to-end.',
       },
       items: [
-        'architecture/overview',
-        'architecture/bounded-contexts',
-        'architecture/consistency',
-        'architecture/communication',
-        'architecture/event-catalog',
+        {
+          type: 'category',
+          label: 'Architecture overview',
+          link: {type: 'doc', id: 'architecture/overview'},
+          items: ['architecture/overview/storage-and-runtime'],
+        },
+        {
+          type: 'category',
+          label: 'Bounded contexts & data ownership',
+          link: {type: 'doc', id: 'architecture/bounded-contexts'},
+          items: [
+            'architecture/bounded-contexts/database-isolation',
+            'architecture/bounded-contexts/shared-code-boundary',
+          ],
+        },
+        {
+          type: 'category',
+          label: 'Consistency model',
+          link: {type: 'doc', id: 'architecture/consistency'},
+          items: [
+            'architecture/consistency/read-committed-concurrency',
+            'architecture/consistency/time-and-closing-barrier',
+          ],
+        },
+        {
+          type: 'category',
+          label: 'Service communication',
+          link: {type: 'doc', id: 'architecture/communication'},
+          items: [
+            'architecture/communication/sync-resilience',
+            'architecture/communication/outbox-and-async',
+          ],
+        },
+        {
+          type: 'category',
+          label: 'Event catalog',
+          link: {type: 'doc', id: 'architecture/event-catalog'},
+          items: [
+            'architecture/event-catalog/partitioning-and-ordering',
+            'architecture/event-catalog/idempotency-and-dlq',
+          ],
+        },
         {
           type: 'category',
           label: 'End-to-end flows',
@@ -69,9 +106,24 @@ const sidebars: SidebarsConfig = {
             'architecture/flows/correction',
           ],
         },
-        'architecture/api-gateway',
-        'architecture/deployment',
-        'architecture/code-structure',
+        {
+          type: 'category',
+          label: 'API gateway & cô lập mạng',
+          link: {type: 'doc', id: 'architecture/api-gateway'},
+          items: ['architecture/api-gateway/edge-defense-and-isolation'],
+        },
+        {
+          type: 'category',
+          label: 'Deployment',
+          link: {type: 'doc', id: 'architecture/deployment'},
+          items: ['architecture/deployment/startup-and-packaging'],
+        },
+        {
+          type: 'category',
+          label: 'Code structure',
+          link: {type: 'doc', id: 'architecture/code-structure'},
+          items: ['architecture/code-structure/domain-vs-sql-and-tests'],
+        },
       ],
     },
     {

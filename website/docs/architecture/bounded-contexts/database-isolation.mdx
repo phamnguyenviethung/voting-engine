@@ -1,0 +1,52 @@
+---
+title: Cô lập database theo service
+sidebar_label: Database isolation
+sidebar_position: 1
+description: Single Home giải thích mô hình Database per service với 5 PostgreSQL 17 instance, lý do gộp postgres-voting và giới hạn CONNECTION LIMIT 40 cho worker.
+---
+
+:::tip[TL;DR]
+- **Mô hình lưu trữ:** năm PostgreSQL 17 instance độc lập (`15432` đến `15436`); `voting`, `ranking`, `integrity` dùng chung `postgres-voting` nhưng tách role `voting_service` và `voting_worker`.
+- **Điều luôn đúng:** không service nào truy vấn trực tiếp vào database của service khác; 9 worker bị chặn trần `40` kết nối để bảo vệ pool của `voting-api`.
+- **Cần biết trước:** [Bounded contexts & data ownership](../bounded-contexts).
+- **Từ khoá:** `database per service`, `noisy neighbor`, `connection limit`, `snapshot`, `advisory lock`.
+:::
+
+## 1. Bài toán noisy neighbor và năm instance độc lập
+
+Ở giai đoạn đầu, tất cả schema dùng chung một PostgreSQL instance và chỉ phân tách bằng quyền sở hữu role. Mô hình đó gọn khi chạy thử, nhưng gặp ngay vấn đề **noisy neighbor** khi có tải thật.
+
+Trong 10 phút cuối trước khi **Giọng ca của năm** đóng lúc `20:00:00`, hàng nghìn voter gửi vote liên tục vào `voting-api`, đồng thời tác vụ đối soát của `payment-service` quét các order treo hoặc `identity-service` xử lý đợt đăng nhập dồn dập. Khi dùng chung một database, mọi service tranh chấp cùng CPU, bộ đệm `shared_buffers`, băng thông ghi WAL lên đĩa và trần `max_connections`. Một truy vấn quét nặng ở service phụ đủ sức đẩy độ trễ `COMMIT` của `voting-api` vượt `5s` và làm rớt hàng loạt vote hợp lệ.
+
+![So sánh kiến trúc lưu trữ trước và sau khi tách database: bên trái là một PostgreSQL dùng chung 7 schema gây tranh chấp CPU, đĩa và kết nối lên voting-api; bên phải là năm PostgreSQL 17 instance độc lập (cổng 15432 đến 15436), riêng postgres-voting chứa ba schema voting, ranking, integrity nhưng tách role voting_worker với giới hạn 40 kết nối để bảo vệ pool của voting-api.](/img/diagrams/arch-db-isolation.svg)
+
+*Hình 1. Tách từ một PostgreSQL dùng chung sang năm instance độc lập kết hợp giới hạn kết nối cho role worker trong `postgres-voting`. Nguồn: `website/diagrams/arch-db-isolation.html`.*
+
+**Cách đọc.** Bên trái là mô hình dùng chung một điểm nghẽn duy nhất. Bên phải là kiến trúc hiện tại: bốn service Spring mỗi bên giữ một PostgreSQL 17 instance riêng (`15433` đến `15436`), còn Voting Core giữ `postgres-voting` (`15432`) với hai cửa vào tách biệt theo role (`voting_service` cho API, `voting_worker` cho 9 worker nền).
+
+**Sơ đồ không cho thấy:** ngưỡng `transaction_timeout` riêng cho từng worker (5 giây cho `ranking-projector`, 30 giây cho `outbox-relay`, 1 phút cho `finalizer` và `integrity-scan`, 5 phút cho `ranking-rebuild`).
+
+## 2. Vì sao `voting`, `ranking` và `integrity` vẫn nằm chung `postgres-voting`
+
+Đã tách thành năm instance thì tại sao `ranking` và `integrity` không tách tiếp thành instance thứ sáu và thứ bảy?
+
+Suy luận từ code: theo `voting-service/internal/ranking/maintenance.go` và `voting-service/internal/voting/pgstore/final.go`, lệnh `ranking-rebuild` xoá bảng `ranking.candidate_tally` và tính lại toàn bộ từ `voting.vote_ledger_entry` trong **đúng một câu lệnh writable CTE dưới một `READ COMMITTED` snapshot thống nhất**, đồng thời dùng `pg_advisory_xact_lock` chia sẻ với `ranking-projector`. Nếu đặt `ranking` sang một instance PostgreSQL khác, khả năng vừa đánh dấu `applied_ledger_entry` vừa tổng hợp `vote_ledger_entry` trên cùng một snapshot mất đi và hệ thống phải dựng thêm giao thức đồng bộ hai database.
+
+Thay vì tách vật lý hai schema này, `postgres-voting` cô lập tài nguyên đường nóng bằng phân quyền và trần kết nối trong `deploy/postgres/init/voting/01-init.sql`:
+
+```sql title="deploy/postgres/init/voting/01-init.sql"
+CREATE ROLE voting_service LOGIN PASSWORD 'voting_service';
+CREATE ROLE voting_worker  LOGIN PASSWORD 'voting_worker' CONNECTION LIMIT 40;
+
+CREATE SCHEMA voting    AUTHORIZATION voting_service;
+CREATE SCHEMA ranking   AUTHORIZATION voting_service;
+CREATE SCHEMA integrity AUTHORIZATION voting_service;
+```
+
+Nhờ `CONNECTION LIMIT 40` đặt ở mức PostgreSQL (cộng giới hạn pool `2` đến `4` kết nối mỗi worker trong `voting-service/cmd/voting-worker/main.go`), ngay cả khi 9 worker mở thêm bản sao hay bị treo, chúng không bao giờ chiếm hết kết nối của `voting-api` (mặc định tối đa `20` kết nối qua `VOTEE_DB_MAX_CONNS`).
+
+## 3. Đánh đổi của kiến trúc năm database
+
+Đặt ranh giới dữ liệu ở cả tầng instance lẫn role đem lại khả năng mở rộng phần cứng và sao lưu riêng từng miền tải, đổi lại ba chi phí vận hành rõ rệt: chạy local cần năm container PostgreSQL nhẹ (`15432` đến `15436`), mọi báo cáo tổng hợp nhiều context phải ghép qua API hoặc sự kiện thay vì một câu `JOIN`, và môi trường production phải cấu hình backup, giám sát riêng cho từng instance. Chi tiết tham số container và cổng nằm ở [Lưu trữ độc lập, Kafka & Redis](../../infra/databases-and-messaging).
+
+**Đọc tiếp:** [Ranh giới `platform-common` & hợp đồng chung](./shared-code-boundary) để xem cách giữ ranh giới đó ở tầng mã nguồn mà vẫn đồng bộ luật kiểm tra giữa Go và Java.

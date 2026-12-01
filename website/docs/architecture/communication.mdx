@@ -1,159 +1,59 @@
 ---
 title: Service communication
 sidebar_position: 3
-description: Quy tắc chọn HTTP đồng bộ hay sự kiện Kafka trong Votee, cơ chế outbox at-least-once, cô lập lỗi bằng bulkhead và circuit breaker, cùng sơ đồ tiến trình toàn hệ thống.
+description: Quy tắc chọn HTTP đồng bộ hay sự kiện Kafka trong Votee, sơ đồ tiến trình, toàn bộ danh mục kênh nội bộ và phản ứng khi gặp sự cố.
 ---
 
 :::tip[TL;DR]
-- **Quy tắc chọn kênh:** dùng HTTP đồng bộ chỉ khi bên gọi bắt buộc có câu trả lời ngay để quyết định bước tiếp theo; dùng sự kiện Kafka qua transactional outbox khi một sự thật đã commit cần lan sang các context khác; tuyệt đối không đọc chéo database.
-- **Cô lập lỗi trên đường nóng:** xác thực token chạy hoàn toàn tại chỗ qua JWKS; đường paid vote gọi `credit-service` được bọc bởi timeout `2 × 3s`, bulkhead `128` lượt đồng thời và circuit breaker (`5` lỗi liên tiếp → mở `10s`) để sự cố credit không bao giờ làm sập đường free vote.
+- **Quy tắc chọn kênh:** dùng HTTP đồng bộ chỉ khi bên gọi cần câu trả lời ngay để quyết định bước tiếp theo; dùng sự kiện Kafka qua outbox khi một sự thật đã commit cần lan sang context khác.
+- **Chủ đề tách riêng:** bảo vệ HTTP đồng bộ (JWKS, Bulkhead `128`, Circuit Breaker, cấm retry `POST`) ở [Chịu lỗi HTTP đồng bộ](./communication/sync-resilience); quy trình outbox at-least-once ở [Transactional outbox & at-least-once](./communication/outbox-and-async).
 - **Giải case:** [C7](../business/campaign#c7), [C10](../business/credit#c10), [C12](../business/credit#c12), [C13](../business/payment#c13), [C19](../business/identity#c19).
 - **Cần biết trước:** [Bounded contexts & data ownership](./bounded-contexts), [Consistency](./consistency).
-- **Từ khoá:** `synchronous HTTP`, `transactional outbox`, `at-least-once`, `idempotent consumer`, `bulkhead`, `circuit breaker`, `JWKS`.
+- **Từ khoá:** `synchronous HTTP`, `event-driven`, `container topology`, `internal API`.
 :::
 
-## 1. Khi mỗi context giữ riêng database, trao đổi phải đi qua mạng
+## 1. Quy tắc chọn kiểu giao tiếp
 
-Từ [Consistency](./consistency), mỗi transaction chỉ tồn tại bên trong một PostgreSQL instance. Thế nhưng hầu hết luồng nghiệp vụ của **Giọng ca của năm** đều đi qua ít nhất hai service: mỗi lượt vote của An phải xác định đúng danh tính người gửi; một paid vote cần kiểm tra số dư ở `credit-service` trước khi ghi vote ở `voting-api`; thanh toán thành công ở `payment-service` phải cộng credit cho An; còn lệnh tạm dừng của Chi ở `campaign-service` phải dừng việc nhận vote ở `voting-api`.
-
-Đặt sai kiểu giao tiếp lên một đường liên kết có thể biến một lỗi nhỏ thành sự cố diện rộng: gọi đồng bộ vào service không cần thiết sẽ nhân đôi độ trễ và gắn chặt độ sẵn sàng của hai bên, còn đẩy yêu cầu cần câu trả lời tức thì sang hàng đợi bất đồng bộ lại làm phức tạp hoá trải nghiệm người dùng mà không giảm thời gian chờ.
-
-| Case | Tình huống giao tiếp | Cách làm ngây thơ và điểm hỏng | Cơ chế Votee chọn |
-|---|---|---|---|
-| [C19](../business/identity#c19) | Mọi yêu cầu vote đều cần xác minh người gửi là ai | Gọi HTTP sang `identity-service` cho từng lượt vote: thêm một bước mạng lên đường nóng và biến identity thành điểm chết chung | Xác thực chữ ký RS256 ngay trong bộ nhớ bằng tập khoá JWKS đã lưu |
-| [C10](../business/credit#c10) | Paid vote phải giữ đủ credit trước khi chấp nhận vote | Phát sự kiện Kafka bảo `credit-service` tự trừ sau: `voting-api` không biết lúc bấm nút rằng An có đủ credit hay không | HTTP đồng bộ có idempotency key cho bước `reserve`; sự kiện Kafka cho bước `capture` và `release` |
-| [C13](../business/payment#c13) | Cổng thanh toán báo thành công và cần cộng credit cho An | Gọi thẳng HTTP sang `credit-service` ngay trong handler webhook: `credit-service` chậm làm webhook timeout và cổng thanh toán gửi lặp liên tục | Ghi `PaymentConfirmed` vào bảng outbox cùng transaction cập nhật order `PAID`, đẩy sang Kafka sau |
-| [C7](../business/campaign#c7) | Chi tạm dừng campaign hoặc đổi luật và Voting Core cần biết | `voting-api` hỏi `campaign-service` ở mỗi lượt vote: đường nhận vote chết theo `campaign-service` | `campaign-service` phát toàn bộ trạng thái mới qua Kafka; Voting Core đọc bản sao `campaign_snapshot` cục bộ |
-
-## 2. Quy tắc chọn kiểu giao tiếp
+Khi dữ liệu tách ra năm database độc lập, các luồng nghiệp vụ của **Giọng ca của năm** buộc phải đi qua mạng: xác minh danh tính, giữ credit khi paid vote, cộng credit sau thanh toán và đẩy cấu hình campaign sang Voting Core. Đặt sai kênh giao tiếp (ví dụ gọi HTTP sang `identity-service` hoặc `campaign-service` ở mỗi lượt vote) sẽ kéo độ trễ và ghép chặt độ sẵn sàng của hai bên.
 
 ![Cây quyết định chọn kiểu giao tiếp giữa các service: nếu bên gọi cần câu trả lời để quyết định bước tiếp theo thì dùng HTTP đồng bộ kèm timeout và idempotency key; nếu không, kiểm tra có phải sự thật đã xảy ra mà bên khác cần biết hay không, có thì phát event qua outbox và Kafka, không thì giữ dữ liệu tại chủ sở hữu và không giao tiếp.](/img/diagrams/arch-comm-decision.svg)
 
 *Hình 1. Cây quyết định chọn giữa HTTP đồng bộ, sự kiện bất đồng bộ qua Kafka và giữ dữ liệu cục bộ. Nguồn: `website/diagrams/arch-comm-decision.html`.*
 
-**Cách đọc.** Nhánh đầu tiên phân loại theo nhu cầu quyết định tức thì: câu hỏi "tài khoản An có đủ 20 credit không?" hay "gói 20 vote đang bán giá bao nhiêu?" buộc bên gọi phải biết câu trả lời trước khi đi tiếp, nên đi bằng HTTP đồng bộ có timeout ngắn và khoá chống trùng. Ngược lại, "vote của An đã được chấp nhận" hay "order đã thanh toán thành công" là những **sự thật đã hoàn tất**, có thể có nhiều bên lắng nghe và không ai ở đầu gửi cần chờ kết quả, nên đi bằng sự kiện qua outbox và Kafka. Nếu một dữ liệu không thực sự cần sang context khác (như mật khẩu, email hay lịch sử đăng nhập), giữ nguyên tại chủ sở hữu.
+**Cách đọc.** Nhánh đầu tiên hỏi xem bên gọi có thể đi tiếp nếu chưa biết câu trả lời hay không: kiểm tra đủ 20 credit để paid vote hay đọc giá gói 20 vote lúc tạo order bắt buộc biết ngay, nên đi bằng HTTP đồng bộ kèm timeout ngắn và khoá chống trùng. Ngược lại, "vote đã chấp nhận" hay "order đã thanh toán" là các **sự thật đã hoàn tất**, đi qua outbox và Kafka. Dữ liệu chỉ dùng nội bộ (như mật khẩu hay email) không đi qua kênh giao tiếp nào.
 
-**Sơ đồ không cho thấy:** cơ chế kiểm soát tải trên kênh đồng bộ (bulkhead, circuit breaker) và chính sách thử lại khi lỗi mạng; cả hai được phân tích trực tiếp ở các mục sau.
+**Sơ đồ không cho thấy:** cơ chế cách ly lỗi trên kênh HTTP (JWKS, bulkhead `128`, circuit breaker) và chi tiết outbox relay, xem riêng tại [Chịu lỗi HTTP đồng bộ](./communication/sync-resilience) và [Transactional outbox & at-least-once](./communication/outbox-and-async).
 
-## 3. Mặt trái của HTTP đồng bộ và cơ chế cô lập lỗi
-
-Mỗi đường gọi HTTP đồng bộ giữa hai service kéo theo ba áp lực: **ghép độ trễ** (thời gian phản hồi bằng tổng hai bên), **ghép độ sẵn sàng** (bên nhận chết kéo bên gọi lỗi theo) và **khuếch đại nghẽn** (khi bên nhận chậm, luồng chờ bị dồn ứ cho tới khi cạn sạch tài nguyên của bên gọi).
-
-### Vì sao bước `reserve` của paid vote vẫn dùng HTTP đồng bộ
-
-Trong paid vote, `voting-api` không thể ghi vote nếu chưa giữ chắc credit của An. Một phương án thay thế đáng cân nhắc là gửi lệnh `ReserveRequested` qua Kafka rồi chờ `credit-service` phản hồi `CreditReserved` trên một topic khác (mô hình *request/reply* bất đồng bộ). Phương án này tách hai service về mặt thời gian, nhưng người dùng trên ứng dụng vẫn đang nhìn màn hình chờ kết quả bấm vote: thời gian chờ tăng thêm hai chặng broker cộng độ trễ polling outbox, đồng thời `voting-api` phải duy trì trạng thái chờ phản hồi cho hàng nghìn kết nối HTTP đang mở.
-
-Votee giữ bước `reserve` là lời gọi HTTP đồng bộ (`POST /internal/v1/reservations`) nhưng **đặt nó nằm ngoài mọi transaction PostgreSQL** (kẹp giữa `Txn A` và `Txn B`, xem [Flow: paid vote](./flows/paid-vote)). Nhờ vậy, một lần `credit-service` chậm 3 giây tuyệt đối không giữ bất kỳ kết nối nào trong pool 20 kết nối của `postgres-voting`. Bước `capture` và `release` sau đó không còn ai chờ phản hồi nên được chuyển hoàn toàn sang sự kiện Kafka.
-
-### Bảo vệ đường free vote bằng bulkhead và circuit breaker
-
-Giả sử giữa giờ cao điểm của **Giọng ca của năm**, `postgres-credit` gặp sự cố khiến mọi lệnh `reserve` bị treo đủ 3 giây rồi mới timeout, trong khi 500 người đang cùng bấm paid vote. Nếu `voting-api` gọi thẳng `credit-service` không có giới hạn, hàng trăm goroutine cùng xếp hàng chờ timeout (tối đa `2 lần thử × 3 giây = 6 giây` mỗi lượt), kéo theo tiêu thụ bộ nhớ, giữ mở kết nối từ Envoy và đẩy toàn bộ `voting-api` vào trạng thái quá tải, làm gián đoạn luôn cả hàng nghìn người đang gửi **free vote**.
-
-:::info[Khái niệm: Bulkhead và circuit breaker]
-**Bulkhead** (vách ngăn tàu thuỷ) giới hạn số lượng yêu cầu tối đa được phép chạy đồng thời tới một đích để nước tràn vào một khoang không làm chìm cả con tàu. **Circuit breaker** (cầu dao tự ngắt) theo dõi lỗi liên tiếp: khi đích hỏng vượt ngưỡng, cầu dao mở ra và từ chối ngay yêu cầu mới trong một khoảng thời gian thay vì tiếp tục dội tải vào dịch vụ đang hấp hối. Trong Votee, cả hai đặt ngay trong `creditclient` của `voting-api`.
-Chi tiết ở [Paid vote saga](../voting-service/paid-vote-saga) và [Platform](../voting-service/platform).
-:::
-
-![Cơ chế cô lập lỗi trong voting-api với hai làn độc lập: làn trên dành cho free vote đi thẳng vào postgres-voting và trả 201 hoàn toàn không chạm credit-service; làn dưới dành cho paid vote đi qua Bulkhead tối đa 128 lượt đồng thời, Circuit Breaker mở 10 giây sau 5 lỗi liên tiếp với 1 lần thăm dò half-open, và timeout 2 lần nhân 3 giây; khi bulkhead đầy hoặc cầu dao mở sẽ trả ngay 503 CREDIT_UNAVAILABLE kèm Retry-After 5.](/img/diagrams/arch-bulkhead-breaker.svg)
-
-*Hình 2. Hai làn xử lý tách biệt giữa free vote và paid vote trong `voting-api` với ba lớp bảo vệ trên `creditclient`. Nguồn: `website/diagrams/arch-bulkhead-breaker.html`.*
-
-**Cách đọc.** Làn trên cho thấy đường free vote đi thẳng vào `postgres-voting` mà không đi qua bất kỳ thành phần nào của `creditclient`. Làn dưới đặt ba chốt chặn nối tiếp nhau trước `credit-service` (`voting-service/internal/creditclient/guard.go` và `voting-service/internal/creditclient/client.go`):
-1. **Bulkhead (`128` lượt đồng thời, `VOTEE_CREDIT_MAX_IN_FLIGHT`):** triển khai bằng một buffered channel Go; yêu cầu thứ 129 lập tức trả `503 CREDIT_UNAVAILABLE` kèm `Retry-After: 5` mà không tạo thêm kết nối TCP nào.
-2. **Circuit breaker (`5` lỗi liên tiếp → mở `10s`):** chỉ các lỗi 5xx, timeout mạng hoặc JSON hỏng mới tăng bộ đếm lỗi; phản hồi nghiệp vụ như `409 INSUFFICIENT_CREDIT` chứng tỏ `credit-service` vẫn khoẻ nên đặt lại bộ đếm về 0. Sau `10s`, cầu dao cho đúng **1** yêu cầu thăm dò (half-open): nếu thành công sẽ đóng lại, nếu lỗi tiếp sẽ mở thêm `10s`.
-3. **Timeout & retry có kiểm soát:** mỗi lần gọi giới hạn `3s`, tối đa `2` lần thử (nghỉ `100ms` trước lần thử thứ hai), dùng chung `reservation_key = attempt_id` nên thử lại hoàn toàn idempotent.
-
-**Sơ đồ không cho thấy:** trong trạng thái `503 CREDIT_UNAVAILABLE`, bản ghi `vote_attempt` đã tạo ở `Txn A` vẫn giữ trạng thái `PENDING_RESERVATION`, cho phép ứng dụng của An gửi lại với đúng `Idempotency-Key` cũ ngay khi `credit-service` hồi phục.
-
-### Vì sao Envoy chỉ retry `GET`, tuyệt đối không retry `POST`
-
-Trên cổng vào Envoy (`deploy/gateway/envoy.yaml`), mọi tuyến `GET` (như đọc ranking, đọc lịch sử vote, xem danh sách vote package) được cấu hình thử lại tối đa 1 lần khi gặp `connect-failure` hoặc `reset`. Trái lại, toàn bộ tuyến `POST` và `PUT` (như gửi vote, tạo order, nhận webhook) không bao giờ được Envoy tự retry.
-
-Lý do nằm ở bài toán **timeout ambiguity** (mơ hồ khi đứt kết nối giữa chừng): giả sử `voting-api` đã nhận yêu cầu của An và đang sắp `COMMIT`, nhưng kết nối giữa Envoy và `voting-api` đứt ngay trước khi phản hồi quay lại. Nếu gateway tự động gửi lại `POST` mù quáng, hai hậu quả xảy ra: với các endpoint không có `Idempotency-Key` (như tạo tài khoản hay gửi OTP), hành động bị lặp; còn với đường vote đang quá tải, việc gateway tự nhân đôi lượng `POST` khi upstream chậm sẽ tạo ra *retry storm* làm sập nhanh hơn. Thay vì để hạ tầng đoán ý, chính client sở hữu `Idempotency-Key` và chủ động quyết định gửi lại kèm khoảng chờ thích hợp.
-
-## 4. Vì sao sự kiện dùng transactional outbox và at-least-once
-
-Khi một free vote của An vừa được chấp nhận, hệ thống phải đồng thời làm hai việc ở hai hạ tầng khác nhau: lưu vote vào PostgreSQL và đẩy `VoteAccepted` lên Kafka. Nếu làm cách đơn giản nhất là chạy `COMMIT` trên PostgreSQL rồi gọi `kafka.Produce(...)`, một sự cố dừng tiến trình hoặc rớt mạng ngay giữa hai dòng code sẽ khiến vote nằm trong database nhưng sự kiện vĩnh viễn biến mất (*bài toán dual-write*): điểm của Mai không bao giờ tăng trên live ranking và `credit-service` không bao giờ nhận lệnh capture. Ngược lại, nếu đẩy lên Kafka trước rồi PostgreSQL gặp lỗi rollback, hệ thống lại phát tán một "sự kiện ma" cho một vote chưa từng tồn tại.
-
-:::info[Khái niệm: Transactional outbox]
-**Transactional outbox** là kỹ thuật ghi bản tin sự kiện vào một bảng trung gian (`outbox_event`) nằm trong **chính database nghiệp vụ và trong cùng một transaction** với thay đổi dữ liệu, giống việc viết hoá đơn và kẹp liên chuyển giao vào cùng một cuốn sổ trước khi nhân viên giao hàng tới lấy. Một tiến trình nền (relay) đọc các dòng chưa gửi từ bảng này để đẩy ra Kafka. Trong Votee, Voting Core, `campaign-service` và `payment-service` đều dùng mẫu này.
-Chi tiết ở [Outbox](../voting-service/outbox) và [Platform Common: Outbox](../platform-common/outbox).
-:::
-
-:::info[Khái niệm: At-least-once và idempotent consumer]
-**At-least-once** bảo đảm mọi sự kiện đã ghi đều tới đích ít nhất một lần và không bao giờ mất, nhưng có thể bị gửi lặp (ví dụ relay vừa đẩy xong lên Kafka thì sập trước khi kịp đánh dấu `published_at`). **Idempotent consumer** là bên nhận được thiết kế sao cho xử lý cùng một sự kiện hai hay mười lần vẫn cho đúng một kết quả duy nhất, giống công tắc bật đèn "chuyển sang trạng thái BẬT" thay vì nút "đảo trạng thái".
-Chi tiết ở [Event catalog](./event-catalog) và [Kafka errors](../platform-common/kafka-errors).
-:::
-
-Cả Go (`voting-worker outbox-relay`) lẫn Java (`platform-common` `OutboxRelay`) đều thực thi cùng một quy trình: khoá một lô dòng chưa xuất bản bằng `FOR UPDATE SKIP LOCKED` (cho phép chạy nhiều bản sao relay mà không giẫm lên nhau), gửi lên Kafka với cấu hình `acks=all` và idempotent producer, chờ toàn bộ xác nhận từ broker rồi mới cập nhật `published_at = now()` trong cùng transaction. Các dòng đã gửi quá 7 ngày được dọn tự động bởi `outbox-cleanup` (Go) và `OutboxCleanup` (Java) để bảng outbox không phình vô hạn.
-
-Đánh đổi của mô hình này là hệ thống không giả vờ có "exactly-once" kỳ diệu ở tầng vận chuyển. Mọi consumer trong Votee đều phải tự chống trùng dựa trên dữ kiện nghiệp vụ của chính mình, và mọi topic đều có cặp `.dlq` đi kèm cho bản tin không thể xử lý.
-
-## 5. Toàn bộ danh mục kênh giao tiếp
-
-### 5.1 Từ bên ngoài tới hệ thống
-
-Voter, admin và cổng thanh toán chỉ gọi một địa chỉ duy nhất là Envoy (`:8000`). Envoy đối chiếu cặp `(method, path)` với allowlist rồi chuyển tới đúng service; mọi đường dẫn không khai báo, kể cả `/internal/**`, đều trả `404 ROUTE_NOT_FOUND`.
-
-Envoy **không** đọc hay xác thực JWT. Mỗi service tự xác thực chữ ký RS256 cục bộ bằng bộ khoá công khai lấy từ `GET /.well-known/jwks.json` của `identity-service` (`Cache-Control: max-age=60`), lưu trong bộ nhớ khoảng `5m` và chỉ gọi làm mới khi gặp một mã khoá `kid` lạ (với khoảng trễ tối thiểu `10s` giữa hai lần làm mới trong `RemoteJwkSetSource`). Khi xoay khoá ký, `identity-service` giữ khoá cũ thêm `25m` (`15m` access token TTL + `10m` dự phòng), nên toàn bộ quá trình xoay khoá diễn ra không gián đoạn và một đợt `identity-service` tắt tạm thời không ảnh hưởng các voter đã có token hợp lệ. Lưu ý ngoại lệ hiện tại trong mã nguồn: `credit-service` chưa bật bộ lọc JWT (`CreditApplication` chỉ nạp `InternalAuthConfiguration`, không nạp `AuthConfiguration`), còn toàn bộ tuyến `/internal/**` trên cả bốn service Spring và cổng `:8090` của `voting-api` đều yêu cầu header `X-Votee-Internal-Token` (service từ chối khởi động nếu thiếu secret này).
-
-### 5.2 Giao tiếp nội bộ giữa các service (HTTP đồng bộ)
-
-| Bên gọi | Bên nhận | Endpoint | Mục đích | Timeout & retry (theo code) | Khi gặp lỗi | Case |
-|---|---|---|---|---|---|---|
-| `voting-api` | `credit-service` | `POST /internal/v1/reservations` | Giữ credit cho paid vote giữa `Txn A` và `Txn B`, idempotent theo `reservation_key = attempt_id` | `3s` mỗi lần, tối đa `2` lần (nghỉ `100ms`); bulkhead `128`; breaker `5` lỗi / `10s` | Lần thử giữ `PENDING`; trả `503` để client gửi lại cùng `Idempotency-Key` | [C10](../business/credit#c10) |
-| `credit-service` | `voting-api` (`:8090`) | `GET /internal/v1/vote-attempts/{id}/resolution` | Hỏi kết cục cuối của một reservation quá hạn trước khi capture hay release | connect `2s`, read `3s`, `0` retry | Giữ nguyên trạng thái `RESERVED`, `ReservationExpiryJob` hỏi lại sau `30s` | [C12](../business/credit#c12) |
-| `payment-service` | `campaign-service` | `GET /internal/v1/campaigns/{c}/packages` | Đọc giá và số credit của vote package để chụp vào order lúc tạo | connect `2s`, read `3s`, `0` retry | Trả lỗi tạm thời cho lệnh tạo order; chưa ghi order nào | [C13](../business/payment#c13) |
-| `payment-service` | `credit-service` | `POST /internal/v1/refunds` | Trừ phần credit chưa dùng (`LEAST(granted, available)`), gọi ngoài DB transaction | connect `2s`, read `5s`, `0` retry | Nếu `404` trả `GRANT_PENDING`; lỗi mạng có thể gọi lại idempotent theo `order_id` | [C14](../business/credit#c14) |
-| `voting-api`, `campaign-service`, `payment-service` | `identity-service` | `GET /.well-known/jwks.json` | Nạp tập khoá công khai RS256 để xác thực token tại chỗ | Lưu cache `5m`, làm mới khi gặp `kid` mới | Tiếp tục dùng tập khoá đang có trong bộ nhớ | [C19](../business/identity#c19) |
-
-### 5.3 Giao tiếp bất đồng bộ qua Kafka
-
-| Topic (6 partition + `.dlq`) | Producer | Consumer | Loại sự kiện |
-|---|---|---|---|
-| `votee.voting.vote-events.v1` | Voting Core | `ranking-projector`, `credit-service` | `voting.VoteAccepted`, `voting.VoteInvalidated`, `voting.CreditReleaseRequested` |
-| `votee.campaign.campaign-events.v1` | `campaign-service` | `campaign-sync`, `finalizer` | `campaign.CampaignSnapshotPublished`, `campaign.FinalizationRequested` |
-| `votee.voting.tally-events.v1` | Voting Core | `campaign-service` | `voting.FinalTallyComputed` |
-| `votee.payment.payment-events.v1` | `payment-service` | `credit-service` | `payment.PaymentConfirmed` |
-| `votee.voting.vote-signals.v1` | Voting Core | `integrity-ingest` | `voting.VoteSignalsRecorded` |
-
-Đầy đủ cấu trúc envelope, khoá chia partition, cơ chế chống trùng và tên consumer group nằm ở [Event catalog](./event-catalog).
-
-## 6. Sơ đồ tiến trình và kênh kết nối chi tiết
+## 2. Topology tiến trình và danh mục kênh kết nối
 
 ![Sơ đồ topology ở mức tiến trình của toàn hệ thống Votee: Voter, Admin và Provider đi qua Envoy cổng 8000, Operator gọi trực tiếp voting-api cổng 8090 kèm token nội bộ; khối Voting Core gồm voting-api và chín worker được nhóm thành ba cụm (Event và Sync, Saga và Lifecycle, Integrity); bốn service Spring Boot giao tiếp nội bộ hai chiều với voting-api và với nhau qua HTTP có timeout rõ ràng; phía sau là postgres-voting riêng biệt, bốn PostgreSQL 17 instance độc lập cho bốn service Spring, Kafka KRaft, Redis 7 và Mailpit dev.](/img/diagrams/arch-container-topology.svg)
 
-*Hình 3. Topology ở mức tiến trình với đủ 9 worker của Voting Core, các kênh HTTP nội bộ và 5 PostgreSQL 17 instance độc lập. Nguồn: `website/diagrams/arch-container-topology.html`.*
+*Hình 2. Topology tiến trình với 9 worker của Voting Core, các kênh HTTP nội bộ và 5 PostgreSQL 17 instance. Nguồn: `website/diagrams/arch-container-topology.html`.*
 
-**Cách đọc.** Khối Voting Core ở phía trên gom 9 worker nền thành ba cụm theo chức năng và giới hạn transaction (`outbox-relay` có `transaction_timeout = 30s`, `finalizer` và `integrity-scan` `1m`, các worker còn lại `5s`). Giữa `voting-api` và `credit-service` có cặp mũi tên ngược chiều nhau thể hiện hai nửa của saga: `voting-api` gọi xuống để `reserve`, còn `credit-service` gọi ngược lên `:8090` để hỏi `/resolution` khi reservation hết hạn. Trong khối Spring Boot, `payment-service` gọi lên `credit-service` cho hoàn tiền và gọi xuống `campaign-service` để đọc bảng giá `vote package`.
+**Cách đọc.** Khối Voting Core gom 9 worker nền thành ba cụm theo chức năng và giới hạn transaction (`outbox-relay` `30s`, `finalizer` và `integrity-scan` `1m`, các worker còn lại `5s`). Giữa `voting-api` và `credit-service` có hai mũi tên ngược chiều cho hai nửa của saga (`reserve` xuống `credit-service`, `/resolution` ngược lên cổng `:8090` của `voting-api`). Toàn bộ tuyến `/internal/**` và cổng `:8090` đều yêu cầu header `X-Votee-Internal-Token` (service từ chối khởi động nếu thiếu secret này; ngoại lệ hiện tại ở mã nguồn là `credit-service` chỉ nạp `InternalAuthConfiguration`, chưa bật bộ lọc JWT công khai).
 
-**Sơ đồ không cho thấy:** 4 lệnh chạy thủ công của `voting-worker` (`kafka-topics`, `ranking-rebuild`, `ranking-reconcile`, `ranking-cache-warm`) và cơ chế chạy `stack` không mở cổng ứng dụng ra ngoài host (xem [Deployment](./deployment)).
+**Sơ đồ không cho thấy:** 4 lệnh chạy thủ công của `voting-worker` (`kafka-topics`, `ranking-rebuild`, `ranking-reconcile`, `ranking-cache-warm`) và cấu hình mạng cô lập ở chế độ `stack` (xem [Deployment](./deployment)).
 
-## 7. Hành vi khi kênh giao tiếp gặp sự cố
+### Danh mục HTTP đồng bộ nội bộ và Kafka topic
+
+| Bên gọi | Bên nhận | Endpoint HTTP nội bộ | Timeout & retry (theo code) | Case |
+|---|---|---|---|---|
+| `voting-api` | `credit-service` | `POST /internal/v1/reservations` | `3s` × `2` lần (`100ms` backoff), `reservation_key = attempt_id` | [C10](../business/credit#c10) |
+| `credit-service` | `voting-api` (`:8090`) | `GET /internal/v1/vote-attempts/{id}/resolution` | connect `2s`, read `3s`, `0` retry (job hỏi lại sau `30s`) | [C12](../business/credit#c12) |
+| `payment-service` | `campaign-service` | `GET /internal/v1/campaigns/{c}/packages` | connect `2s`, read `3s`, `0` retry | [C13](../business/payment#c13) |
+| `payment-service` | `credit-service` | `POST /internal/v1/refunds` | connect `2s`, read `5s`, `0` retry (idempotent theo `order_id`) | [C14](../business/credit#c14) |
+| `voting-api`, `campaign`, `payment` | `identity-service` | `GET /.well-known/jwks.json` | Lưu cache `5m`, làm mới khi gặp `kid` lạ | [C19](../business/identity#c19) |
+
+Với kênh bất đồng bộ, năm topic Kafka (mỗi topic 6 partition + `.dlq`) phục vụ các sự kiện sau: `votee.voting.vote-events.v1` (`VoteAccepted`, `VoteInvalidated`, `CreditReleaseRequested`), `votee.campaign.campaign-events.v1` (`CampaignSnapshotPublished`, `FinalizationRequested`), `votee.voting.tally-events.v1` (`FinalTallyComputed`), `votee.payment.payment-events.v1` (`PaymentConfirmed`) và `votee.voting.vote-signals.v1` (`VoteSignalsRecorded`). Hợp đồng payload, partition key và DLQ nằm đầy đủ ở [Event catalog](./event-catalog).
+
+## 3. Hành vi khi kênh giao tiếp gặp sự cố
 
 | Sự cố | Phản ứng của hệ thống | Cơ chế phục hồi |
 |---|---|---|
-| `credit-service` chậm hoặc chết giữa giờ cao điểm | Sau 5 lỗi liên tiếp, circuit breaker mở `10s`; paid vote nhận ngay `503 CREDIT_UNAVAILABLE` + `Retry-After: 5`; free vote tiếp tục chạy bình thường | Khởi động lại `credit-service`; 1 request thăm dò thành công sẽ đóng cầu dao; client gửi lại cùng `Idempotency-Key` |
-| Kafka mất kết nối tạm thời | Sự kiện nằm yên trong `outbox_event` của từng service; đường nhận vote và ghi nhận webhook vẫn commit thành công | `outbox-relay` tự động đẩy hết tồn đọng khi Kafka trở lại |
-| Một bản tin Kafka bị gửi hai lần | Mọi consumer kiểm tra khoá nghiệp vụ (`ledger_entry_id`, `snapshot_version`, `state = 'RESERVED'`, `payment:<order_id>`) và bỏ qua bản trùng | Tự động, không cần can thiệp |
-| Một bản tin sai cấu trúc hoặc sai `schema_version` (poison) | Đẩy ngay sang `<topic>.dlq` kèm thông tin lỗi để partition không bị nghẽn | Operator kiểm tra DLQ, sửa nguyên nhân và phát lại nếu cần |
-| `identity-service` tạm dừng | `voting-api`, `campaign-service`, `payment-service` vẫn xác thực token cũ bằng JWKS đang lưu; chỉ đăng nhập, đăng ký và cấp mới token bị gián đoạn | Khôi phục `identity-service` |
+| `credit-service` chậm hoặc sập | Circuit breaker mở `10s` sau `5` lỗi liên tiếp; paid vote trả `503 CREDIT_UNAVAILABLE`; free vote chạy bình thường | 1 request thăm dò thành công đóng lại cầu dao; client gửi lại cùng `Idempotency-Key` |
+| Kafka tạm ngưng | Sự kiện nằm chờ trong `outbox_event`; vote và webhook vẫn commit bình thường | `outbox-relay` đẩy bù khi broker hoạt động lại |
+| Bản tin Kafka đến trùng | Consumer kiểm tra khoá nghiệp vụ (`ledger_entry_id`, `snapshot_version`, `state = 'RESERVED'`, `payment:<order_id>`) và bỏ qua | Tự động |
+| Bản tin hỏng cấu trúc (poison) | Đẩy ngay sang `<topic>.dlq` để partition chạy tiếp | Operator xử lý và phát lại nếu cần |
+| `identity-service` tạm dừng | Token đã cấp vẫn được các service khác kiểm tra bằng JWKS cục bộ; chỉ đăng nhập/cấp mới bị gián đoạn | Khôi phục `identity-service` |
 
-## 8. Rút ra & từ khoá
-
-Mỗi lời gọi đồng bộ mới thêm vào kiến trúc là một sợi dây ràng buộc độ sẵn sàng giữa hai service, nên trước khi thêm một endpoint `/internal/**`, cần xác nhận rõ: bên gọi có thật sự không đi tiếp được nếu thiếu câu trả lời ngay hay không, và nếu bên nhận treo 30 giây thì tài nguyên của bên gọi (pool DB, goroutine/thread) được chặn ở ngưỡng nào.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `at-least-once` | Giao nhận sự kiện không mất bản tin nhưng có thể lặp, đòi hỏi consumer chống trùng | [Outbox](../voting-service/outbox) |
-| `idempotent consumer` | Consumer xử lý trùng lặp cùng một sự kiện mà không làm sai lệch trạng thái | [Kafka errors](../platform-common/kafka-errors) |
-| `bulkhead` | Giới hạn số lượng yêu cầu đồng thời tới một dependency để chặn cạn kiệt tài nguyên | [Paid vote saga](../voting-service/paid-vote-saga) |
-| `circuit breaker` | Ngắt nhanh lời gọi tới dịch vụ đang lỗi liên tiếp thay vì chờ timeout từng yêu cầu | [Platform](../voting-service/platform) |
-| `timeout ambiguity` | Tình huống đứt kết nối khi không rõ phía máy chủ đã commit hay chưa | [API gateway](./api-gateway) |
-
-## 9. Tham chiếu & đọc tiếp
-
-- [Architecture §4, §5.6, §5.8 (EN)](/reference/architecture): chi tiết tiếng Anh về giao tiếp liên service và khả năng chịu lỗi.
-- `voting-service/internal/creditclient/guard.go`, `voting-service/internal/creditclient/client.go`, `platform-common/src/main/java/io/votee/platform/outbox/OutboxRelay.java`.
-
-**Đọc tiếp:** [Event catalog](./event-catalog) để xem hợp đồng chi tiết của 5 topic, 8 loại sự kiện, cách chọn partition key tránh nghẽn và vì sao chống trùng theo bản chất nghiệp vụ bền hơn lưu bảng `event_id`.
+**Đọc tiếp:** [Chịu lỗi HTTP đồng bộ](./communication/sync-resilience) để xem cách bọc lời gọi `reserve` bằng bulkhead `128`, circuit breaker và quy tắc cấm Envoy retry `POST`.

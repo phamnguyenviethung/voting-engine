@@ -6,83 +6,46 @@ description: Saga ba bước (Txn A, HTTP reserve, Txn B) cho paid vote giữa V
 ---
 
 :::tip[TL;DR]
-- **Cơ chế:** mỗi paid vote tách thành ba bước: `Txn A` ghi ý định và khoá giá trên `postgres-voting`, lời gọi HTTP đồng bộ `reserve` sang `credit-service` nằm ngoài mọi transaction DB, rồi `Txn B` kiểm tra lại toàn bộ luật/quota để chấp nhận (`VoteAccepted` → `capture`) hoặc từ chối (`CreditReleaseRequested` → `release`).
-- **Điều luôn đúng:** credit không bao giờ bị `capture` mà không có vote được tính, và không bao giờ được `release` về `available` khi vote đã thực sự được ghi; `credit-service` **không bao giờ tự release** khi hết TTL 10 phút.
+- **Cơ chế:** tách thành `Txn A` (khoá giá trên `postgres-voting`) → HTTP đồng bộ `reserve` sang `credit-service` (ngoài DB transaction) → `Txn B` (`VoteAccepted` → `capture`, hoặc `CreditReleaseRequested` → `release`).
+- **Điều luôn đúng:** credit không bao giờ bị `capture` khi vote chưa được tính và không bao giờ tự `release` khi hết TTL 10 phút mà chưa hỏi lại `Voting Core`.
 - **Giải case:** [C10](../../business/credit#c10), [C11](../../business/credit#c11), [C12](../../business/credit#c12).
-- **Cần biết trước:** [Free vote](./free-vote), [Service communication](../communication).
-- **Từ khoá:** `saga`, `orchestrator`, `reservation`, `capture`, `release`, `compensating action`, `attempt-sweeper`, `resolution`.
+- **Cần biết trước:** [Free vote](./free-vote), [Chịu lỗi HTTP đồng bộ](../communication/sync-resilience).
+- **Từ khoá:** `saga`, `orchestrator`, `reservation`, `attempt-sweeper`, `resolution`.
 :::
 
-## 1. Khi một lượt vote chạm hai cơ sở dữ liệu
+## 1. Tình huống và luồng chính ba bước
 
-An đã dùng hết `10` free vote trong ngày của **Giọng ca của năm** và muốn dùng số dư credit đã mua để gửi `2` paid vote cho Mai, mỗi vote giá `10` credit (tổng `20` credit, số liệu minh hoạ). Vì số dư credit thuộc `credit-service` (`postgres-credit`) còn sổ vote thuộc Voting Core (`postgres-voting`), hai bên không thể cùng nằm trong một transaction ACID. Bài toán đặt ra là làm sao phối hợp hai hệ thống để bất kể tiến trình nào sập vào giây nào, không xảy ra hai thảm hoạ: An mất 20 credit mà Mai không tăng điểm, hoặc Mai tăng điểm nhưng An lại được trả về 20 credit.
-
-:::info[Khái niệm: Saga (orchestrator và compensating action)]
-**Saga** là cách thay thế cho transaction phân tán bằng một chuỗi các transaction cục bộ nối tiếp nhau; nếu một bước phía sau thất bại, hệ thống chạy một hành động bù trừ (**compensating action**) để hoàn tác các bước trước đó. Giống việc đặt vé máy bay và khách sạn trên hai hệ thống riêng: giữ chỗ khách sạn trước, nếu xuất vé máy bay lỗi thì gọi huỷ phòng đã giữ. Trong Votee, Voting Core làm bên điều phối (**orchestrator**), còn `credit-service` giữ vai trò bên tham gia.
-Chi tiết ở [Paid vote saga](../../voting-service/paid-vote-saga) và [Saga participant](../../credit-service/saga-participant).
-:::
-
-## 2. Sơ đồ luồng chính (happy path và từ chối ở Txn B)
+An đã hết `10` free vote trong ngày của **Giọng ca của năm** và gửi `2` paid vote cho Mai, giá `10` credit mỗi vote (`20` credit). Vì sổ vote và sổ credit nằm trên hai database độc lập, hai bên phối hợp qua mẫu **saga** (chuỗi transaction cục bộ có hành động bù trừ khi bước sau lỗi; Voting Core làm orchestrator).
 
 ![Luồng tuần tự 11 bước của paid vote giữa Client, voting-api, PostgreSQL (voting), credit-service và Kafka: bước 1 gửi POST votes, bước 2 đến 3 trong Txn A claim idempotency key và tạo vote_attempt PENDING_RESERVATION, bước 4 đến 5 gọi POST /internal/v1/reservations và nhận RESERVED hoặc 409 INSUFFICIENT_CREDIT, bước 6 đến 9 trong Txn B khoá attempt và rẽ nhánh ALT accept (ghi vote, ledger, outbox VoteAccepted) hoặc reject (REJECTED và outbox CreditReleaseRequested), bước 10 trả 201 hoặc 409 về Client, bước 11 Kafka giao event để credit-service capture hoặc release.](/img/diagrams/flow-paid-vote.svg)
 
-*Hình 1. Luồng tuần tự 11 bước của paid vote saga kẹp lời gọi HTTP `reserve` giữa hai transaction cục bộ `Txn A` và `Txn B`. Nguồn: `website/diagrams/flow-paid-vote.html`.*
+*Hình 1. Luồng tuần tự 11 bước của paid vote saga kẹp lời gọi HTTP `reserve` giữa `Txn A` và `Txn B`. Nguồn: `website/diagrams/flow-paid-vote.html`.*
 
-**Cách đọc.** Hai khối tô màu là hai transaction riêng biệt trên `postgres-voting`. Ở giữa là bước 4 đến 5: `voting-api` gọi `POST /internal/v1/reservations` sang `credit-service` với `reservation_key = attempt_id` (UUIDv7) và `ttl_seconds = 600` (10 phút), hoàn toàn **không giữ kết nối database nào**. Khi `credit-service` xác nhận đã trừ `20` từ `available` sang `reserved`, `Txn B` khoá dòng `vote_attempt` bằng `SELECT ... FOR UPDATE`, kiểm tra lại luật và quota, rồi rẽ vào một trong hai kết cục loại trừ nhau: chấp nhận vote kèm outbox `VoteAccepted` (để `credit-service` `capture`), hoặc từ chối vote kèm outbox `CreditReleaseRequested` (để `credit-service` `release`).
+**Cách đọc.** Hai khung màu là hai transaction ngắn trên `postgres-voting`, kẹp giữa là lời gọi `POST /internal/v1/reservations` (`reservation_key = attempt_id`, `ttl_seconds = 600`) chạy hoàn toàn ngoài DB transaction. Khi `credit-service` đã tách `20` credit từ `available` sang `reserved`, `Txn B` khoá dòng `vote_attempt` bằng `SELECT ... FOR UPDATE`, kiểm tra lại toàn bộ luật và quota rồi rẽ nhánh ghi `VoteAccepted` hoặc `CreditReleaseRequested`.
 
-**Sơ đồ không cho thấy:** bulkhead `128` lượt và circuit breaker (`5` lỗi → mở `10s`) bọc ngoài lời gọi bước 4 (xem [Service communication](../communication)), và ba cửa sổ sự cố khi tiến trình chết giữa chừng ở mục 4.
+**Sơ đồ không cho thấy:** lớp bảo vệ `creditclient` bọc ngoài bước 4 (xem [Chịu lỗi HTTP đồng bộ](../communication/sync-resilience)) và ba cửa sổ sự cố bên dưới.
 
-## 3. Phân tích các quyết định thiết kế trong saga
+## 2. Quyết định thiết kế bên trong saga
 
-### Vì sao tách `Txn A` và `Txn B` thay vì giữ một transaction mở suốt cuộc gọi HTTP
+1. **Tách `Txn A` và `Txn B` thay vì giữ transaction mở suốt HTTP:** giữ kết nối DB trong lúc `credit-service` chậm `3s` sẽ làm cạn pool `20` kết nối của `voting-api` và kéo ngã cả free vote.
+2. **Voting Core làm orchestrator (`voting-service/internal/voting/app/paid.go`):**
+   - **Fail fast và chụp giá ở `Txn A`:** chạy `Decide()` trước để từ chối sớm campaign đóng hoặc thiếu quyền trước khi gọi `credit-service`; lưu cứng `credit_amount = paid_vote_price × vote_count` (`20`) vào `vote_attempt` để `credit-service` không cần biết luật giá.
+   - **Kiểm tra lại toàn bộ ở `Txn B`:** trong khoảng trống gọi mạng, campaign có thể vừa đóng, Chi vừa nâng `min_identity`, hoặc request khác vừa ăn hết quota. Nếu bị từ chối truy cập/OTP giữa chừng (`AccessDeniedError` / `OtpRequiredError`), `Txn B` đóng `vote_attempt` thành `REJECTED (ACCESS_DENIED)` và phát `CreditReleaseRequested` để 20 credit không bao giờ kẹt.
+3. **Không tự `release` khi hết TTL 10 phút ([C12](../../business/credit#c12)):** nếu Kafka gián đoạn 12 phút sau khi `Txn B` đã `COMMIT` vote cho Mai, việc `credit-service` tự trả credit vào phút thứ 10 sẽ cho phép An tiêu lại 20 credit đó miễn phí. Vì vậy `ttl_seconds = 600` (giới hạn `[30s, 3600s]`) chỉ là mốc báo "đến giờ đi hỏi `/resolution`".
 
-Nếu mở một transaction trên `postgres-voting`, chiếm idempotency key rồi gọi luôn HTTP sang `credit-service` trước khi `COMMIT`, chỉ cần `credit-service` bị chậm 3 giây khi có 25 paid vote đồng thời, toàn bộ pool 20 kết nối của `voting-api` lập tức bị chiếm cứng. Đường free vote dùng chung pool đó sẽ bị nghẽn dây chuyền và chạm giới hạn `transaction_timeout = 5s`. Chia đôi thành `Txn A` (vài mili giây) và `Txn B` (vài mili giây) giữ thời gian giữ khoá database cực ngắn.
-
-### Vì sao Voting Core điều phối, kiểm tra trước ở `Txn A` và kiểm tra lại ở `Txn B`
-
-Hai phương án thay thế từng được đặt lên bàn cân:
-1. **Gộp bảng credit vào `postgres-voting` để trừ nguyên tử trong một transaction:** đơn giản hơn hẳn và nhất quán tuyệt đối, nhưng phá vỡ ranh giới bounded context giữa tài chính và bình chọn mà hệ thống chủ đích tách bạch.
-2. **Để `credit-service` điều phối saga:** `credit-service` sẽ phải biết toàn bộ luật chiến dịch, khung giờ, access policy và paid quota (vốn thuộc về Voting Core).
-
-Với Voting Core làm orchestrator, hai chi tiết ở `Txn A` và `Txn B` (`voting-service/internal/voting/app/paid.go`) giải quyết hai bài toán tinh tế:
-- **Fail fast và khoá cứng giá ở `Txn A`:** Trước khi tạo `vote_attempt`, `Txn A` chạy `voting.Decide()`. Nếu campaign đã đóng hoặc tài khoản An chưa đủ `min_identity`, yêu cầu bị từ chối ngay mà không gọi sang `credit-service`. Khi qua bước kiểm tra, `Txn A` tính sẵn và lưu cố định `credit_amount = paid_vote_price × vote_count` (`20` credit) lên `vote_attempt`. Nhờ vậy, kể cả khi Chi đổi giá paid vote ngay giữa hai bước, `credit-service` vẫn chỉ thấy con số cố định `20` mà không cần hiểu luật campaign.
-- **Kiểm tra lại toàn bộ ở `Txn B`:** Giữa `Txn A` và `Txn B` là một khoảng trống mạng (từ vài mili giây tới vài giây nếu retry). Trong khoảng đó, campaign có thể vừa chạm `ends_at`, Chi có thể vừa tạm dừng campaign hay nâng `min_identity` lên `VERIFIED_ACCOUNT`, hoặc một paid vote song song khác của An vừa ăn hết `PAID_ACTOR_CAMPAIGN_PERIOD` quota. Do đó `Txn B` bắt buộc nạp lại snapshot và chạy lại `Decide()` cùng `ClaimQuotas`. Đặc biệt, nếu chính sách truy cập hoặc yêu cầu OTP vừa siết chặt giữa chừng (`AccessDeniedError` / `OtpRequiredError`), `Txn B` chuyển `vote_attempt` sang `REJECTED` với mã `ACCESS_DENIED` và phát `CreditReleaseRequested` trong cùng transaction để 20 credit của An không bao giờ bị treo kẹt.
-
-### Quy tắc vàng: `credit-service` tuyệt đối không tự `release` khi hết TTL
-
-Nhiều hệ thống đặt TTL 10 phút lên một reservation rồi cho phép dịch vụ giữ tiền tự động `release` sau 10 phút nếu không thấy tín hiệu capture. Trong Votee, làm như vậy sẽ tạo ra lỗ hổng nghiêm trọng ([C12](../../business/credit#c12)): giả sử `Txn B` của An đã `COMMIT` thành công (Mai đã được cộng điểm, `VoteAccepted` đã vào outbox), nhưng Kafka bị gián đoạn 12 phút khiến `credit-service` chưa nhận được `VoteAccepted`. Nếu `credit-service` tự ý `release` `20` credit vào phút thứ 10, An sẽ vừa được tính 2 paid vote vừa nhận lại toàn bộ tiền để đi vote tiếp mà không mất phí.
-
-Vì vậy mốc `ttl_seconds = 600` (cho phép giới hạn trong `[30s, 3600s]`) của `credit_reservation` chỉ mang nghĩa **"đến lúc chủ động đi hỏi kết cục"**, tuyệt đối không phải "đến lúc tự trả tiền".
-
-## 4. Ba cửa sổ sự cố và lưới an toàn hai tầng
+## 3. Ba cửa sổ sự cố và lưới an toàn hai tầng
 
 ![Ba cửa sổ sự cố của paid vote saga và cách từng kịch bản tự hội tụ an toàn: Cửa sổ 1 lỗi timeout hoặc 5xx lúc gọi reserve khiến attempt giữ PENDING và trả 503 để client gửi lại cùng Idempotency-Key tiếp tục; Cửa sổ 2 hệ thống chết giữa reserve và Txn B được giải bằng lưới an toàn kép gồm attempt-sweeper bỏ dở sau 2 phút và ReservationExpiryJob hỏi GET /resolution mỗi 30 giây mà không bao giờ tự release; Cửa sổ 3 CreditReleaseRequested đến trước lệnh reserve muộn được xử lý an toàn như no-op rồi lệnh reserve muộn sẽ tự giải quyết qua /resolution khi hết hạn.](/img/diagrams/flow-paid-vote-recovery.svg)
 
 *Hình 2. Ba cửa sổ sự cố trong paid vote saga và cơ chế hội tụ không thất thoát credit. Nguồn: `website/diagrams/flow-paid-vote-recovery.html`.*
 
-**Cách đọc.** Đọc từng hàng từ trái sang phải theo bốn cột: sự cố xảy ra, trạng thái trung gian còn lại, cơ chế phục hồi chạy ngầm, và kết cục cuối cùng. Hàng giữa (viền cam) là kịch bản rủi ro nhất vì credit đã bị giữ ở `credit-service` nhưng không còn client nào quay lại hoàn tất `Txn B`.
+**Cách đọc.** Mỗi hàng là một kịch bản lỗi theo thứ tự: sự cố xảy ra, trạng thái trung gian còn lại, cơ chế phục hồi nền và kết cục cuối. Hàng giữa là rủi ro lớn nhất vì credit đã bị giữ nhưng không còn client quay lại hoàn tất `Txn B`.
 
-**Sơ đồ không cho thấy:** trường hợp `credit-service` trả `409 INSUFFICIENT_CREDIT` ngay ở bước reserve (Voting Core đóng `vote_attempt` thành `REJECTED`, lưu kết cục vào `idempotency_record` và **không** phát `CreditReleaseRequested` vì chưa từng giữ credit).
+**Sơ đồ không cho thấy:** trường hợp `credit-service` trả `409 INSUFFICIENT_CREDIT` ngay ở bước reserve (`vote_attempt` đóng sang `REJECTED` và không phát `CreditReleaseRequested` vì chưa từng giữ credit).
 
-### Cách hai tác vụ nền khoá chặt mọi đường rò rỉ
+Hai tác vụ nền phối hợp khoá chặt mọi khe hở:
 
-1. **`attempt-sweeper` ở phía Voting Core** (chạy mỗi `30s`, lô `100` dòng, `FOR UPDATE SKIP LOCKED`): tìm các `vote_attempt` còn ở trạng thái `PENDING_RESERVATION` hoặc `RESERVED` đã tạo quá `2 phút` (`VOTEE_ATTEMPT_ABANDON_AFTER`), chuyển nguyên tử sang trạng thái kết thúc vĩnh viễn `ABANDONED`, đóng `idempotency_record` thành `409 ATTEMPT_ABANDONED` và ghi `CreditReleaseRequested` vào outbox.
-2. **`ReservationExpiryJob` ở phía `credit-service`** (quét mỗi `5s`, nhận lô `50` dòng đến hạn bằng `FOR UPDATE SKIP LOCKED`): với mỗi reservation quá TTL 10 phút còn `RESERVED`, gọi đồng bộ `GET /internal/v1/vote-attempts/{attempt_id}/resolution` sang cổng nội bộ `:8090` của `voting-api` (timeout connect `2s`, read `3s`).
-   - Voting Core khoá `vote_attempt FOR UPDATE` rồi trả lời dứt khoát: `CAPTURE` nếu attempt là `ACCEPTED`; `RELEASE` nếu là `REJECTED`, `ABANDONED` hoặc không tồn tại; `PENDING` nếu attempt vẫn còn trẻ hơn 2 phút; và nếu attempt còn pending nhưng đã quá 2 phút thì **chuyển ngay sang `ABANDONED` trong chính cuộc gọi này rồi trả `RELEASE`**.
-   - Nếu nhận `PENDING`, `503` hoặc mất mạng, `credit-service` giữ nguyên `RESERVED` và đẩy `next_check_at` thêm `30s` để hỏi lại.
+- **`attempt-sweeper` (Voting Core):** chạy mỗi `30s` (lô `100` dòng, `FOR UPDATE SKIP LOCKED`), chuyển các `vote_attempt` ở trạng thái `PENDING_RESERVATION` hoặc `RESERVED` quá `2 phút` (`VOTEE_ATTEMPT_ABANDON_AFTER`) sang `ABANDONED`, đóng `idempotency_record` thành `409 ATTEMPT_ABANDONED` và ghi `CreditReleaseRequested`. Trạng thái `ABANDONED` vĩnh viễn không hồi sinh nếu client quay lại muộn.
+- **`ReservationExpiryJob` (`credit-service`):** quét mỗi `5s` (lô `50` dòng quá TTL 10 phút), gọi `GET /internal/v1/vote-attempts/{attempt_id}/resolution` lên cổng `:8090`. Voting Core khoá `vote_attempt FOR UPDATE` rồi trả `CAPTURE` (`ACCEPTED`), `RELEASE` (`REJECTED`/`ABANDONED`/không tồn tại), hoặc `PENDING` nếu còn trẻ hơn 2 phút (nếu quá 2 phút mà còn pending thì chuyển ngay sang `ABANDONED` và trả `RELEASE`). Nếu nhận `PENDING` hoặc lỗi mạng, `credit-service` đẩy `next_check_at` thêm `30s`. Chi tiết nằm ở [Paid vote saga](../../voting-service/paid-vote-saga) và [Saga participant](../../credit-service/saga-participant).
 
-Chi tiết then chốt để lưới an toàn này không bao giờ tự đua với nhau: trạng thái `ABANDONED` **không bao giờ được hồi sinh**. Nếu ứng dụng của An bị rớt mạng 5 phút rồi mới gửi lại yêu cầu cũ mang cùng `Idempotency-Key`, hệ thống lập tức phát lại `409 ATTEMPT_ABANDONED` và yêu cầu tạo một key mới. Nhờ vậy, một lệnh `RELEASE` đã phát đi không bao giờ có thể va chạm với một lần chấp nhận vote đến muộn.
-
-## 5. Rút ra & từ khoá
-
-Độ phức tạp của paid vote không nằm ở luồng thành công 11 bước mà nằm ở phần biên giữa hai transaction: mọi bước chuyển trạng thái của cùng một `attempt_id` (từ `Txn B`, `attempt-sweeper` hay `/resolution`) đều đi qua chung một khoá `FOR UPDATE` trên `vote_attempt`, còn hành động bù trừ `release` chỉ chạy khi có xác nhận chắc chắn từ bên giữ chân lý.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `saga` | Quy trình nhiều transaction cục bộ liên kết qua bước `reserve` và bù trừ | [Paid vote saga](../../voting-service/paid-vote-saga) |
-| `orchestrator` | Thành phần điều khiển thứ tự và kết cục của saga (Voting Core) | [Paid vote saga](../../voting-service/paid-vote-saga) |
-| `reservation` | Khoản credit tách từ `available` sang `reserved` trước khi quyết định chấp nhận vote | [Accounts, ledger & reservations](../../credit-service/accounts-ledger-reservations) |
-| `resolution` | Cổng nội bộ cho `credit-service` hỏi kết cục cuối (`CAPTURE`/`RELEASE`/`PENDING`) của reservation quá hạn | [Saga participant](../../credit-service/saga-participant) |
-| `attempt-sweeper` | Worker quét các lần thử bỏ dở quá 2 phút để đóng sang `ABANDONED` và phát lệnh trả credit | [Paid vote saga](../../voting-service/paid-vote-saga) |
-
-**Đọc tiếp:** [Flow: credit purchase](./credit-purchase) để xem 20 credit mà An vừa tiêu trong luồng này được tạo ra như thế nào từ giao dịch thanh toán thật bên ngoài.
+**Đọc tiếp:** [Flow: credit purchase](./credit-purchase) để xem nguồn gốc số dư credit từ giao dịch thanh toán bên ngoài.

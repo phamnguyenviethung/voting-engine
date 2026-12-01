@@ -1,0 +1,44 @@
+---
+title: Chịu lỗi HTTP đồng bộ
+sidebar_label: Sync HTTP resilience
+sidebar_position: 1
+description: Cách Votee giữ đường free vote đứng vững khi có HTTP đồng bộ qua JWKS cache, Bulkhead 128, Circuit Breaker, timeout ngoài DB transaction và cấm Envoy retry POST.
+---
+
+:::tip[TL;DR]
+- **JWKS cục bộ:** xác thực token RS256 ngay trong bộ nhớ bằng tập khoá từ `identity-service` (giữ khoá cũ `25m` khi xoay khoá).
+- **Bảo vệ paid vote (`creditclient`):** đặt `reserve` ngoài DB transaction, bọc Bulkhead `128`, Circuit Breaker (`5` lỗi → mở `10s`) và timeout `2 × 3s`.
+- **Cấm retry `POST` ở gateway:** Envoy chỉ retry `GET`, tránh lặp hành động và *retry storm* khi *timeout ambiguity*.
+- **Cần biết trước:** [Service communication](../communication).
+- **Từ khoá:** `JWKS`, `bulkhead`, `circuit breaker`, `timeout ambiguity`, `retry storm`.
+:::
+
+## 1. Xác thực tại chỗ qua JWKS thay cho gọi mạng mỗi request
+
+Mỗi lời gọi HTTP đồng bộ giữa hai service đều kéo theo ba áp lực: **ghép độ trễ**, **ghép độ sẵn sàng** và **khuếch đại nghẽn** khi bên nhận chậm. Với đường xác thực token xảy ra ở mọi request, `voting-api`, `campaign-service` và `payment-service` đều không gọi sang `identity-service` ở từng lượt bấm. Thay vào đó, chúng tải tập khoá công khai từ `GET /.well-known/jwks.json` (`Cache-Control: max-age=60`), cache khoảng `5m` trong bộ nhớ và chỉ tải lại khi gặp `kid` lạ (khoảng trễ tối thiểu `10s` giữa hai lần làm mới trong `RemoteJwkSetSource`). Khi xoay khoá ký, `identity-service` giữ khoá cũ thêm `25m` (`15m` access token TTL + `10m` dự phòng) để không làm gián đoạn các phiên đang dùng.
+
+## 2. Đặt `reserve` ngoài transaction và bọc bulkhead, circuit breaker
+
+Trong paid vote, `voting-api` phải gọi `credit-service` (`POST /internal/v1/reservations`) để giữ credit trước khi ghi vote. Thay vì chọn *request/reply* hai chặng qua Kafka (làm tăng gấp đôi độ trễ người dùng chờ trước màn hình và buộc `voting-api` giữ trạng thái chờ cho hàng nghìn kết nối mở), Votee giữ `reserve` là HTTP đồng bộ nhưng **kẹp nằm ngoài mọi transaction PostgreSQL** (giữa `Txn A` và `Txn B`, xem [Flow: paid vote](../flows/paid-vote)). Nhờ vậy, một lần `credit-service` chậm 3 giây không giữ bất kỳ kết nối nào trong pool `20` kết nối của `postgres-voting`.
+
+:::info[Khái niệm: Bulkhead và circuit breaker]
+**Bulkhead** giới hạn số yêu cầu tối đa được phép chạy đồng thời tới một đích để sự cố ở một khoang không làm chìm cả service. **Circuit breaker** đếm lỗi liên tiếp: khi vượt ngưỡng, cầu dao mở ra và từ chối ngay yêu cầu mới thay vì dội thêm tải vào dịch vụ đang nghẽn. Chi tiết ở [Paid vote saga](../../voting-service/paid-vote-saga) và [Platform](../../voting-service/platform).
+:::
+
+![Cơ chế cô lập lỗi trong voting-api với hai làn độc lập: làn trên dành cho free vote đi thẳng vào postgres-voting và trả 201 hoàn toàn không chạm credit-service; làn dưới dành cho paid vote đi qua Bulkhead tối đa 128 lượt đồng thời, Circuit Breaker mở 10 giây sau 5 lỗi liên tiếp với 1 lần thăm dò half-open, và timeout 2 lần nhân 3 giây; khi bulkhead đầy hoặc cầu dao mở sẽ trả ngay 503 CREDIT_UNAVAILABLE kèm Retry-After 5.](/img/diagrams/arch-bulkhead-breaker.svg)
+
+*Hình 1. Hai làn xử lý tách biệt giữa free vote và paid vote trong `voting-api` với ba lớp bảo vệ trên `creditclient`. Nguồn: `website/diagrams/arch-bulkhead-breaker.html`.*
+
+**Cách đọc.** Làn trên cho thấy đường free vote đi thẳng vào `postgres-voting` và không chạm bất kỳ thành phần nào của `creditclient`. Làn dưới đi qua ba lớp bảo vệ nối tiếp trong `voting-service/internal/creditclient/guard.go` và `client.go`:
+
+1. **Bulkhead (`128` lượt đồng thời, `VOTEE_CREDIT_MAX_IN_FLIGHT`):** yêu cầu thứ `129` nhận ngay `503 CREDIT_UNAVAILABLE` kèm `Retry-After: 5` mà không mở thêm kết nối TCP.
+2. **Circuit breaker (`5` lỗi liên tiếp → mở `10s`):** chỉ lỗi `5xx`, timeout hoặc JSON hỏng mới tăng bộ đếm; phản hồi nghiệp vụ như `409 INSUFFICIENT_CREDIT` đặt lại bộ đếm về `0`. Sau `10s`, cầu dao mở hé cho đúng `1` request thăm dò (half-open).
+3. **Timeout & retry idempotent:** mỗi lần gọi giới hạn `3s`, tối đa `2` lần thử (nghỉ `100ms`), dùng chung `reservation_key = attempt_id`.
+
+**Sơ đồ không cho thấy:** khi gặp `503 CREDIT_UNAVAILABLE`, bản ghi `vote_attempt` tạo ở `Txn A` giữ trạng thái `PENDING_RESERVATION` để client gửi lại với đúng `Idempotency-Key` cũ ngay khi `credit-service` phục hồi.
+
+## 3. Vì sao Envoy chỉ retry `GET`, tuyệt đối không retry `POST`
+
+Trên Envoy (`deploy/gateway/envoy.yaml`), các tuyến `GET` được thử lại tối đa 1 lần khi gặp `connect-failure` hoặc `reset`, còn mọi tuyến `POST` và `PUT` bị cấm retry tự động. Nguyên nhân là **timeout ambiguity**: nếu `voting-api` vừa `COMMIT` xong nhưng kết nối về Envoy đứt trước khi phản hồi quay lại, gateway mù quáng gửi lại `POST` sẽ làm lặp các thao tác không có `Idempotency-Key` (như gửi OTP) và nhân đôi lưu lượng lúc upstream đang chậm (*retry storm*). Việc gửi lại thuộc quyền chủ động của client kèm `Idempotency-Key`.
+
+**Đọc tiếp:** [Transactional outbox & at-least-once](./outbox-and-async) để xem cách các sự thật đã commit rời PostgreSQL sang Kafka an toàn.

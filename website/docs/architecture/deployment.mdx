@@ -1,115 +1,65 @@
 ---
 title: Deployment
 sidebar_position: 7
-description: Hai chế độ triển khai Docker Compose (gỡ lỗi trên host và stack cô lập mạng), cơ chế tái sử dụng một file envoy.yaml, thứ tự khởi động depends_on và đóng gói image cô lập.
+description: Hai chế độ triển khai Docker Compose (gỡ lỗi trên máy và stack cô lập mạng) dùng chung một file envoy.yaml, bảng quy hoạch cổng và bộ lệnh make.
 ---
 
 :::tip[TL;DR]
-- **Hai chế độ dùng chung hạ tầng:** năm PostgreSQL 17 instance, Kafka KRaft, Redis 7, Mailpit và Envoy luôn chạy trong `deploy/docker-compose.yml`. Chế độ gỡ lỗi (`make infra-up`) chạy các service Go và Spring trực tiếp trên máy lập trình; chế độ `stack` (`make stack-up`) đóng gói toàn bộ vào container trong mạng riêng qua `deploy/docker-compose.stack.yml`.
-- **Điều luôn đúng:** chỉ chế độ `stack` thực thi cô lập mạng thật sự (không service ứng dụng nào mở cổng ra host ngoài Envoy `:8000` và cổng Swagger loopback `127.0.0.1:8001`); thứ tự khởi động ép `migrate` và `kafka-topics` chạy xong trước khi mở lưu lượng vào gateway.
+- **Hai chế độ dùng chung hạ tầng:** năm PostgreSQL 17 instance, Kafka KRaft, Redis 7, Mailpit và Envoy chạy trong `deploy/docker-compose.yml`. Chế độ gỡ lỗi (`make infra-up`) chạy app trên máy; chế độ `stack` (`make stack-up`) đóng gói toàn bộ vào mạng riêng qua `deploy/docker-compose.stack.yml`.
+- **Điều luôn đúng:** chỉ chế độ `stack` cô lập mạng thật sự (không service ứng dụng nào mở cổng ra host ngoài Envoy `:8000` và `127.0.0.1:8001`).
+- **Chủ đề tách riêng:** đồ thị `depends_on`, tắt auto-create topic và đóng gói Docker image ở [Thứ tự khởi động & đóng gói Docker](./deployment/startup-and-packaging).
 - **Cần biết trước:** [Service communication](./communication), [API gateway & cô lập mạng](./api-gateway).
-- **Từ khoá:** `docker compose`, `host-gateway`, `Docker DNS`, `healthcheck`, `network isolation`, `one-shot job`, `smoke test`.
+- **Từ khoá:** `docker compose`, `host-gateway`, `Docker DNS`, `network isolation`, `smoke test`.
 :::
 
-## 1. Căng thẳng giữa tốc độ gỡ lỗi và tính trung thực của môi trường
+## 1. Hai chế độ chạy dùng chung một `envoy.yaml`
 
-Một hệ thống gồm 5 service ứng dụng, 8 worker nền và 9 container hạ tầng luôn đối mặt với hai nhu cầu trái ngược nhau trong quá trình phát triển. Khi viết tính năng hay truy vết một race condition, lập trình viên cần chạy thẳng `go run` hoặc khởi động Spring Boot trong IDE để đặt breakpoint và sửa code trong vài giây mà không phải chờ build lại Docker image. Ngược lại, trước khi ghép nhánh, hệ thống bắt buộc phải chạy trong một mạng riêng giống môi trường triển khai thật để kiểm chứng những thứ không thể thấy trên máy chủ mở cổng: tuyến `/internal/**` có thực sự bị cô lập hay không, DNS nội bộ có phân giải đúng tên service hay không, và các container có khởi động theo đúng thứ tự phụ thuộc hay không.
-
-Votee giải quyết căng thẳng này bằng cách **dùng chung một nền hạ tầng và đúng một file cấu hình Envoy**, nhưng tách thành hai chế độ chạy rõ rệt:
+Khi sửa code hay gỡ race condition, lập trình viên cần chạy thẳng `go run` hoặc IDE để đặt breakpoint trong vài giây. Ngược lại, trước khi ghép nhánh, hệ thống phải chạy trong mạng riêng để kiểm chứng cô lập `/internal/**`, DNS nội bộ và thứ tự khởi động. Votee giữ đúng một nền hạ tầng và một file `deploy/gateway/envoy.yaml` cho cả hai chế độ:
 
 | Tiêu chí | Chế độ gỡ lỗi (`make infra-up` + `make run-*`) | Chế độ `stack` (`make stack-up`) |
 |---|---|---|
-| Hạ tầng & gateway | Container từ `deploy/docker-compose.yml` | Container từ `deploy/docker-compose.yml` ghép thêm `deploy/docker-compose.stack.yml` |
-| 5 service ứng dụng & workers | Tiến trình chạy trực tiếp trên host | Container chạy hoàn toàn bên trong mạng riêng của Docker Compose |
-| Cách Envoy tìm upstream | `extra_hosts` ánh xạ tên service về `host-gateway` | `extra_hosts: !reset []`, phân giải qua DNS nội bộ của Docker (`STRICT_DNS`) |
-| Cổng ứng dụng (`:8080` đến `:8084`, `:8090`) | Mở trên máy lập trình | **Đóng hoàn toàn trên host**; chỉ gọi được bên trong mạng riêng |
-| Cổng Swagger dev (`127.0.0.1:8001`) | Không bật | Mở duy nhất trên loopback (`<service>.localhost:8001`) |
-| Mục đích sử dụng | Phát triển hằng ngày, đặt breakpoint nhanh | Kiểm chứng cô lập mạng, chạy `make smoke` và CI tích hợp |
-
-## 2. So sánh topology hai chế độ chạy
+| Container compose | `deploy/docker-compose.yml` | `docker-compose.yml` ghép thêm `deploy/docker-compose.stack.yml` |
+| 5 service & worker | Tiến trình chạy trực tiếp trên host | Container chạy hoàn toàn trong mạng riêng Compose |
+| Envoy phân giải upstream | `extra_hosts` trỏ về `host-gateway` | `extra_hosts: !reset []`, phân giải bằng Docker DNS (`STRICT_DNS`) |
+| Cổng ứng dụng (`:8080`..`:8084`, `:8090`) | Mở trên host | **Đóng hoàn toàn trên host** |
+| Cổng Swagger dev (`127.0.0.1:8001`) | Không bật | Mở trên loopback (`<service>.localhost:8001`) |
 
 ![So sánh hai chế độ triển khai Docker Compose: bên trái là chế độ gỡ lỗi (make infra-up) chạy Go và Spring trực tiếp trên máy lập trình mở các cổng 8080 đến 8084 và 8090, Envoy dùng extra_hosts host-gateway để trỏ ngược ra host, không có cô lập mạng; bên phải là chế độ stack (make stack-up) gom cả năm service và tám worker vào mạng riêng không mở cổng host, Envoy reset extra_hosts để dùng Docker DNS, và container smoke chạy từ bên trong mạng riêng để kiểm chứng cả tuyến công khai qua gateway lẫn tuyến /internal nội bộ.](/img/diagrams/arch-local-vs-stack.svg)
 
-*Hình 1. Khác biệt về biên mạng và cơ chế phân giải địa chỉ giữa chế độ gỡ lỗi trên máy (trái) và chế độ `stack` cô lập mạng (phải). Nguồn: `website/diagrams/arch-local-vs-stack.html`.*
+*Hình 1. Khác biệt về biên mạng và phân giải địa chỉ giữa chế độ gỡ lỗi trên máy (trái) và chế độ `stack` (phải). Nguồn: `website/diagrams/arch-local-vs-stack.html`.*
 
-**Cách đọc.** Khung bên trái cho thấy ở chế độ gỡ lỗi, các tiến trình Go và Spring nằm trên máy lập trình và gọi xuống container hạ tầng qua các cổng đã ánh xạ ra host (`15432` đến `15436`, `19092`, `16379`). Envoy vẫn chạy trong Docker, nhưng nhờ khai báo `extra_hosts` trỏ năm tên miền (`voting-api`, `campaign-service`, `credit-service`, `identity-service`, `payment-service`) về `host-gateway`, file `deploy/gateway/envoy.yaml` không cần sửa một dòng nào. Sang khung bên phải (`stack`), file `deploy/docker-compose.stack.yml` đặt `extra_hosts: !reset []` trên `gateway` để Envoy tự chuyển sang dùng Docker DNS, đồng thời không khai báo `ports:` cho bất kỳ service ứng dụng nào.
+**Cách đọc.** Ở chế độ gỡ lỗi (trái), `extra_hosts` ánh xạ năm tên service về `host-gateway` nên `envoy.yaml` không cần sửa khi chuyển giữa hai chế độ. Sang chế độ `stack` (phải), `extra_hosts: !reset []` trả phân giải tên về Docker DNS và không container ứng dụng nào khai báo `ports:` ra ngoài.
 
-**Sơ đồ không cho thấy:** danh sách cụ thể từng worker Go và thứ tự khởi động bằng điều kiện `depends_on` ở chế độ `stack` (xem mục 4).
+**Sơ đồ không cho thấy:** đồ thị `depends_on` ép thứ tự khởi động và danh sách 8 worker trong `stack` (xem [Thứ tự khởi động & đóng gói Docker](./deployment/startup-and-packaging)).
 
-### Những lỗi chỉ lộ ra khi chạy chế độ `stack`
+### Bốn lỗi chỉ lộ ra khi chạy chế độ `stack`
 
-Vì chế độ gỡ lỗi cho phép các tiến trình gọi thẳng `localhost:808x`, bốn nhóm lỗi rất dễ lọt qua khi chỉ test trên máy:
-1. Thêm một endpoint công khai mới nhưng quên khai báo allowlist trong `deploy/gateway/envoy.yaml` (gọi thẳng `:808x` vẫn chạy, nhưng qua `:8000` trả `404 ROUTE_NOT_FOUND`).
-2. Vô tình cấu hình cứng `localhost` cho một lời gọi nội bộ giữa hai service (chạy trên máy thì thông, vào container sẽ gặp `connection refused`).
-3. Quên truyền biến `VOTEE_INTERNAL_TOKEN` hoặc cấu hình `VOTEE_INTERNAL_HTTP_ADDR=127.0.0.1:8090` thay vì `0.0.0.0:8090` trong container khiến `credit-service` không gọi được `/resolution`.
-4. Dựa vào việc cổng ứng dụng đang mở để chạy script vận hành thay vì đi trong mạng riêng.
+1. Thêm endpoint mới nhưng quên khai báo allowlist trong `deploy/gateway/envoy.yaml` (gọi `:808x` được nhưng qua `:8000` trả `404 ROUTE_NOT_FOUND`).
+2. Cấu hình cứng `localhost` cho một lời gọi nội bộ giữa hai service (vào container gặp `connection refused`).
+3. Thiếu `VOTEE_INTERNAL_TOKEN` hoặc bind `VOTEE_INTERNAL_HTTP_ADDR=127.0.0.1:8090` thay vì `0.0.0.0:8090` làm `credit-service` không gọi được `/resolution`.
+4. Viết script vận hành dựa vào cổng ứng dụng mở trên host thay vì chạy từ bên trong mạng riêng.
 
-Vì thế quy trình chuẩn của dự án luôn dùng `make stack-up` kèm `make smoke` trước khi xác nhận hoàn tất thay đổi liên quan đến route, cấu hình hoặc giao tiếp liên service.
+## 2. Bảng quy hoạch cổng và bộ lệnh vận hành
 
-## 3. Bảng quy hoạch cổng trên máy chủ và địa chỉ nội bộ
+Các cổng hạ tầng dời lên dải `15432..15436`, `19092`, `16379` để tránh đụng phần mềm cài sẵn trên máy phát triển và vẫn giữ mở ở chế độ `stack` phục vụ quan sát:
 
-| Cổng trên host | Thành phần | Gỡ lỗi | `stack` | Địa chỉ nội bộ trong mạng Compose |
+| Cổng trên host | Thành phần | Gỡ lỗi | `stack` | Địa chỉ nội bộ Compose |
 |---|---|---|---|---|
 | `8000` | Envoy gateway (API công khai) | Có | Có | `gateway:8000` |
-| `127.0.0.1:8001` | Envoy cổng tài liệu Swagger (`<service>.localhost`) | Không | Có (chỉ loopback) | `gateway:8001` |
-| `15432` đến `15436` | Năm PostgreSQL 17 instance (`voting`, `campaign`, `credit`, `identity`, `payment`) | Có | Có | `postgres-<service>:5432` |
-| `19092` | Kafka 4.1 KRaft (listener `EXTERNAL`) | Có | Có | `kafka:29092` (listener `INTERNAL`) |
-| `16379` | Redis 7 (`VOTEE_REDIS_PORT`) | Có | Có | `redis:6379` |
-| `11025` / `18025` | Mailpit dev (SMTP / giao diện web) | Có | Có | `mailpit:1025` / `mailpit:8025` |
-| `8080` đến `8084`, `8090` | `voting-api` và bốn service Spring Boot | Có (host) | **Không** | `<service>:808x`, `voting-api:8090` |
-
-Các cổng hạ tầng được dời lên dải `15432` đến `15436`, `19092`, `16379` nhằm tránh đụng các instance PostgreSQL, Kafka hay Redis khác đang cài sẵn trên máy phát triển. Trong chế độ `stack`, các cổng hạ tầng này vẫn giữ nguyên từ file compose gốc để thuận tiện kết nối công cụ quan sát và chạy test tích hợp từ host, còn toàn bộ lớp ứng dụng đã được đóng kín hoàn toàn.
-
-## 4. Thứ tự khởi động trong `stack` và đóng gói image cô lập
-
-![Đồ thị phụ thuộc khởi động của chế độ stack từ trái sang phải: bốn PostgreSQL Spring và Mailpit mở khoá bốn service Spring Boot; postgres-voting healthy mở khoá one-shot voting-migrate; Kafka healthy mở khoá one-shot kafka-topics và bốn service Spring; Redis healthy cùng voting-migrate và kafka-topics hoàn tất mới mở khoá voting-api và tám worker Go; cuối cùng khi cả năm service đều healthy thì Envoy gateway mới mở cổng 8000 nhận yêu cầu.](/img/diagrams/arch-stack-startup.svg)
-
-*Hình 2. Đồ thị `depends_on` của chế độ `stack` bảo đảm schema, topic và healthcheck của cả năm service sẵn sàng trước khi gateway nhận traffic. Nguồn: `website/diagrams/arch-stack-startup.html`.*
-
-**Cách đọc.** Mỗi mũi tên là một điều kiện `depends_on` trong `deploy/docker-compose.stack.yml` (`service_healthy` đối với dịch vụ chạy liên tục và `service_completed_successfully` đối với tác vụ chạy một lần). Bốn service Spring tự chạy Flyway trên PostgreSQL instance riêng của mình (riêng `identity-service` chờ thêm `mailpit` healthy để sẵn sàng gửi email xác minh dev). Nhánh Go tách bước khởi tạo thành hai tác vụ one-shot bắt buộc hoàn tất trước khi bất kỳ tiến trình Go nào chạy: `voting-migrate` (chạy Goose tạo schema và trigger trên `postgres-voting`) và `kafka-topics` (tạo tường minh các topic 6 partition và `.dlq`). Cuối cùng, Envoy chỉ mở cổng sau khi cả năm service đều báo healthy (`/healthz` của Go và `/actuator/health` của Spring), loại bỏ hoàn toàn loạt lỗi `503` giả trong những giây đầu khởi động.
-
-**Sơ đồ không cho thấy:** tác vụ thứ chín của `voting-worker` là `idempotency-cleanup` không bật thường trực trong file compose mà chạy theo lịch vận hành hoặc thủ công qua `make cleanup-once` (tám worker chạy liên tục trong `stack` gồm `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `outbox-cleanup`, `integrity-ingest` và `integrity-scan` với `-interval 1m`).
-
-### Vì sao tắt auto-create topic và bắt chờ `kafka-topics`
-
-Trong `deploy/docker-compose.yml`, Kafka tắt `KAFKA_AUTO_CREATE_TOPICS_ENABLE`. Nếu để bật tự tạo topic và cho phép worker chạy trước khi tạo topic tường minh, một consumer khởi động sớm vài giây có thể vô tình khiến Kafka tự tạo topic chỉ với cấu hình mặc định hoặc thiếu topic `.dlq`, phá vỡ chiến lược chia 6 partition theo `candidate_id` và làm hỏng đường đẩy poison message. Tác vụ one-shot `kafka-topics` với điều kiện `service_completed_successfully` loại bỏ triệt để cuộc đua lúc khởi động này.
-
-### Đóng gói Docker tách biệt để tránh mất cache chéo
-
-Để thao tác `make stack-up` và CI không phải build lại toàn bộ khi chỉ sửa một service, hai Dockerfile được thiết kế tối ưu cô lập build:
-- `deploy/docker/go.Dockerfile` dùng một build stage chung rồi tách thành **ba runtime image tối giản riêng** (`voting-api`, `voting-worker`, `voting-migrate`), nên mỗi container chỉ chứa đúng một file nhị phân cần thiết.
-- `deploy/docker/spring.Dockerfile` nhận tham số `--build-arg MODULE=<tên-service>` và chỉ `COPY` thư mục `platform-common` cùng đúng thư mục `MODULE` đó. Khi sửa mã nguồn ở `campaign-service`, Docker layer cache của `credit-service`, `identity-service` và `payment-service` vẫn giữ nguyên. Chi tiết CI `paths-filter` nằm ở [Đóng gói Docker & CI pipeline](../infra/docker-and-ci).
-
-## 5. Bộ lệnh vận hành thường dùng
+| `127.0.0.1:8001` | Envoy Swagger (`<service>.localhost`) | Không | Có (loopback) | `gateway:8001` |
+| `15432` đến `15436` | Năm PostgreSQL 17 (`voting`, `campaign`, `credit`, `identity`, `payment`) | Có | Có | `postgres-<service>:5432` |
+| `19092` / `16379` | Kafka 4.1 KRaft / Redis 7 | Có | Có | `kafka:29092` / `redis:6379` |
+| `11025` / `18025` | Mailpit dev (SMTP / Web UI) | Có | Có | `mailpit:1025` / `mailpit:8025` |
+| `8080`..`8084`, `8090` | `voting-api` và bốn service Spring | Có (host) | **Không** | `<service>:808x`, `voting-api:8090` |
 
 ```bash
 make infra-up           # bật 5 PostgreSQL, Kafka, Redis, Mailpit và Envoy; chờ healthy
 make stack-up           # build image cô lập và dựng toàn bộ service + 8 worker trong mạng riêng
-make stack-ps           # xem trạng thái healthcheck của toàn bộ container
-make stack-logs         # theo dõi log tập trung của stack
-make smoke              # chạy container smoke từ bên trong mạng stack (public qua gateway, /internal trực tiếp)
+make smoke              # chạy container smoke bên trong mạng stack (public qua gateway:8000, /internal trực tiếp)
 make gateway-validate   # kiểm tra cú pháp deploy/gateway/envoy.yaml
-make gateway-stats      # xem bộ đếm Envoy (cổng admin :9901 chỉ mở nội bộ container)
 make stack-down         # dừng toàn bộ stack
 ```
 
-Lưu ý cách `make smoke` kiểm chứng ranh giới mạng: container `smoke` chạy cùng mạng riêng của Compose với `SMOKE_GATEWAY_URL=http://gateway:8000` cho mọi API công khai, gọi thẳng `identity-service:8083`, `payment-service:8084` và `voting-api:8090` kèm token cho các bước thiết lập `/internal/**` (chứng minh gateway thực sự đóng đường này), đồng thời đọc mã OTP từ `http://mailpit:8025` để hoàn tất luồng đăng ký tài khoản thật. Hướng dẫn chạy từng tiến trình để gỡ lỗi nằm ở [Quickstart](../getting-started/quickstart).
+Container `smoke` kiểm chứng ranh giới thật bằng cách gọi API công khai qua `http://gateway:8000`, gọi thẳng `:8083`, `:8084`, `:8090` kèm token cho bước `/internal/**` và đọc OTP từ `http://mailpit:8025`. Hướng dẫn chạy từng tiến trình xem tại [Quickstart](../getting-started/quickstart).
 
-## 6. Rút ra & từ khoá
-
-Dùng chung một file cấu hình gateway cho cả hai chế độ giúp tránh lệch cấu hình giữa lúc viết code và lúc tích hợp, nhưng mọi cam kết về cô lập mạng và thứ tự khởi động đều phải được xác minh thực tế ở chế độ `stack` qua `make smoke`.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `host-gateway` | Ánh xạ `extra_hosts` giúp container Envoy gọi tới tiến trình đang chạy trên máy lập trình | [API gateway](./api-gateway) |
-| `one-shot job` | Container chạy một lần (`voting-migrate`, `kafka-topics`) và thoát mã `0` trước khi ứng dụng chạy | [Tổng quan hạ tầng](../infra/overview) |
-| `healthcheck` | Kiểm tra sẵn sàng của container dùng để sắp thứ tự `depends_on` | [Runbook](../operations/runbook) |
-| `network isolation` | Không mở cổng ứng dụng ra host, buộc mọi traffic ngoài đi qua cổng vào duy nhất | [API gateway](./api-gateway) |
-| `smoke test` | Kiểm thử luồng nghiệp vụ trọn vẹn từ bên trong mạng `stack` qua gateway thật | [Testing strategy](../testing/strategy) |
-
-## 7. Tham chiếu & đọc tiếp
-
-- `deploy/docker-compose.yml`, `deploy/docker-compose.stack.yml`, `deploy/docker/go.Dockerfile`, `deploy/docker/spring.Dockerfile`, `Makefile`.
-- [Tổng quan hạ tầng](../infra/overview) và [Đóng gói Docker & CI pipeline](../infra/docker-and-ci): phân tích sâu cấu hình 5 database và pipeline CI.
-
-**Đọc tiếp:** [Code structure](./code-structure) để chuyển từ biên triển khai bên ngoài vào cấu trúc bên trong mã nguồn của từng service Go và Java.
+**Đọc tiếp:** [Thứ tự khởi động & đóng gói Docker](./deployment/startup-and-packaging) để xem cách xếp hàng `depends_on`, tắt auto-create topic và tối ưu cache build.

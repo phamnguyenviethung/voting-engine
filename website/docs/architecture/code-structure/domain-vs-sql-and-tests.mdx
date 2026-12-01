@@ -1,0 +1,40 @@
+---
+title: Domain thuần, SQL nguyên tử & test kiến trúc
+sidebar_label: Pure domain, SQL & CI tests
+sidebar_position: 1
+description: Đối chiếu Pure Domain vs Atomic SQL behind Port trong Go và Java, chọn JPA vs JdbcClient/pgx và bảng bài test kiến trúc ArchUnit với archtest trong CI.
+---
+
+:::tip[TL;DR]
+- **Phân công rõ trong Hexagonal:** luật không tranh chấp chạy bằng hàm thuần ở Domain (nhận `now` làm tham số); bất biến đồng thời (số dư `available >= 0`, quota) thực thi bằng một câu SQL có điều kiện sau port repository.
+- **Ép kỷ luật bằng CI:** vi phạm chiều phụ thuộc bị chặn bởi 4 bài test trong `voting-service/internal/archtest/arch_test.go` và bộ `ArchitectureTest` ở cả 4 service Spring.
+- **Cần biết trước:** [Code structure](../code-structure).
+- **Từ khoá:** `pure domain`, `atomic repository port`, `ArchUnit`, `archtest`, `JPA vs JDBC`.
+:::
+
+## 1. Pure Domain và Atomic SQL behind Port ở Go vs Java
+
+Để thấy cách Votee vận dụng thực dụng dưới [`READ COMMITTED`](../consistency/read-committed-concurrency), hình dưới đối chiếu luồng nhận free vote ở `voting-api` (Go) với luồng `reserve` credit ở `credit-service` (Java):
+
+![Đối chiếu trực tiếp một request xuyên ba lớp ở Go và Java: hàng trên theo dõi luồng nhận vote trong voting-service từ internal/httpapi vào internal/voting/app, gọi hàm thuần voting.Decide() (0 import hạ tầng) rồi gọi nguyên tử Tx.ClaimQuotas() trong pgstore với SAVEPOINT và ON CONFLICT DO UPDATE; hàng dưới theo dõi luồng reserve credit trong credit-service từ infrastructure/web vào ReserveCreditService, gọi domain thuần Reservation/ReservationTtl rồi chạy câu UPDATE credit_account WHERE available >= :amt trong JdbcCreditAccountRepository mà không nạp số dư lên bộ nhớ.](/img/diagrams/arch-hexagonal-trace.svg)
+
+*Hình 1. So sánh đường đi qua Inbound → Application → Pure Domain và Atomic SQL behind Port ở Go và Java. Nguồn: `website/diagrams/arch-hexagonal-trace.html`.*
+
+**Cách đọc.** Ở cả hai ngôn ngữ, Application tách đôi công việc: kiểm tra không tranh chấp đi vào **Pure Domain** (cột 3A), còn phép trừ tranh chấp đồng thời đi thẳng xuống **Atomic SQL behind Port** (cột 3B) dưới tên một hành vi nghiệp vụ cụ thể.
+
+**Sơ đồ không cho thấy:** `CampaignJpaEntity` trung gian trong `campaign-service` giúp tách annotation JPA khỏi aggregate `Campaign`.
+
+## 2. Hai quyết định cài đặt và kiểm thử kiến trúc trong CI
+
+1. **Giữ bất biến đồng thời trong SQL thay vì `load-modify-save`:** nếu `ReserveCreditService` gọi `findById`, kiểm tra `available >= 20` trong RAM Java rồi `save`, hai yêu cầu song song dễ làm âm số dư hoặc buộc Application phải hiểu chi tiết khoá `FOR UPDATE`. Do đó cổng repository khai báo thẳng thao tác nghiệp vụ (`ClaimQuotas`, `reserve`, `transitionFromReserved`, `refundAvailable`) thay vì cặp CRUD tổng quát.
+2. **Domain thuần nhận tham số `now` và chọn JPA hay `JdbcClient`/`pgx`:** cả `voting.Decide(..., now)` (Go) lẫn `Campaign`, `OrderPlan`, `Reservation` (Java) nhận thời gian từ ngoài (nguồn DB `now()`) để unit test biên giờ chạy CPU trong vài mili giây. Ở tầng persistence, `campaign-service` là nơi duy nhất dùng JPA (để tận dụng `@Version`, đồng thời tách riêng `CampaignJpaEntity`); `credit-service`, `identity-service`, `payment-service` dùng `JdbcClient` và `voting-service` dùng `pgx` để viết trực tiếp các câu lệnh nguyên tử đặc thù PostgreSQL (`ON CONFLICT`, `RETURNING`, `LEAST`, `SKIP LOCKED`, CTE).
+
+| Service & tệp test | Luật kiến trúc được ép cứng trong CI |
+|---|---|
+| `voting-service/internal/archtest/arch_test.go` | `TestDomainIsPure` (cấm mọi I/O và `internal/*`), `TestUseCasesDependOnlyOnDomainAndContracts` (`app` cấm `pgx`/`http`), `TestAdaptersDoNotDependOnEachOther` (cấm 7 cặp adapter chéo), `TestIntegrityDomainIsPure` |
+| `campaign-service/src/test/java/io/votee/campaign/ArchitectureTest.java` | `domainIsPlainJava`, `applicationDependsOnlyOnDomainAndTransactions`, `webDoesNotReachIntoPersistence`, `messagingDoesNotReachIntoPersistence` |
+| `credit-service/src/test/java/io/votee/credit/ArchitectureTest.java` | 4 luật ArchUnit tương đương `campaign-service` |
+| `identity-service/src/test/java/io/votee/identity/ArchitectureTest.java` | `domainIsPlainJava` (chỉ cho phép `java..` và `domain..`, cấm `Uuid7`), `applicationDependsOnlyOnDomainAndTransactions`, `webDoesNotReachIntoPersistence`, `securityDoesNotReachIntoPersistence` |
+| `payment-service/src/test/java/io/votee/payment/ArchitectureTest.java` | `domainIsPlainJava` (chỉ `java..` và `domain..`), `applicationDependsOnlyOnDomainAndTransactions`, `webDoesNotReachIntoPersistence`, `providerDoesNotReachIntoPersistence` |
+
+**Đọc tiếp:** [Identity Service: overview](../../identity-service/overview) để đi vào thiết kế chi tiết từng service theo thứ tự luồng nghiệp vụ, hoặc [Voting Service: overview](../../voting-service/overview) để xem đường nhận vote lõi.

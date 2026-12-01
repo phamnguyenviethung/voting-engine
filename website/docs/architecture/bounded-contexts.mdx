@@ -1,53 +1,43 @@
 ---
 title: Bounded contexts & data ownership
 sidebar_position: 1
-description: Cách Votee chia hệ thống thành 7 bounded context trên 5 PostgreSQL 17 instance, phân loại dữ liệu authoritative/replica/derived và giữ ranh giới sở hữu thực sự.
+description: Bản đồ bảy bounded context trong Votee, chiều tích hợp giữa chúng và phân loại dữ liệu authoritative, replica, derived.
 ---
 
 :::tip[TL;DR]
-- **Bảy context trên năm database:** `Voting`, `Ranking projection` và `Integrity review` nằm trên `postgres-voting` (ba schema riêng, tách role `voting_service` và `voting_worker`); bốn context còn lại (`Campaign & Rules`, `Credit`, `Identity`, `Payment`) mỗi bên sở hữu một PostgreSQL 17 instance độc lập.
-- **Điều luôn đúng:** không service nào đọc hay ghi trực tiếp vào cơ sở dữ liệu của service khác; dữ liệu cá nhân (PII) chỉ tồn tại ở `identity`; `Voting Core` là nơi duy nhất kết luận một vote hợp lệ.
-- **Giải case:** [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5), [C7](../business/campaign#c7), [C11](../business/credit#c11), [C16](../business/results#c16), [C18](../business/results#c18).
-- **Cần biết trước:** [Architecture overview](./overview).
-- **Từ khoá:** `bounded context`, `data ownership`, `database per service`, `read model`, `projection`, `authoritative data`, `noisy neighbor`.
+- **Bảy context:** `Voting`, `Ranking projection`, `Integrity review`, `Campaign & Rules`, `Credit`, `Identity` và `Payment`; không context nào ghi trực tiếp vào bảng của context khác.
+- **Ba loại dữ liệu:** `authoritative` (sổ gốc bất biến hoặc khoá chặt quyền ghi), `replica` (bản sao cục bộ có phiên bản) và `derived` (projection xoá đi dựng lại được).
+- **Chủ đề tách riêng:** cô lập vật lý 5 PostgreSQL ở [Cô lập database theo service](./bounded-contexts/database-isolation); ranh giới thư viện chung ở [Ranh giới `platform-common`](./bounded-contexts/shared-code-boundary).
+- **Cần biết trước:** [Architecture overview](./overview), [Vai trò lưu trữ & chọn runtime](./overview/storage-and-runtime).
+- **Từ khoá:** `bounded context`, `data ownership`, `read model`, `projection`, `authoritative data`.
 :::
 
-## 1. Bối cảnh & bài toán sở hữu dữ liệu
+## 1. Bản đồ bảy bounded context
 
-Ở [Architecture overview](./overview), Votee được tách thành năm nhóm service chính. Tuy nhiên, tách tiến trình ứng dụng chỉ giải quyết được một nửa bài toán nếu các service vẫn cùng chọc vào một tập bảng chung. Trong chiến dịch **Giọng ca của năm**, mỗi hành động đều chạm vào nhiều vùng dữ liệu: An thực hiện paid vote làm số dư credit giảm đi 20; Chi tạm dừng campaign làm đường nhận vote phải đóng lại; Dũng xác nhận một cụm 120 vote gian lận làm điểm của Mai trên `live ranking` giảm xuống. Nếu hai service cùng có quyền `UPDATE` vào bảng số dư credit hoặc bảng campaign, mọi bất biến (số dư không âm, phiên bản luật khớp với lịch sử kiểm toán) đều có thể bị phá vỡ bởi một bản vá vội ở service bên cạnh.
-
-| Case | Tình huống thực tế | Cách làm ngây thơ và điểm hỏng | Cơ chế giải quyết |
-|---|---|---|---|
-| [C5](../business/voting#c5) | Kết luận một vote hợp lệ phải đi liền với bản ghi vote bền vững | Chia quyền quyết định cho nhiều nơi (Redis kiểm quota, Kafka xếp hàng, service ngoài check luật): mỗi nơi nhìn một bản trạng thái khác nhau nên kết quả tự mâu thuẫn | Chỉ `Voting Core` quyết định vote hợp lệ, hoàn toàn dựa trên `postgres-voting` |
-| [C7](../business/campaign#c7) | `voting-api` cần biết luật và trạng thái campaign cho từng lượt bấm vote | Gọi HTTP sang `campaign-service` hoặc JOIN thẳng sang bảng `campaign`: đường nhận vote sập theo `campaign-service` | `Voting Core` lưu bản sao `campaign_snapshot` có số phiên bản tăng dần |
-| [C11](../business/credit#c11) | Số dư credit của mỗi `(account, campaign)` tuyệt đối không được âm | Cho `voting-api` và `payment-service` cùng cộng trừ trực tiếp bảng `credit_account`: không còn một chỗ duy nhất giữ điều kiện `available >= amount` | Chỉ `credit-service` giữ quyền ghi trên `postgres-credit` |
-| [C16](../business/results#c16) | Bảng `live ranking` cần đọc nhanh nhưng vẫn phải dựng lại chính xác khi mất cache | Lưu tổng điểm trực tiếp vào bảng ranking mà không có sổ gốc: mất dữ liệu hoặc lỗi cộng dồn đồng thời làm lệch kết quả vĩnh viễn | Tách `ranking` thành projection dẫn xuất, dựng lại toàn bộ từ `voting.vote_ledger_entry` |
-| [C18](../business/results#c18) | Hậu kiểm gian lận phải quét dữ liệu dài ngày mà không lộ danh tính thật của voter | Quét trực tiếp bảng tài khoản ở `identity` kèm bảng `vote`: lộ PII (email, SĐT) sang luồng phân tích và làm chậm đường ghi vote | Tách `Integrity review` sang schema `integrity`, chỉ nhận tín hiệu ẩn danh giữ 90 ngày |
-
-## 2. Bản đồ bảy bounded context
+Tách tiến trình ứng dụng chỉ giải quyết được một nửa bài toán nếu các service vẫn cùng ghi vào một tập bảng chung. Trong **Giọng ca của năm**, mỗi thao tác chạm vào nhiều vùng dữ liệu khác nhau: An bấm paid vote làm giảm 20 credit, Chi tạm dừng campaign làm đóng đường nhận vote, Dũng xác nhận 120 vote gian lận làm giảm điểm của Mai trên `live ranking`. Nếu hai service cùng có quyền `UPDATE` lên bảng credit hoặc bảng vote, một bản vá vội ở service bên cạnh có thể làm sai lệch số dư hoặc phá hỏng dấu vết kiểm toán.
 
 ![Bản đồ bảy bounded context của Votee: Identity (upstream, giữ PII) cấp JWKS cho Campaign & Rules, Voting và Payment; Campaign & Rules (upstream) phát CampaignSnapshotPublished và FinalizationRequested tới Voting, nhận lại FinalTallyComputed, đồng thời cung cấp vote packages đồng bộ cho Payment; Voting đứng trung tâm, gọi reserve đồng bộ sang Credit, phát VoteAccepted và CreditReleaseRequested cho Credit và nhận truy vấn resolution đồng bộ từ Credit; Voting nuôi hai context hạ nguồn là Ranking projection (dẫn xuất điểm) và Integrity review (tín hiệu 90 ngày, mở review case để operator huỷ vote theo lô).](/img/diagrams/arch-bounded-contexts.svg)
 
 *Hình 1. Context map giữa bảy bounded context cùng chiều trao đổi HTTP đồng bộ, sự kiện domain và khoá JWKS. Nguồn: `website/diagrams/arch-bounded-contexts.html`.*
 
-**Cách đọc.** Các khối phía trái (`Identity`, `Campaign & Rules`, `Payment`) đóng vai trò cung cấp dữ liệu đầu vào hoặc quy tắc nghiệp vụ. `Voting` nằm ở trục giữa, nhận bản sao cấu hình từ `Campaign`, phối hợp saga với `Credit`, rồi phát các sự thật đã xảy ra sang hai khối hạ nguồn bên phải là `Ranking projection` và `Integrity review`. Mũi tên xanh chỉ lời gọi HTTP đồng bộ; mũi tên xám và cam liền là luồng sự kiện Kafka; mũi tên đứt nét là phân phối khoá JWKS và vòng phản hồi khi operator xác nhận huỷ vote gian lận từ hồ sơ `Integrity review`.
+**Cách đọc.** Các khối phía trái (`Identity`, `Campaign & Rules`, `Payment`) cung cấp danh tính, cấu hình hoặc nguồn tiền đầu vào. `Voting` nằm ở trục giữa, nhận bản sao cấu hình từ `Campaign`, phối hợp saga với `Credit`, rồi phát các sự thật đã xảy ra sang hai khối hạ nguồn bên phải là `Ranking projection` và `Integrity review`. Mũi tên xanh là HTTP đồng bộ; mũi tên xám và cam liền là sự kiện Kafka; mũi tên đứt nét là phân phối khoá JWKS và vòng phản hồi khi operator huỷ vote gian lận.
 
-**Sơ đồ không cho thấy:** chi tiết 5 topic Kafka, cấu trúc envelope và khoá chia partition cho từng sự kiện (xem [Event catalog](./event-catalog)).
+**Sơ đồ không cho thấy:** chi tiết 5 topic Kafka, envelope sự kiện và khoá partition (xem [Event catalog](./event-catalog)), cũng như cách tách 5 PostgreSQL instance vật lý (xem [Cô lập database theo service](./bounded-contexts/database-isolation)).
 
-Bản chất quan hệ giữa các context cũng khác nhau, dẫn tới cách tích hợp khác nhau:
+Chiều quan hệ giữa các context được cố định như sau:
 
-- **`Identity` → `Campaign`, `Voting`, `Payment` (hợp đồng JWT/JWKS):** `Identity` là nơi duy nhất giữ email, số điện thoại và mật khẩu. Các context khác chỉ nhìn thấy mã định danh UUID ở claim `sub`, `identity_level`, thời điểm tạo tài khoản `acct_created_at`, dấu thời gian xác thực OTP `otp_verified_at` và danh sách vai trò. Nhờ vậy, khi mở rộng hệ thống hay rà soát dữ liệu vận hành, thông tin cá nhân không bao giờ rò sang sổ vote hay bảng thanh toán.
-- **`Campaign & Rules` ↔ `Voting` (snapshot một chiều + bắt tay chốt kết quả):** `Campaign` sở hữu cấu hình và vòng đời, đẩy toàn bộ trạng thái mới nhất sang `Voting` qua `CampaignSnapshotPublished` để `Voting` đọc tại chỗ. Khi đóng campaign, `Campaign` gửi lệnh `FinalizationRequested` và chờ `Voting` trả về `FinalTallyComputed` mới chuyển sang `FINALIZED`.
-- **`Voting` ↔ `Credit` (saga hai chiều):** `Voting` điều phối paid vote bằng cách cố định sẵn số tiền `credit_amount = price × vote_count` trước khi gọi `reserve`, nên `Credit` hoàn toàn không cần biết luật giá hay quota của campaign. Ở chiều ngược lại, khi một reservation hết hạn mà chưa nhận sự kiện kết thúc, `Credit` chủ động gọi sang cổng nội bộ của `Voting` để hỏi kết cục cuối cùng.
-- **`Campaign` → `Payment` → `Credit` (đọc giá lúc mua + cấp credit một đường duy nhất):** `Payment` đọc danh sách `vote package` từ `Campaign` khi An tạo order rồi chụp cứng giá và số credit vào bản ghi order; khi thanh toán thành công, `Payment` phát `PaymentConfirmed`. Đây là nguồn duy nhất làm tăng số dư của `Credit` (endpoint cấp credit công khai không tồn tại).
-- **`Voting` → `Ranking projection` và `Integrity review` (hạ nguồn độc lập):** Hai khối này chỉ tiêu thụ sự kiện từ `Voting` để phục vụ đọc nhanh và hậu kiểm gian lận. Cả hai đều có thể chậm, khởi động lại hoặc bảo trì mà không chặn một lượt vote nào của An.
+- **`Identity` → `Campaign`, `Voting`, `Payment`:** `Identity` giữ PII và phát hành JWT RS256 cùng tập khoá công khai JWKS; các context khác chỉ đọc UUID ở claim `sub` và các thuộc tính truy cập của token.
+- **`Campaign & Rules` ↔ `Voting`:** `Campaign` đẩy toàn bộ cấu hình qua `CampaignSnapshotPublished` để `Voting` đọc tại chỗ; khi kết thúc campaign, `Campaign` gửi `FinalizationRequested` và chờ `FinalTallyComputed` mới chuyển sang `FINALIZED`.
+- **`Voting` ↔ `Credit`:** `Voting` tính sẵn `credit_amount = price × vote_count` trước khi gọi `reserve`, nên `Credit` không cần biết luật giá hay quota; ngược lại, khi reservation hết hạn mà chưa rõ kết cục, `Credit` gọi cổng nội bộ của `Voting` để hỏi kết quả cuối.
+- **`Campaign` → `Payment` → `Credit`:** `Payment` đọc danh sách `vote package` từ `Campaign` lúc An tạo order rồi chụp cứng giá; khi thanh toán thành công, `Payment` phát `PaymentConfirmed`. Đây là nguồn duy nhất được phép tăng số dư ở `Credit`.
+- **`Voting` → `Ranking projection` và `Integrity review`:** hai context hạ nguồn chỉ tiêu thụ sự kiện để dựng bảng xếp hạng nhanh và quét tín hiệu gian lận ẩn danh, không bao giờ nằm trên đường ghi của một lượt vote.
 
-## 3. Phân loại dữ liệu: authoritative, replica và derived
+Giữ **`Voting Core` là nơi duy nhất quyết định một vote hợp lệ** giúp mọi luật thời gian, quota, idempotency và access policy hội tụ vào một transaction cục bộ trên `postgres-voting`. Đánh đổi là thao tác thủ công của Chi (như `PAUSE` campaign) cần đi qua outbox và Kafka nên có thể trễ vài trăm mili giây đến vài giây ngắn ngủi so với lịch đóng theo giờ cứng `ends_at` (chi tiết độ trễ ở [Consistency model](./consistency)).
 
-Không phải mọi bảng trong PostgreSQL đều có mức độ quan trọng ngang nhau. Chia dữ liệu thành ba nhóm giúp đội kỹ thuật biết chính xác thao tác nào gây mất mát không thể cứu vãn và thao tác nào có thể xoá đi dựng lại an toàn.
+## 2. Phân loại dữ liệu: authoritative, replica và derived
 
 :::info[Khái niệm: Read model (replica) và projection (derived)]
-**Read model (replica)** là bản sao cục bộ dữ liệu của một context khác để đọc nhanh mà không phải gọi mạng, giống bản photo bảng giá treo ngay quầy thu ngân để đỡ phải chạy lên phòng kinh doanh hỏi lại. **Projection (derived)** là bảng tổng hợp được tính ra từ một sổ nhật ký gốc (như bảng tổng kết doanh thu cuối ngày tính từ xấp hoá đơn): nếu bị hỏng, chỉ cần cộng lại từ sổ gốc. Chi tiết cấu trúc bảng ở [Schemas & ownership](../database/schemas).
+**Read model (replica)** là bản sao cục bộ dữ liệu của context khác để đọc nhanh không cần gọi mạng, giống bản photo bảng giá treo ngay quầy thu ngân. **Projection (derived)** là bảng tổng hợp tính từ sổ nhật ký gốc (như tổng kết cuối ngày tính từ xấp hoá đơn): nếu sai hoặc mất cache, chỉ cần cộng lại từ sổ gốc. Chi tiết từng bảng ở [Schemas & ownership](../database/schemas).
 :::
 
 | Context | Chủ sở hữu | Dữ liệu chính | Schema & Instance | Phân loại | Case |
@@ -55,83 +45,24 @@ Không phải mọi bảng trong PostgreSQL đều có mức độ quan trọng 
 | Voting | `voting-api`, `voting-worker` | `vote`, `vote_ledger_entry`, `vote_quota_usage`, `idempotency_record`, `vote_attempt`, `final_tally`, `frozen_ranking`, `outbox_event` | `voting` (`postgres-voting`) | <span className="badge-strong">authoritative</span> | [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5) |
 | Voting (read model) | `campaign-sync` | `campaign_snapshot`, `candidate_snapshot` | `voting` (`postgres-voting`) | <span className="badge-eventual">replica</span> | [C7](../business/campaign#c7) |
 | Ranking projection | `ranking-projector` | `candidate_tally`, `applied_ledger_entry`, Redis sorted set | `ranking` (`postgres-voting`) | <span className="badge-derived">derived</span> | [C16](../business/results#c16) |
-| Integrity review | `integrity-ingest`, `integrity-scan` | `vote_signal` (ẩn danh, xoá sau 90 ngày), `review_case`, `review_case_member` | `integrity` (`postgres-voting`) | <span className="badge-derived">derived</span> / review | [C18](../business/results#c18) |
+| Integrity review | `integrity-ingest`, `integrity-scan` | `vote_signal` (90 ngày), `review_case`, `review_case_member` | `integrity` (`postgres-voting`) | <span className="badge-derived">derived</span> / review | [C18](../business/results#c18) |
 | Campaign & Rules | `campaign-service` | `campaign`, `candidate`, `rule_set_history`, `campaign_transition`, `vote_package`, `outbox_event` | `campaign` (`postgres-campaign`) | <span className="badge-strong">authoritative</span> | [C7](../business/campaign#c7), [C9](../business/campaign#c9) |
-| Credit | `credit-service` | `credit_account`, `credit_reservation`, `credit_ledger_entry` (khoá theo `(account_id, campaign_id)`) | `credit` (`postgres-credit`) | <span className="badge-strong">authoritative</span> | [C11](../business/credit#c11), [C12](../business/credit#c12) |
-| Identity | `identity-service` | tài khoản (email chuẩn hoá, mật khẩu, SĐT đã xác minh), thử thách xác minh, `auth_challenge`, `external_identity`, `oidc_auth_state`, `refresh_token`, `signing_key` | `identity` (`postgres-identity`) | <span className="badge-strong">authoritative</span> | [C8](../business/identity#c8), [C19](../business/identity#c19), [C20](../business/identity#c20) |
+| Credit | `credit-service` | `credit_account`, `credit_reservation`, `credit_ledger_entry` | `credit` (`postgres-credit`) | <span className="badge-strong">authoritative</span> | [C11](../business/credit#c11), [C12](../business/credit#c12) |
+| Identity | `identity-service` | tài khoản, thông tin cá nhân, `auth_challenge`, `external_identity`, `oidc_auth_state`, `refresh_token`, `signing_key` | `identity` (`postgres-identity`) | <span className="badge-strong">authoritative</span> | [C8](../business/identity#c8), [C19](../business/identity#c19), [C20](../business/identity#c20) |
 | Payment | `payment-service` | `payment_order`, `payment_debt`, `webhook_event`, `outbox_event` | `payment` (`postgres-payment`) | <span className="badge-strong">authoritative</span> | [C13](../business/payment#c13), [C15](../business/payment#c15) |
 
-Sự phân biệt này trực tiếp dẫn tới cách bảo vệ từng nhóm bảng trong mã nguồn:
+Ba nhóm dữ liệu này được bảo vệ theo ba cách khác nhau trong mã nguồn:
 
-- Dữ liệu **authoritative** dạng sổ nhật ký (`voting.vote`, `voting.vote_ledger_entry`, `credit.credit_ledger_entry`) bị khoá chặt ở mức PostgreSQL bằng trigger `forbid_mutation()` chặn mọi lệnh `UPDATE`, `DELETE` và `TRUNCATE` (xem `voting-service/migrations/00002_append_only_audit.sql`). Nếu làm hỏng dữ liệu ở đây, không có nguồn thứ hai để khôi phục.
-- Dữ liệu **replica** (`campaign_snapshot`) chỉ chấp nhận cập nhật đơn điệu theo điều kiện `snapshot_version` mới lớn hơn bản cũ; bản sao này có thể chậm vài trăm mili giây sau lệnh tạm dừng bằng tay của Chi, nhưng đổi lại `voting-api` vẫn chạy bình thường khi `campaign-service` khởi động lại.
-- Dữ liệu **derived** (`ranking.candidate_tally` và Redis sorted set) được thiết kế để xoá đi dựng lại bất cứ lúc nào qua lệnh `voting-worker ranking-rebuild` mà không cần ngừng nhận vote.
+- **Dữ liệu `authoritative` dạng sổ nhật ký** (`voting.vote`, `voting.vote_ledger_entry`, `credit.credit_ledger_entry`) gắn trigger `forbid_mutation()` ở tầng PostgreSQL (`voting-service/migrations/00002_append_only_audit.sql`) để chặn mọi lệnh `UPDATE`, `DELETE` và `TRUNCATE`.
+- **Dữ liệu `replica`** (`campaign_snapshot`) chỉ chấp nhận ghi đè đơn điệu khi `snapshot_version` mới lớn hơn bản hiện có, giúp chịu được sự kiện đến muộn hoặc đảo thứ tự.
+- **Dữ liệu `derived`** (`ranking.candidate_tally` và Redis sorted set) có thể xoá và dựng lại hoàn toàn từ sổ `voting.vote_ledger_entry` bằng lệnh `voting-worker ranking-rebuild` mà không cần ngừng nhận vote.
 
-## 4. Cô lập vật lý: năm PostgreSQL instance và trần kết nối worker
+## 3. Tham chiếu & đọc tiếp
 
-Trong giai đoạn đầu, tất cả các schema dùng chung một PostgreSQL instance và chỉ tách nhau bằng quyền sở hữu role. Cách đó gọn khi chạy thử trên máy cá nhân, nhưng bộc lộ ngay điểm yếu khi tải thực tế xuất hiện: **hiệu ứng noisy neighbor**.
-
-Xét bối cảnh 10 phút cuối trước khi **Giọng ca của năm** đóng lúc `20:00:00`. Hàng nghìn voter cùng bấm gửi vote vào `voting-api`, trong lúc đó tác vụ đối soát của `payment-service` quét các order treo hoặc một đợt đăng nhập hàng loạt dồn vào `identity-service`. Khi chung một PostgreSQL instance, mọi service chia sẻ cùng một CPU, cùng bộ đệm `shared_buffers`, cùng tốc độ ghi WAL lên đĩa và cùng trần `max_connections`. Một truy vấn nặng ở service phụ đủ sức đẩy độ trễ `COMMIT` của `voting-api` vượt quá `5s` và làm rớt hàng loạt vote hợp lệ.
-
-![So sánh kiến trúc lưu trữ trước và sau khi tách database: bên trái là một PostgreSQL dùng chung 7 schema gây tranh chấp CPU, đĩa và kết nối lên voting-api; bên phải là năm PostgreSQL 17 instance độc lập (cổng 15432 đến 15436), riêng postgres-voting chứa ba schema voting, ranking, integrity nhưng tách role voting_worker với giới hạn 40 kết nối để bảo vệ pool của voting-api.](/img/diagrams/arch-db-isolation.svg)
-
-*Hình 2. Chuyển từ một PostgreSQL dùng chung sang năm instance độc lập kết hợp giới hạn kết nối cho role worker trong `postgres-voting`. Nguồn: `website/diagrams/arch-db-isolation.html`.*
-
-**Cách đọc.** Bên trái là mô hình cũ nơi năm nhóm tiến trình cùng đổ vào một điểm nghẽn duy nhất. Bên phải là kiến trúc hiện tại: bốn service Spring mỗi bên sở hữu một PostgreSQL 17 instance riêng biệt (`15433` đến `15436`), còn Voting Core sở hữu `postgres-voting` (`15432`) với hai đường vào tách biệt theo role (`voting_service` cho API, `voting_worker` bị chặn tối đa 40 kết nối cho 9 worker).
-
-**Sơ đồ không cho thấy:** thông số `transaction_timeout` khác nhau giữa các worker (5 giây cho `ranking-projector`, 30 giây cho `outbox-relay`, 1 phút cho `finalizer` và `integrity-scan`, 5 phút cho `ranking-rebuild`).
-
-### Vì sao `voting`, `ranking` và `integrity` vẫn nằm chung `postgres-voting`
-
-Một câu hỏi tự nhiên đặt ra: đã tách thành năm instance thì tại sao không tách luôn `ranking` và `integrity` ra thành instance thứ sáu và thứ bảy?
-
-Suy luận từ code: theo `voting-service/internal/ranking/maintenance.go` và `voting-service/internal/voting/pgstore/final.go`, `ranking-rebuild` cần xoá bảng `ranking.candidate_tally` và tính lại toàn bộ từ `voting.vote_ledger_entry` trong **đúng một câu lệnh writable CTE dưới một `READ COMMITTED` snapshot thống nhất**, đồng thời khoá độc quyền bằng `pg_advisory_xact_lock` dùng chung với `ranking-projector`. Nếu đặt `ranking` sang một instance PostgreSQL khác, khả năng vừa đánh dấu `applied_ledger_entry` vừa tổng hợp `vote_ledger_entry` trên cùng một snapshot sẽ biến mất, buộc hệ thống phải xây thêm giao thức đồng bộ phức tạp giữa hai database.
-
-Thay vì tách vật lý hai schema này, `postgres-voting` cô lập tài nguyên giữa đường nóng và tác vụ nền bằng hai tầng bảo vệ ngay trong cấu hình khởi tạo (`deploy/postgres/init/voting/01-init.sql`):
-
-```sql title="deploy/postgres/init/voting/01-init.sql"
-CREATE ROLE voting_service LOGIN PASSWORD 'voting_service';
-CREATE ROLE voting_worker  LOGIN PASSWORD 'voting_worker' CONNECTION LIMIT 40;
-
-CREATE SCHEMA voting    AUTHORIZATION voting_service;
-CREATE SCHEMA ranking   AUTHORIZATION voting_service;
-CREATE SCHEMA integrity AUTHORIZATION voting_service;
-```
-
-Nhờ `CONNECTION LIMIT 40` đặt trực tiếp ở mức PostgreSQL (cộng thêm giới hạn pool `2` đến `4` kết nối trên mỗi worker trong `voting-service/cmd/voting-worker/main.go`), ngay cả khi 9 worker mở thêm bản sao hoặc bị treo do sự cố, chúng không bao giờ chiếm hết kết nối của `voting-api` (mặc định tối đa 20 kết nối qua `VOTEE_DB_MAX_CONNS`).
-
-Cái giá phải trả cho kiến trúc năm database là rõ ràng: chạy local cần bật năm container PostgreSQL nhẹ trong `deploy/docker-compose.yml` (cổng `15432` đến `15436`), mọi thao tác báo cáo hay vận hành cần kết hợp dữ liệu nhiều context đều phải đi qua API hoặc sự kiện thay vì viết một câu `JOIN`, và ở môi trường production phải cấu hình backup, monitoring riêng cho từng instance. Đổi lại, ranh giới sở hữu dữ liệu được thực thi ở cả tầng vật lý lẫn phân quyền role, đồng thời từng database có thể mở rộng phần cứng hoặc sao lưu độc lập theo đúng đặc thù tải của nó. Chi tiết cấu hình container nằm ở [Lưu trữ độc lập, Kafka & Redis](../infra/databases-and-messaging).
-
-## 5. Ranh giới mã nguồn dùng chung (`platform-common`) và đồng bộ luật hai đầu
-
-Khi có bốn service cùng viết bằng Spring Boot, cám dỗ quen thuộc là tạo một module `domain-common` chứa chung entity `Campaign`, enum trạng thái hay model `Rules` để đỡ phải viết lại. Votee chủ đích từ chối hướng này: `platform-common` chỉ chứa hạ tầng kỹ thuật (`outbox`, `events`, `kafka`, `internal`, `auth`, `web`) và tuyệt đối không có bất kỳ khái niệm nghiệp vụ nào như campaign, candidate, vote hay credit.
-
-Nếu chia sẻ mô hình domain qua thư viện chung, mỗi lần `campaign-service` thêm một trường mới vào rule set, cả `payment-service`, `credit-service` và `identity-service` đều bị kéo vào chu kỳ nâng cấp thư viện và triển khai đồng loạt, làm mất lợi ích độc lập của việc tách service. Ngay cả package `auth` trong `platform-common` cũng dừng lại ở mức hạ tầng: nó kiểm tra chữ ký RS256, hạn token, `actor_type = "ACCOUNT"`, trích xuất `sub`, `roles`, `otp_verified_at`, hoàn toàn không biết tài khoản hay campaign là gì.
-
-Cái giá của việc không chia sẻ domain code là một số quy tắc phải được cài đặt ở hai phía bằng hai ngôn ngữ khác nhau. Ví dụ rõ nhất là bộ kiểm tra hợp lệ của `rule set`: `campaign-service` (Java) kiểm tra lúc Chi tạo hoặc sửa campaign, còn `Voting Core` (Go) kiểm tra lại khi nhận `CampaignSnapshotPublished`. Nếu hai bên trôi lệch nhau (chẳng hạn Java cho phép `min_account_age_seconds` lớn hơn 1 năm nhưng Go từ chối), snapshot hợp lệ từ `campaign-service` sẽ biến thành poison message và rơi vào DLQ của Voting Core. Để triệt tiêu rủi ro lệch chuẩn này mà vẫn giữ độc lập ngôn ngữ, cả hai service cùng chạy bộ 39 test vector dùng chung tại `contracts/rules/rules-validation.json` (kiểm tra bởi `campaign-service/src/test/java/io/votee/campaign/domain/model/RulesVectorsTest.java` và `voting-service/internal/voting/rules_vectors_test.go`), bảo đảm cùng một dữ liệu đầu vào phải báo lỗi trên đúng cùng các trường ở cả Java lẫn Go.
-
-## 6. Tại sao chỉ Voting Core quyết định một vote hợp lệ
-
-Giữ `Voting Core` là trọng tài duy nhất cho tính hợp lệ của vote giúp mọi luật thời gian, quota, idempotency và access policy hội tụ vào một transaction duy nhất trên `postgres-voting`. Nhờ có `campaign_snapshot` tại chỗ và tập khoá JWKS trong bộ nhớ, một free vote không phải gọi bất kỳ service nào khác.
-
-Đánh đổi lớn nhất của lựa chọn này nằm ở các thao tác thủ công của admin: khi Chi bấm tạm dừng (`PAUSE`) hoặc kết thúc sớm campaign, sự kiện snapshot phải đi qua bảng outbox của `campaign-service`, sang Kafka rồi vào `campaign-sync`, nên trong vài trăm mili giây đến vài giây ngắn ngủi, `voting-api` vẫn có thể chấp nhận thêm vài vote theo phiên bản snapshot cũ. Trái lại, biên giờ mở và đóng theo lịch (`starts_at <= now() < ends_at`) không chịu độ trễ này vì `Voting Core` tự đối chiếu khung giờ trong snapshot với đồng hồ cơ sở dữ liệu. Cách xử lý ranh giới giữa phần nhất quán ngay và phần nhất quán sau một khoảng ngắn là chủ đề trực tiếp của trang kế tiếp.
-
-## 7. Rút ra & từ khoá
-
-Ranh giới dữ liệu chỉ bền vững khi được thực thi bằng hạ tầng (instance riêng, role riêng, trigger chống sửa) và kiểm thử tự động (test vector dùng chung), thay vì dựa vào trí nhớ của người viết code. Khi thiết kế một tính năng mới chạm hai context, câu hỏi đầu tiên luôn là bảng nào là authoritative và context còn lại nên đọc qua HTTP đồng bộ hay giữ một bản sao replica có phiên bản.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+| Từ khoá | Nghĩa ngắn | Nơi xem sâu hơn |
 |---|---|---|
-| `database per service` | Mỗi bounded context sở hữu database và quyền ghi riêng, không truy vấn chéo | [Schemas & ownership](../database/schemas), [Tổng quan hạ tầng](../infra/overview) |
-| `noisy neighbor` | Tải nặng từ một thành phần làm suy giảm tài nguyên của thành phần khác dùng chung hạ tầng | [Lưu trữ độc lập, Kafka & Redis](../infra/databases-and-messaging) |
-| `read model` | Bản sao cục bộ trạng thái của context khác để đọc mà không phụ thuộc gọi mạng | [Campaign snapshot](../voting-service/campaign-snapshot) |
-| `projection` | Dữ liệu dẫn xuất từ sổ gốc, có thể xoá và dựng lại hoàn toàn | [Ranking](../voting-service/ranking) |
-| `authoritative data` | Dữ liệu gốc giữ chân lý nghiệp vụ, được bảo vệ bằng ràng buộc và trigger | [Consistency](./consistency) |
+| `read model` | Bản sao cục bộ có phiên bản của context khác | [Campaign snapshot](../voting-service/campaign-snapshot) |
+| `projection` | Dữ liệu tổng hợp dẫn xuất từ sổ gốc | [Ranking](../voting-service/ranking) |
+| `authoritative data` | Nguồn chân lý nghiệp vụ duy nhất của một miền | [Schemas & ownership](../database/schemas) |
 
-## 8. Tham chiếu & đọc tiếp
-
-- [Database: schemas & ownership](../database/schemas): danh mục chi tiết toàn bộ bảng trong bảy schema.
-- [Lưu trữ độc lập, Kafka & Redis](../infra/databases-and-messaging): cấu hình năm container PostgreSQL 17 trong Docker Compose.
-- `contracts/rules/rules-validation.json`: bộ 39 test vector đồng bộ kiểm tra rule set giữa Java và Go.
-
-**Đọc tiếp:** [Consistency model & transaction boundaries](./consistency) để xem khi dữ liệu đã tách ra năm database độc lập và không còn transaction chung, hệ thống giữ tính đúng đắn ở đâu và chấp nhận độ trễ ở đâu.
+**Đọc tiếp:** [Cô lập database theo service](./bounded-contexts/database-isolation) để xem lý do Votee chạy năm PostgreSQL instance riêng và giữ `CONNECTION LIMIT 40` cho worker.

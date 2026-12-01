@@ -1,0 +1,35 @@
+---
+title: Transactional outbox & at-least-once
+sidebar_label: Outbox & async delivery
+sidebar_position: 2
+description: Single Home giải thích bài toán dual-write, cơ chế transactional outbox dùng FOR UPDATE SKIP LOCKED, giao nhận at-least-once và dọn dẹp bảng outbox sau 7 ngày.
+---
+
+:::tip[TL;DR]
+- **Nguyên tắc:** không bao giờ gọi `COMMIT` PostgreSQL rồi gọi riêng `kafka.Produce(...)`; mọi sự kiện được ghi vào `outbox_event` trong cùng transaction nghiệp vụ.
+- **Quy trình đẩy tin:** `FOR UPDATE SKIP LOCKED` → gửi Kafka (`acks=all`, idempotent producer) → cập nhật `published_at = now()`; dọn bản ghi cũ quá 7 ngày.
+- **Đánh đổi:** giao nhận theo chuẩn `at-least-once` nên consumer bắt buộc tự chống trùng.
+- **Cần biết trước:** [Service communication](../communication).
+- **Từ khoá:** `transactional outbox`, `dual-write`, `at-least-once`, `SKIP LOCKED`, `acks=all`.
+:::
+
+## 1. Bài toán dual-write giữa PostgreSQL và Kafka
+
+Khi một free vote của An vừa được chấp nhận, hệ thống phải vừa lưu bản ghi vote vào PostgreSQL vừa đưa `VoteAccepted` lên Kafka. Nếu gọi `COMMIT` trên PostgreSQL xong mới gọi `kafka.Produce(...)`, tiến trình sập hoặc mạng rớt ngay giữa hai dòng code sẽ làm vote nằm trên đĩa nhưng sự kiện vĩnh viễn mất tích (*dual-write failure*): điểm của Mai không tăng trên `live ranking` và `credit-service` không bao giờ capture. Ngược lại, nếu đẩy lên Kafka trước rồi PostgreSQL rollback, hệ thống phát tán một sự kiện cho lượt vote chưa từng tồn tại.
+
+## 2. Cơ chế transactional outbox và giao nhận at-least-once
+
+:::info[Khái niệm: Transactional outbox và at-least-once]
+**Transactional outbox** là kỹ thuật ghi bản tin sự kiện vào bảng `outbox_event` nằm trong **cùng database và cùng transaction** với thay đổi nghiệp vụ, rồi để tiến trình nền (relay) đẩy ra Kafka. **At-least-once** bảo đảm mọi bản tin đã ghi đều tới đích ít nhất một lần, nhưng có thể lặp nếu relay sập ngay sau khi Kafka nhận tin mà chưa kịp cập nhật `published_at`. Chi tiết cài đặt ở [Outbox](../../voting-service/outbox) và [Platform Common: Outbox](../../platform-common/outbox).
+:::
+
+Cả Go (`voting-worker outbox-relay`) lẫn Java (`platform-common` `OutboxRelay`) thực thi chung một chu kỳ bốn bước:
+
+1. **Khoá lô không tranh chấp:** đọc một lô dòng `published_at IS NULL` bằng `SELECT ... FOR UPDATE SKIP LOCKED` để nhiều bản sao relay có thể chạy song song mà không lấy trùng cùng dòng.
+2. **Gửi bền vững lên Kafka:** bật `acks=all` cùng idempotent producer, chờ broker xác nhận toàn bộ lô rồi mới bước tiếp.
+3. **Đánh dấu hoàn tất:** cập nhật `published_at = now()` trong cùng transaction đọc khoá.
+4. **Dọn vòng đời bảng:** tác vụ `outbox-cleanup` (Go) và `OutboxCleanup` (Java) xoá định kỳ các bản ghi đã xuất bản quá 7 ngày để bảng không phình vô hạn.
+
+Thay vì giả định có *exactly-once* xuyên suốt cả PostgreSQL lẫn Kafka, Votee chấp nhận bản tin có thể đến trùng và chuyển toàn bộ trách nhiệm chống trùng sang phía consumer (chi tiết cơ chế chống trùng và `.dlq` ở [Idempotency & DLQ](../event-catalog/idempotency-and-dlq)).
+
+**Đọc tiếp:** [Event catalog](../event-catalog) để xem danh mục 5 topic, cấu trúc envelope và toàn bộ 8 payload schema đang lưu hành.
