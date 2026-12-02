@@ -21,3 +21,5 @@ kafka_client_broker_encryption = "PLAINTEXT"
 
 # The workloads run on the single k3d node behind the LocalStack EKS endpoint, so there is no managed node group
 eks_managed_node_group_enabled = false
+
+edge_deletion_protection = false

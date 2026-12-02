@@ -59,3 +59,19 @@ output "redis_port" {
 output "kafka_bootstrap_brokers" {
   value = module.kafka.bootstrap_brokers
 }
+
+output "cloudfront_domain_name" {
+  value = module.edge.cloudfront_domain_name
+}
+
+output "alb_dns_name" {
+  value = module.edge.alb_dns_name
+}
+
+output "gateway_target_group_arn" {
+  value = module.edge.target_group_arn
+}
+
+output "web_acl_arn" {
+  value = module.edge.web_acl_arn
+}

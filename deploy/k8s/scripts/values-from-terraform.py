@@ -11,6 +11,7 @@ out = {name: item["value"] for name, item in json.load(sys.stdin).items()}
 
 values = {
     "aws": {"roleArns": out["workload_role_arns"]},
+    "edge": {"targetGroupArn": out["gateway_target_group_arn"]},
     "endpoints": {
         "kafkaBrokers": out["kafka_bootstrap_brokers"],
         "redisAddr": f'{out["redis_primary_endpoint"]}:{out["redis_port"]}',

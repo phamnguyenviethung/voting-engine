@@ -30,6 +30,10 @@ gateway:
   image: envoyproxy/envoy:v1.40.2
   config: ""                  # Envoy configuration; pass deploy/gateway/envoy.yaml with --set-file
 
+edge:
+  enabled: false               # needs the AWS Load Balancer Controller, which LocalStack cannot run
+  targetGroupArn: ""          # ALB target group of the gateway (Terraform output gateway_target_group_arn)
+
 mailpit:
   enabled: false              # development only; production sends through SES
 

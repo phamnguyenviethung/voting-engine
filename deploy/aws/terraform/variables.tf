@@ -157,3 +157,19 @@ variable "eks_node_max_size" {
   type    = number
   default = 10
 }
+
+variable "certificate_arn" {
+  description = "ACM certificate for the load balancer (same region). Empty serves plain HTTP behind CloudFront."
+  type        = string
+  default     = ""
+}
+
+variable "edge_rate_limit_per_5_minutes" {
+  type    = number
+  default = 2000
+}
+
+variable "edge_deletion_protection" {
+  type    = bool
+  default = true
+}

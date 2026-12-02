@@ -1,0 +1,14 @@
+{{- /* The AWS Load Balancer Controller registers the gateway pods in the ALB target group Terraform created. */ -}}
+{{- if and .Values.edge.enabled .Values.edge.targetGroupArn }}
+apiVersion: elbv2.k8s.aws/v1beta1
+kind: TargetGroupBinding
+metadata:
+  name: gateway
+  namespace: {{ .Values.namespace }}
+spec:
+  serviceRef:
+    name: gateway
+    port: public
+  targetGroupARN: {{ .Values.edge.targetGroupArn }}
+  targetType: ip
+{{- end }}

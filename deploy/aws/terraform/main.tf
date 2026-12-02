@@ -170,3 +170,19 @@ module "kafka" {
   volume_size              = var.kafka_volume_size
   client_broker_encryption = var.kafka_client_broker_encryption
 }
+
+module "edge" {
+  source = "./modules/edge"
+
+  providers = {
+    aws        = aws
+    aws.global = aws.global
+  }
+
+  name                     = local.name
+  vpc_id                   = module.network.vpc_id
+  public_subnet_ids        = module.network.public_subnet_ids
+  certificate_arn          = var.certificate_arn
+  rate_limit_per_5_minutes = var.edge_rate_limit_per_5_minutes
+  deletion_protection      = var.edge_deletion_protection
+}

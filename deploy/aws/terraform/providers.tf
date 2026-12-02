@@ -11,3 +11,17 @@ provider "aws" {
     }
   }
 }
+
+# CloudFront is a global service: its WAF web ACLs must be created in us-east-1 whatever the main region is
+provider "aws" {
+  alias  = "global"
+  region = "us-east-1"
+
+  default_tags {
+    tags = {
+      Project     = "votee"
+      Environment = var.environment
+      ManagedBy   = "terraform"
+    }
+  }
+}
