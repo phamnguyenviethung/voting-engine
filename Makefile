@@ -26,7 +26,7 @@ K8S_IMAGES     := voting-api voting-worker voting-migrate campaign-service credi
 VOTEE_INTERNAL_TOKEN ?= dev-internal-token-change-me
 export VOTEE_INTERNAL_TOKEN
 
-.PHONY: aws-fmt aws-validate aws-bootstrap aws-init aws-plan aws-apply aws-destroy aws-push-images aws-verify-iam aws-scan k8s-scan k8s-lint k8s-restart k8s-namespace k8s-chaos k8s-kubeconfig k8s-values k8s-images-load k8s-prepare k8s-deploy k8s-smoke k8s-destroy asn-download stack-up stack-down stack-logs stack-ps smoke gateway-validate gateway-logs gateway-stats run-identity run-payment sepay-listen docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
+.PHONY: aws-fmt aws-validate aws-bootstrap aws-init aws-plan aws-apply aws-destroy aws-push-images aws-verify-iam aws-scan k8s-scan k8s-images-build k8s-lint k8s-restart k8s-namespace k8s-chaos k8s-kubeconfig k8s-values k8s-images-load k8s-prepare k8s-deploy k8s-smoke k8s-destroy asn-download stack-up stack-down stack-logs stack-ps smoke gateway-validate gateway-logs gateway-stats run-identity run-payment sepay-listen docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
 
 aws-fmt: ## Format the Terraform code
 	terraform -chdir=$(AWS_DIR) fmt -recursive
@@ -93,7 +93,15 @@ k8s-kubeconfig: ## Writes the kubeconfig of the LocalStack EKS cluster
 k8s-values: ## Renders Helm values (endpoints, IAM role ARNs) from the Terraform outputs
 	$(TF_LOCAL) output -json | python3 -I $(K8S_DIR)/scripts/values-from-terraform.py > $(K8S_DIR)/values.generated.json
 
-k8s-images-load: ## Tags the locally built images with IMAGE_TAG and imports them into the k3d node behind the LocalStack EKS endpoint
+k8s-images-build: ## Builds the seven images from the current source (layer cache makes an unchanged tree fast)
+	docker build -q -f deploy/docker/go.Dockerfile --target voting-api -t votee/voting-api:dev .
+	docker build -q -f deploy/docker/go.Dockerfile --target voting-worker -t votee/voting-worker:dev .
+	docker build -q -f deploy/docker/go.Dockerfile --target voting-migrate -t votee/voting-migrate:dev .
+	for module in campaign-service credit-service identity-service payment-service; do \
+		docker build -q -f deploy/docker/spring.Dockerfile --build-arg MODULE=$$module -t votee/$$module:dev . || exit 1; \
+	done
+
+k8s-images-load: k8s-images-build ## Tags the locally built images with IMAGE_TAG and imports them into the k3d node behind the LocalStack EKS endpoint
 	for image in $(K8S_IMAGES); do docker tag votee/$$image:dev votee/$$image:$(IMAGE_TAG) || exit 1; done
 	k3d image import $(addprefix votee/,$(addsuffix :$(IMAGE_TAG),$(K8S_IMAGES))) -c $(K3D_CLUSTER)
 
@@ -115,7 +123,7 @@ k8s-namespace:
 k8s-restart: ## Restarts every workload (after re-importing images under an unchanged dirty tag)
 	$(KUBECTL_LOCAL) -n $(K8S_NAMESPACE) rollout restart deployment
 
-k8s-deploy: k8s-values k8s-namespace ## Installs or upgrades the Votee release (jobs first, then workloads)
+k8s-deploy: k8s-images-load k8s-values k8s-namespace ## Installs or upgrades the Votee release (jobs first, then workloads)
 	$(HELM_LOCAL) upgrade --install votee $(K8S_DIR)/votee -n $(K8S_NAMESPACE) --wait --timeout 15m \
 		--set image.tag=$(IMAGE_TAG) \
 		-f $(K8S_DIR)/values-local.yaml -f $(K8S_DIR)/values.generated.json \

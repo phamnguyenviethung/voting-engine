@@ -14,3 +14,12 @@ output "cluster_name" {
 output "broker_count" {
   value = local.broker_count
 }
+
+output "scram_secret_arn" {
+  description = "Secret holding {username, password} of the SCRAM login; null without SCRAM."
+  value       = local.scram ? aws_secretsmanager_secret.scram[0].arn : null
+}
+
+output "scram_secret_name" {
+  value = local.scram ? aws_secretsmanager_secret.scram[0].name : null
+}

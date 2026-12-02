@@ -73,7 +73,11 @@ goEnv:
 springEnv:
   VOTEE_AUTH_JWKS_URL: http://identity-service:8083/.well-known/jwks.json
 
-# Secrets every workload receives, as environment variables
+# Extra secrets of the workers and of the kafka-topics job, as environment variables (for example the Kafka login)
+workerSecrets: []
+
+# Secrets every workload receives, as environment variables. An entry names a secret under aws.secretPrefix, picks a JSON
+# property with `property`, or sets the whole name with `nameFormat` (a printf format that receives the prefix).
 commonSecrets:
   - { env: VOTEE_INTERNAL_TOKEN, secret: internal-token }
 

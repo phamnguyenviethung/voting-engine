@@ -134,7 +134,7 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["voting-worker", "kafka-topics", "-replication", {{ .Values.kafkaTopics.replication | quote }}]
           env:
-            {{- include "votee.env" (dict "root" $root "name" "voting-worker" "w" (dict "go" true "database" (dict "context" "voting" "secret" "db-voting-worker" "env" "VOTEE_WORKER_DATABASE_URL"))) | nindent 12 }}
+            {{- include "votee.env" (dict "root" $root "name" "voting-worker" "w" (dict "go" true "secrets" (.Values.workerSecrets | default list) "database" (dict "context" "voting" "secret" "db-voting-worker" "env" "VOTEE_WORKER_DATABASE_URL"))) | nindent 12 }}
           resources:
             requests: { cpu: 50m, memory: 64Mi }
             limits: { memory: 256Mi }

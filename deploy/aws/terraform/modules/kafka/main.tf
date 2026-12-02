@@ -4,6 +4,7 @@
 # does not stop writes; use three AZs where that trade-off is not acceptable.
 
 locals {
+  scram        = var.authentication == "scram"
   broker_count = length(var.subnet_ids)
   tls          = var.client_broker_encryption != "PLAINTEXT"
 }
@@ -98,7 +99,15 @@ resource "aws_msk_cluster" "this" {
   }
 
   client_authentication {
-    unauthenticated = true # the services do not speak SASL yet; access is limited by the security group
+    unauthenticated = !local.scram
+
+    dynamic "sasl" {
+      for_each = local.scram ? [1] : []
+
+      content {
+        scram = true
+      }
+    }
   }
 
   logging_info {
@@ -108,5 +117,67 @@ resource "aws_msk_cluster" "this" {
         log_group = aws_cloudwatch_log_group.this.name
       }
     }
+  }
+}
+
+# One login shared by the services. MSK requires the secret name to start with AmazonMSK_, a customer-managed key, and a
+# resource policy that lets the Kafka service read it. Topics keep MSK's default of full access for any authenticated
+# user (allow.everyone.if.no.acl.found); per-service ACLs are a further step.
+resource "random_password" "scram" {
+  count = local.scram ? 1 : 0
+
+  length  = 48
+  special = false
+}
+
+resource "aws_secretsmanager_secret" "scram" {
+  count = local.scram ? 1 : 0
+
+  name                    = "AmazonMSK_${var.name}"
+  kms_key_id              = var.secrets_kms_key_arn
+  recovery_window_in_days = var.secret_recovery_window_days
+}
+
+resource "aws_secretsmanager_secret_version" "scram" {
+  count = local.scram ? 1 : 0
+
+  secret_id     = aws_secretsmanager_secret.scram[0].id
+  secret_string = jsonencode({ username = "votee", password = random_password.scram[0].result })
+}
+
+data "aws_iam_policy_document" "scram" {
+  count = local.scram ? 1 : 0
+
+  statement {
+    actions   = ["secretsmanager:getSecretValue", "secretsmanager:describeSecret"]
+    resources = [aws_secretsmanager_secret.scram[0].arn]
+
+    principals {
+      type        = "Service"
+      identifiers = ["kafka.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_secretsmanager_secret_policy" "scram" {
+  count = local.scram ? 1 : 0
+
+  secret_arn = aws_secretsmanager_secret.scram[0].arn
+  policy     = data.aws_iam_policy_document.scram[0].json
+}
+
+resource "aws_msk_scram_secret_association" "this" {
+  count = local.scram ? 1 : 0
+
+  cluster_arn     = aws_msk_cluster.this.arn
+  secret_arn_list = [aws_secretsmanager_secret.scram[0].arn]
+
+  depends_on = [aws_secretsmanager_secret_version.scram, aws_secretsmanager_secret_policy.scram]
+}
+
+check "scram_needs_tls" {
+  assert {
+    condition     = !local.scram || var.client_broker_encryption == "TLS"
+    error_message = "SCRAM authentication needs client_broker_encryption = TLS: the login must not cross the network in clear text."
   }
 }

@@ -91,13 +91,22 @@ module "eks" {
 }
 
 locals {
+  # Secrets that do not live in the secrets module: the SMTP login of identity-service and the MSK login of every Kafka client
+  extra_secret_arns = {
+    "identity-service" = [module.mail.smtp_secret_arn]
+    "campaign-service" = compact([module.kafka.scram_secret_arn])
+    "credit-service"   = compact([module.kafka.scram_secret_arn])
+    "payment-service"  = compact([module.kafka.scram_secret_arn])
+    "voting-worker"    = compact([module.kafka.scram_secret_arn])
+  }
+
   # Secrets each workload's IAM role may read
   iam_workloads = merge(
     {
       for workload, secret_keys in local.workload_secrets : workload => {
         secret_arns = concat(
           [for key in secret_keys : module.secrets.secret_arns[key]],
-          workload == "identity-service" ? [module.mail.smtp_secret_arn] : [],
+          lookup(local.extra_secret_arns, workload, []),
         )
       }
     },
@@ -172,8 +181,11 @@ module "redis" {
 }
 
 module "kafka" {
-  source           = "./modules/kafka"
-  logs_kms_key_arn = module.kms.key_arns["logs"]
+  source                      = "./modules/kafka"
+  authentication              = var.kafka_authentication
+  secrets_kms_key_arn         = module.kms.key_arns["secrets"]
+  secret_recovery_window_days = var.secret_recovery_window_days
+  logs_kms_key_arn            = module.kms.key_arns["logs"]
 
   name                     = local.name
   vpc_id                   = module.network.vpc_id

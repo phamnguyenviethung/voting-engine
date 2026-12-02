@@ -25,7 +25,42 @@ mailpit:
 kafkaTopics:
   replication: 3
 
+# In-transit encryption and authentication of the data stores: TLS to Redis, TLS and SCRAM login to MSK
+# (the secret AmazonMSK_<prefix> is created by Terraform)
+goEnv:
+  VOTEE_REDIS_TLS: "true"
+  VOTEE_KAFKA_TLS: "true"
+
+workerSecrets:
+  - { env: VOTEE_KAFKA_SASL_USERNAME, nameFormat: "AmazonMSK_%s", property: username }
+  - { env: VOTEE_KAFKA_SASL_PASSWORD, nameFormat: "AmazonMSK_%s", property: password }
+
 workloads:
+  campaign-service:
+    secrets: &kafkaLogin
+      - { env: VOTEE_KAFKA_SASL_USERNAME, nameFormat: "AmazonMSK_%s", property: username }
+      - { env: VOTEE_KAFKA_SASL_PASSWORD, nameFormat: "AmazonMSK_%s", property: password }
+    env: &kafkaSpring
+      SPRING_KAFKA_PROPERTIES_SECURITY_PROTOCOL: SASL_SSL
+      SPRING_KAFKA_PROPERTIES_SASL_MECHANISM: SCRAM-SHA-512
+      SPRING_KAFKA_PROPERTIES_SASL_JAAS_CONFIG: org.apache.kafka.common.security.scram.ScramLoginModule required username="$(VOTEE_KAFKA_SASL_USERNAME)" password="$(VOTEE_KAFKA_SASL_PASSWORD)";
+  credit-service:
+    secrets: *kafkaLogin
+    env:
+      <<: *kafkaSpring
+      VOTEE_CREDIT_VOTING_INTERNAL_URL: http://voting-api:8090
+  payment-service:
+    secrets:
+      - { env: VOTEE_SEPAY_MERCHANT_ID, secret: sepay-merchant-id }
+      - { env: VOTEE_SEPAY_SECRET_KEY, secret: sepay-secret-key }
+      - { env: VOTEE_SEPAY_IPN_SECRET_KEY, secret: sepay-ipn-secret-key }
+      - { env: VOTEE_KAFKA_SASL_USERNAME, nameFormat: "AmazonMSK_%s", property: username }
+      - { env: VOTEE_KAFKA_SASL_PASSWORD, nameFormat: "AmazonMSK_%s", property: password }
+    env:
+      <<: *kafkaSpring
+      VOTEE_PAYMENT_CAMPAIGN_URL: http://campaign-service:8081
+      VOTEE_PAYMENT_CREDIT_URL: http://credit-service:8082
+      VOTEE_PAYMENT_PROVIDER: fake
   identity-service:
     # a list replaces the default one, so the Google secret is repeated
     secrets:

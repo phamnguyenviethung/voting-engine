@@ -12,8 +12,9 @@ Returns a dict: name -> {image, command, args, kind, ...}
 {{- range $name, $w := .Values.workloads -}}
 {{- $_ := set $all $name (merge (dict "kind" "service") $w) -}}
 {{- end -}}
+{{- $workerSecrets := .Values.workerSecrets | default list -}}
 {{- range $name, $w := .Values.workers -}}
-{{- $_ := set $all $name (dict "kind" "worker" "image" "voting-worker" "command" (list "voting-worker") "args" $w.args "go" true "replicas" 1 "identity" "voting-worker" "secrets" (list (dict "env" "VOTEE_SIGNALS_KEY" "secret" "signals-key")) "database" (dict "context" "voting" "secret" "db-voting-worker" "env" "VOTEE_WORKER_DATABASE_URL") "resources" (dict "requests" (dict "cpu" "100m" "memory" "64Mi") "limits" (dict "memory" "256Mi"))) -}}
+{{- $_ := set $all $name (dict "kind" "worker" "image" "voting-worker" "command" (list "voting-worker") "args" $w.args "go" true "replicas" 1 "identity" "voting-worker" "secrets" (concat (list (dict "env" "VOTEE_SIGNALS_KEY" "secret" "signals-key")) $workerSecrets) "database" (dict "context" "voting" "secret" "db-voting-worker" "env" "VOTEE_WORKER_DATABASE_URL") "resources" (dict "requests" (dict "cpu" "100m" "memory" "64Mi") "limits" (dict "memory" "256Mi"))) -}}
 {{- end -}}
 {{- toYaml $all -}}
 {{- end -}}

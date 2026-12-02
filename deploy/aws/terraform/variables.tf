@@ -129,6 +129,17 @@ variable "kafka_volume_size" {
   default = 100
 }
 
+variable "kafka_authentication" {
+  description = "scram: Kafka clients log in with SASL/SCRAM-SHA-512 over TLS. unauthenticated: only the security group limits access."
+  type        = string
+  default     = "scram"
+
+  validation {
+    condition     = contains(["scram", "unauthenticated"], var.kafka_authentication)
+    error_message = "Use scram or unauthenticated."
+  }
+}
+
 variable "kafka_client_broker_encryption" {
   description = "TLS, TLS_PLAINTEXT or PLAINTEXT between clients and brokers. The services do not configure TLS for Kafka yet."
   type        = string

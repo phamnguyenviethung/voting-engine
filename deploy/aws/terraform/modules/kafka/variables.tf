@@ -48,3 +48,22 @@ variable "logs_kms_key_arn" {
   description = "Key that encrypts the CloudWatch log groups."
   type        = string
 }
+
+variable "authentication" {
+  description = "scram: clients log in with SASL/SCRAM-SHA-512 (needs TLS). unauthenticated: access is limited by the security group only."
+  type        = string
+
+  validation {
+    condition     = contains(["scram", "unauthenticated"], var.authentication)
+    error_message = "Use scram or unauthenticated."
+  }
+}
+
+variable "secrets_kms_key_arn" {
+  description = "Customer-managed key of the SCRAM secret (MSK refuses secrets encrypted with the default key)."
+  type        = string
+}
+
+variable "secret_recovery_window_days" {
+  type = number
+}
