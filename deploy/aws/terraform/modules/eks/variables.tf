@@ -56,3 +56,8 @@ variable "logs_kms_key_arn" {
   description = "Key that encrypts the CloudWatch log groups."
   type        = string
 }
+
+variable "addons_enabled" {
+  description = "Manage vpc-cni, coredns and kube-proxy as EKS add-ons."
+  type        = bool
+}

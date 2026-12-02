@@ -127,3 +127,19 @@ resource "aws_iam_openid_connect_provider" "this" {
     ignore_changes = [url]
   }
 }
+
+# Core cluster software as managed add-ons, so AWS patches it with the cluster version. The VPC CNI also enforces the
+# NetworkPolicy objects of the chart (enableNetworkPolicy); without it they are accepted and silently ignored.
+resource "aws_eks_addon" "this" {
+  for_each = var.addons_enabled ? {
+    "vpc-cni"    = jsonencode({ enableNetworkPolicy = "true" })
+    "coredns"    = null
+    "kube-proxy" = null
+  } : {}
+
+  cluster_name                = aws_eks_cluster.this.name
+  addon_name                  = each.key
+  configuration_values        = each.value
+  resolve_conflicts_on_create = "OVERWRITE"
+  resolve_conflicts_on_update = "OVERWRITE"
+}

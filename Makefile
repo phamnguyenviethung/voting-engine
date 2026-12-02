@@ -26,34 +26,45 @@ K8S_IMAGES     := voting-api voting-worker voting-migrate campaign-service credi
 VOTEE_INTERNAL_TOKEN ?= dev-internal-token-change-me
 export VOTEE_INTERNAL_TOKEN
 
-.PHONY: aws-fmt aws-validate aws-init aws-plan aws-apply aws-destroy aws-push-images aws-verify-iam aws-scan k8s-scan k8s-lint k8s-restart k8s-namespace k8s-chaos k8s-kubeconfig k8s-values k8s-images-load k8s-prepare k8s-deploy k8s-smoke k8s-destroy asn-download stack-up stack-down stack-logs stack-ps smoke gateway-validate gateway-logs gateway-stats run-identity run-payment sepay-listen docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
+.PHONY: aws-fmt aws-validate aws-bootstrap aws-init aws-plan aws-apply aws-destroy aws-push-images aws-verify-iam aws-scan k8s-scan k8s-lint k8s-restart k8s-namespace k8s-chaos k8s-kubeconfig k8s-values k8s-images-load k8s-prepare k8s-deploy k8s-smoke k8s-destroy asn-download stack-up stack-down stack-logs stack-ps smoke gateway-validate gateway-logs gateway-stats run-identity run-payment sepay-listen docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
 
 aws-fmt: ## Format the Terraform code
 	terraform -chdir=$(AWS_DIR) fmt -recursive
+	terraform -chdir=deploy/aws/bootstrap fmt
 
 aws-validate: ## Check the Terraform code without any cloud or LocalStack (formatting and syntax)
 	terraform -chdir=$(AWS_DIR) fmt -recursive -check
 	terraform -chdir=$(AWS_DIR) init -backend=false -input=false
 	terraform -chdir=$(AWS_DIR) validate
+	terraform -chdir=deploy/aws/bootstrap fmt -check
+	terraform -chdir=deploy/aws/bootstrap init -backend=false -input=false
+	terraform -chdir=deploy/aws/bootstrap validate
+
+# The state lives in S3 (bucket from `make aws-bootstrap`); the backend settings of the environment are in a file
+AWS_ENV ?= local
+
+aws-bootstrap: ## Creates the state bucket (once per environment; its own state stays local)
+	lstk terraform -chdir=deploy/aws/bootstrap init -input=false
+	lstk terraform -chdir=deploy/aws/bootstrap apply -var-file=$(AWS_ENV).tfvars
 
 aws-init:
-	$(TF_LOCAL) init -input=false
+	$(TF_LOCAL) init -input=false -backend-config=environments/$(AWS_ENV).backend.hcl
 
 aws-plan: aws-init
-	$(TF_LOCAL) plan -var-file=environments/local.tfvars
+	$(TF_LOCAL) plan -var-file=environments/$(AWS_ENV).tfvars
 
 aws-apply: aws-init ## Creates the AWS resources in LocalStack
-	$(TF_LOCAL) apply -var-file=environments/local.tfvars
+	$(TF_LOCAL) apply -var-file=environments/$(AWS_ENV).tfvars
 
 aws-destroy: ## Removes everything aws-apply created
-	$(TF_LOCAL) destroy -var-file=environments/local.tfvars
+	$(TF_LOCAL) destroy -var-file=environments/$(AWS_ENV).tfvars
 
 aws-push-images: ## Pushes the locally built votee/*:dev images to the ECR repositories, tagged with the git SHA
 	$(TF_LOCAL) output -json | $(K8S_ENV) IMAGE_TAG=$(IMAGE_TAG) deploy/aws/scripts/push-images.sh
 
 aws-scan: ## tflint and trivy on the Terraform code (medium severity and above fails)
 	cd $(AWS_DIR) && tflint --init && tflint --recursive
-	trivy config --severity MEDIUM,HIGH,CRITICAL --exit-code 1 --quiet $(AWS_DIR)
+	trivy config --severity MEDIUM,HIGH,CRITICAL --exit-code 1 --quiet deploy/aws
 
 aws-verify-iam: ## Checks that every workload role reads its own secrets and no others (IAM policy simulation)
 	$(TF_LOCAL) output -json | $(K8S_ENV) python3 -I deploy/aws/scripts/verify-iam-isolation.py

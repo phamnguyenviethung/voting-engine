@@ -243,3 +243,8 @@ variable "edge_restrict_to_cloudfront" {
   type        = bool
   default     = true
 }
+
+variable "eks_addons_enabled" {
+  type    = bool
+  default = true
+}

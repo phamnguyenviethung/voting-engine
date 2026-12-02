@@ -27,10 +27,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
         with:
-          terraform_version: 1.9.8
+          terraform_version: 1.10.5
       - run: terraform -chdir=deploy/aws/terraform fmt -recursive -check
       - run: terraform -chdir=deploy/aws/terraform init -backend=false -input=false
       - run: terraform -chdir=deploy/aws/terraform validate
+      - run: terraform -chdir=deploy/aws/bootstrap fmt -check
+      - run: terraform -chdir=deploy/aws/bootstrap init -backend=false -input=false
+      - run: terraform -chdir=deploy/aws/bootstrap validate
       - uses: terraform-linters/setup-tflint@v4
         with:
           tflint_version: v0.55.1
@@ -39,7 +42,7 @@ jobs:
       - uses: aquasecurity/trivy-action@0.29.0
         with:
           scan-type: config
-          scan-ref: deploy/aws/terraform
+          scan-ref: deploy/aws
           severity: MEDIUM,HIGH,CRITICAL
           exit-code: '1'
 

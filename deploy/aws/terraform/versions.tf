@@ -1,5 +1,9 @@
 terraform {
-  required_version = ">= 1.9"
+  required_version = ">= 1.10"
+
+  # The state lives in the bucket of deploy/aws/bootstrap; bucket, key and region come from
+  # environments/<environment>.backend.hcl (terraform init -backend-config=...)
+  backend "s3" {}
 
   required_providers {
     aws = {

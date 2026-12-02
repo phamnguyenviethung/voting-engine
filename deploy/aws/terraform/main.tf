@@ -83,6 +83,7 @@ module "eks" {
   endpoint_public_access     = var.eks_endpoint_public_access
   public_access_cidrs        = var.eks_public_access_cidrs
   managed_node_group_enabled = var.eks_managed_node_group_enabled
+  addons_enabled             = var.eks_addons_enabled
   node_instance_types        = var.eks_node_instance_types
   node_desired_size          = var.eks_node_desired_size
   node_min_size              = var.eks_node_min_size
