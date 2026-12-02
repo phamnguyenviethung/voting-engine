@@ -68,6 +68,21 @@ API documentation of each service, in development: `http://voting.localhost:8001
 Host ports avoid clashing with other local services: PostgreSQL `15432` (voting, `VOTEE_VOTING_PG_PORT` / `VOTEE_PG_PORT`), `15433` (campaign), `15434` (credit), `15435` (identity), `15436` (payment),
 Kafka `19092`, Redis `16379` (`VOTEE_REDIS_PORT`).
 
+## Run on AWS (LocalStack)
+
+The same system runs on EKS, RDS, MSK, ElastiCache, CloudFront and WAF, defined in Terraform (`deploy/aws`) and a Helm chart
+(`deploy/k8s/votee`) and verified on LocalStack. Needs a LocalStack license (the free student plan is enough), `lstk`, Terraform 1.10+,
+Helm, kubectl, k3d and the AWS CLI. The study site describes the design (Hạ tầng, "Triển khai trên AWS").
+
+```bash
+make aws-bootstrap aws-init aws-apply   # state bucket, then the whole infrastructure
+make k8s-kubeconfig k8s-prepare         # cluster access, DNS, Reloader and External Secrets Operator (once)
+make k8s-deploy                         # build and import images, run the jobs, start the workloads
+make k8s-smoke                          # full-flow smoke test from inside the cluster
+make aws-verify-iam k8s-chaos           # IAM isolation of the workloads; pod loss under load
+make aws-scan k8s-scan                  # tflint, trivy, kube-linter, kubeconform
+```
+
 ## Test
 
 ```bash

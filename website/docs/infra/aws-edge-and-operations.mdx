@@ -31,6 +31,8 @@ flowchart LR
 
 **Lựa chọn về cache.** Distribution dùng chính sách `CachingDisabled` và `AllViewer` có sẵn của AWS: vote và ranking không bao giờ được phục vụ từ cache, vì kết quả sai lệch nguy hiểm hơn tải thêm. Cache ranking ngắn hạn là một tối ưu có thể xem xét sau, chưa được làm.
 
+**Các lớp bảo vệ ở ALB.** Security group của ALB chỉ nhận kết nối từ managed prefix list `com.amazonaws.global.cloudfront.origin-facing` và chỉ gửi ra cổng của gateway trong VPC. Header bí mật là lớp kiểm tra thứ hai. ALB phục vụ HTTPS khi có `certificate_arn`; chạy HTTP cần đặt `allow_plain_http` rõ ràng (precondition của listener), dành cho môi trường không có lưu lượng thật. Access log của CloudFront và ALB đi vào một bucket mã hoá, chặn public access, chỉ nhận TLS và tự hết hạn sau 90 ngày.
+
 **Đánh đổi.** WAF dùng khoá IP nên nhiều người sau một NAT chung dùng chung một bucket; ngưỡng 2000 request mỗi 5 phút là giá trị mặc định cần chỉnh theo lưu lượng thực.
 
 **Ràng buộc của môi trường.** WAF phạm vi CloudFront chỉ tồn tại ở `us-east-1`, nên module dùng provider `aws.global`. Pod đăng ký vào target group qua AWS Load Balancer Controller (TargetGroupBinding trong chart, `edge.enabled`); LocalStack không chạy được controller này.
@@ -51,7 +53,7 @@ SMS chưa nằm trong phạm vi: `identity-service` chỉ có `FakeSmsSender`, c
 | Gateway (ALB) | 5xx của target; số target không khoẻ | 10 mỗi phút; lớn hơn 0 |
 | CloudFront, WAF | Tỷ lệ 5xx; số request bị chặn | 2%; 5000 mỗi phút |
 
-Mỗi alarm chỉ kích hoạt sau ba chu kỳ liên tiếp vi phạm và gửi vào một SNS topic (có thể đăng ký email qua `alarm_email`). Dashboard `votee-<environment>` gom sáu panel: database voting, gateway và hạ tầng dữ liệu.
+Mỗi alarm chỉ kích hoạt sau ba chu kỳ liên tiếp vi phạm và gửi vào một SNS topic mã hoá bằng khoá KMS có key policy cho phép CloudWatch publish (có thể đăng ký email qua `alarm_email`). Dashboard `votee-<environment>` gom sáu panel: database voting, gateway và hạ tầng dữ liệu.
 
 **Chưa có:** các chỉ số của chính ứng dụng như độ trễ outbox, consumer lag và ranking lag. Chúng là metric Prometheus của service; phần thu thập chưa được dựng. Log của EKS và MSK đã có log group riêng.
 

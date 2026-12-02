@@ -83,9 +83,9 @@ Môi trường kiểm chứng là LocalStack Student. Bảng dưới cho biết 
 
 | Phần | Mức kiểm chứng |
 |---|---|
-| Network, KMS, Secrets Manager, ECR, IAM | Tạo được; `make aws-verify-iam` đánh giá quyền của 8 role trên 19 secret |
+| Network, KMS, Secrets Manager, ECR, IAM, state S3 | Tạo được; `make aws-verify-iam` đánh giá quyền của 8 role trên 19 secret; trivy và tflint không còn phát hiện từ mức medium |
 | RDS, ElastiCache, MSK | Chạy thật: `voting-migrate` áp 11 migration, `voting-worker kafka-topics` tạo 8 topic, Redis trả `PONG` |
-| EKS và toàn bộ workload | Chart cài và nâng cấp thành công; `make k8s-smoke` đi hết luồng campaign tới FINALIZED |
+| EKS và toàn bộ workload | Chart cài và nâng cấp thành công khi NetworkPolicy và Pod Security đang bật; `make k8s-smoke` đi hết luồng campaign tới FINALIZED, `make k8s-chaos` không mất request |
 | CloudFront, WAF, ALB, SES, CloudWatch | Tạo được ở mức API; chưa có lưu lượng đi qua và chưa kiểm chứng việc chặn |
 | IRSA thật, AWS Load Balancer Controller | Chưa kiểm chứng: cần cụm AWS thật |
 

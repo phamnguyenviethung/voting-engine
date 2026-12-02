@@ -40,11 +40,11 @@ flowchart TB
 
 **Sơ đồ không cho thấy:** số AZ (biến `az_count`, mặc định 2) và việc dùng một NAT gateway chung (`single_nat_gateway`), đánh đổi giữa chi phí và khả năng chịu lỗi AZ.
 
-**Quyết định:** default security group bị xoá hết rule (`aws_default_security_group`), để không resource nào vô tình dựa vào nó. Lý do ghi ngay trong `deploy/aws/terraform/modules/network/main.tf`.
+**Quyết định:** default security group bị xoá hết rule (`aws_default_security_group`), để không resource nào vô tình dựa vào nó. Lý do ghi ngay trong `deploy/aws/terraform/modules/network/main.tf`. VPC flow logs ghi mọi lưu lượng vào một log group riêng, phục vụ điều tra kết nối và truy cập bất thường.
 
 ### 2.2 Khoá, secret và quyền
 
-Ba khoá KMS do khách hàng quản lý (`customer-managed key`), mỗi khoá một mục đích: `data` (image, database, Kafka, Redis), `secrets` (Secrets Manager) và `identity` (dữ liệu của `identity-service`, nơi duy nhất giữ PII theo [kiến trúc](../architecture/overview)). Tách khoá để một quyền giải mã không mở ra mọi thứ.
+Bốn khoá KMS do khách hàng quản lý (`customer-managed key`), mỗi khoá một mục đích: `data` (image, database, Kafka, Redis), `secrets` (Secrets Manager), `identity` (dữ liệu của `identity-service`, nơi duy nhất giữ PII theo [kiến trúc](../architecture/overview)) và `logs` (CloudWatch log group; khoá này có key policy riêng cho dịch vụ CloudWatch Logs vì dịch vụ đó không phải IAM principal của tài khoản). Tách khoá để một quyền giải mã không mở ra mọi thứ.
 
 Secret chia ba loại trong `deploy/aws/terraform/modules/secrets`:
 
@@ -64,9 +64,9 @@ Loại thứ ba dùng `ignore_changes` trên `secret_string` để giá trị th
 
 | Kho | Cấu hình đáng chú ý | Lý do (nguồn) |
 |---|---|---|
-| RDS PostgreSQL 17, mỗi context một instance | `pg_stat_statements`, `log_lock_waits`, `deadlock_timeout=200ms`; storage mã hoá; mật khẩu admin do RDS sinh (`manage_master_user_password`) | Giữ nguyên cấu hình của `deploy/docker-compose.yml`; mật khẩu admin không đi qua Terraform |
+| RDS PostgreSQL 17, mỗi context một instance | `pg_stat_statements`, `log_lock_waits`, `deadlock_timeout=200ms`; storage mã hoá; mật khẩu admin do RDS sinh (`manage_master_user_password`, RDS tự xoay vòng); IAM database authentication, Performance Insights và enhanced monitoring | Giữ nguyên cấu hình của `deploy/docker-compose.yml`; mật khẩu admin không đi qua Terraform |
 | ElastiCache Redis | Mã hoá khi lưu; `snapshot_retention_limit = 0` | `voting-api` chạy được khi không có Redis và ranking dựng lại từ PostgreSQL (comment trong `voting-service/cmd/voting-api/main.go`) |
-| MSK | Tắt auto-create topic, 6 partition mặc định, `min.insync.replicas` theo số broker | Khớp quy trình tạo topic tường minh bằng `voting-worker kafka-topics` |
+| MSK | Tắt auto-create topic, 6 partition mặc định, `min.insync.replicas` theo số broker; TLS và đăng nhập SASL/SCRAM-SHA-512 | Khớp quy trình tạo topic tường minh bằng `voting-worker kafka-topics`; thông tin đăng nhập là secret `AmazonMSK_<tên>` do Terraform sinh |
 
 Cả ba chỉ nhận kết nối từ security group của cluster EKS (`allowed_security_groups`), tham chiếu theo group chứ không theo dải IP.
 
@@ -80,11 +80,12 @@ Cả ba chỉ nhận kết nối từ security group của cluster EKS (`allowed
 | Một broker MSK mất (2 broker) | `min.insync.replicas=1` nên vẫn ghi được | Thay broker; dùng 3 AZ nếu không chấp nhận mức đảm bảo này |
 | Job `db-bootstrap` chạy lại | Bỏ qua script init nếu role đã tồn tại, vẫn đặt lại mật khẩu | Không cần làm gì |
 
-## 4. Giới hạn hiện tại
+## 4. Mã hoá đường truyền, state và giới hạn
 
-- Môi trường local tắt TLS tới PostgreSQL, Redis và Kafka (`deploy/aws/terraform/environments/local.tfvars`) vì client chưa cấu hình TLS: client Redis và Kafka của Go không có tuỳ chọn TLS, URL PostgreSQL dùng `sslmode`. Hạ tầng đã hỗ trợ bật TLS; phần cần đổi nằm ở client.
-- MSK dùng `unauthenticated` (giới hạn bằng security group) vì các service chưa dùng SASL/IAM.
-- Secret chưa có rotation tự động (cần Lambda); state Terraform còn là local backend.
+- **TLS và đăng nhập.** Môi trường AWS bật TLS tới PostgreSQL (`sslmode=require` trong URL), tới Redis (`VOTEE_REDIS_TLS`) và tới MSK kèm đăng nhập SCRAM (`VOTEE_KAFKA_TLS`, `VOTEE_KAFKA_SASL_USERNAME`, `VOTEE_KAFKA_SASL_PASSWORD`). Client Go đọc các biến này trong `voting-service/internal/platform/config/config.go` và `voting-service/internal/platform/kafka/kafka.go`; Spring dùng các thuộc tính `spring.kafka.properties.*` chuẩn. Biến SASL phải đi cùng nhau và cần TLS, để mật khẩu không bao giờ đi qua mạng dạng rõ. Môi trường local giữ kết nối thường (`deploy/aws/terraform/environments/local.tfvars`) vì LocalStack không có SASL.
+- **ACL của Kafka.** Mọi user đã đăng nhập vẫn có toàn quyền trên topic (mặc định của MSK, `allow.everyone.if.no.acl.found`); ACL theo từng service là bước tiếp theo.
+- **Terraform state.** State nằm trong bucket S3 do `deploy/aws/bootstrap` tạo: bật versioning, mã hoá bằng khoá KMS riêng (state chứa secret sinh ngẫu nhiên dạng rõ), chặn public access, chỉ nhận TLS. Khoá chống ghi đồng thời dùng chính bucket (`use_lockfile`), nên không cần bảng DynamoDB. Cấu hình backend theo môi trường nằm ở `deploy/aws/terraform/environments/local.backend.hcl`.
+- **Chưa có:** rotation tự động cho các secret do Terraform sinh (mật khẩu admin của RDS thì RDS tự xoay vòng). Mật khẩu role ứng dụng cần Lambda xoay vòng và pod khởi động lại; Reloader đã xử lý phần khởi động lại, phần xoay vòng chưa làm.
 
 ## 5. Rút ra & từ khoá
 
