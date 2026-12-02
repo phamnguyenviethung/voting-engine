@@ -111,7 +111,7 @@ func runOutboxRelay(ctx context.Context, log *slog.Logger, cfg config.Config, ar
 		return err
 	}
 	defer pool.Close()
-	client, err := kafka.NewClient(cfg.KafkaBrokers)
+	client, err := kafka.NewClient(cfg.KafkaBrokers, kafkaSecurity(cfg))
 	if err != nil {
 		return err
 	}
@@ -132,7 +132,7 @@ func runRankingProjector(ctx context.Context, log *slog.Logger, cfg config.Confi
 		return err
 	}
 	defer pool.Close()
-	client, err := kafka.NewClient(cfg.KafkaBrokers, kafka.ConsumerGroupOpts(*group, cfg.TopicVoteEvents)...)
+	client, err := kafka.NewClient(cfg.KafkaBrokers, kafkaSecurity(cfg), kafka.ConsumerGroupOpts(*group, cfg.TopicVoteEvents)...)
 	if err != nil {
 		return err
 	}
@@ -166,7 +166,7 @@ func runCampaignSync(ctx context.Context, log *slog.Logger, cfg config.Config, a
 		return err
 	}
 	defer pool.Close()
-	client, err := kafka.NewClient(cfg.KafkaBrokers, kafka.ConsumerGroupOpts(*group, cfg.TopicCampaign)...)
+	client, err := kafka.NewClient(cfg.KafkaBrokers, kafkaSecurity(cfg), kafka.ConsumerGroupOpts(*group, cfg.TopicCampaign)...)
 	if err != nil {
 		return err
 	}
@@ -217,7 +217,7 @@ func runKafkaTopics(ctx context.Context, log *slog.Logger, cfg config.Config, ar
 	replication := fs.Int("replication", 1, "replication factor")
 	_ = fs.Parse(args)
 
-	client, err := kafka.NewClient(cfg.KafkaBrokers)
+	client, err := kafka.NewClient(cfg.KafkaBrokers, kafkaSecurity(cfg))
 	if err != nil {
 		return err
 	}
@@ -254,7 +254,7 @@ func campaignsFromFlags(ctx context.Context, p *ranking.Projector, name string, 
 }
 
 func newRedis(cfg config.Config) *redis.Client {
-	return redis.NewClient(&redis.Options{Addr: cfg.RedisAddr, DialTimeout: time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second})
+	return redis.NewClient(&redis.Options{Addr: cfg.RedisAddr, TLSConfig: cfg.RedisTLSConfig(), DialTimeout: time.Second, ReadTimeout: time.Second, WriteTimeout: time.Second})
 }
 
 func runFinalizer(ctx context.Context, log *slog.Logger, cfg config.Config, args []string) error {
@@ -267,7 +267,7 @@ func runFinalizer(ctx context.Context, log *slog.Logger, cfg config.Config, args
 		return err
 	}
 	defer pool.Close()
-	client, err := kafka.NewClient(cfg.KafkaBrokers, kafka.ConsumerGroupOpts(*group, cfg.TopicCampaign)...)
+	client, err := kafka.NewClient(cfg.KafkaBrokers, kafkaSecurity(cfg), kafka.ConsumerGroupOpts(*group, cfg.TopicCampaign)...)
 	if err != nil {
 		return err
 	}
@@ -436,7 +436,7 @@ func runIntegrityIngest(ctx context.Context, log *slog.Logger, cfg config.Config
 		return err
 	}
 	defer pool.Close()
-	client, err := kafka.NewClient(cfg.KafkaBrokers, kafka.ConsumerGroupOpts(*group, cfg.TopicVoteSignals)...)
+	client, err := kafka.NewClient(cfg.KafkaBrokers, kafkaSecurity(cfg), kafka.ConsumerGroupOpts(*group, cfg.TopicVoteSignals)...)
 	if err != nil {
 		return err
 	}
@@ -506,4 +506,9 @@ func runIntegrityScan(ctx context.Context, log *slog.Logger, cfg config.Config, 
 		case <-ticker.C:
 		}
 	}
+}
+
+// kafkaSecurity maps the connection settings of the configuration to the Kafka client.
+func kafkaSecurity(cfg config.Config) kafka.Security {
+	return kafka.Security{TLS: cfg.KafkaTLS, Username: cfg.KafkaSASLUsername, Password: cfg.KafkaSASLPassword}
 }

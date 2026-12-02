@@ -2,6 +2,7 @@
 package config
 
 import (
+	"crypto/tls"
 	"fmt"
 	"os"
 	"strconv"
@@ -53,9 +54,16 @@ type Config struct {
 	CreditBreakerOpen     time.Duration
 	AbandonAfter          time.Duration
 	RedisAddr             string
-	RedisPrefix           string
-	RateLimitPerSecond    int // per actor; 0 disables
-	FinalizationGrace     time.Duration
+	// RedisTLS makes the Redis connection use TLS (VOTEE_REDIS_TLS), as ElastiCache with in-transit encryption requires.
+	RedisTLS    bool
+	RedisPrefix string
+	// KafkaTLS and the SASL pair (VOTEE_KAFKA_TLS, VOTEE_KAFKA_SASL_USERNAME, VOTEE_KAFKA_SASL_PASSWORD) are for brokers
+	// that require TLS and SCRAM-SHA-512 login, such as Amazon MSK; both SASL values are set or neither is.
+	KafkaTLS           bool
+	KafkaSASLUsername  string
+	KafkaSASLPassword  string
+	RateLimitPerSecond int // per actor; 0 disables
+	FinalizationGrace  time.Duration
 }
 
 // Load reads configuration from the environment, applying development defaults.
@@ -105,6 +113,26 @@ func Load() (Config, error) {
 		}
 	}
 	cfg.WorkerDatabaseURL = getenv("VOTEE_WORKER_DATABASE_URL", cfg.DatabaseURL)
+	for _, v := range []struct {
+		key string
+		dst *bool
+	}{{"VOTEE_REDIS_TLS", &cfg.RedisTLS}, {"VOTEE_KAFKA_TLS", &cfg.KafkaTLS}} {
+		if raw := os.Getenv(v.key); raw != "" {
+			b, err := strconv.ParseBool(raw)
+			if err != nil {
+				return Config{}, fmt.Errorf("parse %s: %w", v.key, err)
+			}
+			*v.dst = b
+		}
+	}
+	cfg.KafkaSASLUsername = os.Getenv("VOTEE_KAFKA_SASL_USERNAME")
+	cfg.KafkaSASLPassword = os.Getenv("VOTEE_KAFKA_SASL_PASSWORD")
+	if (cfg.KafkaSASLUsername == "") != (cfg.KafkaSASLPassword == "") {
+		return Config{}, fmt.Errorf("VOTEE_KAFKA_SASL_USERNAME and VOTEE_KAFKA_SASL_PASSWORD must be set together")
+	}
+	if cfg.KafkaSASLUsername != "" && !cfg.KafkaTLS {
+		return Config{}, fmt.Errorf("VOTEE_KAFKA_SASL_USERNAME needs VOTEE_KAFKA_TLS: the password must not cross the network in clear text")
+	}
 	if raw := os.Getenv("VOTEE_RATE_LIMIT_PER_SEC"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 0 {
@@ -155,6 +183,14 @@ func Load() (Config, error) {
 		cfg.ShutdownTimeout = d
 	}
 	return cfg, nil
+}
+
+// RedisTLSConfig is the TLS configuration of the Redis client, nil for a plain connection.
+func (c Config) RedisTLSConfig() *tls.Config {
+	if !c.RedisTLS {
+		return nil
+	}
+	return &tls.Config{MinVersion: tls.VersionTLS12}
 }
 
 func getenv(key, fallback string) string {

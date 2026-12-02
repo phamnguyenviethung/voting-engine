@@ -27,7 +27,7 @@ func Brokers() []string {
 // Topic creates a uniquely named topic and its DLQ, deleted when the test ends.
 func Topic(t testing.TB, partitions int32) string {
 	t.Helper()
-	client, err := kafka.NewClient(Brokers())
+	client, err := kafka.NewClient(Brokers(), kafka.Security{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func Topic(t testing.TB, partitions int32) string {
 // ReadAll consumes topic from the beginning until n records were read or the timeout expires.
 func ReadAll(t testing.TB, topic string, n int, timeout time.Duration) []*kgo.Record {
 	t.Helper()
-	client, err := kafka.NewClient(Brokers(), kgo.ConsumeTopics(topic),
+	client, err := kafka.NewClient(Brokers(), kafka.Security{}, kgo.ConsumeTopics(topic),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()))
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func ReadAll(t testing.TB, topic string, n int, timeout time.Duration) []*kgo.Re
 // TotalRecords returns the sum of end offsets of topic (records ever written).
 func TotalRecords(t testing.TB, topic string) int64 {
 	t.Helper()
-	client, err := kafka.NewClient(Brokers())
+	client, err := kafka.NewClient(Brokers(), kafka.Security{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TotalRecords(t testing.TB, topic string) int64 {
 // WaitCaughtUp waits until group has committed offsets at the end of every partition of topic.
 func WaitCaughtUp(t testing.TB, group, topic string, timeout time.Duration) {
 	t.Helper()
-	client, err := kafka.NewClient(Brokers())
+	client, err := kafka.NewClient(Brokers(), kafka.Security{})
 	if err != nil {
 		t.Fatal(err)
 	}

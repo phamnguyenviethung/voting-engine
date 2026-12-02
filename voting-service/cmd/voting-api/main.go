@@ -66,7 +66,7 @@ func run(logger *slog.Logger) error {
 	votes := app.New(store, store, opts...)
 
 	// Redis is an optimization: the API starts and serves correctly without it.
-	rdb := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr, DialTimeout: time.Second, ReadTimeout: 300 * time.Millisecond, WriteTimeout: 300 * time.Millisecond})
+	rdb := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr, TLSConfig: cfg.RedisTLSConfig(), DialTimeout: time.Second, ReadTimeout: 300 * time.Millisecond, WriteTimeout: 300 * time.Millisecond})
 	defer rdb.Close()
 	if err := rdb.Ping(ctx).Err(); err != nil {
 		logger.Warn("redis unavailable; live ranking falls back to PostgreSQL and rate limiting fails open", "error", err)

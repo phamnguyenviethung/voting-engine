@@ -42,7 +42,7 @@ func (c *crashOnce) Publish(ctx context.Context, records ...*kgo.Record) error {
 
 func startProjector(t *testing.T, ctx context.Context, topic, group string) {
 	t.Helper()
-	client, err := kafka.NewClient(testkafka.Brokers(), kafka.ConsumerGroupOpts(group, topic)...)
+	client, err := kafka.NewClient(testkafka.Brokers(), kafka.Security{}, kafka.ConsumerGroupOpts(group, topic)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestPipelineSurvivesDuplicatesPoisonAndReplay(t *testing.T) {
 	}
 	wg.Wait()
 
-	producer, err := kafka.NewClient(testkafka.Brokers())
+	producer, err := kafka.NewClient(testkafka.Brokers(), kafka.Security{})
 	if err != nil {
 		t.Fatal(err)
 	}
