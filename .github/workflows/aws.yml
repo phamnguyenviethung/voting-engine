@@ -1,0 +1,41 @@
+name: aws
+
+# Static checks of the AWS infrastructure code. They need neither AWS nor LocalStack: formatting and validation of the
+# Terraform code, and linting and rendering of the Helm chart for the local and AWS environments.
+# Applying the stack needs a LocalStack license and a Kubernetes node, so it runs locally (make aws-apply, k8s-deploy).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'deploy/aws/**'
+      - 'deploy/k8s/**'
+      - 'deploy/gateway/**'
+      - '.github/workflows/aws.yml'
+  pull_request:
+    paths:
+      - 'deploy/aws/**'
+      - 'deploy/k8s/**'
+      - 'deploy/gateway/**'
+      - '.github/workflows/aws.yml'
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+      - run: terraform -chdir=deploy/aws/terraform fmt -recursive -check
+      - run: terraform -chdir=deploy/aws/terraform init -backend=false -input=false
+      - run: terraform -chdir=deploy/aws/terraform validate
+
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.3.2
+      - run: make k8s-lint

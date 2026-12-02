@@ -27,6 +27,7 @@ spec:
         checksum/config: {{ .Values.gateway.config | sha256sum }}
     spec:
       automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
       containers:
         - name: envoy
           image: {{ .Values.gateway.image }}
@@ -40,6 +41,8 @@ spec:
           livenessProbe:
             tcpSocket: { port: public }
             periodSeconds: 10
+          lifecycle:
+            preStop: { exec: { command: ["sleep", "5"] } }
           resources:
             requests: { cpu: 100m, memory: 64Mi }
             limits: { memory: 256Mi }

@@ -1,0 +1,17 @@
+# Fixed placeholder endpoints so the chart renders without Terraform; used by `make k8s-lint` and CI.
+image:
+  registry: registry.example/votee
+  tag: ci
+
+endpoints:
+  kafkaBrokers: broker-1.example:9092,broker-2.example:9092
+  redisAddr: redis.example:6379
+  databases:
+    voting: { host: voting.db.example, port: 5432, masterSecret: arn:aws:secretsmanager:us-east-1:000000000000:secret:rds-voting }
+    campaign: { host: campaign.db.example, port: 5432, masterSecret: arn:aws:secretsmanager:us-east-1:000000000000:secret:rds-campaign }
+    credit: { host: credit.db.example, port: 5432, masterSecret: arn:aws:secretsmanager:us-east-1:000000000000:secret:rds-credit }
+    identity: { host: identity.db.example, port: 5432, masterSecret: arn:aws:secretsmanager:us-east-1:000000000000:secret:rds-identity }
+    payment: { host: payment.db.example, port: 5432, masterSecret: arn:aws:secretsmanager:us-east-1:000000000000:secret:rds-payment }
+
+edge:
+  targetGroupArn: arn:aws:elasticloadbalancing:us-east-1:000000000000:targetgroup/gateway/0000000000000000

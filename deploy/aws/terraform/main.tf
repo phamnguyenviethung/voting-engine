@@ -86,16 +86,9 @@ module "eks" {
   node_max_size              = var.eks_node_max_size
 }
 
-module "iam" {
-  source = "./modules/iam"
-
-  name                = local.name
-  namespace           = var.kubernetes_namespace
-  oidc_provider_arn   = module.eks.oidc_provider_arn
-  oidc_issuer         = module.eks.oidc_issuer
-  secrets_kms_key_arn = module.kms.key_arns["secrets"]
-
-  workloads = merge(
+locals {
+  # Secrets each workload's IAM role may read
+  iam_workloads = merge(
     {
       for workload, secret_keys in local.workload_secrets : workload => {
         secret_arns = concat(
@@ -115,6 +108,18 @@ module "iam" {
       }
     },
   )
+}
+
+module "iam" {
+  source = "./modules/iam"
+
+  name                = local.name
+  namespace           = var.kubernetes_namespace
+  oidc_provider_arn   = module.eks.oidc_provider_arn
+  oidc_issuer         = module.eks.oidc_issuer
+  secrets_kms_key_arn = module.kms.key_arns["secrets"]
+
+  workloads = local.iam_workloads
 }
 
 locals {

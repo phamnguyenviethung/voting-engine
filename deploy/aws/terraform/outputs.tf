@@ -91,3 +91,8 @@ output "alarm_topic_arn" {
 output "dashboard_name" {
   value = module.observability.dashboard_name
 }
+
+output "workload_secret_arns" {
+  description = "Workload to the ARNs of the secrets its IAM role is meant to read (checked by make aws-verify-iam)."
+  value       = { for workload, config in local.iam_workloads : workload => config.secret_arns }
+}

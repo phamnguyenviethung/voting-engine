@@ -24,7 +24,7 @@ K8S_IMAGES     := voting-api voting-worker voting-migrate campaign-service credi
 VOTEE_INTERNAL_TOKEN ?= dev-internal-token-change-me
 export VOTEE_INTERNAL_TOKEN
 
-.PHONY: aws-fmt aws-validate aws-init aws-plan aws-apply aws-destroy aws-push-images k8s-kubeconfig k8s-values k8s-images-load k8s-prepare k8s-deploy k8s-smoke k8s-destroy asn-download stack-up stack-down stack-logs stack-ps smoke gateway-validate gateway-logs gateway-stats run-identity run-payment sepay-listen docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
+.PHONY: aws-fmt aws-validate aws-init aws-plan aws-apply aws-destroy aws-push-images aws-verify-iam k8s-lint k8s-chaos k8s-kubeconfig k8s-values k8s-images-load k8s-prepare k8s-deploy k8s-smoke k8s-destroy asn-download stack-up stack-down stack-logs stack-ps smoke gateway-validate gateway-logs gateway-stats run-identity run-payment sepay-listen docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
 
 aws-fmt: ## Format the Terraform code
 	terraform -chdir=$(AWS_DIR) fmt -recursive
@@ -48,6 +48,19 @@ aws-destroy: ## Removes everything aws-apply created
 
 aws-push-images: ## Pushes the locally built votee/*:dev images to the ECR repositories, tagged with the git SHA
 	$(TF_LOCAL) output -json | $(K8S_ENV) deploy/aws/scripts/push-images.sh
+
+aws-verify-iam: ## Checks that every workload role reads its own secrets and no others (IAM policy simulation)
+	$(TF_LOCAL) output -json | $(K8S_ENV) python3 -I deploy/aws/scripts/verify-iam-isolation.py
+
+k8s-lint: ## Lints and renders the chart for the local and AWS environments, without a cluster
+	for env in local aws; do \
+		helm lint $(K8S_DIR)/votee -f $(K8S_DIR)/values-$$env.yaml -f $(K8S_DIR)/testdata/values-ci.yaml || exit 1; \
+		helm template votee $(K8S_DIR)/votee -f $(K8S_DIR)/values-$$env.yaml -f $(K8S_DIR)/testdata/values-ci.yaml \
+			--set-file gateway.config=deploy/gateway/envoy.yaml >/dev/null || exit 1; \
+	done
+
+k8s-chaos: ## Replaces gateway and voting-api pods under load and reports the request failure rate
+	$(K8S_ENV) deploy/k8s/scripts/chaos.sh
 
 k8s-kubeconfig: ## Writes the kubeconfig of the LocalStack EKS cluster
 	$(K8S_ENV) lstk aws eks update-kubeconfig --name $(K8S_CLUSTER) --kubeconfig $(K8S_KUBECONFIG)

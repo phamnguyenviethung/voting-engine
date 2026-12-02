@@ -25,6 +25,9 @@ spec:
     spec:
       serviceAccountName: {{ $w.identity | default $name }}
       automountServiceAccountToken: false
+      {{- if $w.ports }}
+      terminationGracePeriodSeconds: 30
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -80,6 +83,10 @@ spec:
             httpGet: { path: /actuator/health, port: http }
             periodSeconds: 5
             failureThreshold: 60
+          {{- end }}
+          {{- if $w.ports }}
+          lifecycle:
+            preStop: { exec: { command: ["sleep", "5"] } }   # endpoints are removed while the pod still answers
           {{- end }}
           resources: {{- (default (dict "requests" (dict "cpu" "250m" "memory" "512Mi") "limits" (dict "memory" "768Mi")) $w.resources) | toYaml | nindent 12 }}
           securityContext:
