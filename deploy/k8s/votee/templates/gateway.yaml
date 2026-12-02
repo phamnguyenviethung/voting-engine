@@ -14,7 +14,9 @@ kind: Deployment
 metadata:
   name: gateway
   namespace: {{ .Values.namespace }}
-  labels: {{- include "votee.labels" (dict "root" . "name" "gateway") | nindent 4 }}
+  labels: {{- include "votee.labels" (dict "root" . "name" "gateway" "component" "gateway") | nindent 4 }}
+  annotations:
+    reloader.stakater.com/auto: "true"
 spec:
   replicas: 2
   selector:
@@ -22,12 +24,23 @@ spec:
       app.kubernetes.io/name: gateway
   template:
     metadata:
-      labels: {{- include "votee.labels" (dict "root" . "name" "gateway") | nindent 8 }}
+      labels: {{- include "votee.labels" (dict "root" . "name" "gateway" "component" "gateway") | nindent 8 }}
       annotations:
         checksum/config: {{ .Values.gateway.config | sha256sum }}
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        seccompProfile: { type: RuntimeDefault }
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector: { matchLabels: { app.kubernetes.io/name: gateway } }
       containers:
         - name: envoy
           image: {{ .Values.gateway.image }}
@@ -46,11 +59,29 @@ spec:
           resources:
             requests: { cpu: 100m, memory: 64Mi }
             limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
           volumeMounts:
             - { name: config, mountPath: /etc/envoy, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
       volumes:
         - name: config
           configMap: { name: gateway-config }
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gateway
+  namespace: {{ .Values.namespace }}
+spec:
+  maxUnavailable: 1
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gateway
 ---
 apiVersion: v1
 kind: Service

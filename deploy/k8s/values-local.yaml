@@ -1,8 +1,7 @@
 # Local environment: LocalStack Secrets Manager with static credentials, locally built images imported into the node,
 # no TLS to the data stores (the clients do not configure it yet), and a mail catcher instead of SES.
 image:
-  registry: votee
-  tag: dev
+  registry: votee   # the tag is set by make k8s-deploy (git SHA)
   pullPolicy: IfNotPresent
 
 secretStore:

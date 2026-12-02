@@ -28,3 +28,4 @@ crash.log
 
 # Helm values rendered from Terraform outputs (make k8s-values)
 /deploy/k8s/values.generated.json
+/deploy/k8s/.rendered-*.yaml

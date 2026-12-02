@@ -18,13 +18,15 @@ K3D_CLUSTER    ?= votee-spike
 K8S_ENV        := KUBECONFIG=$(K8S_KUBECONFIG) AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 AWS_ENDPOINT_URL=http://localhost:4566
 KUBECTL_LOCAL  := $(K8S_ENV) kubectl --insecure-skip-tls-verify
 HELM_LOCAL     := $(K8S_ENV) helm --kube-insecure-skip-tls-verify
+# Images are tagged with the git SHA (dirty trees get a suffix), like the immutable ECR tags
+IMAGE_TAG      ?= $(shell git rev-parse --short HEAD)$(shell git diff --quiet HEAD -- || echo -dirty)
 K8S_IMAGES     := voting-api voting-worker voting-migrate campaign-service credit-service identity-service payment-service
 
 # Secret for /internal/**; every service started from here gets it. Change it outside development.
 VOTEE_INTERNAL_TOKEN ?= dev-internal-token-change-me
 export VOTEE_INTERNAL_TOKEN
 
-.PHONY: aws-fmt aws-validate aws-init aws-plan aws-apply aws-destroy aws-push-images aws-verify-iam k8s-lint k8s-chaos k8s-kubeconfig k8s-values k8s-images-load k8s-prepare k8s-deploy k8s-smoke k8s-destroy asn-download stack-up stack-down stack-logs stack-ps smoke gateway-validate gateway-logs gateway-stats run-identity run-payment sepay-listen docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
+.PHONY: aws-fmt aws-validate aws-init aws-plan aws-apply aws-destroy aws-push-images aws-verify-iam aws-scan k8s-scan k8s-lint k8s-restart k8s-namespace k8s-chaos k8s-kubeconfig k8s-values k8s-images-load k8s-prepare k8s-deploy k8s-smoke k8s-destroy asn-download stack-up stack-down stack-logs stack-ps smoke gateway-validate gateway-logs gateway-stats run-identity run-payment sepay-listen docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
 
 aws-fmt: ## Format the Terraform code
 	terraform -chdir=$(AWS_DIR) fmt -recursive
@@ -47,7 +49,11 @@ aws-destroy: ## Removes everything aws-apply created
 	$(TF_LOCAL) destroy -var-file=environments/local.tfvars
 
 aws-push-images: ## Pushes the locally built votee/*:dev images to the ECR repositories, tagged with the git SHA
-	$(TF_LOCAL) output -json | $(K8S_ENV) deploy/aws/scripts/push-images.sh
+	$(TF_LOCAL) output -json | $(K8S_ENV) IMAGE_TAG=$(IMAGE_TAG) deploy/aws/scripts/push-images.sh
+
+aws-scan: ## tflint and trivy on the Terraform code (medium severity and above fails)
+	cd $(AWS_DIR) && tflint --init && tflint --recursive
+	trivy config --severity MEDIUM,HIGH,CRITICAL --exit-code 1 --quiet $(AWS_DIR)
 
 aws-verify-iam: ## Checks that every workload role reads its own secrets and no others (IAM policy simulation)
 	$(TF_LOCAL) output -json | $(K8S_ENV) python3 -I deploy/aws/scripts/verify-iam-isolation.py
@@ -59,6 +65,14 @@ k8s-lint: ## Lints and renders the chart for the local and AWS environments, wit
 			--set-file gateway.config=deploy/gateway/envoy.yaml >/dev/null || exit 1; \
 	done
 
+k8s-scan: ## kube-linter and kubeconform on the rendered chart, for the local and AWS environments
+	for env in local aws; do \
+		helm template votee $(K8S_DIR)/votee -f $(K8S_DIR)/values-$$env.yaml -f $(K8S_DIR)/testdata/values-ci.yaml \
+			--set-file gateway.config=deploy/gateway/envoy.yaml > $(CURDIR)/$(K8S_DIR)/.rendered-$$env.yaml || exit 1; \
+		kube-linter lint $(K8S_DIR)/.rendered-$$env.yaml || exit 1; \
+		kubeconform -strict -summary -ignore-missing-schemas $(K8S_DIR)/.rendered-$$env.yaml || exit 1; \
+	done; rm -f $(K8S_DIR)/.rendered-*.yaml
+
 k8s-chaos: ## Replaces gateway and voting-api pods under load and reports the request failure rate
 	$(K8S_ENV) deploy/k8s/scripts/chaos.sh
 
@@ -68,18 +82,31 @@ k8s-kubeconfig: ## Writes the kubeconfig of the LocalStack EKS cluster
 k8s-values: ## Renders Helm values (endpoints, IAM role ARNs) from the Terraform outputs
 	$(TF_LOCAL) output -json | python3 -I $(K8S_DIR)/scripts/values-from-terraform.py > $(K8S_DIR)/values.generated.json
 
-k8s-images-load: ## Imports the locally built images into the k3d node behind the LocalStack EKS endpoint
-	k3d image import $(addprefix votee/,$(addsuffix :dev,$(K8S_IMAGES))) -c $(K3D_CLUSTER)
+k8s-images-load: ## Tags the locally built images with IMAGE_TAG and imports them into the k3d node behind the LocalStack EKS endpoint
+	for image in $(K8S_IMAGES); do docker tag votee/$$image:dev votee/$$image:$(IMAGE_TAG) || exit 1; done
+	k3d image import $(addprefix votee/,$(addsuffix :$(IMAGE_TAG),$(K8S_IMAGES))) -c $(K3D_CLUSTER)
 
-k8s-prepare: ## One-time cluster setup: DNS for *.localhost.localstack.cloud and External Secrets Operator
+k8s-prepare: ## One-time cluster setup: DNS for *.localhost.localstack.cloud, Reloader and External Secrets Operator
 	$(KUBECTL_LOCAL) apply -f $(K8S_DIR)/local/coredns-custom.yaml
 	$(KUBECTL_LOCAL) -n kube-system rollout restart deploy/coredns
 	$(HELM_LOCAL) repo add external-secrets https://charts.external-secrets.io
+	$(HELM_LOCAL) repo add stakater https://stakater.github.io/stakater-charts
+	$(HELM_LOCAL) upgrade --install reloader stakater/reloader -n reloader --create-namespace --wait
 	$(HELM_LOCAL) upgrade --install external-secrets external-secrets/external-secrets -n external-secrets --create-namespace \
 		--set installCRDs=true --set 'extraEnv[0].name=AWS_SECRETSMANAGER_ENDPOINT' --set 'extraEnv[0].value=http://host.docker.internal:4566' --wait
 
-k8s-deploy: k8s-values ## Installs or upgrades the Votee release (jobs first, then workloads)
-	$(HELM_LOCAL) upgrade --install votee $(K8S_DIR)/votee -n $(K8S_NAMESPACE) --create-namespace --wait --timeout 15m \
+# The namespace enforces the restricted Pod Security Standard: no root, no privilege escalation, all capabilities dropped
+k8s-namespace:
+	$(KUBECTL_LOCAL) create namespace $(K8S_NAMESPACE) --dry-run=client -o yaml | $(KUBECTL_LOCAL) apply -f -
+	$(KUBECTL_LOCAL) label namespace $(K8S_NAMESPACE) --overwrite \
+		pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/audit=restricted pod-security.kubernetes.io/warn=restricted
+
+k8s-restart: ## Restarts every workload (after re-importing images under an unchanged dirty tag)
+	$(KUBECTL_LOCAL) -n $(K8S_NAMESPACE) rollout restart deployment
+
+k8s-deploy: k8s-values k8s-namespace ## Installs or upgrades the Votee release (jobs first, then workloads)
+	$(HELM_LOCAL) upgrade --install votee $(K8S_DIR)/votee -n $(K8S_NAMESPACE) --wait --timeout 15m \
+		--set image.tag=$(IMAGE_TAG) \
 		-f $(K8S_DIR)/values-local.yaml -f $(K8S_DIR)/values.generated.json \
 		--set-file gateway.config=deploy/gateway/envoy.yaml \
 		$(foreach ctx,voting campaign credit identity payment,--set-file dbBootstrap.sql.$(ctx)=deploy/postgres/init/$(ctx)/01-init.sql)

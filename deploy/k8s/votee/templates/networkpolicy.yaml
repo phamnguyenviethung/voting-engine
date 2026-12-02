@@ -1,0 +1,82 @@
+{{- /*
+Default deny for ingress in the namespace, then one policy per workload port that lists its callers. Probes from the node
+are not affected. Egress is not restricted: the data stores live outside the cluster at addresses that change.
+Enforced by the CNI (VPC CNI network policy on EKS, kube-router on k3s).
+*/ -}}
+{{- if .Values.networkPolicy.enabled }}
+{{- $root := . }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: {{ .Values.namespace }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+{{- /* the gateway is the public entry: the load balancer reaches its pods from anywhere inside the VPC */}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gateway
+  namespace: {{ .Values.namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: gateway
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: 8000 }]
+    - ports: [{ port: 8001 }]
+      from:
+        - podSelector: { matchLabels: { votee.io/test-client: "true" } }
+{{- $all := include "votee.allWorkloads" . | fromYaml }}
+{{- range $name, $w := $all }}
+{{- if $w.ingressFrom }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ $root.Values.namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+  policyTypes: [Ingress]
+  ingress:
+    {{- range $port := $w.ports }}
+    {{- $callers := index $w.ingressFrom $port.name | default list }}
+    - ports: [{ port: {{ $port.port }} }]
+      from:
+        - podSelector: { matchLabels: { votee.io/test-client: "true" } }
+        {{- range $callers }}
+        {{- if eq . "@workers" }}
+        - podSelector: { matchLabels: { app.kubernetes.io/component: worker } }
+        {{- else if eq . "@services" }}
+        - podSelector: { matchLabels: { app.kubernetes.io/component: service } }
+        {{- else }}
+        - podSelector: { matchLabels: { app.kubernetes.io/name: {{ . }} } }
+        {{- end }}
+        {{- end }}
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- if .Values.mailpit.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mailpit
+  namespace: {{ .Values.namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mailpit
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: identity-service } }
+        - podSelector: { matchLabels: { votee.io/test-client: "true" } }
+{{- end }}
+{{- end }}

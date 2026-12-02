@@ -21,12 +21,29 @@ binary="$(mktemp)"
 token="$(aws secretsmanager get-secret-value --secret-id "$secret_prefix/internal-token" --query SecretString --output text)"
 
 cleanup
-"${kubectl_cmd[@]}" run "$pod" --image=alpine:3.23 --restart=Never --command -- sleep 3600 >/dev/null
+# A test client: labelled so the network policies let it reach the services, and compliant with the restricted
+# Pod Security Standard the namespace enforces
+"${kubectl_cmd[@]}" apply -f - >/dev/null <<MANIFEST
+apiVersion: v1
+kind: Pod
+metadata:
+  name: $pod
+  labels: { votee.io/test-client: "true" }
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
+  containers:
+    - name: runner
+      image: alpine:3.23
+      command: ["sleep", "3600"]
+      securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+MANIFEST
 "${kubectl_cmd[@]}" wait --for=condition=Ready "pod/$pod" --timeout=120s >/dev/null
-"${kubectl_cmd[@]}" cp "$binary" "$pod:/tmp/smoke.test"
+"${kubectl_cmd[@]}" cp -c runner "$binary" "$pod:/tmp/smoke.test"
 rm -f "$binary"
 
-"${kubectl_cmd[@]}" exec "$pod" -- env \
+"${kubectl_cmd[@]}" exec "$pod" -c runner -- env \
   VOTEE_INTERNAL_TOKEN="$token" \
   SMOKE_GATEWAY_URL=http://gateway:8000 \
   SMOKE_IDENTITY_URL=http://identity-service:8083 \

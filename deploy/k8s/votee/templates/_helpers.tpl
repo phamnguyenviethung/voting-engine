@@ -39,6 +39,9 @@ role. Jobs add voting-migrate and db-bootstrap.
 {{- define "votee.labels" -}}
 app.kubernetes.io/name: {{ .name }}
 app.kubernetes.io/part-of: votee
+{{- with .component }}
+app.kubernetes.io/component: {{ . }}
+{{- end }}
 app.kubernetes.io/managed-by: {{ .root.Release.Service }}
 {{- end -}}
 

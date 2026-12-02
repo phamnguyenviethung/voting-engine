@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["namespace", "image", "aws", "secretStore", "endpoints", "workloads", "workers"],
+  "properties": {
+    "namespace": { "type": "string", "minLength": 1 },
+    "image": {
+      "type": "object",
+      "required": ["registry", "tag"],
+      "properties": {
+        "registry": { "type": "string", "minLength": 1, "description": "Repository prefix; the image name is appended" },
+        "tag": { "type": "string", "minLength": 1, "description": "Immutable tag, the git SHA" },
+        "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "aws": {
+      "type": "object",
+      "required": ["region", "secretPrefix"],
+      "properties": {
+        "region": { "type": "string", "minLength": 1 },
+        "secretPrefix": { "type": "string", "minLength": 1 },
+        "roleArns": { "type": "object", "additionalProperties": { "type": "string", "pattern": "^arn:aws:iam::[0-9]{12}:role/.+" } }
+      }
+    },
+    "secretStore": {
+      "type": "object",
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["irsa", "static"] },
+        "accessKeyId": { "type": "string" },
+        "secretAccessKey": { "type": "string" }
+      }
+    },
+    "endpoints": {
+      "type": "object",
+      "required": ["kafkaBrokers", "redisAddr", "databases"],
+      "properties": {
+        "kafkaBrokers": { "type": "string", "minLength": 1 },
+        "redisAddr": { "type": "string", "minLength": 1 },
+        "databaseSslMode": { "enum": ["disable", "allow", "prefer", "require", "verify-ca", "verify-full"] },
+        "databases": {
+          "type": "object",
+          "required": ["voting", "campaign", "credit", "identity", "payment"],
+          "additionalProperties": {
+            "type": "object",
+            "required": ["host", "port", "masterSecret"],
+            "properties": {
+              "host": { "type": "string", "minLength": 1 },
+              "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+              "masterSecret": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "targetGroupArn": { "type": "string" }
+      }
+    },
+    "networkPolicy": { "type": "object", "properties": { "enabled": { "type": "boolean" } } },
+    "mailpit": { "type": "object", "properties": { "enabled": { "type": "boolean" } } },
+    "kafkaTopics": {
+      "type": "object",
+      "properties": { "replication": { "type": "integer", "minimum": 1, "maximum": 3 } }
+    },
+    "workloads": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["image"],
+        "properties": {
+          "image": { "type": "string" },
+          "replicas": { "type": "integer", "minimum": 1 },
+          "ports": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "port"],
+              "properties": { "name": { "type": "string" }, "port": { "type": "integer", "minimum": 1, "maximum": 65535 } }
+            }
+          },
+          "hpa": {
+            "type": "object",
+            "required": ["max", "cpu"],
+            "properties": { "max": { "type": "integer", "minimum": 1 }, "cpu": { "type": "integer", "minimum": 1, "maximum": 100 } }
+          }
+        }
+      }
+    },
+    "workers": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["args"],
+        "properties": { "args": { "type": "array", "items": { "type": "string" }, "minItems": 1 } }
+      }
+    }
+  }
+}

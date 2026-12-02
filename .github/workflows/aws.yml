@@ -1,7 +1,8 @@
 name: aws
 
-# Static checks of the AWS infrastructure code. They need neither AWS nor LocalStack: formatting and validation of the
-# Terraform code, and linting and rendering of the Helm chart for the local and AWS environments.
+# Static checks of the AWS infrastructure code. They need neither AWS nor LocalStack: formatting, validation, tflint and
+# trivy on the Terraform code; lint, rendering, kube-linter and kubeconform on the Helm chart for the local and AWS
+# environments.
 # Applying the stack needs a LocalStack license and a Kubernetes node, so it runs locally (make aws-apply, k8s-deploy).
 
 on:
@@ -30,6 +31,17 @@ jobs:
       - run: terraform -chdir=deploy/aws/terraform fmt -recursive -check
       - run: terraform -chdir=deploy/aws/terraform init -backend=false -input=false
       - run: terraform -chdir=deploy/aws/terraform validate
+      - uses: terraform-linters/setup-tflint@v4
+        with:
+          tflint_version: v0.55.1
+      - run: tflint --init && tflint --recursive
+        working-directory: deploy/aws/terraform
+      - uses: aquasecurity/trivy-action@0.29.0
+        with:
+          scan-type: config
+          scan-ref: deploy/aws/terraform
+          severity: MEDIUM,HIGH,CRITICAL
+          exit-code: '1'
 
   helm:
     runs-on: ubuntu-latest
@@ -39,3 +51,8 @@ jobs:
         with:
           version: v4.3.2
       - run: make k8s-lint
+      - name: Install kube-linter and kubeconform
+        run: |
+          curl -fsSL https://github.com/stackrox/kube-linter/releases/download/v0.8.3/kube-linter-linux.tar.gz | tar -xz -C /usr/local/bin
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.7.0/kubeconform-linux-amd64.tar.gz | tar -xz -C /usr/local/bin
+      - run: make k8s-scan

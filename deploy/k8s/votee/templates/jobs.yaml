@@ -49,6 +49,9 @@ spec:
           image: {{ .Values.dbBootstrap.image }}
           envFrom:
             - secretRef: { name: {{ include "votee.secretName" "db-bootstrap" }} }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -99,6 +102,9 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           command: ["voting-migrate"]
           env: {{- include "votee.env" (dict "root" $root "name" "voting-migrate" "w" (index .Values "voting-migrate")) | nindent 12 }}
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -129,6 +135,9 @@ spec:
           command: ["voting-worker", "kafka-topics", "-replication", {{ .Values.kafkaTopics.replication | quote }}]
           env:
             {{- include "votee.env" (dict "root" $root "name" "voting-worker" "w" (dict "go" true "database" (dict "context" "voting" "secret" "db-voting-worker" "env" "VOTEE_WORKER_DATABASE_URL"))) | nindent 12 }}
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

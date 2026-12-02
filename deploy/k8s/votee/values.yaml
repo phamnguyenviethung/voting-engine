@@ -34,6 +34,11 @@ edge:
   enabled: false               # needs the AWS Load Balancer Controller, which LocalStack cannot run
   targetGroupArn: ""          # ALB target group of the gateway (Terraform output gateway_target_group_arn)
 
+# Ingress is denied by default; each workload lists who may call it. Names are workloads; @workers, @services and
+# @anyone are groups; pods labelled votee.io/test-client=true (smoke and chaos tests) may always call.
+networkPolicy:
+  enabled: true
+
 mailpit:
   enabled: false              # development only; production sends through SES
 
@@ -77,6 +82,7 @@ workloads:
     image: voting-api
     command: [voting-api]
     ports: [{ name: http, port: 8080 }, { name: internal, port: 8090 }]
+    ingressFrom: { http: [gateway], internal: [credit-service, "@workers"] }
     probe: { path: /healthz, port: 8080 }
     replicas: 2
     hpa: { max: 10, cpu: 70 }
@@ -94,6 +100,7 @@ workloads:
     image: campaign-service
     spring: true
     ports: [{ name: http, port: 8081 }]
+    ingressFrom: { http: [gateway, payment-service, "@workers"] }
     replicas: 2
     hpa: { max: 6, cpu: 70 }
     database: { context: campaign, secret: db-campaign-service, spring: true }
@@ -101,6 +108,7 @@ workloads:
     image: credit-service
     spring: true
     ports: [{ name: http, port: 8082 }]
+    ingressFrom: { http: [gateway, payment-service, voting-api, "@workers"] }
     replicas: 2
     hpa: { max: 6, cpu: 70 }
     database: { context: credit, secret: db-credit-service, spring: true }
@@ -110,6 +118,7 @@ workloads:
     image: identity-service
     spring: true
     ports: [{ name: http, port: 8083 }]
+    ingressFrom: { http: [gateway, "@services", "@workers"] }   # every verifier reads the JWKS
     replicas: 2
     hpa: { max: 6, cpu: 70 }
     database: { context: identity, secret: db-identity-service, spring: true }
@@ -123,6 +132,7 @@ workloads:
     image: payment-service
     spring: true
     ports: [{ name: http, port: 8084 }]
+    ingressFrom: { http: [gateway] }
     replicas: 2
     hpa: { max: 6, cpu: 70 }
     database: { context: payment, secret: db-payment-service, spring: true }
