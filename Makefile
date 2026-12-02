@@ -4,12 +4,35 @@ GO_DIR   := voting-service
 JAVA_DIR := .
 DOCS_DIR := website
 JAVA     ?= $(if $(JAVA_HOME),$(JAVA_HOME)/bin/java,java)
+AWS_DIR  := deploy/aws/terraform
+# `lstk terraform` runs Terraform against LocalStack (needs `lstk start` and a LocalStack login)
+TF_LOCAL := lstk terraform -chdir=$(AWS_DIR)
 
 # Secret for /internal/**; every service started from here gets it. Change it outside development.
 VOTEE_INTERNAL_TOKEN ?= dev-internal-token-change-me
 export VOTEE_INTERNAL_TOKEN
 
-.PHONY: asn-download stack-up stack-down stack-logs stack-ps smoke gateway-validate gateway-logs gateway-stats run-identity run-payment sepay-listen docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
+.PHONY: aws-fmt aws-validate aws-init aws-plan aws-apply aws-destroy asn-downloadstack-up stack-down stack-logs stack-ps smoke gateway-validate gateway-logs gateway-stats run-identity run-payment sepay-listen docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
+
+aws-fmt: ## Format the Terraform code
+	terraform -chdir=$(AWS_DIR) fmt -recursive
+
+aws-validate: ## Check the Terraform code without any cloud or LocalStack (formatting and syntax)
+	terraform -chdir=$(AWS_DIR) fmt -recursive -check
+	terraform -chdir=$(AWS_DIR) init -backend=false -input=false
+	terraform -chdir=$(AWS_DIR) validate
+
+aws-init:
+	$(TF_LOCAL) init -input=false
+
+aws-plan: aws-init
+	$(TF_LOCAL) plan -var-file=environments/local.tfvars
+
+aws-apply: aws-init ## Creates the AWS resources in LocalStack
+	$(TF_LOCAL) apply -var-file=environments/local.tfvars
+
+aws-destroy: ## Removes everything aws-apply created
+	$(TF_LOCAL) destroy -var-file=environments/local.tfvars
 
 infra-up:
 	$(COMPOSE) up -d --wait

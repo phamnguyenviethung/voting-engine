@@ -16,6 +16,12 @@ target/
 # ASN database downloaded by `make asn-download`
 /deploy/asn/*.tsv
 
+# Terraform: state holds generated secrets; the provider lock file (.terraform.lock.hcl) is committed
+/deploy/aws/terraform/.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+
 # Local env
 .env
 *.local
