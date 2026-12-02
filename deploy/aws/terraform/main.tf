@@ -34,6 +34,7 @@ module "network" {
   cidr               = var.vpc_cidr
   az_count           = var.az_count
   single_nat_gateway = var.single_nat_gateway
+  logs_kms_key_arn   = module.kms.key_arns["logs"]
 }
 
 module "kms" {
@@ -41,9 +42,10 @@ module "kms" {
 
   name = local.name
   keys = {
-    data     = "Encrypts data at rest: container images, databases, Kafka, Redis"
-    secrets  = "Encrypts Secrets Manager secrets"
-    identity = "Protects identity-service data: PII and token signing keys"
+    data     = { description = "Encrypts data at rest: container images, databases, Kafka, Redis" }
+    secrets  = { description = "Encrypts Secrets Manager secrets" }
+    identity = { description = "Protects identity-service data: PII and token signing keys" }
+    logs     = { description = "Encrypts CloudWatch log groups", cloudwatch_logs = true }
   }
 }
 
@@ -71,7 +73,8 @@ module "secrets" {
 }
 
 module "eks" {
-  source = "./modules/eks"
+  source           = "./modules/eks"
+  logs_kms_key_arn = module.kms.key_arns["logs"]
 
   name                       = local.name
   kubernetes_version         = var.kubernetes_version
@@ -137,19 +140,21 @@ module "postgres" {
   source   = "./modules/postgres"
   for_each = local.databases
 
-  name                      = local.name
-  context                   = each.key
-  vpc_id                    = module.network.vpc_id
-  subnet_group_name         = module.network.db_subnet_group_name
-  allowed_security_groups   = { eks-cluster = module.eks.cluster_security_group_id }
-  kms_key_arn               = module.kms.key_arns[each.value.kms_key]
-  master_secret_kms_key_arn = module.kms.key_arns["secrets"]
-  instance_class            = each.value.instance_class
-  multi_az                  = var.database_multi_az
-  backup_retention_days     = var.database_backup_retention_days
-  deletion_protection       = var.database_deletion_protection
-  skip_final_snapshot       = !var.database_deletion_protection
-  force_ssl                 = var.database_force_ssl
+  name                         = local.name
+  context                      = each.key
+  vpc_id                       = module.network.vpc_id
+  subnet_group_name            = module.network.db_subnet_group_name
+  allowed_security_groups      = { eks-cluster = module.eks.cluster_security_group_id }
+  kms_key_arn                  = module.kms.key_arns[each.value.kms_key]
+  master_secret_kms_key_arn    = module.kms.key_arns["secrets"]
+  instance_class               = each.value.instance_class
+  multi_az                     = var.database_multi_az
+  backup_retention_days        = var.database_backup_retention_days
+  deletion_protection          = var.database_deletion_protection
+  skip_final_snapshot          = !var.database_deletion_protection
+  force_ssl                    = var.database_force_ssl
+  performance_insights_enabled = var.database_performance_insights
+  monitoring_interval          = var.database_monitoring_interval
 }
 
 module "redis" {
@@ -166,7 +171,8 @@ module "redis" {
 }
 
 module "kafka" {
-  source = "./modules/kafka"
+  source           = "./modules/kafka"
+  logs_kms_key_arn = module.kms.key_arns["logs"]
 
   name                     = local.name
   vpc_id                   = module.network.vpc_id
@@ -191,6 +197,10 @@ module "edge" {
   vpc_id                   = module.network.vpc_id
   public_subnet_ids        = module.network.public_subnet_ids
   certificate_arn          = var.certificate_arn
+  vpc_cidr                 = var.vpc_cidr
+  allow_plain_http         = var.edge_allow_plain_http
+  restrict_to_cloudfront   = var.edge_restrict_to_cloudfront
+  logs_force_destroy       = !var.edge_deletion_protection
   rate_limit_per_5_minutes = var.edge_rate_limit_per_5_minutes
   deletion_protection      = var.edge_deletion_protection
 }

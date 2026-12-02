@@ -8,18 +8,33 @@ variable "environment" {
   description = "Environment name; part of every resource name (votee-<environment>-...)."
   type        = string
   default     = "local"
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{1,14}$", var.environment))
+    error_message = "The environment is part of every resource name: lowercase letters, digits and hyphens, 2-15 characters."
+  }
 }
 
 variable "vpc_cidr" {
   description = "CIDR block of the VPC."
   type        = string
   default     = "10.0.0.0/16"
+
+  validation {
+    condition     = can(cidrhost(var.vpc_cidr, 0))
+    error_message = "vpc_cidr must be a valid CIDR block."
+  }
 }
 
 variable "az_count" {
   description = "Number of Availability Zones used by every subnet tier."
   type        = number
   default     = 2
+
+  validation {
+    condition     = var.az_count >= 2 && var.az_count <= 3
+    error_message = "Use two or three Availability Zones."
+  }
 }
 
 variable "single_nat_gateway" {
@@ -32,6 +47,11 @@ variable "secret_recovery_window_days" {
   description = "Secrets Manager recovery window; 0 deletes immediately so a local environment can be recreated."
   type        = number
   default     = 7
+
+  validation {
+    condition     = var.secret_recovery_window_days == 0 || (var.secret_recovery_window_days >= 7 && var.secret_recovery_window_days <= 30)
+    error_message = "Secrets Manager accepts 0 (delete immediately) or 7-30 days."
+  }
 }
 
 variable "ecr_force_delete" {
@@ -81,6 +101,11 @@ variable "redis_node_type" {
 variable "redis_node_count" {
   type    = number
   default = 2
+
+  validation {
+    condition     = var.redis_node_count >= 1 && var.redis_node_count <= 6
+    error_message = "A replication group has one primary and up to five replicas."
+  }
 }
 
 variable "redis_transit_encryption" {
@@ -108,6 +133,11 @@ variable "kafka_client_broker_encryption" {
   description = "TLS, TLS_PLAINTEXT or PLAINTEXT between clients and brokers. The services do not configure TLS for Kafka yet."
   type        = string
   default     = "TLS"
+
+  validation {
+    condition     = contains(["TLS", "TLS_PLAINTEXT", "PLAINTEXT"], var.kafka_client_broker_encryption)
+    error_message = "Use TLS, TLS_PLAINTEXT or PLAINTEXT."
+  }
 }
 
 variable "kubernetes_namespace" {
@@ -167,6 +197,11 @@ variable "certificate_arn" {
 variable "edge_rate_limit_per_5_minutes" {
   type    = number
   default = 2000
+
+  validation {
+    condition     = var.edge_rate_limit_per_5_minutes >= 10
+    error_message = "AWS WAF rate-based rules need a limit of at least 10."
+  }
 }
 
 variable "edge_deletion_protection" {
@@ -184,4 +219,27 @@ variable "alarm_email" {
   description = "Address that receives alarm notifications. Empty creates the topic without a subscriber."
   type        = string
   default     = ""
+}
+
+variable "database_performance_insights" {
+  type    = bool
+  default = true
+}
+
+variable "database_monitoring_interval" {
+  description = "Seconds between RDS enhanced monitoring samples; 0 turns it off."
+  type        = number
+  default     = 60
+}
+
+variable "edge_allow_plain_http" {
+  description = "Serve the ALB origin over HTTP when no certificate is given."
+  type        = bool
+  default     = false
+}
+
+variable "edge_restrict_to_cloudfront" {
+  description = "Accept connections to the ALB only from CloudFront's origin-facing prefix list."
+  type        = bool
+  default     = true
 }

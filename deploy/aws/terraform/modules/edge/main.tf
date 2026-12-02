@@ -8,6 +8,115 @@ locals {
   https = var.certificate_arn != ""
 }
 
+data "aws_caller_identity" "current" {}
+
+data "aws_ec2_managed_prefix_list" "cloudfront" {
+  count = var.restrict_to_cloudfront ? 1 : 0
+
+  name = "com.amazonaws.global.cloudfront.origin-facing"
+}
+
+# Access logs of CloudFront and the load balancer: the record of who called what, and the first place to look when the
+# web ACL blocks something it should not. ALB log delivery requires SSE-S3, so the bucket does not use a KMS key.
+# Append-only logs that expire after log_retention_days: versions would only add cost.
+#trivy:ignore:AWS-0090
+resource "aws_s3_bucket" "logs" {
+  bucket        = "${var.name}-edge-logs-${data.aws_caller_identity.current.account_id}"
+  force_destroy = var.logs_force_destroy
+}
+
+resource "aws_s3_bucket_public_access_block" "logs" {
+  bucket = aws_s3_bucket.logs.id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+# ALB access log delivery supports SSE-S3 only.
+#trivy:ignore:AWS-0132
+resource "aws_s3_bucket_server_side_encryption_configuration" "logs" {
+  bucket = aws_s3_bucket.logs.id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+# CloudFront standard logging still delivers through an ACL
+resource "aws_s3_bucket_ownership_controls" "logs" {
+  bucket = aws_s3_bucket.logs.id
+
+  rule {
+    object_ownership = "BucketOwnerPreferred"
+  }
+}
+
+resource "aws_s3_bucket_acl" "logs" {
+  bucket     = aws_s3_bucket.logs.id
+  acl        = "private"
+  depends_on = [aws_s3_bucket_ownership_controls.logs, aws_s3_bucket_public_access_block.logs]
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "logs" {
+  bucket = aws_s3_bucket.logs.id
+
+  rule {
+    id     = "expire-logs"
+    status = "Enabled"
+
+    filter {}
+
+    expiration {
+      days = var.log_retention_days
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+}
+
+data "aws_iam_policy_document" "logs" {
+  statement {
+    sid       = "AlbAccessLogs"
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.logs.arn}/alb/AWSLogs/${data.aws_caller_identity.current.account_id}/*"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["logdelivery.elasticloadbalancing.amazonaws.com"]
+    }
+  }
+
+  statement {
+    sid       = "DenyInsecureTransport"
+    effect    = "Deny"
+    actions   = ["s3:*"]
+    resources = [aws_s3_bucket.logs.arn, "${aws_s3_bucket.logs.arn}/*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "logs" {
+  bucket     = aws_s3_bucket.logs.id
+  policy     = data.aws_iam_policy_document.logs.json
+  depends_on = [aws_s3_bucket_public_access_block.logs]
+}
+
 resource "random_password" "origin_verify" {
   length  = 48
   special = false
@@ -122,20 +231,28 @@ resource "aws_security_group" "alb" {
   tags = { Name = "${var.name}-alb" }
 }
 
+# Only CloudFront's address list reaches the listener; the secret header below is the second check
 resource "aws_vpc_security_group_ingress_rule" "alb" {
   security_group_id = aws_security_group.alb.id
   ip_protocol       = "tcp"
   from_port         = local.https ? 443 : 80
   to_port           = local.https ? 443 : 80
-  cidr_ipv4         = "0.0.0.0/0"
+  prefix_list_id    = var.restrict_to_cloudfront ? data.aws_ec2_managed_prefix_list.cloudfront[0].id : null
+  cidr_ipv4         = var.restrict_to_cloudfront ? null : "0.0.0.0/0"
 }
 
+# The load balancer only talks to the gateway pods
 resource "aws_vpc_security_group_egress_rule" "alb" {
   security_group_id = aws_security_group.alb.id
-  ip_protocol       = "-1"
-  cidr_ipv4         = "0.0.0.0/0"
+  ip_protocol       = "tcp"
+  from_port         = var.target_port
+  to_port           = var.target_port
+  cidr_ipv4         = var.vpc_cidr
 }
 
+# Internet-facing on purpose: it is the CloudFront origin, reachable only from CloudFront's address list and only with
+# the secret header.
+#trivy:ignore:AWS-0053
 resource "aws_lb" "this" {
   name                       = var.name
   load_balancer_type         = "application"
@@ -143,6 +260,14 @@ resource "aws_lb" "this" {
   security_groups            = [aws_security_group.alb.id]
   drop_invalid_header_fields = true
   enable_deletion_protection = var.deletion_protection
+
+  access_logs {
+    bucket  = aws_s3_bucket.logs.id
+    prefix  = "alb"
+    enabled = true
+  }
+
+  depends_on = [aws_s3_bucket_policy.logs]
 }
 
 resource "aws_lb_target_group" "gateway" {
@@ -163,6 +288,8 @@ resource "aws_lb_target_group" "gateway" {
   }
 }
 
+# HTTPS whenever certificate_arn is set; plain HTTP needs allow_plain_http (precondition below).
+#trivy:ignore:AWS-0054
 resource "aws_lb_listener" "this" {
   load_balancer_arn = aws_lb.this.arn
   port              = local.https ? 443 : 80
@@ -184,6 +311,11 @@ resource "aws_lb_listener" "this" {
   lifecycle {
     # LocalStack reports every listener on its own gateway port (4566), which would show as a change on each plan.
     ignore_changes = [port]
+
+    precondition {
+      condition     = local.https || var.allow_plain_http
+      error_message = "Give certificate_arn so the load balancer serves HTTPS, or set allow_plain_http for an environment without real traffic."
+    }
   }
 }
 
@@ -247,7 +379,15 @@ resource "aws_cloudfront_distribution" "this" {
     }
   }
 
+  logging_config {
+    bucket          = aws_s3_bucket.logs.bucket_domain_name
+    prefix          = "cloudfront/"
+    include_cookies = false
+  }
+
   viewer_certificate {
     cloudfront_default_certificate = true
   }
+
+  depends_on = [aws_s3_bucket_acl.logs]
 }

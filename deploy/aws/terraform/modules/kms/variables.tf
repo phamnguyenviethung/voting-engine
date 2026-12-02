@@ -4,8 +4,11 @@ variable "name" {
 }
 
 variable "keys" {
-  description = "Purpose to description."
-  type        = map(string)
+  description = "Purpose to key settings; cloudwatch_logs lets the CloudWatch Logs service use the key."
+  type = map(object({
+    description     = string
+    cloudwatch_logs = optional(bool, false)
+  }))
 }
 
 variable "deletion_window_days" {

@@ -63,6 +63,7 @@ resource "aws_msk_configuration" "this" {
 resource "aws_cloudwatch_log_group" "this" {
   name              = "/${var.name}/msk"
   retention_in_days = var.log_retention_days
+  kms_key_id        = var.logs_kms_key_arn
 }
 
 resource "aws_msk_cluster" "this" {

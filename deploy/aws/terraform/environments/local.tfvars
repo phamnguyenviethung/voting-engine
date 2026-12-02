@@ -23,3 +23,12 @@ kafka_client_broker_encryption = "PLAINTEXT"
 eks_managed_node_group_enabled = false
 
 edge_deletion_protection = false
+
+# LocalStack accepts but does not apply Performance Insights and enhanced monitoring (it reports the old values back),
+# which would show as a change on every plan
+database_performance_insights = false
+database_monitoring_interval  = 0
+
+# No domain and no CloudFront prefix list in LocalStack
+edge_allow_plain_http       = true
+edge_restrict_to_cloudfront = false

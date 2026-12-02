@@ -73,3 +73,12 @@ variable "force_ssl" {
   description = "Reject connections that do not use TLS."
   type        = bool
 }
+
+variable "performance_insights_enabled" {
+  type = bool
+}
+
+variable "monitoring_interval" {
+  description = "Seconds between enhanced monitoring samples; 0 turns it off."
+  type        = number
+}

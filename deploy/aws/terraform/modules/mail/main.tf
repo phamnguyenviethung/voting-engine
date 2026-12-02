@@ -4,7 +4,6 @@
 # user that can do nothing but send mail from this domain.
 
 data "aws_region" "current" {}
-data "aws_caller_identity" "current" {}
 
 resource "aws_ses_domain_identity" "this" {
   domain = var.domain

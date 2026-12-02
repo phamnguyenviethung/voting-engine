@@ -17,3 +17,13 @@ variable "single_nat_gateway" {
   description = "Share one NAT gateway across all AZs instead of one per AZ."
   type        = bool
 }
+
+variable "flow_log_retention_days" {
+  type    = number
+  default = 30
+}
+
+variable "logs_kms_key_arn" {
+  description = "Key that encrypts the CloudWatch log groups."
+  type        = string
+}

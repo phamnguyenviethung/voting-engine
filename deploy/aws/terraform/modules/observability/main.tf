@@ -6,8 +6,42 @@
 
 data "aws_region" "current" {}
 
+data "aws_caller_identity" "current" {}
+
+# CloudWatch publishes alarms to the topic, so the key policy must let that service use the key
+data "aws_iam_policy_document" "topic_key" {
+  statement {
+    sid       = "AccountAdministration"
+    actions   = ["kms:*"]
+    resources = ["*"]
+
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"]
+    }
+  }
+
+  statement {
+    sid       = "CloudWatchAlarms"
+    actions   = ["kms:GenerateDataKey*", "kms:Decrypt"]
+    resources = ["*"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["cloudwatch.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_kms_key" "topic" {
+  description         = "Encrypts the alarm topic"
+  enable_key_rotation = true
+  policy              = data.aws_iam_policy_document.topic_key.json
+}
+
 resource "aws_sns_topic" "alarms" {
-  name = "${var.name}-alarms"
+  name              = "${var.name}-alarms"
+  kms_master_key_id = aws_kms_key.topic.arn
 }
 
 resource "aws_sns_topic_subscription" "email" {
@@ -108,10 +142,19 @@ resource "aws_cloudwatch_metric_alarm" "regional" {
   ok_actions          = [aws_sns_topic.alarms.arn]
 }
 
+resource "aws_kms_key" "topic_global" {
+  provider = aws.global
+
+  description         = "Encrypts the alarm topic of the global alarms"
+  enable_key_rotation = true
+  policy              = data.aws_iam_policy_document.topic_key.json
+}
+
 resource "aws_sns_topic" "alarms_global" {
   provider = aws.global
 
-  name = "${var.name}-alarms-global"
+  name              = "${var.name}-alarms-global"
+  kms_master_key_id = aws_kms_key.topic_global.arn
 }
 
 resource "aws_cloudwatch_metric_alarm" "global" {
