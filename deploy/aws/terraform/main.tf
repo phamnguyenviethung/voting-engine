@@ -98,7 +98,10 @@ module "iam" {
   workloads = merge(
     {
       for workload, secret_keys in local.workload_secrets : workload => {
-        secret_arns = [for key in secret_keys : module.secrets.secret_arns[key]]
+        secret_arns = concat(
+          [for key in secret_keys : module.secrets.secret_arns[key]],
+          workload == "identity-service" ? [module.mail.smtp_secret_arn] : [],
+        )
       }
     },
     {
@@ -185,4 +188,13 @@ module "edge" {
   certificate_arn          = var.certificate_arn
   rate_limit_per_5_minutes = var.edge_rate_limit_per_5_minutes
   deletion_protection      = var.edge_deletion_protection
+}
+
+module "mail" {
+  source = "./modules/mail"
+
+  name                        = local.name
+  domain                      = var.mail_domain
+  secrets_kms_key_arn         = module.kms.key_arns["secrets"]
+  secret_recovery_window_days = var.secret_recovery_window_days
 }

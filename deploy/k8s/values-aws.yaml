@@ -1,0 +1,41 @@
+# Real AWS environment: images from ECR, External Secrets Operator assuming each workload's IAM role (IRSA), outbound
+# mail through the SES SMTP endpoint and the gateway behind the ALB. Not deployed in this project (the environment of
+# record is LocalStack); `helm template` renders it against the Terraform outputs.
+#
+# Set image.registry (ECR repository prefix, Terraform output ecr_repository_urls without the image name) and image.tag
+# (git SHA) on the command line. aws.secretPrefix is votee-<environment>.
+image:
+  pullPolicy: IfNotPresent
+
+aws:
+  secretPrefix: votee-prod
+
+secretStore:
+  mode: irsa
+
+endpoints:
+  databaseSslMode: require
+
+edge:
+  enabled: true
+
+mailpit:
+  enabled: false
+
+kafkaTopics:
+  replication: 3
+
+workloads:
+  identity-service:
+    # a list replaces the default one, so the Google secret is repeated
+    secrets:
+      - { env: VOTEE_GOOGLE_CLIENT_SECRET, secret: google-client-secret }
+      - { env: SPRING_MAIL_USERNAME, secret: smtp-credentials, property: username }
+      - { env: SPRING_MAIL_PASSWORD, secret: smtp-credentials, property: password }
+    env:
+      VOTEE_IDENTITY_MAIL_PROVIDER: smtp
+      SPRING_MAIL_HOST: email-smtp.ap-southeast-1.amazonaws.com   # Terraform output smtp_host
+      SPRING_MAIL_PORT: "587"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "true"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "true"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: "true"

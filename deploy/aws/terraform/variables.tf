@@ -173,3 +173,9 @@ variable "edge_deletion_protection" {
   type    = bool
   default = true
 }
+
+variable "mail_domain" {
+  description = "Domain identity-service sends mail from (SES identity). Must be a domain you control to leave the SES sandbox."
+  type        = string
+  default     = "votee.example"
+}

@@ -75,3 +75,11 @@ output "gateway_target_group_arn" {
 output "web_acl_arn" {
   value = module.edge.web_acl_arn
 }
+
+output "smtp_host" {
+  value = module.mail.smtp_host
+}
+
+output "ses_dkim_tokens" {
+  value = module.mail.dkim_tokens
+}
