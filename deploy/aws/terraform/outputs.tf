@@ -83,3 +83,11 @@ output "smtp_host" {
 output "ses_dkim_tokens" {
   value = module.mail.dkim_tokens
 }
+
+output "alarm_topic_arn" {
+  value = module.observability.alarm_topic_arn
+}
+
+output "dashboard_name" {
+  value = module.observability.dashboard_name
+}

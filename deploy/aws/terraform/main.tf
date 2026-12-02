@@ -198,3 +198,23 @@ module "mail" {
   secrets_kms_key_arn         = module.kms.key_arns["secrets"]
   secret_recovery_window_days = var.secret_recovery_window_days
 }
+
+module "observability" {
+  source = "./modules/observability"
+
+  providers = {
+    aws        = aws
+    aws.global = aws.global
+  }
+
+  name                       = local.name
+  alarm_email                = var.alarm_email
+  databases                  = { for context, db in module.postgres : context => db.identifier }
+  redis_replication_group_id = module.redis.replication_group_id
+  kafka_cluster_name         = module.kafka.cluster_name
+  kafka_broker_count         = module.kafka.broker_count
+  alb_arn_suffix             = module.edge.alb_arn_suffix
+  target_group_arn_suffix    = module.edge.target_group_arn_suffix
+  cloudfront_distribution_id = module.edge.distribution_id
+  web_acl_name               = module.edge.web_acl_name
+}

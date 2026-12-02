@@ -6,3 +6,11 @@ output "bootstrap_brokers" {
 output "security_group_id" {
   value = aws_security_group.this.id
 }
+
+output "cluster_name" {
+  value = aws_msk_cluster.this.cluster_name
+}
+
+output "broker_count" {
+  value = local.broker_count
+}

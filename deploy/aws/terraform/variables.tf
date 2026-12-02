@@ -179,3 +179,9 @@ variable "mail_domain" {
   type        = string
   default     = "votee.example"
 }
+
+variable "alarm_email" {
+  description = "Address that receives alarm notifications. Empty creates the topic without a subscriber."
+  type        = string
+  default     = ""
+}
