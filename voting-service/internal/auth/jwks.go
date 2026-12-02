@@ -30,9 +30,12 @@ func (s StaticKeys) Key(_ context.Context, kid string) (*rsa.PublicKey, bool, er
 }
 
 // JWKSClient reads identity-service's JWKS over HTTP and caches it. Verification never calls
-// identity per request: keys are re-read after TTL, or earlier (at most once per MinRefresh)
-// when a token names an unknown key id, which is how a rotation reaches this process. If a refresh
-// fails the previous keys stay in use.
+// identity per request. Keys are re-read after TTL, and also when a token names an unknown key id,
+// which is how a rotation reaches this process. Both paths are rate limited by MinRefresh, each with
+// its own clock: a refresh that was due anyway never uses up the allowance for a rotation, so a token
+// signed by a freshly rotated key is accepted even right after the keys were last read, while
+// a flood of unknown key ids still costs at most one read per MinRefresh. If a refresh fails the
+// previous keys stay in use.
 type JWKSClient struct {
 	URL        string
 	TTL        time.Duration
@@ -41,8 +44,9 @@ type JWKSClient struct {
 
 	mu        sync.Mutex
 	keys      map[string]*rsa.PublicKey
-	fetchedAt time.Time
-	triedAt   time.Time
+	fetchedAt time.Time // last successful read
+	triedAt   time.Time // last read attempt of the TTL path, successful or not
+	missAt    time.Time // last read triggered by an unknown key id
 	now       func() time.Time
 }
 
@@ -56,8 +60,12 @@ func NewJWKSClient(url string) *JWKSClient {
 func (c *JWKSClient) Key(ctx context.Context, kid string) (*rsa.PublicKey, bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.keys == nil || c.now().Sub(c.fetchedAt) > c.TTL {
+	// Initial read and TTL expiry. A failed read is not repeated on every request while identity-service is down.
+	readNow := false
+	if (c.keys == nil || c.now().Sub(c.fetchedAt) > c.TTL) && c.now().Sub(c.triedAt) >= c.MinRefresh {
 		c.fetch(ctx)
+		c.triedAt = c.now()
+		readNow = true
 	}
 	if k, ok := c.keys[kid]; ok {
 		return k, true, nil
@@ -65,16 +73,17 @@ func (c *JWKSClient) Key(ctx context.Context, kid string) (*rsa.PublicKey, bool,
 	if c.keys == nil {
 		return nil, false, fmt.Errorf("verification keys are unavailable")
 	}
-	// Unknown key id: the key may have been rotated in. Re-read, but not more often than MinRefresh.
-	if c.now().Sub(c.triedAt) >= c.MinRefresh {
+	// Unknown key id: the key may have been rotated in. Re-read unless the keys were just read, and not more
+	// often than MinRefresh.
+	if !readNow && c.now().Sub(c.missAt) >= c.MinRefresh {
 		c.fetch(ctx)
+		c.missAt = c.now()
 	}
 	k, ok := c.keys[kid]
 	return k, ok, nil
 }
 
 func (c *JWKSClient) fetch(ctx context.Context) {
-	c.triedAt = c.now()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL, nil)
 	if err != nil {
 		return

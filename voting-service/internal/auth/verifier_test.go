@@ -109,6 +109,49 @@ func TestJWKSClientPicksUpRotationAndRetirement(t *testing.T) {
 	}
 }
 
+// A rotation must be picked up even when the keys were read only moments before: a freshly started verifier
+// reads the keys on its first token, and the very next token may already be signed by a rotated key.
+func TestJWKSClientAcceptsARotatedKeyRightAfterTheFirstRead(t *testing.T) {
+	old := authtest.NewIssuer("k-old")
+	srv := authtest.NewJWKSServer(old)
+	defer srv.Close()
+	client := auth.NewJWKSClient(srv.JWKSURL()) // production refresh floor
+	v := auth.NewVerifier(client, "votee-identity", "votee")
+	ctx := context.Background()
+
+	if _, err := v.Verify(ctx, old.Account("a")); err != nil {
+		t.Fatalf("first read: %v", err)
+	}
+	next := authtest.NewIssuer("k-new")
+	srv.Publish(next)
+	if _, err := v.Verify(ctx, next.Account("b")); err != nil {
+		t.Fatalf("a key rotated in right after the first read must be accepted: %v", err)
+	}
+}
+
+// Unknown key ids are rate limited so that forged tokens cannot turn every request into a call to identity-service.
+func TestJWKSClientReadsAtMostOnceForUnknownKeyIDs(t *testing.T) {
+	known := authtest.NewIssuer("k1")
+	srv := authtest.NewJWKSServer(known)
+	defer srv.Close()
+	client := auth.NewJWKSClient(srv.JWKSURL())
+	v := auth.NewVerifier(client, "votee-identity", "votee")
+	ctx := context.Background()
+
+	if _, err := v.Verify(ctx, known.Account("a")); err != nil {
+		t.Fatal(err)
+	}
+	before := srv.Requests()
+	for i := 0; i < 20; i++ {
+		if _, err := v.Verify(ctx, authtest.NewIssuer("forged").Account("x")); !errors.Is(err, auth.ErrUnauthenticated) {
+			t.Fatalf("forged token: %v", err)
+		}
+	}
+	if reads := srv.Requests() - before; reads != 1 {
+		t.Fatalf("20 unknown key ids caused %d reads of the JWKS, want 1", reads)
+	}
+}
+
 func TestJWKSClientKeepsKeysWhenIdentityIsDown(t *testing.T) {
 	iss := authtest.NewIssuer("k1")
 	srv := authtest.NewJWKSServer(iss)
