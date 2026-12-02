@@ -17,3 +17,15 @@ output "private_subnet_ids" {
 output "data_subnet_ids" {
   value = [for az in local.azs : aws_subnet.data[az].id]
 }
+
+output "workloads_security_group_id" {
+  value = aws_security_group.workloads.id
+}
+
+output "db_subnet_group_name" {
+  value = aws_db_subnet_group.data.name
+}
+
+output "elasticache_subnet_group_name" {
+  value = aws_elasticache_subnet_group.data.name
+}

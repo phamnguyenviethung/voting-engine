@@ -81,3 +81,60 @@ module "iam" {
     }
   }
 }
+
+locals {
+  # One PostgreSQL instance per bounded context. identity holds PII and uses its own key.
+  databases = {
+    voting   = { instance_class = var.voting_database_instance_class, kms_key = "data" }
+    campaign = { instance_class = var.database_instance_class, kms_key = "data" }
+    credit   = { instance_class = var.database_instance_class, kms_key = "data" }
+    identity = { instance_class = var.database_instance_class, kms_key = "identity" }
+    payment  = { instance_class = var.database_instance_class, kms_key = "data" }
+  }
+}
+
+module "postgres" {
+  source   = "./modules/postgres"
+  for_each = local.databases
+
+  name                      = local.name
+  context                   = each.key
+  vpc_id                    = module.network.vpc_id
+  subnet_group_name         = module.network.db_subnet_group_name
+  allowed_security_groups   = { workloads = module.network.workloads_security_group_id }
+  kms_key_arn               = module.kms.key_arns[each.value.kms_key]
+  master_secret_kms_key_arn = module.kms.key_arns["secrets"]
+  instance_class            = each.value.instance_class
+  multi_az                  = var.database_multi_az
+  backup_retention_days     = var.database_backup_retention_days
+  deletion_protection       = var.database_deletion_protection
+  skip_final_snapshot       = !var.database_deletion_protection
+  force_ssl                 = var.database_force_ssl
+}
+
+module "redis" {
+  source = "./modules/redis"
+
+  name                       = local.name
+  vpc_id                     = module.network.vpc_id
+  subnet_group_name          = module.network.elasticache_subnet_group_name
+  allowed_security_groups    = { workloads = module.network.workloads_security_group_id }
+  kms_key_arn                = module.kms.key_arns["data"]
+  node_type                  = var.redis_node_type
+  node_count                 = var.redis_node_count
+  transit_encryption_enabled = var.redis_transit_encryption
+}
+
+module "kafka" {
+  source = "./modules/kafka"
+
+  name                     = local.name
+  vpc_id                   = module.network.vpc_id
+  subnet_ids               = module.network.data_subnet_ids
+  allowed_security_groups  = { workloads = module.network.workloads_security_group_id }
+  kms_key_arn              = module.kms.key_arns["data"]
+  kafka_version            = var.kafka_version
+  instance_type            = var.kafka_instance_type
+  volume_size              = var.kafka_volume_size
+  client_broker_encryption = var.kafka_client_broker_encryption
+}

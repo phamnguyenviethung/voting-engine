@@ -39,3 +39,73 @@ variable "ecr_force_delete" {
   type        = bool
   default     = false
 }
+
+variable "database_instance_class" {
+  description = "Instance class of the campaign, credit, identity and payment PostgreSQL instances."
+  type        = string
+  default     = "db.t4g.small"
+}
+
+variable "voting_database_instance_class" {
+  description = "Instance class of the voting PostgreSQL instance, which takes every vote."
+  type        = string
+  default     = "db.m7g.large"
+}
+
+variable "database_multi_az" {
+  type    = bool
+  default = true
+}
+
+variable "database_backup_retention_days" {
+  type    = number
+  default = 7
+}
+
+variable "database_deletion_protection" {
+  type    = bool
+  default = true
+}
+
+variable "database_force_ssl" {
+  description = "Reject PostgreSQL connections that do not use TLS."
+  type        = bool
+  default     = true
+}
+
+variable "redis_node_type" {
+  type    = string
+  default = "cache.t4g.small"
+}
+
+variable "redis_node_count" {
+  type    = number
+  default = 2
+}
+
+variable "redis_transit_encryption" {
+  description = "Require TLS to Redis. The Go client does not configure TLS yet."
+  type        = bool
+  default     = true
+}
+
+variable "kafka_version" {
+  type    = string
+  default = "3.9.x"
+}
+
+variable "kafka_instance_type" {
+  type    = string
+  default = "kafka.m7g.large"
+}
+
+variable "kafka_volume_size" {
+  type    = number
+  default = 100
+}
+
+variable "kafka_client_broker_encryption" {
+  description = "TLS, TLS_PLAINTEXT or PLAINTEXT between clients and brokers. The services do not configure TLS for Kafka yet."
+  type        = string
+  default     = "TLS"
+}
