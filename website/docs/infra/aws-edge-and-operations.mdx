@@ -1,0 +1,66 @@
+---
+title: AWS - Edge, mail và vận hành
+description: CloudFront, WAF và ALB phía trước gateway, SES cho email của identity-service, và các alarm CloudWatch.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** đặt các lớp chặn phía ngoài cluster, cấp đường gửi email thật, và cảnh báo khi hạ tầng có dấu hiệu quá tải.
+- **Điều luôn đúng:** ALB chỉ chuyển tiếp request mang header bí mật của CloudFront; không response nào của votee được cache ở CloudFront; mọi alarm coi dữ liệu thiếu là bình thường.
+- **Code:** `deploy/aws/terraform/modules/edge`, `deploy/aws/terraform/modules/mail`, `deploy/aws/terraform/modules/observability`.
+- **Cần biết trước:** [Triển khai trên AWS](./aws-overview), [Kubernetes và Helm](./kubernetes-eks).
+- **Từ khoá:** `AWS WAF`, `origin verify header`, `SES SMTP`, `DKIM`, `CloudWatch alarm`.
+:::
+
+## 1. Edge: CloudFront, WAF và ALB
+
+**Vấn đề.** Gateway Envoy nằm trong cluster nên mọi lưu lượng xấu vẫn tới được cụm trước khi bị từ chối. Cần chặn sớm hơn, và chặn sao cho không vòng qua được.
+
+```mermaid
+flowchart LR
+  C([Client]) --> CF[CloudFront]
+  CF --> W{WAF web ACL}
+  W -->|"allowed"| ALB[ALB listener]
+  ALB -->|"header matches"| TG[target group: gateway pods]
+  ALB -->|"no header"| F[403]
+  W -->|"blocked"| B[403]
+```
+
+*Hình 1. Các điểm quyết định của một request ở rìa.*
+
+**Cách đọc.** Web ACL chạy ba nhóm luật: chặn đường dẫn bắt đầu bằng `/internal/`, giới hạn theo IP trong 5 phút (`rate_limit_per_5_minutes`), và ba nhóm luật do AWS quản lý (IP reputation, common, known bad inputs). Request qua WAF tới ALB; listener trả 403 nếu thiếu header `X-Origin-Verify` đúng giá trị, giá trị này do `random_password` sinh và chỉ CloudFront gắn vào.
+
+**Lựa chọn về cache.** Distribution dùng chính sách `CachingDisabled` và `AllViewer` có sẵn của AWS: vote và ranking không bao giờ được phục vụ từ cache, vì kết quả sai lệch nguy hiểm hơn tải thêm. Cache ranking ngắn hạn là một tối ưu có thể xem xét sau, chưa được làm.
+
+**Đánh đổi.** WAF dùng khoá IP nên nhiều người sau một NAT chung dùng chung một bucket; ngưỡng 2000 request mỗi 5 phút là giá trị mặc định cần chỉnh theo lưu lượng thực.
+
+**Ràng buộc của môi trường.** WAF phạm vi CloudFront chỉ tồn tại ở `us-east-1`, nên module dùng provider `aws.global`. Pod đăng ký vào target group qua AWS Load Balancer Controller (TargetGroupBinding trong chart, `edge.enabled`); LocalStack không chạy được controller này.
+
+## 2. Email qua SES
+
+`identity-service` đã có nhà cung cấp `smtp` (`VOTEE_IDENTITY_MAIL_PROVIDER`), và SES có endpoint SMTP, nên không cần đổi code, chỉ cần thông tin đăng nhập. Module `deploy/aws/terraform/modules/mail` tạo domain identity với DKIM, và một IAM user chỉ được `ses:SendRawEmail` trên identity đó; mật khẩu SMTP được SES suy ra từ access key và lưu thành secret `smtp-credentials`, chỉ role của `identity-service` đọc được. File `deploy/k8s/values-aws.yaml` cấu hình `STARTTLS` và truyền hai biến `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` từ secret đó.
+
+SMS chưa nằm trong phạm vi: `identity-service` chỉ có `FakeSmsSender`, chưa có adapter cho SNS.
+
+## 3. Alarm và dashboard
+
+| Nhóm | Tín hiệu | Ngưỡng mặc định |
+|---|---|---|
+| RDS (mỗi context) | CPU; dung lượng trống | 80%; 5 GiB |
+| ElastiCache | CPU engine; bộ nhớ | 80%; 80% |
+| MSK (mỗi broker) | CPU; ổ dữ liệu | 80%; 80% |
+| Gateway (ALB) | 5xx của target; số target không khoẻ | 10 mỗi phút; lớn hơn 0 |
+| CloudFront, WAF | Tỷ lệ 5xx; số request bị chặn | 2%; 5000 mỗi phút |
+
+Mỗi alarm chỉ kích hoạt sau ba chu kỳ liên tiếp vi phạm và gửi vào một SNS topic (có thể đăng ký email qua `alarm_email`). Dashboard `votee-<environment>` gom sáu panel: database voting, gateway và hạ tầng dữ liệu.
+
+**Chưa có:** các chỉ số của chính ứng dụng như độ trễ outbox, consumer lag và ranking lag. Chúng là metric Prometheus của service; phần thu thập chưa được dựng. Log của EKS và MSK đã có log group riêng.
+
+## 4. Từ khoá
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `origin verify header` | Header bí mật chứng minh request đi qua CDN | Listener của ALB |
+| `AWS managed rules` | Nhóm luật WAF do AWS duy trì | Web ACL |
+| `DKIM` | Chữ ký số trên email gửi đi | Domain identity của SES |
+
+**Đọc tiếp:** [LocalStack](./localstack) cho cách chạy lại và những điểm môi trường giả lập khác AWS thật.

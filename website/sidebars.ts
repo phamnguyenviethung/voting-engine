@@ -225,9 +225,18 @@ const sidebars: SidebarsConfig = {
       link: {
         type: 'generated-index',
         slug: '/infra',
-        description: 'Năm PostgreSQL instance độc lập, Kafka KRaft, Redis, đóng gói Docker và CI pipeline.',
+        description: 'Năm PostgreSQL instance độc lập, Kafka KRaft, Redis, đóng gói Docker, CI pipeline và triển khai trên AWS (EKS, RDS, MSK, CloudFront).',
       },
-      items: ['infra/overview', 'infra/databases-and-messaging', 'infra/docker-and-ci'],
+      items: [
+        'infra/overview',
+        'infra/databases-and-messaging',
+        'infra/docker-and-ci',
+        'infra/aws-overview',
+        'infra/aws-foundation-and-data',
+        'infra/kubernetes-eks',
+        'infra/aws-edge-and-operations',
+        'infra/localstack',
+      ],
     },
     {
       type: 'category',

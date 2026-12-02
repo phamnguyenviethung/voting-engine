@@ -1,0 +1,55 @@
+---
+title: Chạy trên LocalStack
+description: Trình tự dựng lại toàn bộ hạ tầng AWS trên LocalStack, những chỗ giả lập khác AWS thật và phần chưa thể kiểm chứng.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** dựng hạ tầng bằng Terraform và chạy cả hệ thống trên LocalStack Student, với EKS chạy trên một node k3d.
+- **Điều luôn đúng:** các kết quả ghi trong tài liệu AWS lấy từ lần chạy thật trên môi trường này; phần LocalStack không giả lập đủ được nêu rõ ở bảng giới hạn.
+- **Code:** `Makefile` (target `aws-*`, `k8s-*`), `deploy/aws/terraform/environments/local.tfvars`, `deploy/k8s/local/coredns-custom.yaml`, `deploy/k8s/values-local.yaml`.
+- **Cần biết trước:** [Triển khai trên AWS](./aws-overview).
+- **Từ khoá:** `LocalStack`, `lstk`, `k3d`, `emulation gap`.
+:::
+
+## 1. Trình tự chạy
+
+Yêu cầu: Docker, `lstk` (đã đăng nhập LocalStack), `terraform`, `helm`, `kubectl`, `k3d`, `aws` CLI, và một cụm k3d phía sau endpoint EKS của LocalStack (`MANAGED_K8S_PROVIDER=local`).
+
+```bash
+make aws-apply          # network, KMS, secrets, ECR, RDS x5, ElastiCache, MSK, EKS, IAM, edge, SES, alarms
+make k8s-kubeconfig     # kubeconfig của cluster EKS trong LocalStack
+make k8s-prepare        # DNS cho *.localhost.localstack.cloud và External Secrets Operator (một lần)
+make k8s-images-load    # nạp image votee/*:dev vào node k3d
+make k8s-deploy         # job bootstrap, migrate, tạo topic, rồi workload
+make k8s-smoke          # toàn luồng từ trong cluster
+make aws-verify-iam     # kiểm tra quyền của từng role
+make k8s-chaos          # xoá pod khi đang có tải
+```
+
+Thời gian tạo đáng chú ý: một RDS khoảng 4 phút và MSK khoảng 8 phút (các instance chạy song song). `make aws-push-images` đẩy image lên ECR của LocalStack, gắn tag bằng git SHA (tag của repository là immutable nên image đã có sẽ được bỏ qua).
+
+## 2. Giới hạn của giả lập
+
+| Hạng mục | Quan sát | Cách xử lý trong code |
+|---|---|---|
+| Node group của EKS | Không bao giờ chuyển sang `ACTIVE` vì Kubernetes chạy trên node k3d có sẵn | Biến `eks_managed_node_group_enabled`, tắt ở `local.tfvars` |
+| Cổng Redis, cổng listener ALB, URL của OIDC provider | LocalStack trả giá trị khác cấu hình nên mỗi lần `plan` báo thay đổi | `ignore_changes` kèm comment giải thích ở từng resource |
+| Mô tả của rule security group | Không được lưu lại | Bỏ `description` trên các rule; ý nghĩa ghi bằng comment |
+| Tên `*.localhost.localstack.cloud` | Trả về `127.0.0.1`, trong pod là chính pod | CoreDNS đổi sang `host.docker.internal` (`deploy/k8s/local/coredns-custom.yaml`) |
+| Parameter group của RDS | Chưa áp dụng: `deadlock_timeout` đọc ra `1s` thay vì `200ms` | Chưa xử lý; cấu hình đúng, chỉ phía emulator không áp dụng |
+| SESv2 `CreateConfigurationSet` | Trả 501 | Dùng các resource SES v1 |
+| Trao đổi token OIDC (IRSA) | Không có | `secretStore.mode: static` ở local |
+
+## 3. Chưa được kiểm chứng
+
+- WAF, CloudFront và ALB được tạo ở mức API; chưa có lưu lượng đi qua nên chưa chứng minh được việc chặn `/internal/`, rate limit hay kiểm tra header.
+- IRSA thật, AWS Load Balancer Controller, SES gửi thư thật và alarm kích hoạt thật cần tài khoản AWS.
+- `values-aws.yaml` được kiểm tra bằng `helm lint` và `helm template` (cũng chạy trong CI, `.github/workflows/aws.yml`), chưa cài lên cluster thật.
+- CI chỉ chạy kiểm tra tĩnh. Apply trên LocalStack cần license và một node Kubernetes, nên vẫn là bước chạy cục bộ.
+
+## 4. Từ khoá
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `emulation gap` | Chỗ môi trường giả lập hành xử khác dịch vụ thật | Bảng ở mục 2 |
+| `k3d` | Kubernetes nhẹ chạy trong container Docker | Node phía sau EKS của LocalStack |

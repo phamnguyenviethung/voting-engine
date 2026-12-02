@@ -1,0 +1,97 @@
+---
+title: AWS - Nền tảng và dữ liệu
+description: Mạng ba tầng, khoá KMS, Secrets Manager, IAM theo từng workload, và ba kho dữ liệu RDS, ElastiCache, MSK.
+---
+
+:::tip[TL;DR]
+- **Làm gì:** dựng phần nền mà mọi workload dùng chung: mạng, khoá mã hoá, nơi giữ secret, quyền truy cập, và các kho dữ liệu.
+- **Điều luôn đúng:** tầng data không có route ra internet; kho dữ liệu chỉ nhận kết nối từ security group của cluster; mỗi IAM role chỉ đọc secret của một workload.
+- **Code:** `deploy/aws/terraform/modules/network`, `deploy/aws/terraform/modules/kms`, `deploy/aws/terraform/modules/secrets`, `deploy/aws/terraform/modules/iam`, `deploy/aws/terraform/modules/postgres`, `deploy/aws/terraform/modules/redis`, `deploy/aws/terraform/modules/kafka`.
+- **Cần biết trước:** [Triển khai trên AWS](./aws-overview), [Lưu trữ, Kafka & Redis](./databases-and-messaging).
+- **Từ khoá:** `subnet tier`, `security group reference`, `customer-managed key`, `master user secret`, `least privilege`.
+:::
+
+## 1. Bối cảnh
+
+Một credential bị lộ hoặc một pod bị chiếm không được kéo theo dữ liệu của service khác. Phần nền giải quyết điều đó bằng cách tách theo ba trục: mạng (ai nói chuyện được với ai), khoá (ai giải mã được gì) và quyền (ai đọc được secret nào).
+
+| Tình huống | Cách ngây thơ và vì sao hỏng | Giải bằng |
+|---|---|---|
+| Một pod của `credit-service` bị chiếm | Dùng chung một role cho cả cluster: kẻ tấn công đọc được mật khẩu mọi database | Một IAM role mỗi workload, giới hạn theo secret |
+| Cần cho phép `voting-api` nối tới RDS | Mở cổng 5432 cho dải IP của VPC: mọi thứ trong VPC nối được | Cho phép theo security group của cluster, không theo địa chỉ |
+| Database không cần internet | Đặt cùng subnet với ứng dụng: có route ra NAT | Tầng `data` riêng, không có route ra ngoài |
+
+## 2. Thiết kế
+
+### 2.1 Mạng ba tầng
+
+```mermaid
+flowchart TB
+  IGW[Internet gateway] --> PUB[public subnets: ALB, NAT]
+  PUB --> NAT[NAT gateway]
+  NAT --> PRIV[private subnets: EKS nodes and pods]
+  PRIV --> DATA[data subnets: RDS, MSK, ElastiCache]
+  PRIV -->|"S3 gateway endpoint"| S3[(S3: image layers)]
+```
+
+*Hình 1. Ba tầng subnet; chỉ tầng public có route tới internet gateway.*
+
+**Cách đọc.** Request từ ngoài chỉ chạm tầng public (ALB). Pod nằm ở tầng private và ra internet qua NAT. Tầng data không có route nào ra ngoài; ứng dụng tới đó bằng route nội bộ của VPC. Lớp image của ECR nằm trong S3 nên đi qua gateway endpoint thay vì NAT.
+
+**Sơ đồ không cho thấy:** số AZ (biến `az_count`, mặc định 2) và việc dùng một NAT gateway chung (`single_nat_gateway`), đánh đổi giữa chi phí và khả năng chịu lỗi AZ.
+
+**Quyết định:** default security group bị xoá hết rule (`aws_default_security_group`), để không resource nào vô tình dựa vào nó. Lý do ghi ngay trong `deploy/aws/terraform/modules/network/main.tf`.
+
+### 2.2 Khoá, secret và quyền
+
+Ba khoá KMS do khách hàng quản lý (`customer-managed key`), mỗi khoá một mục đích: `data` (image, database, Kafka, Redis), `secrets` (Secrets Manager) và `identity` (dữ liệu của `identity-service`, nơi duy nhất giữ PII theo [kiến trúc](../architecture/overview)). Tách khoá để một quyền giải mã không mở ra mọi thứ.
+
+Secret chia ba loại trong `deploy/aws/terraform/modules/secrets`:
+
+| Loại | Ví dụ | Giá trị đến từ đâu |
+|---|---|---|
+| Sinh ngẫu nhiên | `internal-token`, `signals-key`, `pow-secret` | Terraform tạo bằng `random_password` |
+| Thông tin đăng nhập database | `db-voting-service`, `db-identity-service` | Terraform tạo mật khẩu; lưu dạng JSON `username` và `password` |
+| Bên thứ ba | `google-client-secret`, `sepay-secret-key` | Chỉ tạo vỏ với giá trị `unset`; giá trị thật ghi ngoài Terraform |
+
+Loại thứ ba dùng `ignore_changes` trên `secret_string` để giá trị thật không bao giờ đi vào state.
+
+**IRSA.** Module `deploy/aws/terraform/modules/iam` tạo một role cho mỗi workload; chính sách tin cậy chỉ cho phép đúng service account `system:serviceaccount:votee:<workload>` đảo vai bằng OIDC của cluster. Quyền gồm `GetSecretValue` trên các secret của workload đó và `kms:Decrypt` trên khoá `secrets`, giới hạn theo `kms:ViaService`. Image được kéo bằng role của node, log đi ra stdout, nên role của workload không cần quyền nào khác.
+
+`make aws-verify-iam` kiểm tra điều này bằng IAM policy simulation: với 8 role và 19 secret, mỗi role phải được phép đúng các secret của nó và bị `implicitDeny` ở phần còn lại (script `deploy/aws/scripts/verify-iam-isolation.py`).
+
+### 2.3 Ba kho dữ liệu
+
+| Kho | Cấu hình đáng chú ý | Lý do (nguồn) |
+|---|---|---|
+| RDS PostgreSQL 17, mỗi context một instance | `pg_stat_statements`, `log_lock_waits`, `deadlock_timeout=200ms`; storage mã hoá; mật khẩu admin do RDS sinh (`manage_master_user_password`) | Giữ nguyên cấu hình của `deploy/docker-compose.yml`; mật khẩu admin không đi qua Terraform |
+| ElastiCache Redis | Mã hoá khi lưu; `snapshot_retention_limit = 0` | `voting-api` chạy được khi không có Redis và ranking dựng lại từ PostgreSQL (comment trong `voting-service/cmd/voting-api/main.go`) |
+| MSK | Tắt auto-create topic, 6 partition mặc định, `min.insync.replicas` theo số broker | Khớp quy trình tạo topic tường minh bằng `voting-worker kafka-topics` |
+
+Cả ba chỉ nhận kết nối từ security group của cluster EKS (`allowed_security_groups`), tham chiếu theo group chứ không theo dải IP.
+
+**Roles và schema.** RDS chỉ tạo database `votee` và tài khoản admin; các role (`voting_service`, `campaign_service`…) và schema tạo bằng job `db-bootstrap` của chart, chạy script `deploy/postgres/init/<context>/01-init.sql` có sẵn rồi đặt lại mật khẩu từ Secrets Manager. Nhờ vậy mật khẩu dev ghi trong script không bao giờ được dùng.
+
+## 3. Failure modes
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| Redis mất | `voting-api` chuyển sang đọc ranking từ PostgreSQL, rate limit không chặn nữa | Tạo lại cache; ranking dựng lại bằng worker |
+| Một broker MSK mất (2 broker) | `min.insync.replicas=1` nên vẫn ghi được | Thay broker; dùng 3 AZ nếu không chấp nhận mức đảm bảo này |
+| Job `db-bootstrap` chạy lại | Bỏ qua script init nếu role đã tồn tại, vẫn đặt lại mật khẩu | Không cần làm gì |
+
+## 4. Giới hạn hiện tại
+
+- Môi trường local tắt TLS tới PostgreSQL, Redis và Kafka (`deploy/aws/terraform/environments/local.tfvars`) vì client chưa cấu hình TLS: client Redis và Kafka của Go không có tuỳ chọn TLS, URL PostgreSQL dùng `sslmode`. Hạ tầng đã hỗ trợ bật TLS; phần cần đổi nằm ở client.
+- MSK dùng `unauthenticated` (giới hạn bằng security group) vì các service chưa dùng SASL/IAM.
+- Secret chưa có rotation tự động (cần Lambda); state Terraform còn là local backend.
+
+## 5. Rút ra & từ khoá
+
+| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
+|---|---|---|
+| `security group reference` | Cho phép kết nối theo nhóm nguồn thay vì dải IP | Cả RDS, Redis, MSK |
+| `master user secret` | Mật khẩu admin do RDS sinh và giữ trong Secrets Manager | `db-bootstrap` |
+| `least privilege` | Mỗi role chỉ có quyền tối thiểu cho việc của nó | `make aws-verify-iam` |
+
+**Đọc tiếp:** [Kubernetes và Helm](./kubernetes-eks) cho cách các role và secret này được gắn vào pod.
