@@ -17,7 +17,7 @@ target/
 /deploy/asn/*.tsv
 
 # Terraform: state holds generated secrets; the provider lock file (.terraform.lock.hcl) is committed
-/deploy/aws/terraform/.terraform/
+.terraform/
 *.tfstate
 *.tfstate.*
 crash.log
