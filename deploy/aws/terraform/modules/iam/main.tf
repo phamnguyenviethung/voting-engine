@@ -1,71 +1,54 @@
-# Two roles per workload:
-#   execution role - used by ECS itself to pull the image, write logs and inject the workload's own secrets
-#   task role      - used by the application code; empty until a workload needs an AWS API
-# Both are scoped to the single workload, so a compromised task cannot read another service's credentials.
+# One IAM role per workload, assumable only by that workload's Kubernetes service account (IRSA).
+# A compromised pod can therefore read its own secrets and nothing that belongs to another service.
+# Image pulls are the node role's job (see the eks module) and logs go to stdout, so neither needs a role here.
 
-data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
 
 locals {
-  account_id = data.aws_caller_identity.current.account_id
-  region     = data.aws_region.current.name
-  logs_arn   = "arn:aws:logs:${local.region}:${local.account_id}:log-group:/${var.log_group_prefix}/*"
-
-  task_statements = { for workload, config in var.workloads : workload => config.task_statements if length(config.task_statements) > 0 }
+  region = data.aws_region.current.name
 }
 
-# confused-deputy protection: only ECS tasks of this account can assume the roles
-data "aws_iam_policy_document" "ecs_tasks_assume" {
+data "aws_iam_policy_document" "assume" {
+  for_each = var.workloads
+
   statement {
-    actions = ["sts:AssumeRole"]
+    actions = ["sts:AssumeRoleWithWebIdentity"]
 
     principals {
-      type        = "Service"
-      identifiers = ["ecs-tasks.amazonaws.com"]
+      type        = "Federated"
+      identifiers = [var.oidc_provider_arn]
     }
 
     condition {
       test     = "StringEquals"
-      variable = "aws:SourceAccount"
-      values   = [local.account_id]
+      variable = "${var.oidc_issuer}:sub"
+      values   = ["system:serviceaccount:${var.namespace}:${each.key}"]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "${var.oidc_issuer}:aud"
+      values   = ["sts.amazonaws.com"]
     }
   }
 }
 
-resource "aws_iam_role" "execution" {
+resource "aws_iam_role" "this" {
   for_each = var.workloads
 
-  name               = "${var.name}-${each.key}-execution"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+  name               = "${var.name}-${each.key}"
+  assume_role_policy = data.aws_iam_policy_document.assume[each.key].json
 }
 
-data "aws_iam_policy_document" "execution" {
+data "aws_iam_policy_document" "this" {
   for_each = var.workloads
-
-  statement {
-    sid       = "EcrLogin"
-    actions   = ["ecr:GetAuthorizationToken"]
-    resources = ["*"] # this action does not support resource-level permissions
-  }
-
-  statement {
-    sid       = "EcrPull"
-    actions   = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
-    resources = each.value.repository_arns
-  }
-
-  statement {
-    sid       = "Logs"
-    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-    resources = [local.logs_arn, "${local.logs_arn}:*"]
-  }
 
   dynamic "statement" {
     for_each = length(each.value.secret_arns) > 0 ? [1] : []
 
     content {
       sid       = "ReadOwnSecrets"
-      actions   = ["secretsmanager:GetSecretValue"]
+      actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
       resources = each.value.secret_arns
     }
   }
@@ -85,28 +68,9 @@ data "aws_iam_policy_document" "execution" {
       }
     }
   }
-}
-
-resource "aws_iam_role_policy" "execution" {
-  for_each = var.workloads
-
-  name   = "execution"
-  role   = aws_iam_role.execution[each.key].id
-  policy = data.aws_iam_policy_document.execution[each.key].json
-}
-
-resource "aws_iam_role" "task" {
-  for_each = var.workloads
-
-  name               = "${var.name}-${each.key}-task"
-  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
-}
-
-data "aws_iam_policy_document" "task" {
-  for_each = local.task_statements
 
   dynamic "statement" {
-    for_each = each.value
+    for_each = each.value.statements
 
     content {
       actions   = statement.value.actions
@@ -115,10 +79,10 @@ data "aws_iam_policy_document" "task" {
   }
 }
 
-resource "aws_iam_role_policy" "task" {
-  for_each = local.task_statements
+resource "aws_iam_role_policy" "this" {
+  for_each = var.workloads
 
-  name   = "task"
-  role   = aws_iam_role.task[each.key].id
-  policy = data.aws_iam_policy_document.task[each.key].json
+  name   = "workload"
+  role   = aws_iam_role.this[each.key].id
+  policy = data.aws_iam_policy_document.this[each.key].json
 }

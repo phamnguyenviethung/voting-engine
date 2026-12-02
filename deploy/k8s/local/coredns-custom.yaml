@@ -1,0 +1,10 @@
+# LocalStack publishes every endpoint under *.localhost.localstack.cloud, which resolves to 127.0.0.1. Inside a pod that is
+# the pod itself, so the names are answered with the Docker host instead, where LocalStack listens. Local environment only.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+  namespace: kube-system
+data:
+  localstack.override: |
+    rewrite name regex (.*\.)?localhost\.localstack\.cloud host.docker.internal answer auto

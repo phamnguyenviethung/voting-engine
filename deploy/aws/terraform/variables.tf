@@ -109,3 +109,51 @@ variable "kafka_client_broker_encryption" {
   type        = string
   default     = "TLS"
 }
+
+variable "kubernetes_namespace" {
+  description = "Namespace the Votee workloads run in; part of the IRSA trust conditions."
+  type        = string
+  default     = "votee"
+}
+
+variable "kubernetes_version" {
+  type    = string
+  default = "1.33"
+}
+
+variable "eks_endpoint_public_access" {
+  description = "Expose the Kubernetes API on a public endpoint."
+  type        = bool
+  default     = false
+}
+
+variable "eks_public_access_cidrs" {
+  description = "Source ranges allowed on the public endpoint, when enabled."
+  type        = list(string)
+  default     = []
+}
+
+variable "eks_managed_node_group_enabled" {
+  type    = bool
+  default = true
+}
+
+variable "eks_node_instance_types" {
+  type    = list(string)
+  default = ["m7g.large"]
+}
+
+variable "eks_node_desired_size" {
+  type    = number
+  default = 3
+}
+
+variable "eks_node_min_size" {
+  type    = number
+  default = 3
+}
+
+variable "eks_node_max_size" {
+  type    = number
+  default = 10
+}

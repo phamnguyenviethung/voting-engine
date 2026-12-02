@@ -25,3 +25,6 @@ crash.log
 # Local env
 .env
 *.local
+
+# Helm values rendered from Terraform outputs (make k8s-values)
+/deploy/k8s/values.generated.json

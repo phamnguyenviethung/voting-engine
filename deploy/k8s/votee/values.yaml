@@ -1,0 +1,143 @@
+# Defaults describe the shape of every environment. Environment values (image registry, endpoints, role ARNs)
+# come from values-local.yaml and the file rendered from Terraform outputs (make k8s-values).
+
+namespace: votee
+
+image:
+  registry: ""          # e.g. <account>.dkr.ecr.<region>.amazonaws.com/votee-<environment>
+  tag: ""               # git SHA; ECR tags are immutable
+  pullPolicy: IfNotPresent
+
+aws:
+  region: us-east-1
+  secretPrefix: votee-local   # Secrets Manager name prefix: <prefix>/<secret>
+  roleArns: {}                # workload -> IAM role ARN for IRSA (Terraform output workload_role_arns)
+
+# irsa: External Secrets Operator assumes each workload's role through its service account.
+# static: access keys from a Secret, for LocalStack where no OIDC token exchange exists.
+secretStore:
+  mode: irsa
+  accessKeyId: ""
+  secretAccessKey: ""
+
+endpoints:
+  kafkaBrokers: ""
+  redisAddr: ""
+  databaseSslMode: require
+  databases: {}               # context -> {host, port, masterSecret}
+
+gateway:
+  image: envoyproxy/envoy:v1.40.2
+  config: ""                  # Envoy configuration; pass deploy/gateway/envoy.yaml with --set-file
+
+mailpit:
+  enabled: false              # development only; production sends through SES
+
+# Creates the roles and schemas of every database once (deploy/postgres/init/<context>/01-init.sql) and then sets the
+# role passwords from Secrets Manager, so the passwords written in those development scripts are never used.
+dbBootstrap:
+  image: postgres:17-alpine
+  sql: {}                     # context -> init SQL, passed with --set-file
+  roles:
+    voting: [{ name: voting_service, secret: db-voting-service }, { name: voting_worker, secret: db-voting-worker }]
+    campaign: [{ name: campaign_service, secret: db-campaign-service }]
+    credit: [{ name: credit_service, secret: db-credit-service }]
+    identity: [{ name: identity_service, secret: db-identity-service }]
+    payment: [{ name: payment_service, secret: db-payment-service }]
+
+# Runs before the workloads: schema migration of the voting database and the Kafka topics
+voting-migrate:
+  image: voting-migrate
+  command: [voting-migrate]
+  go: true
+  database: { context: voting, secret: db-voting-service, env: VOTEE_DATABASE_URL }
+
+kafkaTopics:
+  replication: 2
+
+# Environment shared by every Go workload (the Kafka, Redis and database endpoints are added from `endpoints`)
+goEnv:
+  VOTEE_AUTH_JWKS_URL: http://identity-service:8083/.well-known/jwks.json
+  VOTEE_CREDIT_URL: http://credit-service:8082
+
+# Environment shared by every Spring workload
+springEnv:
+  VOTEE_AUTH_JWKS_URL: http://identity-service:8083/.well-known/jwks.json
+
+# Secrets every workload receives, as environment variables
+commonSecrets:
+  - { env: VOTEE_INTERNAL_TOKEN, secret: internal-token }
+
+workloads:
+  voting-api:
+    image: voting-api
+    command: [voting-api]
+    ports: [{ name: http, port: 8080 }, { name: internal, port: 8090 }]
+    probe: { path: /healthz, port: 8080 }
+    replicas: 2
+    hpa: { max: 10, cpu: 70 }
+    resources: { requests: { cpu: 500m, memory: 256Mi }, limits: { memory: 512Mi } }
+    go: true
+    database: { context: voting, secret: db-voting-service, env: VOTEE_DATABASE_URL }
+    secrets:
+      - { env: VOTEE_SIGNALS_KEY, secret: signals-key }
+      - { env: VOTEE_POW_SECRET, secret: pow-secret }
+    env:
+      VOTEE_INTERNAL_HTTP_ADDR: 0.0.0.0:8090
+      VOTEE_CLIENT_IP_HEADER: X-Forwarded-For
+      VOTEE_POW_NETWORK_VOTES_PER_MIN: "300"
+  campaign-service:
+    image: campaign-service
+    spring: true
+    ports: [{ name: http, port: 8081 }]
+    replicas: 2
+    hpa: { max: 6, cpu: 70 }
+    database: { context: campaign, secret: db-campaign-service, spring: true }
+  credit-service:
+    image: credit-service
+    spring: true
+    ports: [{ name: http, port: 8082 }]
+    replicas: 2
+    hpa: { max: 6, cpu: 70 }
+    database: { context: credit, secret: db-credit-service, spring: true }
+    env:
+      VOTEE_CREDIT_VOTING_INTERNAL_URL: http://voting-api:8090
+  identity-service:
+    image: identity-service
+    spring: true
+    ports: [{ name: http, port: 8083 }]
+    replicas: 2
+    hpa: { max: 6, cpu: 70 }
+    database: { context: identity, secret: db-identity-service, spring: true }
+    secrets:
+      - { env: VOTEE_GOOGLE_CLIENT_SECRET, secret: google-client-secret }
+    env:
+      VOTEE_GOOGLE_OIDC_ENABLED: "false"
+      VOTEE_IDENTITY_OTP_REQUIRED_ROLES: ""
+      VOTEE_IDENTITY_OTP_AFTER_FAILED_ATTEMPTS: "0"
+  payment-service:
+    image: payment-service
+    spring: true
+    ports: [{ name: http, port: 8084 }]
+    replicas: 2
+    hpa: { max: 6, cpu: 70 }
+    database: { context: payment, secret: db-payment-service, spring: true }
+    secrets:
+      - { env: VOTEE_SEPAY_MERCHANT_ID, secret: sepay-merchant-id }
+      - { env: VOTEE_SEPAY_SECRET_KEY, secret: sepay-secret-key }
+      - { env: VOTEE_SEPAY_IPN_SECRET_KEY, secret: sepay-ipn-secret-key }
+    env:
+      VOTEE_PAYMENT_CAMPAIGN_URL: http://campaign-service:8081
+      VOTEE_PAYMENT_CREDIT_URL: http://credit-service:8082
+      VOTEE_PAYMENT_PROVIDER: fake
+
+# Background workers: one image (voting-worker), one subcommand each. They expose no port.
+workers:
+  outbox-relay: { args: [outbox-relay] }
+  ranking-projector: { args: [ranking-projector] }
+  campaign-sync: { args: [campaign-sync] }
+  finalizer: { args: [finalizer] }
+  attempt-sweeper: { args: [attempt-sweeper] }
+  outbox-cleanup: { args: [outbox-cleanup] }
+  integrity-ingest: { args: [integrity-ingest] }
+  integrity-scan: { args: [integrity-scan, -interval, 1m] }

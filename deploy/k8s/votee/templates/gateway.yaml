@@ -1,0 +1,63 @@
+{{- /* The same Envoy configuration as docker-compose (deploy/gateway/envoy.yaml); upstreams resolve to the Services by name. */ -}}
+{{- if .Values.gateway.config }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gateway-config
+  namespace: {{ .Values.namespace }}
+data:
+  envoy.yaml: |
+    {{- .Values.gateway.config | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  namespace: {{ .Values.namespace }}
+  labels: {{- include "votee.labels" (dict "root" . "name" "gateway") | nindent 4 }}
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gateway
+  template:
+    metadata:
+      labels: {{- include "votee.labels" (dict "root" . "name" "gateway") | nindent 8 }}
+      annotations:
+        checksum/config: {{ .Values.gateway.config | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: envoy
+          image: {{ .Values.gateway.image }}
+          args: ["-c", "/etc/envoy/envoy.yaml"]
+          ports:
+            - { name: public, containerPort: 8000 }
+            - { name: docs, containerPort: 8001 }
+          readinessProbe:
+            tcpSocket: { port: public }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: public }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - { name: config, mountPath: /etc/envoy, readOnly: true }
+      volumes:
+        - name: config
+          configMap: { name: gateway-config }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  namespace: {{ .Values.namespace }}
+spec:
+  selector:
+    app.kubernetes.io/name: gateway
+  ports:
+    - { name: public, port: 8000, targetPort: public }
+    - { name: docs, port: 8001, targetPort: docs }
+{{- end }}

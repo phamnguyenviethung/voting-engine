@@ -13,6 +13,16 @@ locals {
     "payment-service"  = ["internal-token", "db-payment-service", "sepay-merchant-id", "sepay-secret-key", "sepay-ipn-secret-key"]
   }
 
+  # PostgreSQL role of each database credential secret (the roles are created from deploy/postgres/init)
+  database_role_secrets = {
+    "db-voting-service"   = "voting_service"
+    "db-voting-worker"    = "voting_worker"
+    "db-campaign-service" = "campaign_service"
+    "db-credit-service"   = "credit_service"
+    "db-identity-service" = "identity_service"
+    "db-payment-service"  = "payment_service"
+  }
+
   # One image repository per workload
   images = toset(keys(local.workload_secrets))
 }
@@ -55,31 +65,53 @@ module "secrets" {
 
   generated_secrets = ["internal-token", "signals-key", "pow-secret"]
 
-  database_credentials = {
-    "db-voting-service"   = "voting_service"
-    "db-voting-worker"    = "voting_worker"
-    "db-campaign-service" = "campaign_service"
-    "db-credit-service"   = "credit_service"
-    "db-identity-service" = "identity_service"
-    "db-payment-service"  = "payment_service"
-  }
+  database_credentials = local.database_role_secrets
 
   external_secrets = ["google-client-secret", "sepay-merchant-id", "sepay-secret-key", "sepay-ipn-secret-key"]
+}
+
+module "eks" {
+  source = "./modules/eks"
+
+  name                       = local.name
+  kubernetes_version         = var.kubernetes_version
+  subnet_ids                 = module.network.private_subnet_ids
+  kms_key_arn                = module.kms.key_arns["data"]
+  endpoint_public_access     = var.eks_endpoint_public_access
+  public_access_cidrs        = var.eks_public_access_cidrs
+  managed_node_group_enabled = var.eks_managed_node_group_enabled
+  node_instance_types        = var.eks_node_instance_types
+  node_desired_size          = var.eks_node_desired_size
+  node_min_size              = var.eks_node_min_size
+  node_max_size              = var.eks_node_max_size
 }
 
 module "iam" {
   source = "./modules/iam"
 
   name                = local.name
+  namespace           = var.kubernetes_namespace
+  oidc_provider_arn   = module.eks.oidc_provider_arn
+  oidc_issuer         = module.eks.oidc_issuer
   secrets_kms_key_arn = module.kms.key_arns["secrets"]
-  log_group_prefix    = local.name
 
-  workloads = {
-    for workload, secret_keys in local.workload_secrets : workload => {
-      repository_arns = [module.registry.repository_arns[workload]]
-      secret_arns     = [for key in secret_keys : module.secrets.secret_arns[key]]
-    }
-  }
+  workloads = merge(
+    {
+      for workload, secret_keys in local.workload_secrets : workload => {
+        secret_arns = [for key in secret_keys : module.secrets.secret_arns[key]]
+      }
+    },
+    {
+      # One-off job that creates the roles and schemas of every database: it reads each instance's generated master
+      # credentials and the password of every database role.
+      "db-bootstrap" = {
+        secret_arns = concat(
+          [for db in module.postgres : db.master_secret_arn],
+          [for key in keys(local.database_role_secrets) : module.secrets.secret_arns[key]],
+        )
+      }
+    },
+  )
 }
 
 locals {
@@ -101,7 +133,7 @@ module "postgres" {
   context                   = each.key
   vpc_id                    = module.network.vpc_id
   subnet_group_name         = module.network.db_subnet_group_name
-  allowed_security_groups   = { workloads = module.network.workloads_security_group_id }
+  allowed_security_groups   = { eks-cluster = module.eks.cluster_security_group_id }
   kms_key_arn               = module.kms.key_arns[each.value.kms_key]
   master_secret_kms_key_arn = module.kms.key_arns["secrets"]
   instance_class            = each.value.instance_class
@@ -118,7 +150,7 @@ module "redis" {
   name                       = local.name
   vpc_id                     = module.network.vpc_id
   subnet_group_name          = module.network.elasticache_subnet_group_name
-  allowed_security_groups    = { workloads = module.network.workloads_security_group_id }
+  allowed_security_groups    = { eks-cluster = module.eks.cluster_security_group_id }
   kms_key_arn                = module.kms.key_arns["data"]
   node_type                  = var.redis_node_type
   node_count                 = var.redis_node_count
@@ -131,7 +163,7 @@ module "kafka" {
   name                     = local.name
   vpc_id                   = module.network.vpc_id
   subnet_ids               = module.network.data_subnet_ids
-  allowed_security_groups  = { workloads = module.network.workloads_security_group_id }
+  allowed_security_groups  = { eks-cluster = module.eks.cluster_security_group_id }
   kms_key_arn              = module.kms.key_arns["data"]
   kafka_version            = var.kafka_version
   instance_type            = var.kafka_instance_type

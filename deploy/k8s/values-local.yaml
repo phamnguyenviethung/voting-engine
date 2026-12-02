@@ -1,0 +1,26 @@
+# Local environment: LocalStack Secrets Manager with static credentials, locally built images imported into the node,
+# no TLS to the data stores (the clients do not configure it yet), and a mail catcher instead of SES.
+image:
+  registry: votee
+  tag: dev
+  pullPolicy: IfNotPresent
+
+secretStore:
+  mode: static
+  accessKeyId: test
+  secretAccessKey: test
+
+endpoints:
+  databaseSslMode: disable
+
+mailpit:
+  enabled: true
+
+workloads:
+  identity-service:
+    env:
+      VOTEE_IDENTITY_BOOTSTRAP_ADMIN_EMAIL: admin@votee.local
+      VOTEE_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD: admin-password-change-me
+      VOTEE_IDENTITY_MAIL_PROVIDER: smtp
+      SPRING_MAIL_HOST: mailpit
+      SPRING_MAIL_PORT: "1025"

@@ -1,0 +1,6 @@
+apiVersion: v2
+name: votee
+description: Votee voting engine workloads on Kubernetes (EKS)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -8,11 +8,23 @@ AWS_DIR  := deploy/aws/terraform
 # `lstk terraform` runs Terraform against LocalStack (needs `lstk start` and a LocalStack login)
 TF_LOCAL := lstk terraform -chdir=$(AWS_DIR)
 
+# Kubernetes on LocalStack EKS: `kubectl`/`helm` reach the cluster through the EKS endpoint, which presents a
+# self-signed certificate and authenticates with the aws CLI (test credentials)
+K8S_DIR        := deploy/k8s
+K8S_NAMESPACE  := votee
+K8S_KUBECONFIG := $(CURDIR)/$(K8S_DIR)/kubeconfig.local
+K8S_CLUSTER    := votee-local
+K3D_CLUSTER    ?= votee-spike
+K8S_ENV        := KUBECONFIG=$(K8S_KUBECONFIG) AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 AWS_ENDPOINT_URL=http://localhost:4566
+KUBECTL_LOCAL  := $(K8S_ENV) kubectl --insecure-skip-tls-verify
+HELM_LOCAL     := $(K8S_ENV) helm --kube-insecure-skip-tls-verify
+K8S_IMAGES     := voting-api voting-worker voting-migrate campaign-service credit-service identity-service payment-service
+
 # Secret for /internal/**; every service started from here gets it. Change it outside development.
 VOTEE_INTERNAL_TOKEN ?= dev-internal-token-change-me
 export VOTEE_INTERNAL_TOKEN
 
-.PHONY: aws-fmt aws-validate aws-init aws-plan aws-apply aws-destroy asn-downloadstack-up stack-down stack-logs stack-ps smoke gateway-validate gateway-logs gateway-stats run-identity run-payment sepay-listen docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
+.PHONY: aws-fmt aws-validate aws-init aws-plan aws-apply aws-destroy aws-push-images k8s-kubeconfig k8s-values k8s-images-load k8s-prepare k8s-deploy k8s-smoke k8s-destroy asn-download stack-up stack-down stack-logs stack-ps smoke gateway-validate gateway-logs gateway-stats run-identity run-payment sepay-listen docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
 
 aws-fmt: ## Format the Terraform code
 	terraform -chdir=$(AWS_DIR) fmt -recursive
@@ -33,6 +45,38 @@ aws-apply: aws-init ## Creates the AWS resources in LocalStack
 
 aws-destroy: ## Removes everything aws-apply created
 	$(TF_LOCAL) destroy -var-file=environments/local.tfvars
+
+aws-push-images: ## Pushes the locally built votee/*:dev images to the ECR repositories, tagged with the git SHA
+	$(TF_LOCAL) output -json | $(K8S_ENV) deploy/aws/scripts/push-images.sh
+
+k8s-kubeconfig: ## Writes the kubeconfig of the LocalStack EKS cluster
+	$(K8S_ENV) lstk aws eks update-kubeconfig --name $(K8S_CLUSTER) --kubeconfig $(K8S_KUBECONFIG)
+
+k8s-values: ## Renders Helm values (endpoints, IAM role ARNs) from the Terraform outputs
+	$(TF_LOCAL) output -json | python3 -I $(K8S_DIR)/scripts/values-from-terraform.py > $(K8S_DIR)/values.generated.json
+
+k8s-images-load: ## Imports the locally built images into the k3d node behind the LocalStack EKS endpoint
+	k3d image import $(addprefix votee/,$(addsuffix :dev,$(K8S_IMAGES))) -c $(K3D_CLUSTER)
+
+k8s-prepare: ## One-time cluster setup: DNS for *.localhost.localstack.cloud and External Secrets Operator
+	$(KUBECTL_LOCAL) apply -f $(K8S_DIR)/local/coredns-custom.yaml
+	$(KUBECTL_LOCAL) -n kube-system rollout restart deploy/coredns
+	$(HELM_LOCAL) repo add external-secrets https://charts.external-secrets.io
+	$(HELM_LOCAL) upgrade --install external-secrets external-secrets/external-secrets -n external-secrets --create-namespace \
+		--set installCRDs=true --set 'extraEnv[0].name=AWS_SECRETSMANAGER_ENDPOINT' --set 'extraEnv[0].value=http://host.docker.internal:4566' --wait
+
+k8s-deploy: k8s-values ## Installs or upgrades the Votee release (jobs first, then workloads)
+	$(HELM_LOCAL) upgrade --install votee $(K8S_DIR)/votee -n $(K8S_NAMESPACE) --create-namespace --wait --timeout 15m \
+		-f $(K8S_DIR)/values-local.yaml -f $(K8S_DIR)/values.generated.json \
+		--set-file gateway.config=deploy/gateway/envoy.yaml \
+		$(foreach ctx,voting campaign credit identity payment,--set-file dbBootstrap.sql.$(ctx)=deploy/postgres/init/$(ctx)/01-init.sql)
+
+k8s-smoke: ## Full-flow smoke test against the release in the cluster
+	$(K8S_ENV) deploy/k8s/scripts/smoke.sh
+
+k8s-destroy: ## Removes the release and its namespace
+	-$(HELM_LOCAL) uninstall votee -n $(K8S_NAMESPACE)
+	-$(KUBECTL_LOCAL) delete namespace $(K8S_NAMESPACE)
 
 infra-up:
 	$(COMPOSE) up -d --wait

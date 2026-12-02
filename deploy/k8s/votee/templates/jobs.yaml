@@ -1,0 +1,135 @@
+{{- /*
+Run before the workloads (Helm pre-install and pre-upgrade hooks), in this order:
+  1. db-bootstrap   roles and schemas of the five databases, role passwords from Secrets Manager
+  2. voting-migrate schema migration of the voting database
+  3. kafka-topics   the event topics and their dead-letter topics
+The workloads then start against a database and topics that already exist.
+*/ -}}
+{{- $root := . }}
+{{- $podSecurity := dict "runAsNonRoot" true "runAsUser" 10001 "seccompProfile" (dict "type" "RuntimeDefault") }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: db-bootstrap-sql
+  namespace: {{ .Values.namespace }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-15"
+    helm.sh/hook-delete-policy: before-hook-creation
+data:
+  {{- range $ctx, $sql := .Values.dbBootstrap.sql }}
+  {{ $ctx }}.sql: |
+    {{- $sql | nindent 4 }}
+  {{- end }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-bootstrap
+  namespace: {{ .Values.namespace }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: db-bootstrap
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: bootstrap
+          image: {{ .Values.dbBootstrap.image }}
+          envFrom:
+            - secretRef: { name: {{ include "votee.secretName" "db-bootstrap" }} }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: sql, mountPath: /sql }
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              {{- range $ctx, $roles := .Values.dbBootstrap.roles }}
+              {{- $db := index $root.Values.endpoints.databases $ctx }}
+              echo "== {{ $ctx }}"
+              export PGHOST={{ $db.host }} PGPORT={{ $db.port }} PGUSER=votee_admin PGDATABASE=votee PGSSLMODE={{ $root.Values.endpoints.databaseSslMode }}
+              export PGPASSWORD="$MASTER_PASSWORD_{{ $ctx }}"
+              # the init script creates the roles, so it runs only on a database that does not have them yet
+              if [ "$(psql -tAc "select count(*) from pg_roles where rolname = '{{ (index $roles 0).name }}'")" = "0" ]; then
+                psql -v ON_ERROR_STOP=1 -q -f /sql/{{ $ctx }}.sql
+              fi
+              {{- range $roles }}
+              echo "ALTER ROLE {{ .name }} PASSWORD :'pw'" | psql -v ON_ERROR_STOP=1 -q -v pw="$ROLE_PASSWORD_{{ .name }}"
+              {{- end }}
+              {{- end }}
+      volumes:
+        - name: sql
+          configMap: { name: db-bootstrap-sql }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: voting-migrate
+  namespace: {{ .Values.namespace }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: voting-migrate
+      automountServiceAccountToken: false
+      securityContext: {{- $podSecurity | toYaml | nindent 8 }}
+      containers:
+        - name: voting-migrate
+          image: {{ include "votee.image" (dict "root" $root "name" (index .Values "voting-migrate").image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["voting-migrate"]
+          env: {{- include "votee.env" (dict "root" $root "name" "voting-migrate" "w" (index .Values "voting-migrate")) | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-topics
+  namespace: {{ .Values.namespace }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: voting-worker
+      automountServiceAccountToken: false
+      securityContext: {{- $podSecurity | toYaml | nindent 8 }}
+      containers:
+        - name: kafka-topics
+          image: {{ include "votee.image" (dict "root" $root "name" "voting-worker") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["voting-worker", "kafka-topics", "-replication", {{ .Values.kafkaTopics.replication | quote }}]
+          env:
+            {{- include "votee.env" (dict "root" $root "name" "voting-worker" "w" (dict "go" true "database" (dict "context" "voting" "secret" "db-voting-worker" "env" "VOTEE_WORKER_DATABASE_URL"))) | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }

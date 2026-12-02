@@ -151,22 +151,6 @@ resource "aws_vpc_endpoint" "s3" {
   tags = { Name = "${var.name}-s3" }
 }
 
-# Security group for everything that runs application code. The data stores accept connections from this group only,
-# so access follows the workload instead of an address range.
-resource "aws_security_group" "workloads" {
-  name        = "${var.name}-workloads"
-  description = "Application workloads; the only source the data stores accept"
-  vpc_id      = aws_vpc.this.id
-
-  tags = { Name = "${var.name}-workloads" }
-}
-
-resource "aws_vpc_security_group_egress_rule" "workloads_all" {
-  security_group_id = aws_security_group.workloads.id
-  ip_protocol       = "-1"
-  cidr_ipv4         = "0.0.0.0/0"
-}
-
 resource "aws_db_subnet_group" "data" {
   name       = "${var.name}-data"
   subnet_ids = [for az in local.azs : aws_subnet.data[az].id]

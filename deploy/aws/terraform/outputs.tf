@@ -26,16 +26,17 @@ output "secret_arns" {
   value = module.secrets.secret_arns
 }
 
-output "execution_role_arns" {
-  value = module.iam.execution_role_arns
+output "eks_cluster_name" {
+  value = module.eks.cluster_name
 }
 
-output "task_role_arns" {
-  value = module.iam.task_role_arns
+output "eks_cluster_endpoint" {
+  value = module.eks.cluster_endpoint
 }
 
-output "workloads_security_group_id" {
-  value = module.network.workloads_security_group_id
+output "workload_role_arns" {
+  description = "Workload to IAM role ARN for the service account annotation."
+  value       = module.iam.role_arns
 }
 
 output "postgres" {
@@ -49,6 +50,10 @@ output "postgres" {
 
 output "redis_primary_endpoint" {
   value = module.redis.primary_endpoint
+}
+
+output "redis_port" {
+  value = module.redis.port
 }
 
 output "kafka_bootstrap_brokers" {
