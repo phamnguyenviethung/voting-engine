@@ -1,36 +1,25 @@
 ---
-title: Ranh giới platform-common & hợp đồng chung
-sidebar_label: Shared code boundary
-sidebar_position: 2
-description: Vì sao platform-common chỉ chứa hạ tầng kỹ thuật, PII bị cô lập ở identity-service và 39 test vector giữ đồng bộ luật Go/Java.
+title: Shared Code & Contracts
+sidebar_position: 3
+description: "Ranh giới hạ tầng của platform-common, cô lập PII tại identity-service và 39 test vector giữ Rules Validation Parity giữa Java và Go."
 ---
 
-:::tip[TL;DR]
-- **Nguyên tắc thư viện chung:** `platform-common` chỉ chứa hạ tầng dùng chung cho bốn service Spring (`outbox`, `events`, `kafka`, `internal`, `auth`, `web`) và tuyệt đối không chứa mô hình nghiệp vụ.
-- **Cô lập PII & đồng bộ luật:** email, số điện thoại và mật khẩu chỉ nằm ở `postgres-identity`; luật kiểm tra `rule set` giữa Java và Go được giữ khớp bằng 39 test vector dùng chung.
-- **Cần biết trước:** [Bounded contexts & data ownership](../bounded-contexts).
-- **Từ khoá:** `shared kernel`, `PII isolation`, `contract test`, `poison message`, `platform-common`.
-:::
+Votee không chia sẻ domain model giữa các service để giữ khả năng triển khai độc lập; tính nhất quán hợp đồng giữa Java và Go được ép bằng contract schema và shared test vectors.
 
-## 1. Không chia sẻ domain model qua `platform-common`
+## `platform-common` Scope
 
-Khi bốn service cùng viết bằng Spring Boot, cách tiện trước mắt là tạo một module `domain-common` chứa chung entity `Campaign`, enum trạng thái hay model `Rules` để đỡ viết lại. Votee chủ đích tránh hướng này: `platform-common` chỉ đóng gói hạ tầng kỹ thuật và không định nghĩa bất kỳ khái niệm nào về campaign, candidate, vote hay credit.
+- Chỉ đóng gói hạ tầng kỹ thuật dùng chung cho bốn service Spring: `outbox`, `events`, `kafka`, `internal`, `auth`, `web` ([Platform Common](../../platform-common/overview)).
+- Không chứa domain entity hay business model (`Campaign`, `Candidate`, `Vote`, `Credit`).
+- Package `auth` chỉ xác thực chữ ký RS256, hạn token, `actor_type = "ACCOUNT"` và trích xuất `sub`, `roles`, `otp_verified_at`.
 
-Nếu chia sẻ mô hình domain qua thư viện chung, mỗi lần `campaign-service` thêm một trường mới vào rule set, cả `payment-service`, `credit-service` và `identity-service` đều bị kéo vào chu kỳ nâng cấp thư viện và triển khai lại đồng loạt. Ngay cả package `auth` trong `platform-common` cũng dừng ở lớp giao thức: nó kiểm tra chữ ký RS256, hạn token, `actor_type = "ACCOUNT"`, rồi trích xuất `sub`, `roles`, `otp_verified_at` mà hoàn toàn không cần hiểu tài khoản hay campaign là gì (xem [Platform Common](../../platform-common/overview)).
+## PII Isolation
 
-## 2. Cô lập PII tại `identity-service`
+- Toàn bộ dữ liệu cá nhân (email chuẩn hoá, số điện thoại xác minh, mật khẩu hash) nằm duy nhất trong `postgres-identity`.
+- Các context khác (`Campaign`, `Voting`, `Payment`) chỉ nhận UUID `sub` và access claims (`identity_level`, `acct_created_at`, `otp_verified_at`, `roles`) trong RS256 JWT.
 
-Ranh giới mã nguồn đi liền với ranh giới bảo vệ dữ liệu cá nhân (PII). Toàn bộ email chuẩn hoá, số điện thoại đã xác minh và băm mật khẩu nằm duy nhất trong schema `identity`. Khi An đăng nhập và nhận JWT RS256, các service còn lại (`campaign-service`, `payment-service`, `voting-api`) chỉ đọc UUID định danh `sub` cùng các claim cần cho phân quyền (`identity_level`, `acct_created_at`, `otp_verified_at`, `roles`). Nhờ vậy, khi mở rộng hệ thống hay rà soát dấu vết vận hành ở `vote` hoặc `vote_signal`, danh tính thật của voter không bị nhân bản sang nhiều database.
+## Rules Validation Parity (Java / Go)
 
-## 3. Đồng bộ luật hai ngôn ngữ bằng 39 test vector
-
-Cái giá của việc không chia sẻ domain code là một số quy tắc phải cài đặt độc lập ở hai phía bằng hai ngôn ngữ khác nhau. Ví dụ điển hình là kiểm tra hợp lệ `rule set`: `campaign-service` (Java) kiểm tra lúc Chi tạo hoặc sửa campaign, còn `Voting Core` (Go) kiểm tra lại lúc tiêu thụ `CampaignSnapshotPublished`.
-
-Nếu hai bên trôi lệch nhau (chẳng hạn Java cho phép `min_account_age_seconds` lớn hơn 1 năm nhưng Go từ chối), snapshot hợp lệ do Chi lưu sẽ biến thành poison message và rơi thẳng vào DLQ của Voting Core. Để triệt tiêu sai lệch này mà vẫn giữ độc lập ngôn ngữ, cả hai service chạy cùng bộ 39 test vector tại `contracts/rules/rules-validation.json`:
-
-- Phía Java: `campaign-service/src/test/java/io/votee/campaign/domain/model/RulesVectorsTest.java`.
-- Phía Go: `voting-service/internal/voting/rules_vectors_test.go`.
-
-Bất kỳ chỉnh sửa luật kiểm tra nào làm một đầu báo lỗi khác trường với đầu kia đều bị CI chặn lại trước khi hợp nhất.
-
-**Đọc tiếp:** [Consistency model](../consistency) để xem khi dữ liệu đã tách năm database độc lập và không có transaction xuyên service, hệ thống đặt ranh giới nhất quán ở đâu.
+- `campaign-service` (Java) kiểm tra `rule set` khi tạo/sửa campaign và `Voting Core` (Go) kiểm tra lại khi tiêu thụ `CampaignSnapshotPublished`. Lệch luật giữa hai ngôn ngữ sẽ biến snapshot thành Poison Message rơi `.dlq`.
+- Bộ **39 test vectors** dùng chung tại `contracts/rules/rules-validation.json` bắt buộc hai bên trả lỗi trên đúng cùng tập field trong CI:
+  - Java: `campaign-service/src/test/java/io/votee/campaign/domain/model/RulesVectorsTest.java`
+  - Go: `voting-service/internal/voting/rules_vectors_test.go`

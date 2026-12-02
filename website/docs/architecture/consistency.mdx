@@ -1,70 +1,45 @@
 ---
-title: Consistency model & transaction boundaries
+title: Consistency Model
 sidebar_position: 2
-description: Đường biên giữa strong consistency trong một transaction cục bộ và eventual consistency kèm phổ độ trễ hữu hạn trên toàn hệ thống Votee.
+description: "Đường biên Strong Consistency trong local transaction và Eventual Consistency qua Kafka và JWT TTL."
 ---
 
-:::tip[TL;DR]
-- **Nhất quán ngay (strong):** mọi thay đổi nghiệp vụ, bản ghi kiểm toán và sự kiện outbox nằm trong **một** transaction PostgreSQL của **một** service; không có transaction xuyên service (không dùng 2PC).
-- **Nhất quán sau một khoảng ngắn (eventual):** toàn bộ dữ liệu đi qua Kafka hoặc nằm trong JWT claim (`campaign_snapshot`, `live ranking`, capture/grant credit, `FINALIZED`, claim `identity_level`).
-- **Chủ đề tách riêng:** cơ chế đồng thời `READ COMMITTED` ở [READ COMMITTED & đồng thời](./consistency/read-committed-concurrency); đồng hồ và hàng rào đóng sổ ở [DB clock & closing barrier](./consistency/time-and-closing-barrier).
-- **Giải case:** [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5), [C6](../business/campaign#c6), [C10](../business/credit#c10), [C16](../business/results#c16), [C17](../business/results#c17).
-- **Cần biết trước:** [Bounded contexts & data ownership](./bounded-contexts).
-- **Từ khoá:** `strong consistency`, `eventual consistency`, `transaction boundary`, `2PC`.
-:::
+Votee không dùng two-phase commit (2PC) xuyên service: **Strong Consistency** được giữ trong đúng một transaction PostgreSQL cục bộ của từng Bounded Context, còn **Eventual Consistency** áp dụng cho dữ liệu lan truyền qua Kafka hoặc JWT claims với biên độ trễ hữu hạn.
 
-## 1. Đường biên giữa strong và eventual consistency
-
-Khi các [bounded context giữ database độc lập](./bounded-contexts/database-isolation), một thao tác như paid vote của An hay lệnh tạm dừng campaign của Chi không thể bọc trong một transaction ACID chung. Thay vì dùng giao thức hai pha commit (2PC) gây khoá chéo giữa các database, Votee đặt đường biên rõ ràng: bất biến nào sai là hỏng kết quả bình chọn hoặc mất tiền thì giữ **nhất quán ngay** trong một transaction cục bộ; phần lan truyền sang service khác đi theo cơ chế **nhất quán sau một khoảng ngắn** với độ trễ hữu hạn.
-
-:::info[Khái niệm: Strong consistency và eventual consistency]
-**Strong consistency** nghĩa là ngay sau khi ghi thành công, mọi lần đọc tiếp theo lập tức thấy dữ liệu mới, giống rút tiền tại ATM và thấy số dư giảm ngay trên biên lai. **Eventual consistency** nghĩa là các nơi liên quan khớp nhau sau một khoảng trễ ngắn, giống bảng tỷ giá ngoài sảnh cập nhật chậm vài giây so với máy chủ ngân hàng. Chi tiết ở [Glossary](../review/glossary).
-:::
+## Strong vs. Eventual Boundary
 
 ![Ranh giới giữa strong và eventual consistency trong Votee: bên trái gồm năm phạm vi transaction READ COMMITTED cục bộ (Voting Core, Campaign, Credit, Payment, Identity); ở giữa là cầu nối Outbox Relay và Kafka gửi sự kiện at-least-once cùng luồng TTL của JWT; bên phải là năm loại dữ liệu eventual consistency với ngưỡng trễ cụ thể từ vài trăm mili giây đến tối đa 15 phút của token.](/img/diagrams/arch-consistency-boundary.svg)
 
-*Hình 1. Năm phạm vi transaction nhất quán ngay kết nối qua Outbox, Kafka và JWT TTL tới năm nhóm dữ liệu nhất quán sau một khoảng ngắn. Nguồn: `website/diagrams/arch-consistency-boundary.html`.*
+*Hình 1. Năm phạm vi transaction cục bộ kết nối qua Outbox, Kafka và JWT TTL tới các miền Eventual Consistency.*
 
-**Cách đọc.** Bên trái là năm hộp đại diện cho những thay đổi bắt buộc đúng ngay lúc `COMMIT`: khi `voting-api` trả `201 Created`, bản ghi `idempotency_record`, bộ đếm `quota`, dòng `vote`, `vote_ledger_entry` và `outbox_event` đã cùng nằm bền vững trên đĩa. Bên phải là các hiệu ứng lan truyền sang nơi khác (ranking, capture credit, bản sao campaign, trạng thái `FINALIZED` và claim trong JWT).
+## Local Transaction Scopes
 
-**Sơ đồ không cho thấy:** bước gọi HTTP đồng bộ `reserve` kẹp giữa `Txn A` và `Txn B` của paid vote (xem [Flow: paid vote](./flows/paid-vote)).
+Mỗi thao tác ghi chỉ chạm các bảng thuộc cùng một Bounded Context trong một `READ COMMITTED` transaction:
 
-## 2. Phạm vi transaction cục bộ và phổ độ trễ
-
-Mỗi thao tác ghi chỉ chạm đúng các bảng thuộc một bounded context trong một transaction `READ COMMITTED`:
-
-| Context & thao tác | Các bản ghi commit nguyên tử trong cùng transaction | Case |
+| Context & thao tác | Bản ghi commit nguyên tử | Case |
 |---|---|---|
-| Voting: free vote | `idempotency_record`, `vote_quota_usage`, `vote`, `vote_ledger_entry`, outbox `VoteAccepted` và `VoteSignalsRecorded` | [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5) |
-| Voting: paid vote (`Txn A`) | `idempotency_record` (`PENDING`) và `vote_attempt` (`PENDING_RESERVATION`, cố định sẵn `credit_amount`) | [C10](../business/credit#c10) |
-| Voting: paid vote (`Txn B`) | Khoá `vote_attempt` (`FOR UPDATE`), `vote_quota_usage`, `vote`, `vote_ledger_entry`, `idempotency_record` (`COMPLETED`), outbox `VoteAccepted` hoặc `CreditReleaseRequested` | [C10](../business/credit#c10) |
-| Voting: chốt kết quả (`finalizer`) | `pg_advisory_xact_lock`, `final_tally_run`, `final_tally`, outbox `FinalTallyComputed` | [C17](../business/results#c17) |
-| Campaign: quản trị / scheduler | `campaign` (`@Version`), `campaign_transition`, `rule_set_history`, outbox `CampaignSnapshotPublished` (và `FinalizationRequested` nếu vào `FINALIZING`) | [C9](../business/campaign#c9) |
-| Credit: reserve | `credit_reservation` (`ON CONFLICT DO NOTHING`), `credit_account` (`WHERE available >= :amount`), `credit_ledger_entry` | [C11](../business/credit#c11) |
-| Credit: hoàn tiền | Khoá `credit_account FOR UPDATE`, trừ `LEAST(:max, available)`, ghi `credit_ledger_entry` loại `REFUND` | [C14](../business/credit#c14) |
-| Payment: webhook | `webhook_event (provider, event_id)`, khoá `payment_order FOR UPDATE`, chuyển trạng thái theo `OrderPlan`, `payment_debt`, outbox `PaymentConfirmed` | [C13](../business/payment#c13), [C15](../business/payment#c15) |
-| Identity: làm mới token | Một câu `UPDATE refresh_token SET used_at = :now WHERE ... AND used_at IS NULL ... RETURNING`; nếu dùng lại thì thu hồi cả `family_id` | [C19](../business/identity#c19) |
+| Voting: free vote | `idempotency_record`, `vote_quota_usage`, `vote`, `vote_ledger_entry`, outbox `VoteAccepted` & `VoteSignalsRecorded` | [C1](../business/voting#c1), [C3](../business/voting#c3), [C5](../business/voting#c5) |
+| Voting: paid vote (`Txn A`) | `idempotency_record` (`PENDING`), `vote_attempt` (`PENDING_RESERVATION`, khoá `credit_amount`) | [C10](../business/credit#c10) |
+| Voting: paid vote (`Txn B`) | Lock `vote_attempt` (`FOR UPDATE`), `vote_quota_usage`, `vote`, `vote_ledger_entry`, `idempotency_record` (`COMPLETED`), outbox `VoteAccepted` hoặc `CreditReleaseRequested` | [C10](../business/credit#c10) |
+| Voting: `finalizer` | `pg_advisory_xact_lock`, `final_tally_run`, `final_tally`, outbox `FinalTallyComputed` | [C17](../business/results#c17) |
+| Campaign: admin / scheduler | `campaign` (`@Version`), `campaign_transition`, `rule_set_history`, outbox `CampaignSnapshotPublished` (và `FinalizationRequested`) | [C9](../business/campaign#c9) |
+| Credit: `reserve` | `credit_reservation` (`ON CONFLICT DO NOTHING`), `credit_account` (`WHERE available >= :amount`), `credit_ledger_entry` | [C11](../business/credit#c11) |
+| Credit: `refund` | Lock `credit_account FOR UPDATE`, trừ `LEAST(:max, available)`, ghi `credit_ledger_entry` (`REFUND`) | [C14](../business/credit#c14) |
+| Payment: webhook | `webhook_event (provider, event_id)`, lock `payment_order FOR UPDATE`, chuyển state theo `OrderPlan`, `payment_debt`, outbox `PaymentConfirmed` | [C13](../business/payment#c13), [C15](../business/payment#c15) |
+| Identity: token refresh | `UPDATE refresh_token SET used_at = :now WHERE ... AND used_at IS NULL ... RETURNING`; trùng lặp thu hồi cả `family_id` | [C19](../business/identity#c19) |
 
-Mọi dữ liệu bên phải ranh giới ở Hình 1 đều có một khoảng trễ ngắn nhưng tác động luôn hữu hạn và được xử lý tường minh:
+## Eventual Consistency Bounds
 
-| Dữ liệu | Cơ chế cập nhật | Khoảng trễ tác động gì | Điều vẫn luôn đúng trong lúc trễ | Case |
+| Dữ liệu | Cơ chế cập nhật | Ảnh hưởng độ trễ | Invariant được giữ | Case |
 |---|---|---|---|---|
-| `campaign_snapshot` | `CampaignSnapshotPublished` | Lệnh tạm dừng (`PAUSE`) hoặc đóng sớm bằng tay của Chi có hiệu lực chậm vài trăm ms đến vài giây | Giờ mở và đóng theo lịch chính xác tuyệt đối nhờ đồng hồ DB; trạng thái `SCHEDULED` vẫn nhận vote ngay khi tới giờ | [C6](../business/campaign#c6), [C7](../business/campaign#c7) |
-| Live ranking (PG & Redis) | `VoteAccepted`, `VoteInvalidated` | Bảng điểm của Mai, Nam, Oanh chạy sau lượt bấm vài trăm ms | Sổ gốc `vote_ledger_entry` không phụ thuộc; ranking dựng lại được bằng `ranking-rebuild` | [C16](../business/results#c16) |
-| Capture credit | `VoteAccepted` (paid vote) | Credit vừa tiêu ở trạng thái `reserved` lâu hơn chút trước khi `capture` | Số dư `available` đã bị trừ lúc `reserve`, nên An không thể tiêu hai lần | [C10](../business/credit#c10), [C12](../business/credit#c12) |
-| Cấp credit sau thanh toán | `PaymentConfirmed` | Order đã `PAID` nhưng số dư cộng sau vài trăm ms | Nếu hoàn tiền ngay lúc đó, `credit-service` báo `404` và `payment-service` trả `GRANT_PENDING` | [C13](../business/payment#c13), [C14](../business/credit#c14) |
-| Claim trong JWT | Cấp lại khi refresh token | Đổi vai trò hoặc `identity level` chậm tối đa `15m` (access token TTL) | Chữ ký RS256 và hạn token kiểm tra tức thì tại chỗ | [C8](../business/identity#c8), [C19](../business/identity#c19) |
-| Trạng thái `FINALIZED` | `FinalTallyComputed` | Dòng trạng thái bên `campaign-service` cập nhật trễ vài giây | Bản `final tally` có checksum đã sẵn sàng đọc từ `Voting Core` | [C17](../business/results#c17) |
+| `campaign_snapshot` | `CampaignSnapshotPublished` | Thao tác thủ công (`PAUSE`, dừng sớm) chậm vài trăm ms đến vài giây | Khung giờ theo lịch (`starts_at`, `ends_at`) tính tại chỗ bằng DB Clock; `SCHEDULED` tự mở đúng giờ | [C6](../business/campaign#c6), [C7](../business/campaign#c7) |
+| Live Ranking (PG & Redis) | `VoteAccepted`, `VoteInvalidated` | Bảng điểm trễ sau lượt vote vài trăm ms | Sổ gốc `vote_ledger_entry` độc lập; projection dựng lại được qua `ranking-rebuild` | [C16](../business/results#c16) |
+| Credit Capture | `VoteAccepted` (paid vote) | Khoản credit ở trạng thái `reserved` lâu hơn trước khi capture | `available` đã trừ lúc `reserve`, không chi tiêu hai lần | [C10](../business/credit#c10), [C12](../business/credit#c12) |
+| Credit Grant | `PaymentConfirmed` | Order ở `PAID` trước khi số dư cộng ở `credit-service` vài trăm ms | Yêu cầu hoàn tiền lúc chưa kịp cộng nhận `404` và trả `GRANT_PENDING` | [C13](../business/payment#c13), [C14](../business/credit#c14) |
+| JWT Claims (`identity_level`, `roles`) | Cấp lại khi refresh token | Đổi vai trò hoặc level trễ tối đa `15m` (access token TTL) | Chữ ký RS256 và hạn dùng xác thực tại chỗ | [C8](../business/identity#c8), [C19](../business/identity#c19) |
+| Trạng thái `FINALIZED` | `FinalTallyComputed` | Campaign status bên `campaign-service` cập nhật trễ vài giây | `final tally` kèm MD5 checksum đã sẵn sàng ở Voting Core | [C17](../business/results#c17) |
 
-## 3. Hai bài toán đi kèm trong ranh giới nhất quán \{#closing-barrier}
+## Concurrency & Time Guarantees \{#closing-barrier}
 
-Đường biên trên kéo theo hai bài toán kỹ thuật chuyên sâu được tách thành hai trang riêng:
-
-- **Giữ đúng đắn đồng thời ở mức `READ COMMITTED`:** dùng câu SQL điều kiện nguyên tử, `EvalPlanQual` và `SAVEPOINT` thay cho `SERIALIZABLE` tại [READ COMMITTED & đồng thời](./consistency/read-committed-concurrency).
-- **Đồng bộ thời gian khi đóng campaign (`closing barrier`):** lấy đồng hồ `SELECT now()` làm chuẩn duy nhất và đợi quá mốc `ends_at + 10s` (lớn hơn `transaction_timeout = 5s`) tại [DB clock & closing barrier](./consistency/time-and-closing-barrier).
-
-## 4. Tham chiếu & đọc tiếp
-
-- [Architecture §4, §5.1 đến §5.4 (EN)](/reference/architecture): mô tả tiếng Anh về ranh giới transaction và ngữ nghĩa thời gian.
-
-**Đọc tiếp:** [READ COMMITTED & đồng thời](./consistency/read-committed-concurrency) để xem hai yêu cầu cùng tranh lượt vote thứ 10 được giải quyết ra sao mà không gặp lỗi `40001`.
+- [READ COMMITTED & Concurrency](./consistency/read-committed-concurrency): cơ chế Conditional Upsert, `EvalPlanQual` và `SAVEPOINT` thay cho `SERIALIZABLE`.
+- [DB Clock & Closing Barrier](./consistency/time-and-closing-barrier): nguồn thời gian duy nhất `SELECT now()` và hàng rào `ends_at + 10s > transaction_timeout 5s`.

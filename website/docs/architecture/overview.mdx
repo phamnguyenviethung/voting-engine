@@ -1,65 +1,39 @@
 ---
-title: Architecture overview
+title: Overview
 sidebar_position: 0
-description: Toàn cảnh kiến trúc Votee, trách nhiệm bảy thành phần chạy liên tục, công cụ phụ và bản đồ đọc mục Kiến trúc giải pháp.
+description: "Tổng quan kiến trúc hệ thống Votee: System Diagram, danh sách Components và bảng Tech Stack."
 ---
 
-:::tip[TL;DR]
-- **Thành phần:** một cổng vào duy nhất (Envoy `:8000`) đứng trước sáu tiến trình ứng dụng: hai nhóm Go (`voting-api`, `voting-worker` gồm 9 worker nền) và bốn service Spring Boot (`identity-service`, `campaign-service`, `payment-service`, `credit-service`), cùng năm PostgreSQL 17 instance, Kafka KRaft và Redis 7.
-- **Điều luôn đúng:** mỗi service chỉ ghi vào cơ sở dữ liệu của riêng mình; câu trả lời một vote có hợp lệ hay không chỉ đến từ `postgres-voting`.
-- **Giải case:** [C5](../business/voting#c5), [C6](../business/campaign#c6), [C9](../business/campaign#c9), [C11](../business/credit#c11), [C12](../business/credit#c12), [C13](../business/payment#c13), [C16](../business/results#c16), [C19](../business/identity#c19).
-- **Cần biết trước:** [Tổng quan Votee](../getting-started/overview), [Bài toán & các case](../business/cases), [Quy tắc nghiệp vụ](../business/rules).
-- **Từ khoá:** `api gateway`, `bounded context`, `source of truth`, `event-driven`, `JWKS`.
-:::
+Votee tách thành một API Gateway (`gateway`), hai nhóm tiến trình Go (`voting-api`, `voting-worker`) và bốn service Spring Boot, vận hành trên năm PostgreSQL 17 instance, Kafka KRaft và Redis 7.
 
-## 1. Bức tranh toàn hệ thống
-
-Trong chiến dịch **Giọng ca của năm**, An mở ứng dụng bấm vote cho Mai, Chi đăng nhập cổng quản trị chỉnh cấu hình campaign, còn cổng thanh toán gửi webhook xác nhận gói 20 vote vừa trả tiền thành công. Tất cả yêu cầu đó đi qua một cổng vào duy nhất, rồi tách nhánh để thao tác quản trị hay thanh toán không kéo chậm đường nhận vote đang chịu tải cao.
+## System Overview
 
 ![Toàn cảnh kiến trúc Votee: Voter, Admin và Payment provider đi qua Envoy gateway cổng 8000 tới voting-api (Go) và bốn service Spring Boot (campaign, credit, payment, identity); Operator gọi trực tiếp cổng nội bộ 8090 của voting-api kèm token; mỗi service sở hữu một PostgreSQL 17 instance riêng, trao đổi sự kiện qua Kafka KRaft, còn Voting Core dùng thêm Redis 7 cho live ranking, rate limit và PoW.](/img/diagrams/arch-system-overview.svg)
 
-*Hình 1. Toàn cảnh kiến trúc Votee từ biên truy cập đến năm PostgreSQL 17 instance, Kafka KRaft và Redis 7. Nguồn: `website/diagrams/arch-system-overview.html`.*
+*Hình 1. Toàn cảnh kiến trúc hệ thống Votee từ edge tới lớp lưu trữ và messaging.*
 
-**Cách đọc.** Đọc sơ đồ từ trái sang phải theo ba lớp: người gọi bên ngoài và cổng vào Envoy, lớp xử lý chia đôi giữa Voting Core (Go) và bốn service Spring Boot, rồi đến lớp lưu trữ và truyền tin. Mũi tên xanh là lời gọi HTTP đồng bộ mà bên gọi chờ kết quả; mũi tên cam đứt nét là sự kiện bất đồng bộ qua Kafka (gửi theo cơ chế at-least-once nên có thể đến trùng); mũi tên xám liền là truy vấn SQL hoặc Redis; mũi tên xám đứt nét là tải khoá công khai JWKS về kiểm tra tại chỗ và gửi email xác minh sang Mailpit trong môi trường phát triển.
+## Components
 
-**Sơ đồ không cho thấy:** 9 worker con chạy dưới binary `voting-worker`, đường gọi nội bộ giữa `payment-service` với `campaign-service` và `credit-service`, cùng chính sách timeout, retry và ngắt mạch của từng kết nối (xem [Service communication](./communication)). Hành trình từng bước của một lượt bấm vote được minh hoạ ở [Tổng quan Votee](../getting-started/overview) và phân tích kỹ thuật ở [Flow: free vote](./flows/free-vote).
+| Thành phần | Trách nhiệm chính | Chi tiết |
+|---|---|---|
+| `gateway` (Envoy, `:8000`) | Public entrypoint duy nhất: allowlist routing, CORS, body limit, IP Rate Limit; chặn toàn bộ `/internal/**` | [API Gateway](./api-gateway) |
+| `voting-api` (Go, `:8080`, `:8090`) | Xử lý free/paid vote, JWKS local verification, PoW, `idempotency_record`, quota, `vote_ledger`, đọc ranking | [Voting Service](../voting-service/overview) |
+| `voting-worker` (Go, 9 workers) | Chạy độc lập từng tác vụ nền (`outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `idempotency-cleanup`, `outbox-cleanup`, `integrity-ingest`, `integrity-scan`) | [Voting Service](../voting-service/overview) |
+| `identity-service` (Spring, `:8083`) | Tài khoản, PII, xác minh email/SĐT, Email OTP MFA/step-up, Google OIDC (PKCE), RS256 JWT, JWKS, one-time refresh token | [Identity Service](../identity-service/overview) |
+| `campaign-service` (Spring, `:8081`) | Campaign, candidate, versioned rule set, access policy, lifecycle scheduler theo DB Clock, vote package | [Campaign Service](../campaign-service/overview) |
+| `payment-service` (Spring, `:8084`) | Price-snapshotted order, tích hợp cổng thanh toán (`fake`, `sepay`), webhook, reconciliation, chargeback debt | [Payment Service](../payment-service/overview) |
+| `credit-service` (Spring, `:8082`) | Số dư credit theo `(account_id, campaign_id)`, `reserve`, `capture`, `release`, credit ledger bất biến, refund | [Credit Service](../credit-service/overview) |
+| `platform-common` (Java lib) | Hạ tầng dùng chung cho 4 service Spring: outbox, event envelope, Kafka error/DLQ, auth & internal filters | [Platform Common](../platform-common/overview) |
 
-:::info[Khái niệm: Bounded context và source of truth]
-**Bounded context** là một ranh giới nghiệp vụ có mô hình dữ liệu và chủ sở hữu riêng, tương tự phòng kế toán và phòng nhân sự mỗi bên giữ sổ riêng và chỉ trao đổi qua phiếu chính thức. **Source of truth** là nơi duy nhất có thẩm quyền kết luận dữ liệu nào đúng khi có tranh cãi. Votee chia hệ thống thành bảy bounded context trên năm PostgreSQL 17 instance độc lập.
-:::
+Ngoài bảy tiến trình chạy liên tục, `voting-service` cung cấp hai CLI chạy theo yêu cầu là `voting-migrate` (Goose tạo ba schema `voting`, `ranking`, `integrity`) và `voting-load` (đo tải ở [Performance](../operations/performance)), cùng bốn lệnh vận hành trong `voting-worker` (`kafka-topics`, `ranking-rebuild`, `ranking-reconcile`, `ranking-cache-warm`). Môi trường dev dùng thêm `mailpit` (`:1025` SMTP, `:18025` Web UI).
 
-## 2. Bảy thành phần theo nhịp tải và quyền sở hữu
+## Tech Stack
 
-Đường nhận vote của `voting-api` chịu các đợt tăng đột biến hàng nghìn yêu cầu mỗi giây vào phút chót, trong khi `campaign-service` nhận vài lệnh cấu hình mỗi giờ, `payment-service` xử lý webhook có thể trễ hàng chục phút, `credit-service` giữ bất biến số dư không âm, còn `identity-service` giữ dữ liệu cá nhân nhạy cảm (PII), mật khẩu BCrypt, Email OTP và Google OIDC. Tách thành bảy khối chạy liên tục giúp đợt dò mật khẩu hay truy vấn đối soát chậm nằm ngoài đường nhận vote:
-
-| Thành phần | Trách nhiệm chính | Lý do tách riêng | Trang chi tiết |
+| Công nghệ | Áp dụng cho | Vai trò chính | Chi tiết |
 |---|---|---|---|
-| `gateway` (Envoy, `:8000`) | Định tuyến theo allowlist, CORS, giới hạn kích thước body, rate limit theo IP; chặn toàn bộ `/internal/**`; giữ nguyên body webhook | Trình duyệt gọi một origin; endpoint nội bộ bị khoá ở biên và tránh đặt thêm JVM trước đường vote | [API gateway](./api-gateway) |
-| `voting-api` (Go, `:8080`, `:8090`) | Nhận free vote và paid vote, kiểm tra JWT qua JWKS, PoW, idempotency key, quota, vote ledger bất biến, đọc ranking, điều phối paid vote | Nơi duy nhất kết luận vote hợp lệ với đường nóng giới hạn transaction 5 giây | [Voting Service](../voting-service/overview) |
-| `voting-worker` (Go, 9 worker) | `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `idempotency-cleanup`, `outbox-cleanup`, `integrity-ingest`, `integrity-scan` | Tách công việc nền có chu kỳ và timeout riêng (5 giây đến 5 phút) để scale độc lập khỏi đường nhận vote | [Voting Service](../voting-service/overview) |
-| `identity-service` (Spring, `:8083`) | Tài khoản, PII, xác minh email và SĐT, đặt lại mật khẩu, Email OTP MFA/step-up, Google OIDC (PKCE), token RS256, refresh token một lần, JWKS | Cô lập toàn bộ PII tại một nơi và giữ xác thực ngoài đường nóng nhờ JWKS | [Identity Service](../identity-service/overview) |
-| `campaign-service` (Spring, `:8081`) | Campaign, candidate, rule set có phiên bản, chính sách truy cập, vòng đời theo DB clock, scheduler chuyển trạng thái, vote package | Dữ liệu cấu hình đổi chậm nhưng nhiều ràng buộc vòng đời; phát snapshot sang Voting Core khi đổi | [Campaign Service](../campaign-service/overview) |
-| `payment-service` (Spring, `:8084`) | Order chụp giá tại thời điểm tạo, cổng thanh toán (`fake` / `sepay`), webhook, đối soát order treo, nợ chargeback | Tách dòng tiền và thông báo bất định từ đối tác ngoài khỏi sổ số dư và đường vote | [Payment Service](../payment-service/overview) |
-| `credit-service` (Spring, `:8082`) | Số dư credit theo `(account_id, campaign_id)`, reserve, capture, release, credit ledger bất biến, hoàn tiền chưa dùng | Số dư tài chính có bất biến riêng (không âm), tham gia paid vote như một bên độc lập | [Credit Service](../credit-service/overview) |
-| `platform-common` (thư viện Java) | Hạ tầng dùng chung cho bốn service Spring: outbox, event envelope, Kafka error/DLQ, `InternalAuthFilter`, `BearerAuthFilter` | Tránh viết lặp hạ tầng bốn lần mà vẫn không chia sẻ mô hình nghiệp vụ giữa các service | [Platform Common](../platform-common/overview) |
-
-Ngoài bảy khối chạy liên tục, `voting-service` còn đóng gói hai công cụ chạy theo yêu cầu là `voting-migrate` (Goose tạo ba schema `voting`, `ranking`, `integrity`) và `voting-load` (sinh tải có tài khoản thật để đo [Performance](../operations/performance)), cộng bốn lệnh vận hành trong `voting-worker` (`kafka-topics`, `ranking-rebuild`, `ranking-reconcile`, `ranking-cache-warm`). Trong môi trường phát triển, container `mailpit` (`:1025` SMTP, `:18025` web UI) hứng các email mã xác minh từ `identity-service`.
-
-## 3. Bản đồ đọc mục Kiến trúc giải pháp
-
-1. [Vai trò lưu trữ & chọn runtime](./overview/storage-and-runtime): ranh giới PostgreSQL, Kafka, Redis và lý do phân công Go, Spring Boot, Envoy.
-2. [Bounded contexts & data ownership](./bounded-contexts): bản đồ 7 context, phân loại `authoritative / replica / derived`, [cô lập database](./bounded-contexts/database-isolation) và [ranh giới `platform-common`](./bounded-contexts/shared-code-boundary).
-3. [Consistency model](./consistency): đường biên Strong vs Eventual, [đồng thời `READ COMMITTED`](./consistency/read-committed-concurrency) và [DB clock / `closing barrier`](./consistency/time-and-closing-barrier).
-4. [Service communication](./communication): cây quyết định Sync vs Async, [khả năng chịu lỗi HTTP](./communication/sync-resilience) và [Transactional Outbox](./communication/outbox-and-async).
-5. [Event catalog](./event-catalog): 5 topic và 8 payload schema, [partition key & thứ tự](./event-catalog/partitioning-and-ordering), [chống trùng & DLQ](./event-catalog/idempotency-and-dlq).
-6. [End-to-end flows](./flows): sáu luồng thực tế tăng dần độ phức tạp từ free vote tới huỷ vote gian lận.
-7. [API gateway & cô lập mạng](./api-gateway): vai trò Envoy ở biên và [phòng thủ năm lớp](./api-gateway/edge-defense-and-isolation).
-8. [Deployment](./deployment): chế độ gỡ lỗi vs `stack` Docker Compose và [thứ tự khởi động](./deployment/startup-and-packaging).
-9. [Code structure](./code-structure): kiến trúc lục giác, [Pure Domain vs Atomic SQL](./code-structure/domain-vs-sql-and-tests) và kiểm thử kiến trúc tự động.
-
-## 4. Tham chiếu
-
-- [Architecture §1, §2, §6 (EN)](/reference/architecture): tài liệu tham chiếu tiếng Anh về phạm vi, thành phần triển khai và quyết định công nghệ.
-- [Runbook](../operations/runbook) và [Performance](../operations/performance): quy trình vận hành và số liệu tải đo thực tế.
-
-**Đọc tiếp:** [Vai trò lưu trữ & chọn runtime](./overview/storage-and-runtime) để xem vì sao PostgreSQL, Kafka, Redis và hai runtime Go / Java không thể thay thế lẫn nhau.
+| **Go** (`pgx`, `franz-go`) | `voting-api`, `voting-worker`, `voting-migrate`, `voting-load` | Thực thi hot path giới hạn `transaction_timeout = 5s`, `SAVEPOINT` và SQL nguyên tử không qua ORM | [Code Structure](./code-structure) |
+| **Spring Boot** (Java 25) | `identity`, `campaign`, `payment`, `credit` | Xử lý nghiệp vụ vòng đời và tài chính bằng `@Transactional`, `@Version`, `@Scheduled`, Spring Kafka | [Code Structure](./code-structure) |
+| **Envoy** | `gateway` (`:8000`, `:8001`) | Edge proxy khai báo tĩnh (`envoy.yaml`), không đưa JVM vào trước hot path | [API Gateway](./api-gateway) |
+| **PostgreSQL 17** | 5 isolated instances (`15432` đến `15436`) | Source of Truth ACID duy nhất cho mọi state nghiệp vụ và ledger | [Database Isolation](./bounded-contexts/database-isolation) |
+| **Kafka KRaft** | 5 core topics + 5 `.dlq` | Event bus bất đồng bộ với At-Least-Once delivery và khả năng replay | [Storage Roles](./bounded-contexts/storage-roles) |
+| **Redis 7** | `voting-api`, `ranking-projector` | Ephemeral cache cho `live ranking` ZSET, account Rate Limit (`20/s`) và PoW replay guard | [Storage Roles](./bounded-contexts/storage-roles) |

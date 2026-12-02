@@ -1,43 +1,26 @@
 ---
-title: DB clock & closing barrier
-sidebar_label: DB clock & closing barrier
+title: DB Clock & Closing Barrier
+sidebar_label: DB Clock & Closing Barrier
 sidebar_position: 2
-description: Dùng SELECT now() của PostgreSQL làm đồng hồ duy nhất và cơ chế closing barrier (10s > 5s) để mọi vote hợp lệ đều kịp nằm trong final tally.
+description: "Dùng SELECT now() của PostgreSQL làm DB Clock duy nhất và cơ chế Closing Barrier (10s > 5s) trước khi chốt final tally."
 ---
 
-:::tip[TL;DR]
-- **Một đồng hồ duy nhất:** mọi kiểm tra khung giờ và chuyển trạng thái đều dùng `SELECT now()` của PostgreSQL (`txNow` ở Go, `DbClock` ở Java), tuyệt đối không dùng giờ máy chủ ứng dụng.
-- **Closing barrier (`10s > 5s`):** đường vote chịu `transaction_timeout = 5s`; bộ chốt kết quả đợi qua `ends_at + 10s` mới đọc sổ ledger để không bỏ sót vote đang commit dở.
-- **Giải case:** [C6](../../business/campaign#c6), [C17](../../business/results#c17).
-- **Cần biết trước:** [Consistency model & transaction boundaries](../consistency).
-- **Từ khoá:** `DB clock`, `closing barrier`, `transaction_timeout`, `FreezeBarrier`.
-:::
+Mọi kiểm tra khung giờ và chuyển trạng thái campaign dùng đồng hồ `SELECT now()` của PostgreSQL kết hợp **Closing Barrier** `ends_at + 10s > transaction_timeout 5s` ([C6](../../business/campaign#c6), [C17](../../business/results#c17)).
 
-## 1. Một đồng hồ duy nhất: `SELECT now()`
+## Single Time Source (DB Clock)
 
-Xét chiến dịch **Giọng ca của năm** đóng lúc `20:00:00.000` theo múi giờ `Asia/Ho_Chi_Minh`. Khi chạy nhiều container, đồng hồ hệ điều hành giữa hai máy chủ có thể lệch vài trăm mili giây dù đã bật NTP. Nếu `voting-api` dùng `time.Now()` của Go và `campaign-service` dùng `Instant.now()` của JVM, cùng một khoảnh khắc `19:59:59.9`, hai bản sao `voting-api` có thể ra hai kết luận trái ngược hoặc scheduler tuyên bố `ENDED` trước khi đường nhận vote thấy đã quá hạn.
+- `now()` trong PostgreSQL trả về thời điểm bắt đầu của transaction hiện tại, loại bỏ sai lệch NTP giữa các container ứng dụng Go và JVM.
+- **Voting Core:** `txNow` (`voting-service/internal/voting/pgstore/store.go`) cung cấp mốc thời gian cho `[starts_at, ends_at)`, tính ranh giới ngày của quota theo `timezone` campaign và ghi `accepted_at`.
+- **`campaign-service`:** `DbClock` (`campaign-service/src/main/java/io/votee/campaign/infrastructure/persistence/DbClock.java`) cung cấp thời gian cho mọi bước chuyển trạng thái vòng đời.
+- Để phòng trường hợp hai PostgreSQL instance khác host lệch nhau vài chục mili giây, bước chốt kết quả kết hợp thêm Closing Barrier và kiểm tra `snapshot_version` cục bộ của Voting Core.
 
-Votee loại bỏ sai lệch tầng ứng dụng bằng cách lấy `SELECT now()` của PostgreSQL làm đồng hồ duy nhất (trong PostgreSQL, `now()` trả về thời điểm bắt đầu của transaction hiện tại nên mọi kiểm tra bên trong một transaction đều dùng cùng một mốc bất biến):
+## Closing Barrier & `FreezeBarrier`
 
-- **Voting Core:** `txNow` (`voting-service/internal/voting/pgstore/store.go`) cung cấp giờ cho bước kiểm tra `[starts_at, ends_at)`, tính đầu ngày quota theo múi giờ campaign và ghi `accepted_at`.
-- **`campaign-service`:** `DbClock` (`campaign-service/src/main/java/io/votee/campaign/infrastructure/persistence/DbClock.java`) đọc `SELECT now()` cho toàn bộ vòng đời chuyển trạng thái.
+![Biểu đồ tuần tự cơ chế closing barrier giữa Vote txn (bắt đầu trước ends_at), PostgreSQL và Scheduler / Finalizer: mọi vote transaction chịu transaction_timeout = 5s; giao dịch BEGIN khi now() nhỏ hơn ends_at được chấp nhận và COMMIT chậm nhất ở ends_at + 5s; sau mốc ends_at + grace (10s > 5s), Scheduler / Finalizer mới chạy FINALIZING / compute tally khi không còn transaction nào có thể commit một vote hợp lệ.](/img/diagrams/arch-closing-barrier.svg)
 
-Khi tách năm PostgreSQL instance lên năm máy chủ khác nhau ở production, độ lệch vài chục mili giây giữa `postgres-campaign` và `postgres-voting` vẫn có thể tồn tại. Cơ chế chốt kết quả vì thế kết hợp thêm `closing barrier` và kiểm tra phiên bản snapshot cục bộ của Voting Core thay vì chỉ tin giờ từ `campaign-service`.
+*Hình 1. Mối quan hệ `grace (10s) > transaction_timeout (5s)` bảo đảm tập vote trên ledger đã khép kín khi chốt kết quả.*
 
-## 2. Closing barrier (`10s > 5s`) và `FreezeBarrier`
-
-Ngay cả khi dùng chung đồng hồ, một vote bắt đầu lúc `19:59:59.9` thoả mãn `now() < 20:00:00` vẫn có thể gặp nghẽn I/O và chỉ hoàn tất `COMMIT` lúc `20:00:02.4`. Nếu bộ tính kết quả đọc `vote_ledger_entry` ngay tại `20:00:00.1`, lượt vote đó chưa xuất hiện và bị bỏ sót vĩnh viễn dù An đã nhận mã `201 Created`.
-
-![Biểu đồ tuần tự cơ chế closing barrier giữa Vote txn (bắt đầu trước ends_at), PostgreSQL và Scheduler / Finalizer: mọi vote transaction chịu transaction_timeout = 5s; giao dịch BEGIN khi now() < ends_at được chấp nhận và COMMIT chậm nhất ở ends_at + 5s; sau mốc ends_at + grace (10s > 5s), Scheduler / Finalizer mới chạy FINALIZING / compute tally khi không còn transaction nào có thể commit một vote hợp lệ.](/img/diagrams/arch-closing-barrier.svg)
-
-*Hình 1. Mối quan hệ giữa `transaction_timeout = 5s` của đường vote và khoảng chờ `grace = 10s` tạo nên closing barrier trước khi chốt kết quả. Nguồn: `website/diagrams/arch-closing-barrier.html`.*
-
-**Cách đọc.** Trục thời gian đi từ trên xuống dưới. Giao dịch vote bắt đầu trước `ends_at` được cấp tối đa `5s` để hoàn tất nhờ tham số `transaction_timeout = 5s` (tính năng PostgreSQL 17+, đặt cứng trong `voting-service/internal/platform/postgres/postgres.go` cho mọi kết nối của `voting-api`). Quá 5 giây, PostgreSQL tự huỷ giao dịch, nên không vote hợp lệ nào có thể commit sau `ends_at + 5s`. Bộ hẹn giờ của `campaign-service` và `finalizer` chỉ chốt kết quả sau `ends_at + grace` với `grace = 10s`.
-
-**Sơ đồ không cho thấy:** trường hợp Chi kết thúc campaign sớm bằng tay (`ends_at` lùi về thời điểm bấm nút, `finalizer` đợi thêm `campaign_snapshot` cục bộ đạt đủ phiên bản rồi mới tính; xem [Flow: finalization](../flows/finalization)).
-
-Ràng buộc `grace > transaction_timeout` được khoá cứng lúc khởi động: Go từ chối chạy nếu `VOTEE_FINALIZATION_GRACE <= 5s` (`voting-service/internal/platform/config/config.go`), còn Java từ chối nếu cấu hình nhỏ hơn `6s` (`CampaignProperties.java`). Nguyên tắc tương tự áp dụng cho cửa sổ đóng băng bảng xếp hạng (`ranking_freeze_seconds`, `FreezeBarrier = 10s` ở `voting-service/internal/voting/audit.go`): trong 10 giây sau mốc đóng băng, endpoint ranking trả `503 RANKING_FREEZING` kèm `Retry-After: 10` trước khi chụp ảnh đóng băng một lần duy nhất.
-
-Đánh đổi của `closing barrier` là `final tally` xuất hiện chậm hơn giờ đóng tối thiểu 10 giây để đổi lấy bảo chứng không rơi một vote `201 Created` nào.
-
-**Đọc tiếp:** [Service communication](../communication) để xem các context gọi nhau qua HTTP đồng bộ hay phát sự kiện qua Kafka như thế nào.
+- **Giới hạn đường nóng (`5s`):** mọi kết nối của `voting-api` ép `transaction_timeout = 5s` (`voting-service/internal/platform/postgres/postgres.go`), nên một vote transaction bắt đầu trước `ends_at` chỉ có thể `COMMIT` chậm nhất tới `ends_at + 5s`.
+- **Khoảng chờ chốt sổ (`10s`):** `campaign-service` scheduler và `finalizer` chỉ bắt đầu tính `final tally` khi `now() >= ends_at + 10s`. Ràng buộc `grace > transaction_timeout` được kiểm tra ngay lúc khởi động: Go từ chối chạy nếu `VOTEE_FINALIZATION_GRACE <= 5s` (`voting-service/internal/platform/config/config.go`), còn Java từ chối nếu cấu hình nhỏ hơn `6s` (`campaign-service/src/main/java/io/votee/campaign/infrastructure/config/CampaignProperties.java`).
+- **Đóng băng bảng xếp hạng (`FreezeBarrier = 10s`):** `voting-service/internal/voting/audit.go` áp dụng cùng cơ chế hàng rào `10s` ngay sau mốc `ranking_freeze_seconds`, trả `503 RANKING_FREEZING` kèm `Retry-After: 10` trước khi chụp `frozen_ranking`.
+- **Trade-off:** `final tally` khả dụng tối thiểu `10s` sau giờ đóng đổi lấy bảo chứng không bỏ sót lượt `201 Created` đang commit dở.

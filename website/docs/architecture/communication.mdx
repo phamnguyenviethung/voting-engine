@@ -1,59 +1,43 @@
 ---
-title: Service communication
+title: Service Communication
 sidebar_position: 3
-description: Quy tắc chọn HTTP đồng bộ hay sự kiện Kafka trong Votee, sơ đồ tiến trình, toàn bộ danh mục kênh nội bộ và phản ứng khi gặp sự cố.
+description: "Quy tắc chọn Sync HTTP vs Async Kafka, Process Topology, danh mục Internal HTTP Endpoints và Failure Behavior."
 ---
 
-:::tip[TL;DR]
-- **Quy tắc chọn kênh:** dùng HTTP đồng bộ chỉ khi bên gọi cần câu trả lời ngay để quyết định bước tiếp theo; dùng sự kiện Kafka qua outbox khi một sự thật đã commit cần lan sang context khác.
-- **Chủ đề tách riêng:** bảo vệ HTTP đồng bộ (JWKS, Bulkhead `128`, Circuit Breaker, cấm retry `POST`) ở [Chịu lỗi HTTP đồng bộ](./communication/sync-resilience); quy trình outbox at-least-once ở [Transactional outbox & at-least-once](./communication/outbox-and-async).
-- **Giải case:** [C7](../business/campaign#c7), [C10](../business/credit#c10), [C12](../business/credit#c12), [C13](../business/payment#c13), [C19](../business/identity#c19).
-- **Cần biết trước:** [Bounded contexts & data ownership](./bounded-contexts), [Consistency](./consistency).
-- **Từ khoá:** `synchronous HTTP`, `event-driven`, `container topology`, `internal API`.
-:::
+Giao tiếp liên service chia làm hai kênh rõ rệt: **Sync HTTP** khi bên gọi cần kết quả tức thì để quyết định bước tiếp theo, và **Async Kafka** qua Transactional Outbox cho các sự thật đã commit.
 
-## 1. Quy tắc chọn kiểu giao tiếp
-
-Khi dữ liệu tách ra năm database độc lập, các luồng nghiệp vụ của **Giọng ca của năm** buộc phải đi qua mạng: xác minh danh tính, giữ credit khi paid vote, cộng credit sau thanh toán và đẩy cấu hình campaign sang Voting Core. Đặt sai kênh giao tiếp (ví dụ gọi HTTP sang `identity-service` hoặc `campaign-service` ở mỗi lượt vote) sẽ kéo độ trễ và ghép chặt độ sẵn sàng của hai bên.
+## Channel Selection
 
 ![Cây quyết định chọn kiểu giao tiếp giữa các service: nếu bên gọi cần câu trả lời để quyết định bước tiếp theo thì dùng HTTP đồng bộ kèm timeout và idempotency key; nếu không, kiểm tra có phải sự thật đã xảy ra mà bên khác cần biết hay không, có thì phát event qua outbox và Kafka, không thì giữ dữ liệu tại chủ sở hữu và không giao tiếp.](/img/diagrams/arch-comm-decision.svg)
 
-*Hình 1. Cây quyết định chọn giữa HTTP đồng bộ, sự kiện bất đồng bộ qua Kafka và giữ dữ liệu cục bộ. Nguồn: `website/diagrams/arch-comm-decision.html`.*
+*Hình 1. Cây quyết định giữa Sync HTTP, Async Kafka Events và giữ dữ liệu cục bộ.*
 
-**Cách đọc.** Nhánh đầu tiên hỏi xem bên gọi có thể đi tiếp nếu chưa biết câu trả lời hay không: kiểm tra đủ 20 credit để paid vote hay đọc giá gói 20 vote lúc tạo order bắt buộc biết ngay, nên đi bằng HTTP đồng bộ kèm timeout ngắn và khoá chống trùng. Ngược lại, "vote đã chấp nhận" hay "order đã thanh toán" là các **sự thật đã hoàn tất**, đi qua outbox và Kafka. Dữ liệu chỉ dùng nội bộ (như mật khẩu hay email) không đi qua kênh giao tiếp nào.
-
-**Sơ đồ không cho thấy:** cơ chế cách ly lỗi trên kênh HTTP (JWKS, bulkhead `128`, circuit breaker) và chi tiết outbox relay, xem riêng tại [Chịu lỗi HTTP đồng bộ](./communication/sync-resilience) và [Transactional outbox & at-least-once](./communication/outbox-and-async).
-
-## 2. Topology tiến trình và danh mục kênh kết nối
+## Process Topology
 
 ![Sơ đồ topology ở mức tiến trình của toàn hệ thống Votee: Voter, Admin và Provider đi qua Envoy cổng 8000, Operator gọi trực tiếp voting-api cổng 8090 kèm token nội bộ; khối Voting Core gồm voting-api và chín worker được nhóm thành ba cụm (Event và Sync, Saga và Lifecycle, Integrity); bốn service Spring Boot giao tiếp nội bộ hai chiều với voting-api và với nhau qua HTTP có timeout rõ ràng; phía sau là postgres-voting riêng biệt, bốn PostgreSQL 17 instance độc lập cho bốn service Spring, Kafka KRaft, Redis 7 và Mailpit dev.](/img/diagrams/arch-container-topology.svg)
 
-*Hình 2. Topology tiến trình với 9 worker của Voting Core, các kênh HTTP nội bộ và 5 PostgreSQL 17 instance. Nguồn: `website/diagrams/arch-container-topology.html`.*
+*Hình 2. Process Topology với chín worker của Voting Core, kênh HTTP nội bộ và năm PostgreSQL 17 instance.*
 
-**Cách đọc.** Khối Voting Core gom 9 worker nền thành ba cụm theo chức năng và giới hạn transaction (`outbox-relay` `30s`, `finalizer` và `integrity-scan` `1m`, các worker còn lại `5s`). Giữa `voting-api` và `credit-service` có hai mũi tên ngược chiều cho hai nửa của saga (`reserve` xuống `credit-service`, `/resolution` ngược lên cổng `:8090` của `voting-api`). Toàn bộ tuyến `/internal/**` và cổng `:8090` đều yêu cầu header `X-Votee-Internal-Token` (service từ chối khởi động nếu thiếu secret này; ngoại lệ hiện tại ở mã nguồn là `credit-service` chỉ nạp `InternalAuthConfiguration`, chưa bật bộ lọc JWT công khai).
+Toàn bộ tuyến `/internal/**` trên bốn service Spring và cổng `:8090` của `voting-api` bắt buộc header `X-Votee-Internal-Token` (fail closed lúc khởi động nếu thiếu secret). Ngoại lệ tại mã nguồn hiện tại: `credit-service` chỉ nạp `InternalAuthConfiguration`, chưa bật bộ lọc JWT công khai.
 
-**Sơ đồ không cho thấy:** 4 lệnh chạy thủ công của `voting-worker` (`kafka-topics`, `ranking-rebuild`, `ranking-reconcile`, `ranking-cache-warm`) và cấu hình mạng cô lập ở chế độ `stack` (xem [Deployment](./deployment)).
+## Internal HTTP Endpoints
 
-### Danh mục HTTP đồng bộ nội bộ và Kafka topic
-
-| Bên gọi | Bên nhận | Endpoint HTTP nội bộ | Timeout & retry (theo code) | Case |
+| Caller | Callee | Endpoint | Timeout & Retry | Case |
 |---|---|---|---|---|
-| `voting-api` | `credit-service` | `POST /internal/v1/reservations` | `3s` × `2` lần (`100ms` backoff), `reservation_key = attempt_id` | [C10](../business/credit#c10) |
-| `credit-service` | `voting-api` (`:8090`) | `GET /internal/v1/vote-attempts/{id}/resolution` | connect `2s`, read `3s`, `0` retry (job hỏi lại sau `30s`) | [C12](../business/credit#c12) |
+| `voting-api` | `credit-service` | `POST /internal/v1/reservations` | `3s` × `2` (`100ms` backoff), `reservation_key = attempt_id` | [C10](../business/credit#c10) |
+| `credit-service` | `voting-api` (`:8090`) | `GET /internal/v1/vote-attempts/{id}/resolution` | connect `2s`, read `3s`, `0` retry (job hỏi lại mỗi `30s`) | [C12](../business/credit#c12) |
 | `payment-service` | `campaign-service` | `GET /internal/v1/campaigns/{c}/packages` | connect `2s`, read `3s`, `0` retry | [C13](../business/payment#c13) |
 | `payment-service` | `credit-service` | `POST /internal/v1/refunds` | connect `2s`, read `5s`, `0` retry (idempotent theo `order_id`) | [C14](../business/credit#c14) |
-| `voting-api`, `campaign`, `payment` | `identity-service` | `GET /.well-known/jwks.json` | Lưu cache `5m`, làm mới khi gặp `kid` lạ | [C19](../business/identity#c19) |
+| `voting-api`, `campaign`, `payment` | `identity-service` | `GET /.well-known/jwks.json` | Cache `5m` in-memory, refresh khi gặp `kid` mới | [C19](../business/identity#c19) |
 
-Với kênh bất đồng bộ, năm topic Kafka (mỗi topic 6 partition + `.dlq`) phục vụ các sự kiện sau: `votee.voting.vote-events.v1` (`VoteAccepted`, `VoteInvalidated`, `CreditReleaseRequested`), `votee.campaign.campaign-events.v1` (`CampaignSnapshotPublished`, `FinalizationRequested`), `votee.voting.tally-events.v1` (`FinalTallyComputed`), `votee.payment.payment-events.v1` (`PaymentConfirmed`) và `votee.voting.vote-signals.v1` (`VoteSignalsRecorded`). Hợp đồng payload, partition key và DLQ nằm đầy đủ ở [Event catalog](./event-catalog).
+## Async Kafka Topics & Failure Behavior
 
-## 3. Hành vi khi kênh giao tiếp gặp sự cố
+Năm topic Kafka (`6` partition + `.dlq`) truyền các sự kiện đã commit gồm `vote-events.v1`, `campaign-events.v1`, `tally-events.v1`, `payment-events.v1` và `vote-signals.v1`; xem chi tiết hợp đồng tại [Event Catalog](./event-catalog).
 
-| Sự cố | Phản ứng của hệ thống | Cơ chế phục hồi |
+| Sự cố | Hành vi hệ thống | Phục hồi |
 |---|---|---|
-| `credit-service` chậm hoặc sập | Circuit breaker mở `10s` sau `5` lỗi liên tiếp; paid vote trả `503 CREDIT_UNAVAILABLE`; free vote chạy bình thường | 1 request thăm dò thành công đóng lại cầu dao; client gửi lại cùng `Idempotency-Key` |
-| Kafka tạm ngưng | Sự kiện nằm chờ trong `outbox_event`; vote và webhook vẫn commit bình thường | `outbox-relay` đẩy bù khi broker hoạt động lại |
-| Bản tin Kafka đến trùng | Consumer kiểm tra khoá nghiệp vụ (`ledger_entry_id`, `snapshot_version`, `state = 'RESERVED'`, `payment:<order_id>`) và bỏ qua | Tự động |
-| Bản tin hỏng cấu trúc (poison) | Đẩy ngay sang `<topic>.dlq` để partition chạy tiếp | Operator xử lý và phát lại nếu cần |
-| `identity-service` tạm dừng | Token đã cấp vẫn được các service khác kiểm tra bằng JWKS cục bộ; chỉ đăng nhập/cấp mới bị gián đoạn | Khôi phục `identity-service` |
-
-**Đọc tiếp:** [Chịu lỗi HTTP đồng bộ](./communication/sync-resilience) để xem cách bọc lời gọi `reserve` bằng bulkhead `128`, circuit breaker và quy tắc cấm Envoy retry `POST`.
+| `credit-service` chậm hoặc lỗi | Circuit Breaker mở `10s` sau `5` lỗi liên tiếp; paid vote nhận `503 CREDIT_UNAVAILABLE`; free vote chạy bình thường | 1 probe thành công ở half-open đóng breaker; client gửi lại cùng `Idempotency-Key` |
+| Kafka mất kết nối | Sự kiện nằm chờ trong `outbox_event`; transaction vote và webhook vẫn commit bình thường | `outbox-relay` đẩy bù khi broker phục hồi |
+| Bản tin Kafka trùng lặp | Consumer chống trùng bằng khoá nghiệp vụ (`ledger_entry_id`, `snapshot_version`, `RESERVED`, `payment:<order_id>`) | Tự động |
+| Poison Message | Chuyển thẳng sang `<topic>.dlq` kèm diagnostic headers để không tắc partition | Operator điều tra và phát lại nếu cần |
+| `identity-service` tạm dừng | Service khác tiếp tục verify token bằng JWKS cache; chỉ gián đoạn đăng nhập và cấp token mới | Khôi phục `identity-service` |

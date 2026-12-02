@@ -1,28 +1,18 @@
 ---
-title: Event catalog
+title: Event Catalog
 sidebar_position: 4
-description: Hợp đồng 5 Kafka topic, topic DLQ, envelope chuẩn, chi tiết 8 payload schema sự kiện và quy tắc tiến hoá schema_version.
+description: "Hợp đồng năm Kafka topic, Envelope chuẩn, tám payload schema sự kiện và quy tắc schema_version evolution."
 ---
 
-:::tip[TL;DR]
-- **Phạm vi hợp đồng:** 8 loại sự kiện chạy trên 5 topic chính (mỗi topic 6 partition và 1 topic `.dlq`), schema JSON chuẩn nằm tại `contracts/events/`.
-- **Envelope chung:** `event_id` (UUIDv7), `event_type`, `schema_version`, `aggregate_id`, `occurred_at`, `trace_id`, `payload`, kèm Kafka header `event_id` và `event_type`.
-- **Chủ đề tách riêng:** chiến lược chọn key chia partition ở [Partitioning & ordering](./event-catalog/partitioning-and-ordering); chống trùng và chính sách DLQ ở [Idempotency & DLQ](./event-catalog/idempotency-and-dlq).
-- **Cần biết trước:** [Service communication](./communication), [Transactional outbox & at-least-once](./communication/outbox-and-async).
-- **Từ khoá:** `event`, `topic`, `envelope`, `schema evolution`, `contracts`.
-:::
+Toàn bộ giao tiếp bất đồng bộ giữa các Bounded Context chạy qua năm Kafka topic (`6` partition + `.dlq` cho mỗi topic) theo JSON Schema định nghĩa tại `contracts/events/`.
 
-## 1. Bản đồ producer, topic và consumer
+## Topic Topology
 
 ![Luồng event qua năm Kafka topic: Voting Core phát VoteSignalsRecorded vào vote-signals tới integrity-ingest; phát VoteAccepted, VoteInvalidated và CreditReleaseRequested vào vote-events tới ranking-projector và credit-service; phát FinalTallyComputed vào tally-events quay lại campaign-service; payment-service phát PaymentConfirmed vào payment-events tới credit-service; campaign-service phát CampaignSnapshotPublished và FinalizationRequested vào campaign-events tới campaign-sync và finalizer.](/img/diagrams/arch-event-catalog.svg)
 
-*Hình 1. Luồng phân phối tám loại sự kiện từ ba producer qua năm Kafka topic tới bảy nhóm consumer. Nguồn: `website/diagrams/arch-event-catalog.html`.*
+*Hình 1. Luồng phân phối tám Domain Events từ ba producer qua năm Kafka topic tới bảy consumer group.*
 
-**Cách đọc.** Mỗi topic gom các sự kiện có cùng nguồn phát và cùng tính chất tiêu thụ. `votee.voting.vote-events.v1` chịu tải lớn nhất để nuôi song song `ranking-projector` và `credit-service`. Cặp `campaign-events.v1` và `tally-events.v1` tạo vòng phản hồi chốt kết quả giữa `campaign-service` và Voting Core.
-
-**Sơ đồ không cho thấy:** 5 topic `.dlq`, thuật toán băm partition Murmur2 ([Partitioning & ordering](./event-catalog/partitioning-and-ordering)) và khoá chống trùng của từng consumer ([Idempotency & DLQ](./event-catalog/idempotency-and-dlq)).
-
-| Topic (6 partition + `.dlq`) | Tạo bởi | Sự kiện | Consumer group | Case |
+| Topic (`6` partition + `.dlq`) | Tạo bởi | Sự kiện | Consumer Group | Case |
 |---|---|---|---|---|
 | `votee.voting.vote-events.v1` | `voting-worker kafka-topics`, `credit-service` | `voting.VoteAccepted`, `voting.VoteInvalidated`, `voting.CreditReleaseRequested` | `votee-ranking-projector`, `votee-credit-service` | [C10](../business/credit#c10), [C12](../business/credit#c12), [C16](../business/results#c16) |
 | `votee.campaign.campaign-events.v1` | `voting-worker kafka-topics`, `campaign-service` | `campaign.CampaignSnapshotPublished`, `campaign.FinalizationRequested` | `votee-voting-campaign-sync`, `votee-voting-finalizer` | [C7](../business/campaign#c7), [C17](../business/results#c17) |
@@ -30,9 +20,9 @@ description: Hợp đồng 5 Kafka topic, topic DLQ, envelope chuẩn, chi tiế
 | `votee.payment.payment-events.v1` | `payment-service`, `credit-service` | `payment.PaymentConfirmed` | `votee-credit-service-payments` | [C13](../business/payment#c13) |
 | `votee.voting.vote-signals.v1` | `voting-worker kafka-topics` | `voting.VoteSignalsRecorded` | `votee-voting-integrity-ingest` | [C18](../business/results#c18) |
 
-## 2. Envelope chung và 8 payload schema
+## Envelope & Payload Schemas
 
-Mọi sự kiện dùng chung một envelope (`contracts/events/envelope.schema.json`), đồng thời sao chép `event_id` và `event_type` vào Kafka header để lọc mà không cần giải mã JSON:
+Mọi sự kiện dùng chung vỏ bọc `contracts/events/envelope.schema.json` và sao chép `event_id`, `event_type` vào Kafka header để lọc không cần giải mã JSON:
 
 ```go title="voting-service/internal/events/events.go"
 type Envelope struct {
@@ -51,11 +41,11 @@ type Envelope struct {
 
 | Trường | Ý nghĩa |
 |---|---|
-| `vote_id`, `campaign_id`, `candidate_id`, `actor_id` | Định danh vote, campaign, candidate và tài khoản voter (`sub`) |
+| `vote_id`, `campaign_id`, `candidate_id`, `actor_id` | Định danh vote, campaign, candidate và voter (`sub`) |
 | `vote_type`, `vote_count`, `points` | `FREE`/`PAID`, số vote và điểm quy đổi (`vote_count × points_per_vote`) |
 | `accepted_at`, `ledger_entry_id` | Mốc `now()` trên `postgres-voting` và khoá chống trùng của `ranking-projector` |
-| `campaign_snapshot_version`, `rule_set_version` | Dấu vết kiểm toán phiên bản luật |
-| `attempt_id`, `reservation_id`, `credit_amount` | Chỉ có ở paid vote; `credit-service` dùng `reservation_id` để capture |
+| `campaign_snapshot_version`, `rule_set_version` | Dấu vết phiên bản rule set |
+| `attempt_id`, `reservation_id`, `credit_amount` | Chỉ có ở paid vote; `credit-service` dùng `reservation_id` để `capture` |
 
 </details>
 
@@ -83,7 +73,7 @@ type Envelope struct {
 <details>
 <summary><code>campaign.CampaignSnapshotPublished</code> v1 (<code>contracts/events/campaign.CampaignSnapshotPublished.v1.schema.json</code>)</summary>
 
-Chứa toàn bộ trạng thái (*event-carried state transfer*): `campaign_id`, `name`, `status` (gồm `CERTIFIED`), `starts_at`, `ends_at`, `timezone`, `snapshot_version`, `rule_set_version`, `rules` (quota, giá, `min_identity`, `min_account_age_seconds`, `otp_max_age_seconds`, `ranking_freeze_seconds`, `review_period_seconds`), `candidates[]` (`candidate_id`, `name`, `status`).
+Chứa toàn bộ trạng thái (*Event-Carried State Transfer*): `campaign_id`, `name`, `status` (gồm `CERTIFIED`), `starts_at`, `ends_at`, `timezone`, `snapshot_version`, `rule_set_version`, `rules` (quota, giá, `min_identity`, `min_account_age_seconds`, `otp_max_age_seconds`, `ranking_freeze_seconds`, `review_period_seconds`), `candidates[]` (`candidate_id`, `name`, `status`).
 
 </details>
 
@@ -108,10 +98,8 @@ Chứa toàn bộ trạng thái (*event-carried state transfer*): `campaign_id`,
 
 </details>
 
-## 3. Quy tắc tiến hoá `schema_version`
+## Schema Evolution
 
-- Thêm trường tuỳ chọn mới giữ nguyên `schema_version = 1` để consumer cũ tự bỏ qua trường lạ.
-- Consumer luôn kiểm tra `schema_version`; gặp phiên bản cao hơn mức hỗ trợ thì đẩy bản tin sang `.dlq` để tránh treo consumer group.
-- Thay đổi phá vỡ tương thích bắt buộc tăng `schema_version` hoặc mở hậu tố topic mới (`.v2`).
-
-**Đọc tiếp:** [Partitioning & ordering](./event-catalog/partitioning-and-ordering) để xem cách chọn khoá chia 6 partition trên Go và Java.
+- Thêm trường tuỳ chọn giữ nguyên `schema_version = 1` để consumer cũ bỏ qua trường lạ.
+- Consumer kiểm tra `schema_version`; bản tin vượt phiên bản hỗ trợ bị định tuyến sang `.dlq`.
+- Thay đổi phá vỡ tương thích bắt buộc tăng `schema_version` hoặc tạo topic hậu tố mới (`.v2`).

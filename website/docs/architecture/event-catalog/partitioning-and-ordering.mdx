@@ -1,50 +1,28 @@
 ---
-title: Partitioning & ordering
-sidebar_label: Partitioning & ordering
+title: Partitioning & Ordering
+sidebar_label: Partitioning & Ordering
 sidebar_position: 1
-description: Bài toán chọn partition key cân bằng giữa thứ tự và điểm nóng, đồng bộ Murmur2 giữa Go/Java và lý do hai sự kiện paid vote khác partition vẫn an toàn.
+description: "Chiến lược Partition Key (candidate_id, attempt_id, campaign_id), Murmur2 parity Go/Java và an toàn cross-partition cho Paid Vote."
 ---
 
-:::tip[TL;DR]
-- **Ba loại partition key:** `candidate_id` (ranking cộng điểm), `attempt_id` (release credit) và `campaign_id` (snapshot, tally, payment, signals).
-- **Đồng bộ hash Go/Java:** cả `franz-go` (`StickyKeyPartitioner`) và Java (`DefaultPartitioner`) đều băm bằng Murmur2; broker tắt tự tạo topic (`KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"`).
-- **Cần biết trước:** [Event catalog](../event-catalog).
-- **Từ khoá:** `partition key`, `Murmur2`, `hot partition`, `commutative`, `FOR UPDATE`.
-:::
+Kafka bảo đảm thứ tự cục bộ bên trong từng partition (`6` partition/topic) thông qua **Partition Key** đồng nhất bằng hàm băm **Murmur2** giữa Go và Java.
 
-## 1. Cân bằng giữa thứ tự và điểm nóng
-
-:::info[Khái niệm: Partition key và thứ tự trong Kafka]
-Mỗi Kafka topic trong Votee có 6 **partition** (như 6 làn xử lý song song). Kafka chỉ bảo đảm thứ tự **bên trong từng partition**, và các bản tin cùng **partition key** rơi vào cùng partition. Chọn key quá rộng làm các làn còn lại ngồi không; chọn key ngẫu nhiên làm mất thứ tự trên cùng một thực thể. Chi tiết broker ở [Lưu trữ độc lập, Kafka & Redis](../../infra/databases-and-messaging).
-:::
-
-| Sự kiện | Partition key | Mục tiêu thiết kế |
-|---|---|---|
-| `VoteAccepted`, `VoteInvalidated` | `candidate_id` | Gom điểm theo từng thí sinh để hạn chế tranh khoá trên `candidate_tally` |
-| `CreditReleaseRequested` | `attempt_id` (`reservation_key`) | Trải đều tác vụ nhả credit theo từng lượt thử |
-| `CampaignSnapshotPublished`, `FinalizationRequested`, `FinalTallyComputed`, `PaymentConfirmed`, `VoteSignalsRecorded` | `campaign_id` | Gom cấu hình, chốt sổ, nạp tiền và tín hiệu theo từng campaign |
+## Partition Strategy
 
 ![Chiến lược chia partition bằng Murmur2 trên 6 partition: VoteAccepted và VoteInvalidated chia theo candidate_id để trải tải của Mai, Nam, Oanh ra nhiều partition mà vẫn giữ một writer cho mỗi dòng candidate_tally; CreditReleaseRequested chia theo attempt_id; còn snapshot, tally, payment và signals chia theo campaign_id; bên phải giải thích cơ chế bảo đảm ranking giao hoán và loại trừ xung đột giữa capture và release dù nằm khác partition.](/img/diagrams/arch-partition-ordering.svg)
 
-*Hình 1. Ba chiến lược chia partition bằng Murmur2 và cơ chế giữ đúng đắn khi bản tin nằm khác partition. Nguồn: `website/diagrams/arch-partition-ordering.html`.*
+*Hình 1. Ba chiến lược Partition Key (`candidate_id`, `attempt_id`, `campaign_id`) và cơ chế an toàn khi bản tin nằm khác partition.*
 
-**Cách đọc.** Ba khối bên trái là ba loại partition key; cột giữa minh hoạ việc trải tải trên 6 partition; ba khối bên phải tóm tắt bảo chứng mà consumer nhận được.
+| Sự kiện | Partition Key | Mục tiêu thiết kế |
+|---|---|---|
+| `VoteAccepted`, `VoteInvalidated` | `candidate_id` | Gom batch cập nhật `candidate_tally` theo từng thí sinh |
+| `CreditReleaseRequested` | `attempt_id` (`reservation_key`) | Phân tán tác vụ nhả credit theo từng lượt thử |
+| `CampaignSnapshotPublished`, `FinalizationRequested`, `FinalTallyComputed`, `PaymentConfirmed`, `VoteSignalsRecorded` | `campaign_id` | Giữ thứ tự vòng đời, chốt sổ, thanh toán và signals theo từng campaign |
 
-**Sơ đồ không cho thấy:** trường hợp nhiều `outbox-relay` đẩy xen kẽ hai lô bản tin của cùng một key (vì ID outbox cấp trước khi commit). Vì vậy partition key giúp tối ưu hiệu năng ở trường hợp phổ biến, còn tính đúng cuối cùng luôn dựa vào chống trùng ở consumer.
+## Key Decisions
 
-## 2. Hai quyết định chia partition quan trọng
-
-### Vì sao `VoteAccepted` chia theo `candidate_id` thay vì `campaign_id` hoặc `actor_id`
-
-Nếu lấy `campaign_id` làm khoá cho `vote-events`, toàn bộ hàng nghìn vote mỗi giây của **Giọng ca của năm** dồn hết vào đúng 1 partition, bỏ phí 5 partition còn lại. Ngược lại, nếu chia theo `actor_id` (tài khoản của An), vote cho Mai rải đều khắp 6 partition khiến nhiều bản sao `ranking-projector` khoá chồng nhau trên đúng một dòng `ranking.candidate_tally` của Mai.
-
-Chọn `candidate_id` đặt đúng một writer phục vụ Mai trong trạng thái ổn định (gom lô tới 1.000 bản ghi rồi cập nhật 1 lần), còn Nam và Oanh chạy song song ở partition khác. Điểm yếu vẫn còn nếu một thí sinh chiếm tới 90% tổng vote cả giải khiến một partition thành điểm nóng. Dù vậy, ngay cả khi rebalance tạm làm đảo thứ tự, phép cộng điểm (`+points` và `-points`) có **tính giao hoán**, nên tổng điểm cuối vẫn hội tụ chính xác.
-
-### `VoteAccepted` (`candidate_id`) và `CreditReleaseRequested` (`attempt_id`) khác partition có race không
-
-Dù nằm hai partition khác nhau trên cùng topic `votee.voting.vote-events.v1` và được hai luồng của `credit-service` đọc song song, xung đột giữa capture và release vẫn bị triệt tiêu từ cả hai đầu:
-
-- **Ở đầu phát (`Voting Core`):** `SELECT ... FOR UPDATE` trên `voting.vote_attempt` ép một `attempt_id` chỉ đi vào đúng **một** kết cục (`ACCEPTED` phát `VoteAccepted`, hoặc `REJECTED`/`ABANDONED` phát `CreditReleaseRequested`).
-- **Ở đầu nhận (`credit-service`):** `SettleReservationService` chạy câu lệnh nguyên tử `UPDATE credit_reservation SET state = :target WHERE ... AND state = 'RESERVED' RETURNING ...`. Trong `VoteEventsListener.java`, nếu `VoteAccepted` không thấy `reservation_id` thì ném `PoisonEventException` sang `.dlq`; còn nếu `CreditReleaseRequested` chưa thấy `reservation_key` (do lệnh `reserve` bị timeout đến muộn sau khi `attempt-sweeper` đã đánh dấu `ABANDONED`), listener bỏ qua hợp lệ vì tác vụ `ReservationExpiryJob` sẽ tự gọi `/resolution` dọn nốt khi cần.
-
-**Đọc tiếp:** [Idempotency & DLQ](./idempotency-and-dlq) để xem cách consumer chống trùng theo dữ kiện nghiệp vụ và tách poison message khỏi lỗi tạm thời.
+- **Tắt auto-create & Murmur2 parity:** Kafka broker tắt `KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"` ([Lưu trữ độc lập, Kafka & Redis](../../infra/databases-and-messaging)); `franz-go` (`StickyKeyPartitioner`) và Java (`DefaultPartitioner`) cùng dùng Murmur2 để cùng một key luôn rơi vào cùng partition trên cả hai ngôn ngữ.
+- **Chọn `candidate_id` thay cho `campaign_id` hoặc `actor_id`:** chia theo `campaign_id` dồn toàn bộ tải một chiến dịch vào 1/6 partition; chia theo `actor_id` khiến nhiều `ranking-projector` khoá chồng lên cùng dòng `candidate_tally`. Chia theo `candidate_id` giữ một writer mỗi candidate (gom lô tới `1,000` records). Trade-off: candidate chiếm đa số vote vẫn tạo Hot Partition, nhưng phép cộng điểm `+points`/`-points` có tính giao hoán khi consumer rebalance hoặc nhiều `outbox-relay` đẩy xen kẽ.
+- **Cross-partition safety giữa `VoteAccepted` (`candidate_id`) và `CreditReleaseRequested` (`attempt_id`):** hai sự kiện có thể rơi vào hai partition khác nhau trên `votee.voting.vote-events.v1`. An toàn được giữ từ hai phía:
+  - Phía phát (`Voting Core`): `SELECT ... FOR UPDATE` trên `voting.vote_attempt` ép mỗi `attempt_id` chỉ đi vào đúng một kết cục (`ACCEPTED` hoặc `REJECTED`/`ABANDONED`).
+  - Phía nhận ([SettleReservationService](../../credit-service/saga-participant)): chạy `UPDATE credit_reservation SET state = :target WHERE ... AND state = 'RESERVED' RETURNING ...`. Trong `credit-service/src/main/java/io/votee/credit/infrastructure/messaging/VoteEventsListener.java`, nếu `VoteAccepted` (`PAID`) thiếu `reservation_id` thì đẩy sang `.dlq` (`PoisonEventException`), còn `CreditReleaseRequested` chưa thấy `reservation_key` được coi là no-op hợp lệ (lệnh `reserve` đến muộn sẽ do `ReservationExpiryJob` xử lý qua `/resolution`).

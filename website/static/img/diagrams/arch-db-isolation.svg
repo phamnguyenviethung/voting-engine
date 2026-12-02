@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-db-isolation-title arch-db-isolation-desc" id="arch-db-isolation-root">
-        <title id="arch-db-isolation-title">Shared database versus five isolated PostgreSQL instances</title>
-        <desc id="arch-db-isolation-desc">Side-by-side architecture comparison showing noisy-neighbor contention on a single shared PostgreSQL instance on the left versus five physically isolated PostgreSQL 17 instances on the right, where postgres-voting enforces a 40-connection cap on voting_worker to protect voting-api.</desc>
+<svg viewBox="0 0 1280 568" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-db-isolation-title arch-db-isolation-desc" id="arch-db-isolation-root">
+        <title id="arch-db-isolation-title">Five isolated PostgreSQL 17 instances and role caps</title>
+        <desc id="arch-db-isolation-desc">Current PostgreSQL isolation topology showing five independent PostgreSQL 17 instances across voting, campaign, credit, identity, and payment services, with voting_worker capped at 40 connections on postgres-voting to protect voting-api.</desc>
         <defs>
       <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
       #arch-db-isolation-root { --color-paper:   #f5f5f5;
@@ -24,149 +24,114 @@
           </marker>
         </defs>
 
-        <!-- Clean paper background -->
         <rect width="100%" height="100%" fill="#f5f5f5"/>
 
-        <!-- LEFT PANEL: Before (1 shared instance) -->
-        <rect x="40" y="40" width="528" height="496" rx="8" fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.14"/>
-        <rect x="56" y="44" width="232" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="172" y="53" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">BEFORE · ONE SHARED POSTGRESQL INSTANCE</text>
+        <rect x="48" y="36" width="1184" height="458" rx="8" fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.14"/>
+        <rect x="68" y="30" width="286" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="211" y="40" fill="#bf4520" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">FIVE ISOLATED POSTGRESQL 17 INSTANCES</text>
 
-        <!-- Center divider -->
-        <line x1="600" y1="64" x2="600" y2="516" stroke="#2d3142" stroke-width="1" stroke-dasharray="4,4" stroke-opacity="0.12"/>
+        <!-- Connectors -->
+        <line x1="320" y1="101" x2="620" y2="101" stroke="#bf4520" stroke-width="1.5" marker-end="url(#arch-db-isolation-arrow-accent)"/>
+        <line x1="320" y1="181" x2="620" y2="181" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
+        <line x1="320" y1="273" x2="620" y2="273" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
+        <line x1="320" y1="333" x2="620" y2="333" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
+        <line x1="320" y1="393" x2="620" y2="393" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
+        <line x1="320" y1="453" x2="620" y2="453" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
 
-        <!-- RIGHT PANEL: After (5 isolated instances) -->
-        <rect x="632" y="40" width="608" height="496" rx="8" fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.14"/>
-        <rect x="648" y="44" width="276" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="786" y="53" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">CURRENT · FIVE ISOLATED POSTGRESQL 17 INSTANCES</text>
+        <!-- Connector labels -->
+        <rect x="358" y="83" width="224" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="470" y="93" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">transaction_timeout = 5s · pool max 20</text>
 
-        <!-- LEFT ARROWS (all funnel into 1 shared DB) -->
-        <path d="M 232,124 H 284 Q 292,124 292,132 V 228 Q 292,236 300,236 H 332" fill="none" stroke="#bf4520" stroke-width="1.3" marker-end="url(#arch-db-isolation-arrow-accent)"/>
-        <path d="M 232,208 H 276 Q 284,208 284,216 V 260 Q 284,268 292,268 H 332" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
-        <path d="M 232,292 H 332" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
-        <path d="M 232,376 H 276 Q 284,376 284,368 V 332 Q 284,324 292,324 H 332" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
-        <path d="M 232,460 H 284 Q 292,460 292,452 V 364 Q 292,356 300,356 H 332" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
+        <rect x="352" y="163" width="236" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="470" y="173" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">CONNECTION LIMIT 40 · pool 2-4 / worker</text>
 
-        <!-- RIGHT ARROWS (1:1 isolated connections) -->
-        <line x1="852" y1="112" x2="948" y2="112" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arch-db-isolation-arrow-accent)"/>
-        <line x1="852" y1="176" x2="948" y2="176" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
-        <line x1="852" y1="268" x2="948" y2="268" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
-        <line x1="852" y1="336" x2="948" y2="336" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
-        <line x1="852" y1="404" x2="948" y2="404" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
-        <line x1="852" y1="472" x2="948" y2="472" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
+        <rect x="364" y="255" width="212" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="470" y="265" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
 
-        <!-- Right labels on arrows -->
-        <rect x="860" y="92" width="80" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="900" y="101" fill="#bf4520" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">5s TX · POOL 20</text>
+        <rect x="364" y="315" width="212" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="470" y="325" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
 
-        <rect x="860" y="156" width="80" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="900" y="165" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">CAP 40 CONNS</text>
+        <rect x="364" y="375" width="212" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="470" y="385" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
 
-        <!-- LEFT NODES -->
-        <rect x="64" y="96" width="168" height="56" rx="6" fill="#f5f5f5"/>
-        <rect x="64" y="96" width="168" height="56" rx="6" fill="#ffffff" stroke="#bf4520" stroke-width="1"/>
-        <text x="148" y="120" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">voting-api</text>
-        <text x="148" y="136" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">hot path (starved)</text>
+        <rect x="364" y="435" width="212" height="14" rx="2" fill="#f5f5f5"/>
+        <text x="470" y="445" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
 
-        <rect x="64" y="180" width="168" height="56" rx="6" fill="#f5f5f5"/>
-        <rect x="64" y="180" width="168" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="148" y="204" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">voting-worker</text>
-        <text x="148" y="220" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">scans · rebuilds</text>
+        <!-- Service Nodes (Left) -->
+        <rect x="80" y="72" width="240" height="58" rx="6" fill="#f5f5f5"/>
+        <rect x="80" y="72" width="240" height="58" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <text x="200" y="97" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">voting-api</text>
+        <text x="200" y="114" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">role: voting_service</text>
 
-        <rect x="64" y="264" width="168" height="56" rx="6" fill="#f5f5f5"/>
-        <rect x="64" y="264" width="168" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="148" y="288" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">campaign-service</text>
-        <text x="148" y="304" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">scheduler · admin</text>
+        <rect x="80" y="152" width="240" height="58" rx="6" fill="#f5f5f5"/>
+        <rect x="80" y="152" width="240" height="58" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="200" y="177" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">voting-worker (9)</text>
+        <text x="200" y="194" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">role: voting_worker</text>
 
-        <rect x="64" y="348" width="168" height="56" rx="6" fill="#f5f5f5"/>
-        <rect x="64" y="348" width="168" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="148" y="372" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">credit &amp; payment</text>
-        <text x="148" y="388" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">reservations · reconcile</text>
+        <rect x="80" y="248" width="240" height="50" rx="6" fill="#f5f5f5"/>
+        <rect x="80" y="248" width="240" height="50" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="200" y="270" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">campaign-service</text>
+        <text x="200" y="286" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">role: campaign_service</text>
 
-        <rect x="64" y="432" width="168" height="56" rx="6" fill="#f5f5f5"/>
-        <rect x="64" y="432" width="168" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="148" y="456" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">identity-service</text>
-        <text x="148" y="472" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">auth · OTP · OIDC</text>
+        <rect x="80" y="308" width="240" height="50" rx="6" fill="#f5f5f5"/>
+        <rect x="80" y="308" width="240" height="50" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="200" y="330" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">credit-service</text>
+        <text x="200" y="346" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">role: credit_service</text>
 
-        <!-- Shared single PostgreSQL box -->
-        <rect x="332" y="180" width="212" height="224" rx="6" fill="#f5f5f5"/>
-        <rect x="332" y="180" width="212" height="224" rx="6" fill="#2d3142" stroke="#2d3142" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.04"/>
-        <rect x="344" y="192" width="96" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="392" y="201" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SINGLE BLAST RADIUS</text>
-        <text x="438" y="236" fill="#2d3142" font-size="13" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">1x PostgreSQL</text>
-        <text x="438" y="256" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">7 schemas · 1 connection cap</text>
-        <line x1="352" y1="276" x2="524" y2="276" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.12"/>
-        <text x="438" y="300" fill="#bf4520" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">shared CPU &amp; disk IOPS</text>
-        <text x="438" y="320" fill="#bf4520" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">shared WAL &amp; buffers</text>
-        <text x="438" y="340" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">noisy-neighbor stalls API</text>
-        <text x="438" y="360" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">single point of failure</text>
-        <text x="438" y="384" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">logical isolation only</text>
+        <rect x="80" y="368" width="240" height="50" rx="6" fill="#f5f5f5"/>
+        <rect x="80" y="368" width="240" height="50" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="200" y="390" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">identity-service</text>
+        <text x="200" y="406" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">role: identity_service</text>
 
-        <!-- RIGHT NODES (services + 5 isolated DBs) -->
-        <!-- Voting Core pair -> postgres-voting -->
-        <rect x="656" y="84" width="196" height="56" rx="6" fill="#f5f5f5"/>
-        <rect x="656" y="84" width="196" height="56" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
-        <text x="754" y="108" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">voting-api</text>
-        <text x="754" y="124" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">role: voting_service</text>
+        <rect x="80" y="428" width="240" height="50" rx="6" fill="#f5f5f5"/>
+        <rect x="80" y="428" width="240" height="50" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="200" y="450" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">payment-service</text>
+        <text x="200" y="466" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">role: payment_service</text>
 
-        <rect x="656" y="148" width="196" height="56" rx="6" fill="#f5f5f5"/>
-        <rect x="656" y="148" width="196" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="754" y="172" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">voting-worker (9)</text>
-        <text x="754" y="188" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">role: voting_worker</text>
+        <!-- Database Nodes (Right) -->
+        <rect x="620" y="66" width="580" height="158" rx="6" fill="#f5f5f5"/>
+        <rect x="620" y="66" width="580" height="158" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
+        <rect x="634" y="75" width="84" height="13" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="676" y="84" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">HOT-PATH DB</text>
+        <text x="910" y="92" fill="#2d3142" font-size="12.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">postgres-voting :15432</text>
 
-        <!-- postgres-voting (focal coral #2) -->
-        <rect x="948" y="84" width="268" height="120" rx="6" fill="#f5f5f5"/>
-        <rect x="948" y="84" width="268" height="120" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
-        <rect x="958" y="92" width="84" height="12" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="1000" y="101" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">HOT-PATH DB</text>
-        <text x="1082" y="126" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">postgres-voting :15432</text>
-        <text x="1082" y="144" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">schemas: voting · ranking · integrity</text>
-        <text x="1082" y="164" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">same instance enables atomic CTE</text>
-        <text x="1082" y="180" fill="#5a6580" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">rebuild + advisory lock on ledger</text>
+        <!-- 3 internal schema boxes -->
+        <rect x="640" y="108" width="172" height="74" rx="4" fill="#ffffff" stroke="#bf4520" stroke-width="0.9"/>
+        <text x="726" y="132" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist Mono', monospace" text-anchor="middle">voting</text>
+        <text x="726" y="150" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle">authoritative ledger</text>
+        <text x="726" y="165" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle">+ campaign replica</text>
 
-        <!-- 4 Spring services -> 4 isolated PG instances -->
-        <rect x="656" y="242" width="196" height="52" rx="6" fill="#f5f5f5"/>
-        <rect x="656" y="242" width="196" height="52" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="754" y="266" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">campaign-service</text>
-        <text x="754" y="282" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">role: campaign_service</text>
+        <rect x="824" y="108" width="172" height="74" rx="4" fill="#ffffff" stroke="#2d3142" stroke-width="0.9" stroke-opacity="0.30"/>
+        <text x="910" y="132" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist Mono', monospace" text-anchor="middle">ranking</text>
+        <text x="910" y="150" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle">derived projection</text>
+        <text x="910" y="165" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle">rebuilt from ledger</text>
 
-        <rect x="948" y="242" width="268" height="52" rx="6" fill="#f5f5f5"/>
-        <rect x="948" y="242" width="268" height="52" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="1082" y="266" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">postgres-campaign :15433</text>
-        <text x="1082" y="282" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">schema: campaign</text>
+        <rect x="1008" y="108" width="172" height="74" rx="4" fill="#ffffff" stroke="#2d3142" stroke-width="0.9" stroke-opacity="0.30"/>
+        <text x="1094" y="132" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist Mono', monospace" text-anchor="middle">integrity</text>
+        <text x="1094" y="150" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle">90d anonymous signals</text>
+        <text x="1094" y="165" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle">+ review cases</text>
 
-        <rect x="656" y="310" width="196" height="52" rx="6" fill="#f5f5f5"/>
-        <rect x="656" y="310" width="196" height="52" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="754" y="334" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">credit-service</text>
-        <text x="754" y="350" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">role: credit_service</text>
+        <text x="910" y="206" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">Shared instance enables single-snapshot writable CTE rebuild &amp; pg_advisory_xact_lock</text>
 
-        <rect x="948" y="310" width="268" height="52" rx="6" fill="#f5f5f5"/>
-        <rect x="948" y="310" width="268" height="52" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="1082" y="334" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">postgres-credit :15434</text>
-        <text x="1082" y="350" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">schema: credit</text>
+        <!-- 4 Spring DB instances -->
+        <rect x="620" y="248" width="580" height="50" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="910" y="270" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">postgres-campaign :15433</text>
+        <text x="910" y="286" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">schema: campaign · authoritative</text>
 
-        <rect x="656" y="378" width="196" height="52" rx="6" fill="#f5f5f5"/>
-        <rect x="656" y="378" width="196" height="52" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="754" y="402" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">identity-service</text>
-        <text x="754" y="418" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">role: identity_service</text>
+        <rect x="620" y="308" width="580" height="50" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="910" y="330" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">postgres-credit :15434</text>
+        <text x="910" y="346" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">schema: credit · authoritative balances &amp; reservations</text>
 
-        <rect x="948" y="378" width="268" height="52" rx="6" fill="#f5f5f5"/>
-        <rect x="948" y="378" width="268" height="52" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="1082" y="402" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">postgres-identity :15435</text>
-        <text x="1082" y="418" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">schema: identity (PII isolated)</text>
+        <rect x="620" y="368" width="580" height="50" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="910" y="390" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">postgres-identity :15435</text>
+        <text x="910" y="406" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">schema: identity · PII isolated</text>
 
-        <rect x="656" y="446" width="196" height="52" rx="6" fill="#f5f5f5"/>
-        <rect x="656" y="446" width="196" height="52" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="754" y="470" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">payment-service</text>
-        <text x="754" y="486" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">role: payment_service</text>
+        <rect x="620" y="428" width="580" height="50" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="910" y="450" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">postgres-payment :15436</text>
+        <text x="910" y="466" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">schema: payment · authoritative orders &amp; debts</text>
 
-        <rect x="948" y="446" width="268" height="52" rx="6" fill="#f5f5f5"/>
-        <rect x="948" y="446" width="268" height="52" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="1082" y="470" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">postgres-payment :15436</text>
-        <text x="1082" y="486" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">schema: payment</text>
-
-        <!-- Legend strip -->
-        <line x1="40" y1="568" x2="1240" y2="568" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="40" y="590" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">TAKEAWAY</text>
-        <text x="128" y="590" fill="#4f5d75" font-size="9.5" font-family="'Geist', sans-serif">Physical isolation eliminates cross-service noisy neighbors; inside postgres-voting, voting_worker is capped at 40 connections so background jobs never starve voting-api.</text>
+        <!-- Summary strip -->
+        <line x1="48" y1="516" x2="1232" y2="516" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.10"/>
+        <text x="48" y="538" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ISOLATION</text>
+        <text x="148" y="538" fill="#4f5d75" font-size="9.5" font-family="'Geist', sans-serif">Five independent PostgreSQL 17 instances eliminate cross-service noisy neighbors; voting_worker is capped at 40 connections on postgres-voting to protect voting-api.</text>
       </svg>

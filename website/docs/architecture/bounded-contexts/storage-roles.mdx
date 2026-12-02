@@ -1,0 +1,27 @@
+---
+title: Storage Roles
+sidebar_position: 2
+description: "Phân tầng thẩm quyền dữ liệu giữa PostgreSQL 17, Kafka KRaft và Redis 7 cùng ranh giới Not Used For."
+---
+
+Thẩm quyền dữ liệu chảy một chiều từ **PostgreSQL 17** qua **Kafka KRaft** xuống **Redis 7**. Tầng thấp hơn không quyết định tính hợp lệ nghiệp vụ và có thể dựng lại từ tầng cao hơn.
+
+## Authority Hierarchy
+
+![So sánh ba tầng dữ liệu và truyền tin: PostgreSQL 17 là nguồn sự thật ACID duy nhất (lỗi thì fail closed trả 503); Kafka KRaft phân phối sự kiện bất đồng bộ có thể phát lại (lỗi thì sự kiện nằm chờ trong outbox); Redis 7 là lớp tăng tốc tạm thời (lỗi thì ranking đọc từ PostgreSQL và rate limit fail open).](/img/diagrams/arch-storage-roles.svg)
+
+*Hình 1. Ba tầng thẩm quyền lưu trữ, truyền tin và tác động khi từng tầng gặp sự cố.*
+
+## Responsibilities & Boundaries
+
+| Tầng | Used For | Not Used For | Failure Behavior |
+|---|---|---|---|
+| **PostgreSQL 17** | Mọi state nghiệp vụ, `vote_ledger`, `credit_ledger`, `quota`, `idempotency_record`, `outbox_event` | Pub/sub fanout tốc độ cao ra nhiều consumer group | **Fail closed** (`503`): ngừng nhận vote thay vì ghi tạm |
+| **Kafka KRaft** | Event bus bất đồng bộ At-Least-Once, event replay khi dựng projection (`ranking-rebuild`) | Source of Truth hoặc trả lời synchronous validation | Sự kiện nằm chờ trong `outbox_event` tại PostgreSQL |
+| **Redis 7** | `live ranking` ZSET (monotonic Lua script), account Rate Limit (`20/s`), PoW replay guard | Đếm quota vote, lưu ledger hoặc dữ liệu không thể mất | **Fail open**: Rate Limit cho đi qua; ranking fallback về PG |
+
+## Key Boundaries
+
+- **Không đếm quota trên Redis:** bộ nhớ Redis không gắn cùng ACID transaction ghi vote và `vote_ledger_entry`, dễ sai lệch giới hạn quota khi restart hoặc đứt kết nối ([C3](../../business/voting#c3), [C5](../../business/voting#c5)).
+- **Ghi đồng bộ PostgreSQL trả `201 Created` thay vì đẩy Kafka trả `202 Accepted`:** cho phép trả lời dứt khoát trạng thái hợp lệ ngay lúc request và giữ Paid Vote Saga đơn giản trong ngưỡng mục tiêu `1,000` đến `5,000` vote/giây trên một máy ([Performance](../../operations/performance)).
+- **Ngưỡng mở rộng:** nếu tải vượt công suất ghi đồng bộ của một máy `postgres-voting`, điểm thay đổi kiến trúc đầu tiên là sharding dữ liệu `voting` theo `campaign_id` hoặc chuyển tiếp nhận sang hàng đợi bất đồng bộ.

@@ -1,48 +1,30 @@
 ---
-title: "Flow: campaign change"
-sidebar_label: Campaign change
+title: Campaign Sync
+sidebar_label: Campaign Sync
 sidebar_position: 4
-description: Đồng bộ thay đổi cấu hình và vòng đời campaign từ campaign-service sang Voting Core qua full snapshot có phiên bản, khoá lạc quan @Version, scheduler SKIP LOCKED và giờ tại chỗ.
+description: "Đồng bộ cấu hình và vòng đời campaign sang Voting Core bằng Event-Carried State Transfer có phiên bản, @Version, SKIP LOCKED và DB Clock."
 ---
 
-:::tip[TL;DR]
-- **Cơ chế:** mọi thay đổi đi qua `touch(now)` tăng `snapshot_version` và ghi toàn bộ trạng thái mới vào `CampaignSnapshotPublished`; `campaign-sync` chỉ ghi đè khi phiên bản mới lớn hơn bản đang giữ.
-- **Điều luôn đúng:** hai admin sửa cùng lúc không ghi đè âm thầm nhau (`@Version`); bản tin đến muộn không kéo lùi cấu hình; mốc mở/đóng theo lịch tính tại chỗ qua `now()`.
-- **Giải case:** [C6](../../business/campaign#c6), [C7](../../business/campaign#c7), [C9](../../business/campaign#c9).
-- **Cần biết trước:** [DB clock & closing barrier](../consistency/time-and-closing-barrier), [Ranh giới `platform-common`](../bounded-contexts/shared-code-boundary).
-- **Từ khoá:** `event-carried state transfer`, `snapshot version`, `optimistic locking`, `SKIP LOCKED`.
-:::
+Mọi cập nhật cấu hình, candidate và vòng đời campaign chảy một chiều từ `campaign-service` sang `campaign_snapshot` của Voting Core qua snapshot đầy đủ tăng đơn điệu theo phiên bản ([C6](../../business/campaign#c6), [C7](../../business/campaign#c7), [C9](../../business/campaign#c9)).
 
-## 1. Tình huống và sơ đồ đồng bộ snapshot
-
-Trong **Giọng ca của năm**, Chi và một admin thứ hai cùng mở form chỉnh cấu hình lúc `13:55` (một người sửa `min_identity`, người kia kéo dài `ends_at`, [C9](../../business/campaign#c9)); năm phút sau Chi bấm tạm dừng (`PAUSE`) vì sự cố phát sóng ([C7](../../business/campaign#c7)). Hệ thống phải vừa chặn ghi đè giữa hai admin, vừa đưa bản cập nhật qua Kafka sang `postgres-voting` mà không bị bản tin cũ đè ngược.
-
-:::info[Khái niệm: Event-carried state transfer và optimistic locking]
-**Event-carried state transfer** phát đi **toàn bộ trạng thái mới nhất** của thực thể trong sự kiện thay vì gửi từng mảnh delta nhỏ. **Optimistic locking** gắn cột số phiên bản (`@Version`) và kiểm tra lại lúc ghi: nếu bản ghi đã bị người khác sửa trước đó, lệnh sau nhận lỗi xung đột (`409`). Chi tiết ở [Lifecycle & Rules](../../campaign-service/lifecycle) và [Campaign snapshot](../../voting-service/campaign-snapshot).
-:::
+## Sequence
 
 ![Luồng tuần tự đồng bộ thay đổi campaign qua snapshot có phiên bản: Admin gọi POST /v1/campaigns/{id}/pause tới campaign-service, transaction ghi thay đổi cùng @Version và snapshot_version+1 vào PostgreSQL (campaign) và outbox, relay đẩy CampaignSnapshotPublished qua Kafka, campaign-sync upsert có điều kiện phiên bản vào PostgreSQL (voting) để vote tiếp theo đọc trạng thái PAUSED và từ chối.](/img/diagrams/flow-campaign-sync.svg)
 
-*Hình 1. Luồng đồng bộ một thay đổi trạng thái từ `campaign-service` sang `campaign_snapshot` của Voting Core. Nguồn: `website/diagrams/flow-campaign-sync.html`.*
+*Hình 1. Đồng bộ cập nhật campaign qua Outbox và upsert có điều kiện phiên bản tại `campaign-sync`.*
 
-**Cách đọc.** Lệnh `POST /v1/campaigns/{id}/pause` của Chi chạy trong một transaction trên `postgres-campaign`: kiểm tra `@Version`, tăng `snapshot_version` thêm 1, ghi `campaign_transition` và outbox `CampaignSnapshotPublished`. `campaign-sync` chỉ cập nhật khi `EXCLUDED.snapshot_version > campaign_snapshot.snapshot_version`, khiến mọi lượt vote sau đó đọc `PAUSED` và nhận `409 CAMPAIGN_NOT_ACCEPTING_VOTES`.
+## Synchronization Rules
 
-**Sơ đồ không cho thấy:** `CampaignScheduler` tự chuyển trạng thái mỗi giây theo đồng hồ DB, nhánh tranh chấp `@Version` trả `409` và cách bỏ qua bản tin cũ.
+- **Full Snapshot (`Event-Carried State Transfer`):** mọi thay đổi trên domain model `Campaign` (`campaign-service/src/main/java/io/votee/campaign/domain/model/Campaign.java`) đi qua hàm nội bộ `touch(now)` để tăng `snapshotVersion++` và ghi toàn bộ trạng thái campaign, candidate, rule set vào `CampaignSnapshotPublished`. Phía nhận (`campaign-sync`) chạy upsert chỉ ghi đè khi `EXCLUDED.snapshot_version > campaign_snapshot.snapshot_version`, loại bỏ nhu cầu ghép delta events.
+- **Admin `@Version` vs. Scheduler `SKIP LOCKED`:** các thao tác quản trị dùng **Optimistic Locking** (`@Version` trên `CampaignJpaEntity`) trả `409` nếu hai admin ghi đè đồng thời. Ngược lại `CampaignScheduler` (tick mỗi `1s` chuyển `SCHEDULED` -> `ACTIVE` -> `ENDED` -> `FINALIZING` -> `CERTIFIED`) dùng `SELECT ... FOR UPDATE SKIP LOCKED LIMIT 50` (`JpaCampaignRepository.lockDueCampaignIds`) để nhiều instance xử lý song song không chặn nhau ([Lifecycle & Rules](../../campaign-service/lifecycle)).
+- **Đánh giá khung giờ tại chỗ:** độ trễ đồng bộ chỉ tác động tới lệnh thủ công (`PAUSE`, dừng sớm, sửa rule). Mốc mở và đóng theo lịch được `AcceptsVotesAt(now)` (`voting-service/internal/voting/decision.go`) đối chiếu trực tiếp `starts_at <= now() < ends_at` bằng DB Clock (chấp nhận cả `SCHEDULED` và `ACTIVE`).
+- **Java/Go Rules Parity:** tính tương thích cấu hình giữ cố định bằng 39 test vector tại [Shared Code & Contracts](../bounded-contexts/shared-code-boundary) ([Campaign snapshot](../../voting-service/campaign-snapshot)).
 
-## 2. Bốn quyết định giữ cấu hình nhất quán
+## Failure Behavior
 
-1. **Full snapshot qua một điểm `touch(now)` thay vì delta:** phát sự kiện delta (`CampaignPaused`, `CandidateWithdrawn`) buộc consumer ghép nối máy trạng thái phức tạp và dễ rơi vào trạng thái nửa vời nếu một mảnh vào DLQ. Đóng gói toàn bộ campaign, candidate và rule set vào `CampaignSnapshotPublished` với `snapshotVersion++` qua `Campaign.touch(now)` (`Campaign.java`) biến phía nhận thành phép so sánh số nguyên `excluded.snapshot_version > existing.snapshot_version`.
-2. **`@Version` cho admin và `SKIP LOCKED` cho scheduler:** lệnh chỉnh tay của con người dùng khoá lạc quan `@Version` để chặn ghi đè âm thầm (`409`). Riêng `CampaignScheduler` (chạy mỗi `1s` chuyển `SCHEDULED` → `ACTIVE` → `ENDED` → `FINALIZING` → `CERTIFIED`) dùng `SELECT ... FOR UPDATE SKIP LOCKED LIMIT 50` (`JpaCampaignRepository.lockDueCampaignIds`) để nhiều bản sao `campaign-service` xử lý song song không đụng nhau.
-3. **Giờ mở và đóng tính tại chỗ ([C6](../../business/campaign#c6)):** độ trễ đồng bộ chỉ tác động tới thao tác thủ công của Chi. Hàm `AcceptsVotesAt(now)` (`voting-service/internal/voting/decision.go`) chấp nhận cả trạng thái `SCHEDULED` lẫn `ACTIVE` miễn `starts_at <= now() < ends_at` theo [`DB clock`](../consistency/time-and-closing-barrier), nên vote lúc `08:00:00.2` thành công ngay dù scheduler chưa kịp gửi `ACTIVE` và đúng `20:00:00.0` lập tức bị chặn.
-4. **Khoá tương thích luật Java/Go:** cả hai service giữ đồng bộ qua bộ 39 test vector dùng chung như trình bày tại [Ranh giới `platform-common` & hợp đồng chung](../bounded-contexts/shared-code-boundary) để snapshot không bao giờ biến thành poison message.
-
-## 3. Ứng xử khi gặp sự cố
-
-| Tình huống sự cố | Hành vi của hệ thống | Cách phục hồi |
+| Tình huống | Hành vi hệ thống | Phục hồi |
 |---|---|---|
-| Hai admin cùng bấm lưu trong cùng giây | Lệnh commit sau chạm `@Version` và nhận `409` | Tải lại bản mới nhất và quyết định lại |
-| `v4` đến sau `v5` hoặc trùng bản tin | Upsert điều kiện phiên bản bỏ qua `v4` im lặng | Tự động |
-| Kafka gián đoạn khi Chi bấm `PAUSE` | `CampaignSnapshotPublished` nằm trong outbox; đường vote tạm dùng bản cũ trong lúc gián đoạn | Relay tự đẩy bù khi Kafka hồi phục |
-| Snapshot vi phạm luật ở phía Go | `campaign-sync` đẩy vào `votee.campaign.campaign-events.v1.dlq` để tránh nghẽn campaign khác | Kiểm tra DLQ và bộ test vector luật |
-
-**Đọc tiếp:** [Flow: finalization](./finalization) để xem hai service phối hợp chốt sổ `final tally` sau khi hết giờ như thế nào.
+| Hai admin lưu đồng thời | Commit sau chạm `@Version` nhận `409` | Tải lại cấu hình mới nhất |
+| Bản `snapshot_version` cũ đến sau bản mới | Upsert điều kiện phiên bản bỏ qua im lặng | Tự động |
+| Kafka gián đoạn lúc admin bấm `PAUSE` | Snapshot `PAUSED` nằm trong `outbox_event`; `voting-api` dùng tạm snapshot cũ | Relay đẩy bù khi Kafka phục hồi |
+| Snapshot vi phạm schema Go | `campaign-sync` định tuyến sang `votee.campaign.campaign-events.v1.dlq` | Operator kiểm tra DLQ và rules vectors |

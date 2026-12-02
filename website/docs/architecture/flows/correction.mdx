@@ -1,44 +1,30 @@
 ---
-title: "Flow: vote invalidation"
-sidebar_label: Vote invalidation
+title: Vote Invalidation
+sidebar_label: Vote Invalidation
 sidebar_position: 6
-description: "Quy trình huỷ vote gian lận không phá huỷ lịch sử: tín hiệu ẩn danh và review_case, ghi thêm ledger entry âm theo lô tối đa 500 vote dưới advisory lock và phát hành phiên bản tally mới."
+description: "Quy trình huỷ vote gian lận bất biến: Human-in-the-Loop từ review_case, append-only ledger entry âm theo lô 500 dưới advisory lock và phiên bản tally mới."
 ---
 
-:::tip[TL;DR]
-- **Cơ chế:** khi Dũng xác nhận huỷ qua cổng nội bộ `:8090`, Voting Core ghi thêm `VOTE_INVALIDATED` mang `points_delta` âm theo lô tối đa `500` vote dưới `advisory lock`, phát `VoteInvalidated` và sinh `tally_version + 1` nếu đã có `final tally`.
-- **Điều luôn đúng:** bảng `vote`, `vote_ledger_entry`, `final_tally_run`, `final_tally` bất biến (bị khoá bằng trigger PostgreSQL); mỗi vote huỷ tối đa một lần.
-- **Giải case:** [C18](../../business/results#c18).
-- **Cần biết trước:** [Finalization](./finalization).
-- **Từ khoá:** `append-only`, `compensating entry`, `batch invalidation`, `human-in-the-loop`.
-:::
+Voting Core xử lý huỷ vote gian lận qua cổng nội bộ `:8090` bằng cách thêm `ledger entry` bù trừ âm theo lô tối đa `500` vote và sinh phiên bản `final_tally` mới mà không sửa dữ liệu gốc ([C18](../../business/results#c18)).
 
-## 1. Tình huống và sơ đồ hiệu chỉnh kết quả
-
-Khi `tally_version = 1` của **Giọng ca của năm** đã tính xong (ví dụ Mai `1.050`, Nam `980`, Oanh `720`), worker `integrity-scan` mở `review_case` nghi ngờ `120` vote bất thường cho Mai và Dũng (operator) bấm `CONFIRM` ([C18](../../business/results#c18)). Hệ thống phải trừ `120` điểm để phát hành `tally_version = 2` (Nam `980` hạng 1, Mai `930` hạng 2) mà vẫn giữ nguyên vẹn dữ liệu phiên bản 1 cho kiểm toán.
+## Sequence
 
 ![Luồng tuần tự huỷ vote và hiệu chỉnh kết quả: Operator gọi POST /internal/v1/votes/{id}/invalidate tới voting-api (internal), lấy advisory lock dùng chung với finalizer, ghi thêm dòng VOTE_INVALIDATED âm vào ledger với ON CONFLICT DO NOTHING và outbox VoteInvalidated; trong nhánh OPT khi campaign đã có final tally, ghi phiên bản tally mới kèm outbox FinalTallyComputed; Kafka đưa sự kiện tới projector trừ điểm và campaign-service ghi nhận hiệu chỉnh.](/img/diagrams/flow-correction.svg)
 
-*Hình 1. Luồng huỷ vote bằng `ledger entry` đối ứng âm trên cổng `:8090` và lan truyền phiên bản kết quả điều chỉnh qua Kafka. Nguồn: `website/diagrams/flow-correction.html`.*
+*Hình 1. Quy trình huỷ vote trên `:8090`, cập nhật projection qua `VoteInvalidated` và phát hành phiên bản tally hiệu chỉnh.*
 
-**Cách đọc.** Lệnh huỷ chỉ mở trên cổng nội bộ `:8090` của `voting-api` (Envoy chặn `/internal/**` ngoài mạng, buộc gọi kèm `X-Votee-Internal-Token`). Trong transaction, `voting-api` lấy `pg_advisory_xact_lock` dùng chung với `finalizer`, chèn `VOTE_INVALIDATED` mang `points_delta` âm bằng `ON CONFLICT (vote_id, entry_type) DO NOTHING` cùng outbox `VoteInvalidated`. Nếu campaign đã có `final_tally_run`, hàm `correctFinalTally` sinh luôn `tally_version + 1` kèm `reason` và outbox `FinalTallyComputed` trong cùng transaction.
+## Invalidation Design
 
-**Sơ đồ không cho thấy:** bước thu thập tín hiệu trước đó (`VoteSignalsRecorded` → `integrity-ingest` → `integrity-scan` mở `review_case`) và cơ chế chia lô `500` vote khi huỷ hàng loạt.
+- **Append-Only Ledger & Trigger:** `voting.vote`, `voting.vote_ledger_entry` (`voting-service/migrations/00002_append_only_audit.sql`), `final_tally_run` và `final_tally` gắn trigger chặn `UPDATE`, `DELETE`, `TRUNCATE`. Huỷ vote chèn thêm `VOTE_INVALIDATED` có `points_delta = -vote.points`, `reason` và chặn trùng qua `UNIQUE (vote_id, entry_type) ON CONFLICT DO NOTHING`.
+- **Batch Size `500` & Shared Advisory Lock (`final.go`):** hằng số `invalidationBatch = 500` chia lô mỗi transaction vừa tránh đẻ phiên bản tally lẻ tẻ cho từng vote, vừa giữ transaction dưới `transaction_timeout = 5s`. Dùng chung `pg_advisory_xact_lock(0x46494e4c, hashtext(campaign_id))` tuần tự hoá việc huỷ vote với `finalizer`.
+- **Human-in-the-Loop:** `integrity-ingest` lưu ẩn danh prefix mạng băm HMAC (IPv4 `/24`, IPv6 `/64`, retention `90` ngày) và `integrity-scan` (`1m` trong `stack`, cửa sổ `48h`) chỉ mở `review_case`; hệ thống không tự huỷ vote hay dùng shadow ban để tránh chặn nhầm CGNAT và giữ cam kết mọi `201 Created` đều vào sổ kiểm toán ([Integrity review](../../voting-service/integrity-review)).
+- **Không hoàn quota hay credit:** huỷ vote gian lận không cộng lại quota hay hoàn credit; quy trình hoàn credit chưa tiêu tách riêng ở [Credit Purchase](./credit-purchase).
 
-## 2. Bốn quyết định kiến trúc của quy trình sửa sai
+## Failure Behavior
 
-1. **Ghi `ledger entry` âm kèm trigger `forbid_mutation()`:** `DELETE` hay `UPDATE status = 'INVALID'` sẽ làm mất bằng chứng giải trình vì sao Mai từng đứng đầu ở bản `v1`. Votee khoá `vote`, `vote_ledger_entry` (`voting-service/migrations/00002_append_only_audit.sql`), `final_tally_run` và `final_tally` bằng trigger PostgreSQL chặn `UPDATE`/`DELETE`/`TRUNCATE`, chỉ cho thêm `VOTE_INVALIDATED` có `points_delta = -vote.points` và `reason` giải trình; khoá unique `(vote_id, entry_type)` ngăn trừ điểm hai lần.
-2. **Chia lô tối đa `invalidationBatch = 500` (`final.go`):** huỷ từng vote (`batch = 1`) trên `120` vote sẽ đẻ ra `120` phiên bản tally nhiễu loạn, còn gom một vụ `20.000` vote vào một transaction sẽ vượt giới hạn `transaction_timeout = 5s`. Mức `500` giữ mỗi transaction gọn dưới `5s` và tạo đúng một phiên bản điều chỉnh cho `120` vote của Mai, đồng thời xếp hàng tuần tự với `finalizer` nhờ dùng chung `pg_advisory_xact_lock(0x46494e4c, hashtext(campaign_id))`.
-3. **Con người xác nhận (`human-in-the-loop`) thay vì tự động huỷ hoặc shadow ban:** `integrity-ingest` chỉ lưu prefix mạng băm HMAC (IPv4 `/24`, IPv6 `/64`) không giữ IP thô và tự xoá sau `90` ngày; `integrity-scan` (`1m` trong `stack`, cửa sổ `48h`) chỉ mở `review_case`. Lý do là hàng trăm khán giả thật trên di động hay tại trường quay có thể đi chung CGNAT/dải `/24`, còn shadow ban (trả `201` giả) phá vỡ cam kết mọi `201` phải nằm trong sổ kiểm toán.
-4. **Không hoàn quota và không hoàn credit khi huỷ vote:** tự động trả lại quota hoặc credit sẽ nạp lại đạn cho chính kẻ gian lận và kéo đường huỷ vote dính vào saga với `credit-service`; việc hoàn phần credit chưa sử dụng tách riêng thành quy trình ở [Flow: credit purchase](./credit-purchase). Chi tiết thêm ở [Integrity review](../../voting-service/integrity-review) và [Finalization](../../voting-service/finalization).
-
-## 3. Ứng xử khi gặp sự cố
-
-| Tình huống sự cố | Hành vi của hệ thống | Cách phục hồi |
+| Tình huống | Hành vi hệ thống | Phục hồi |
 |---|---|---|
-| Gọi huỷ cùng `vote_id` hai lần | `UNIQUE (vote_id, entry_type)` với `ON CONFLICT DO NOTHING` bỏ qua lần sau | Tự động |
-| Dũng `CONFIRM` đúng lúc `finalizer` tính `v1` | Hai bên xếp hàng tuần tự nhờ dùng chung `pg_advisory_xact_lock` | Tự động |
-| Gọi `:8090` thiếu hoặc sai `X-Votee-Internal-Token` | `withInternalToken` trả `401 INTERNAL_TOKEN_REQUIRED` | Kiểm tra secret `VOTEE_INTERNAL_TOKEN` |
-| Lô gian lận vượt `500` vote (ví dụ `1.200` vote) | `InvalidateVotes` cắt thành 3 lô (`500 + 500 + 200`), mỗi lô tạo 1 phiên bản tally | Tự động; nếu gián đoạn giữa chừng, gọi lại bỏ qua lô đã huỷ |
-
-**Đọc tiếp:** [API gateway & cô lập mạng](../api-gateway) để xem Envoy bảo vệ biên truy cập công khai và cô lập các tuyến nội bộ như cổng `:8090`.
+| Gọi huỷ cùng `vote_id` hai lần | `UNIQUE (vote_id, entry_type) ON CONFLICT DO NOTHING` bỏ qua | Tự động |
+| Huỷ vote trùng thời điểm `finalizer` chạy | Chờ tuần tự nhờ chung `pg_advisory_xact_lock` theo `campaign_id` | Tự động |
+| Gọi `:8090` thiếu/sai `X-Votee-Internal-Token` | `withInternalToken` từ chối `401 INTERNAL_TOKEN_REQUIRED` | Đồng bộ `VOTEE_INTERNAL_TOKEN` |
+| Lô lớn hơn `500` vote | `InvalidateVotes` tự cắt nhiều lô `<= 500`, mỗi lô là một transaction và tạo một phiên bản tally | Tự động; gọi lại bỏ qua các lô đã huỷ |

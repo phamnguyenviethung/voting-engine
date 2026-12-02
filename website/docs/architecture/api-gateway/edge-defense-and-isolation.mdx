@@ -1,64 +1,45 @@
 ---
-title: Phòng thủ biên & cô lập mạng
-sidebar_label: Edge defense & isolation
+title: Edge Defense & Network Isolation
+sidebar_label: Edge Defense & Network Isolation
 sidebar_position: 1
-description: Chuỗi năm lớp phòng thủ từ Envoy vào InternalAuthFilter, phân tầng rate limit theo IPv4 /32 và IPv6 /64, bảng failure modes và FAQ cô lập mạng.
+description: "Chuỗi phòng thủ năm lớp từ Envoy tới InternalAuthFilter, phân tầng Rate Limit IPv4 /32 vs IPv6 /64, invariants và failure modes."
 ---
 
-:::tip[TL;DR]
-- **Năm lớp độc lập:** chuẩn hoá path → allowlist mặc định `404` → rate limit & giới hạn body → cô lập mạng `stack` → `InternalAuthFilter` & `BearerAuthFilter`.
-- **Mặt nạ IP cho rate limit:** giữ `/32` với IPv4 (tránh phạt nhầm thuê bao CGNAT) và gom `/64` với IPv6 (chống xoay địa chỉ đuôi `/128`).
-- **Cần biết trước:** [API gateway & cô lập mạng](../api-gateway).
-- **Từ khoá:** `default deny`, `defense in depth`, `rate limit`, `X-Forwarded-For`, `InternalAuthFilter`.
-:::
+Lớp biên áp dụng **Default Deny** (chỉ mở tuyến khai báo trong Allowlist) và **Defense in Depth** qua năm lớp bảo vệ độc lập từ Envoy xuống filter bên trong từng service.
 
-## 1. Năm lớp phòng thủ từ Envoy vào mã nguồn service
-
-:::info[Khái niệm: Default deny (allowlist) và defense in depth]
-**Default deny (allowlist)** mặc định khoá mọi đường dẫn và chỉ mở đúng các lối được khai báo tường minh, khác với *denylist* (mở hết rồi cố nhớ chỗ nào cần chặn). **Defense in depth** xếp nhiều lớp kiểm soát độc lập nối tiếp nhau để lỗi ở một lớp không mở toang hệ thống. Chi tiết cấu hình ở `deploy/gateway/envoy.yaml` và [Glossary](../../review/glossary).
-:::
+## Five-Layer Defense Stack
 
 ![Năm lớp phòng thủ độc lập từ biên Envoy vào mã nguồn service: L1 Envoy chuẩn hoá path, gộp dấu gạch chéo, từ chối %2F và chỉ tin IP TCP thật; L2 Allowlist theo method và regex kèm mặc định 404 và cluster rỗng cors_rejected; L3 Phân tầng rate limit theo IPv4 /32 và IPv6 /64 (100/s mặc định, 30/phút login, 10/phút đăng ký và gửi OTP) cùng giới hạn body 64 KiB và 1 MiB cho webhook; L4 Cô lập mạng riêng trong Docker stack không mở cổng ứng dụng ra host; L5 InternalAuthFilter thứ tự 5 so sánh token constant-time và BearerAuthFilter thứ tự 10 kiểm tra JWT cục bộ bằng JWKS.](/img/diagrams/arch-gateway-defense.svg)
 
-*Hình 1. Chuỗi năm lớp phòng thủ độc lập từ biên Envoy xuống tận filter xác thực trong Go và Spring Boot. Nguồn: `website/diagrams/arch-gateway-defense.html`.*
+*Hình 1. Năm lớp bảo vệ độc lập từ Envoy xuống `InternalAuthFilter` và `BearerAuthFilter`.*
 
-**Cách đọc.** Yêu cầu đi từ L1 xuống L5. Trong chế độ `stack`, L4 không mở bất kỳ cổng ứng dụng nào ra ngoài host. Nếu chạy chế độ gỡ lỗi chưa có L4 (hoặc một yêu cầu đã lọt vào mạng nội bộ), lớp L5 ngay trong từng service vẫn kiểm tra secret hoặc chữ ký token: `InternalAuthFilter` đứng ở thứ tự `5` (trước `BearerAuthFilter` thứ tự `10`), chuẩn hoá URI loại `//`, `.`, `..` rồi so khớp `/internal/**` và so sánh `X-Votee-Internal-Token` bằng `MessageDigest.isEqual` (thiếu `VOTEE_INTERNAL_TOKEN` thì service từ chối khởi động).
+- **L1 (Normalize & Source IP):** Envoy gộp dấu gạch chéo, từ chối `%2F` (`path_with_escaped_slashes_action: REJECT_REQUEST`), bật `use_remote_address: true` và `xff_num_trusted_hops: 0` để nối IP TCP thật vào cuối `X-Forwarded-For` cho tầng PoW và integrity đọc ([HTTP API](../../voting-service/http-api)).
+- **L2 (Allowlist):** chỉ cặp `(method, path regex)` trong `deploy/gateway/envoy.yaml` đi qua; mọi đường dẫn khác kể cả `/internal/**` nhận `404 ROUTE_NOT_FOUND`.
+- **L3 (Rate Limit & Payload):** phân tầng token bucket theo IP prefix; trần body `64 KiB` (riêng `/v1/webhooks/**` là `1 MiB`).
+- **L4 (Network Isolation):** trong chế độ `stack` (`deploy/docker-compose.stack.yml`), không service ứng dụng nào mở port ra host.
+- **L5 (Service Filters):** ở bốn service Spring, `InternalAuthFilter` (order `5`, trước `BearerAuthFilter` order `10`) tự chuẩn hoá lại URI loại `//`, `.`, `..` trước khi so khớp `/internal/**` và kiểm tra `X-Votee-Internal-Token` bằng `MessageDigest.isEqual` (`withInternalToken` ở Go); thiếu `VOTEE_INTERNAL_TOKEN` sẽ fail closed lúc khởi động.
 
-**Sơ đồ không cho thấy:** các lớp phòng thủ nghiệp vụ nằm sâu hơn bên trong service như khoá tài khoản sau 5 lần sai mật khẩu, progressive backoff OTP hay PoW của `voting-api`.
+## Tiered Rate Limits
 
-## 2. Phân tầng rate limit và mặt nạ IPv4 `/32` với IPv6 `/64`
+Dưới trần tổng `5,000` req/s toàn Envoy instance (`deploy/gateway/envoy.yaml`), hạn mức từng địa chỉ chia thành ba nấc với `v4_prefix_mask_len: 32` (tránh phạt nhầm thuê bao di động chung IP qua CGNAT) và `v6_prefix_mask_len: 64` (chống xoay địa chỉ đuôi `/128`):
 
-Dưới trần tổng `5.000` yêu cầu/giây cho toàn instance Envoy (`deploy/gateway/envoy.yaml`), bộ đếm theo địa chỉ client tách ba mức:
+- **Default (`100/s`, burst `200`, `Retry-After: 1`):** ranking, gửi vote, xem campaign.
+- **Auth Sensitive (`30/m`, `Retry-After: 60`):** `/v1/auth/login`, OTP verification, đổi/đặt lại mật khẩu, `/v1/auth/oidc/google/(start|callback)`.
+- **Registration & Email (`10/m`, `Retry-After: 60`):** `POST /v1/accounts`, resend verification email, OTP request, password reset request.
 
-- **Mặc định (`100/s`, burst `200`, `Retry-After: 1`):** đọc ranking, gửi vote, xem campaign.
-- **Nhóm xác thực (`30/phút`, `Retry-After: 60`):** `/v1/auth/login`, xác minh OTP, đổi/đặt lại mật khẩu, `/v1/auth/oidc/google/(start|callback)`.
-- **Nhóm tạo tài khoản và gửi email (`10/phút`, `Retry-After: 60`):** `POST /v1/accounts`, gửi lại email xác minh, yêu cầu OTP và đặt lại mật khẩu.
+## Invariants & Failure Modes
 
-Envoy gom địa chỉ với `v4_prefix_mask_len: 32` và `v6_prefix_mask_len: 64`. Mỗi thuê bao IPv6 được nhà mạng cấp cả dải `/64`, nên nếu đếm theo từng `/128` kẻ tấn công chỉ cần đổi đuôi IPv6 là né được hạn mức; ngược lại với IPv4, hàng trăm người dùng di động Việt Nam dùng chung IP qua CGNAT nên giữ nguyên `/32`. Kèm theo đó, `use_remote_address: true` và `xff_num_trusted_hops: 0` buộc Envoy nối IP TCP thật vào cuối `X-Forwarded-For` để ngăn client giả mạo header đánh lừa cả gateway lẫn PoW/hậu kiểm của `voting-api`.
-
-## 3. Invariants, failure modes và câu hỏi thường gặp
-
-| Tình huống hoặc Invariant | Cơ chế / Phản hồi Envoy | Kiểm chứng / Khắc phục |
+| Tình huống / Invariant | Hành vi Envoy / Code | Kiểm chứng / Xử lý |
 |---|---|---|
-| Chặn `/internal/**` (kể cả `%2F`, `//`, `..`) | `path_with_escaped_slashes_action: REJECT_REQUEST`, allowlist mặc định `404` | Chứng minh bởi `TestGateway` (`make smoke`), `TestInternalAPINeedsTheToken`, `InternalAuthFilterTest.internalPathsNeedTheToken` |
+| Chặn `/internal/**` kể cả `%2F`, `//`, `..` | `REJECT_REQUEST`, Allowlist `404`, `InternalAuthFilter` | `TestGateway`, `TestInternalAPINeedsTheToken`, `InternalAuthFilterTest.internalPathsNeedTheToken` |
 | Upstream chết hoặc quá tải (`UF`/`UH`) | `503 TEMPORARILY_UNAVAILABLE` | Khôi phục service; client gửi lại cùng `Idempotency-Key` |
-| Upstream vượt route timeout (`3s` ranking/PoW, `10s` vote, `15s` còn lại) | `504 UPSTREAM_TIMEOUT` | Tra log theo `X-Request-Id` |
-| Quên khai báo route mới hoặc vượt rate limit / body (`64 KiB`, webhook `1 MiB`) | `404 ROUTE_NOT_FOUND` / `429 RATE_LIMITED` / `413 PAYLOAD_TOO_LARGE` | Bổ sung `envoy.yaml`, chạy `make gateway-validate` hoặc chờ hết `Retry-After` |
-
-Envoy xuất access log JSON (có `request_id` khớp `X-Request-Id`) và mở `:9901` trên `127.0.0.1` trong container (`make gateway-stats`). Vì token bucket nằm trong bộ nhớ từng instance Envoy, mở rộng ngang chỉ cần thêm bản sao sau load balancer.
-
-<details>
-<summary>Token nội bộ dùng chung có thay thế được cô lập mạng không?</summary>
-
-Không. `X-Votee-Internal-Token` là secret dùng chung (L5) không định danh từng service; lớp bảo vệ chính vẫn là cô lập mạng ở chế độ `stack` (L4), và ở môi trường production nhiều cụm cần nâng lên mTLS.
-
-</details>
+| Vượt route timeout (`3s` ranking/PoW, `10s` vote, `15s` khác) | `504 UPSTREAM_TIMEOUT` | Tra JSON access log theo `X-Request-Id` ([Runbook](../../operations/runbook)) |
+| Route chưa khai báo / Rate Limit / Quá `64 KiB` (`1 MiB` webhook) | `404 ROUTE_NOT_FOUND` / `429 RATE_LIMITED` / `413 PAYLOAD_TOO_LARGE` | Cập nhật `envoy.yaml`, `make gateway-validate`, chờ `Retry-After` |
+| Thiếu hoặc sai `X-Votee-Internal-Token` | `401 INTERNAL_TOKEN_REQUIRED` | Đồng bộ `VOTEE_INTERNAL_TOKEN`; theo dõi metrics tại `:9901` (`make gateway-stats`) |
 
 <details>
-<summary>Chạy trên máy lập trình (<code>make infra-up</code> + <code>make run-*</code>) có cô lập mạng không?</summary>
+<summary>Phạm vi của shared internal token so với Network Isolation và dev host mode</summary>
 
-Không. Các process mở cổng trực tiếp (`:8080` đến `:8084`, `:8090`), nên chỉ còn lớp token bảo vệ `/internal/**`.
+`X-Votee-Internal-Token` là lớp L5 phòng thủ phụ không định danh từng caller (nâng cấp lên mTLS khi triển khai nhiều cụm). Lớp bảo vệ mạng chính L4 chỉ có hiệu lực ở chế độ `stack`; khi chạy dev trên host (`make infra-up` + `make run-*`), các cổng `:8080`..`:8084` và `:8090` mở trực tiếp trên máy phát triển.
 
 </details>
-
-**Đọc tiếp:** [Deployment](../deployment) để xem hai chế độ Docker Compose và các lỗi chỉ lộ ra khi chạy `stack`.
