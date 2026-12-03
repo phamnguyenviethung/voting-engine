@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import io.votee.payment.domain.exception.AdminRequiredException;
 import io.votee.payment.domain.exception.CampaignClosedException;
 import io.votee.payment.domain.exception.DebtNotFoundException;
 import io.votee.payment.domain.exception.GrantPendingException;
@@ -19,6 +20,7 @@ import io.votee.payment.domain.exception.InvalidSignatureException;
 import io.votee.payment.domain.exception.OrderNotFoundException;
 import io.votee.payment.domain.exception.PackageNotFoundException;
 import io.votee.payment.domain.exception.PackageUnavailableException;
+import io.votee.payment.domain.exception.ProviderUnavailableException;
 import io.votee.payment.domain.exception.PurchaseBlockedException;
 import io.votee.payment.domain.exception.UnknownProviderException;
 import io.votee.platform.web.ApiExceptionHandler;
@@ -55,6 +57,16 @@ class DomainErrorAdvice {
     @ExceptionHandler(UnknownProviderException.class)
     ResponseEntity<Map<String, Object>> unknownProvider(UnknownProviderException e) {
         return ApiExceptionHandler.body(HttpStatus.NOT_FOUND, "UNKNOWN_PROVIDER", e.getMessage());
+    }
+
+    @ExceptionHandler(ProviderUnavailableException.class)
+    ResponseEntity<Map<String, Object>> providerUnavailable(ProviderUnavailableException e) {
+        return ApiExceptionHandler.body(HttpStatus.CONFLICT, "PROVIDER_UNAVAILABLE", e.getMessage());
+    }
+
+    @ExceptionHandler(AdminRequiredException.class)
+    ResponseEntity<Map<String, Object>> adminRequired(AdminRequiredException e) {
+        return ApiExceptionHandler.body(HttpStatus.FORBIDDEN, "ADMIN_REQUIRED", e.getMessage());
     }
 
     @ExceptionHandler(PackageUnavailableException.class)

@@ -4,6 +4,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -24,7 +25,7 @@ import tools.jackson.databind.ObjectMapper;
 @Repository
 class JdbcOrderRepository implements OrderRepository {
     private static final String COLUMNS = "order_id, account_id, campaign_id, package_id, kind, amount, currency, credits, "
-            + "state, debt_id, checkout_url, refunded_credits, created_at, checkout_method, checkout_fields";
+            + "state, debt_id, checkout_url, refunded_credits, created_at, checkout_method, checkout_fields, provider, method";
     private static final TypeReference<Map<String, String>> FIELDS = new TypeReference<>() {};
 
     private final JdbcClient jdbc;
@@ -38,11 +39,13 @@ class JdbcOrderRepository implements OrderRepository {
     @Override
     public void insert(Order o, Instant now) {
         jdbc.sql("""
-                INSERT INTO payment_order (order_id, account_id, campaign_id, package_id, kind, amount, currency, credits,
-                                           state, debt_id, created_at, updated_at)
-                VALUES (:id, :account, :campaign, :package, :kind, :amount, :currency, :credits, :state, :debt, :created, :now)
+                INSERT INTO payment_order (order_id, account_id, campaign_id, package_id, kind, provider, method, amount, currency,
+                                           credits, state, debt_id, created_at, updated_at)
+                VALUES (:id, :account, :campaign, :package, :kind, :provider, :method, :amount, :currency, :credits, :state,
+                        :debt, :created, :now)
                 """).param("id", o.id()).param("account", o.accountId()).param("campaign", o.campaignId())
-                .param("package", o.packageId()).param("kind", o.kind().name()).param("amount", o.amount())
+                .param("package", o.packageId()).param("kind", o.kind().name()).param("provider", o.provider())
+                .param("method", o.method()).param("amount", o.amount())
                 .param("currency", o.currency()).param("credits", o.credits()).param("state", o.state().name())
                 .param("debt", o.debtId()).param("created", Timestamp.from(o.createdAt())).param("now", Timestamp.from(now)).update();
     }
@@ -90,9 +93,10 @@ class JdbcOrderRepository implements OrderRepository {
     }
 
     @Override
-    public List<Order> findPendingOlderThan(Instant olderThan, int limit) {
-        return jdbc.sql("SELECT " + COLUMNS + " FROM payment_order WHERE state = 'PENDING' AND created_at < :t ORDER BY created_at LIMIT :n")
-                .param("t", Timestamp.from(olderThan)).param("n", limit).query((rs, i) -> map(rs)).list();
+    public List<Order> findPendingOlderThan(Instant olderThan, Collection<String> providers, int limit) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM payment_order WHERE state = 'PENDING' AND provider IN (:providers) AND created_at < :t"
+                        + " ORDER BY created_at LIMIT :n")
+                .param("providers", providers).param("t", Timestamp.from(olderThan)).param("n", limit).query((rs, i) -> map(rs)).list();
     }
 
     private Order map(ResultSet rs) throws SQLException {
@@ -100,7 +104,8 @@ class JdbcOrderRepository implements OrderRepository {
         CheckoutInstruction checkout = url == null ? null
                 : new CheckoutInstruction(url, rs.getString(14), mapper.readValue(rs.getString(15), FIELDS));
         return new Order(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class), rs.getObject(4, UUID.class),
-                OrderKind.valueOf(rs.getString(5)), rs.getLong(6), rs.getString(7), rs.getLong(8), OrderState.valueOf(rs.getString(9)),
+                OrderKind.valueOf(rs.getString(5)), rs.getString(16), rs.getString(17), rs.getLong(6), rs.getString(7), rs.getLong(8),
+                OrderState.valueOf(rs.getString(9)),
                 rs.getObject(10, UUID.class), checkout, rs.getLong(12), rs.getTimestamp(13).toInstant());
     }
 }

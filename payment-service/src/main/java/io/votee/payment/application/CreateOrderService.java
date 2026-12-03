@@ -24,26 +24,27 @@ import io.votee.platform.Uuid7;
 
 /**
  * Creates orders. A purchase snapshots the package price at this moment and is refused while a
- * chargeback debt is open for the account and campaign; a settlement order pays that debt off.
+ * chargeback debt is open for the account and campaign; a settlement order pays that debt off. The provider and the
+ * method come from {@link CampaignProviderService#choose}: what the buyer asked for, within what the campaign accepts.
  */
 public class CreateOrderService {
     private final OrderRepository orders;
     private final DebtRepository debts;
     private final PackageCatalog catalog;
-    private final PaymentProvider provider;
+    private final CampaignProviderService campaignProviders;
     private final Clock clock;
 
     public CreateOrderService(OrderRepository orders, DebtRepository debts, PackageCatalog catalog,
-                              PaymentProvider provider, Clock clock) {
+                              CampaignProviderService campaignProviders, Clock clock) {
         this.orders = orders;
         this.debts = debts;
         this.catalog = catalog;
-        this.provider = provider;
+        this.campaignProviders = campaignProviders;
         this.clock = clock;
     }
 
     @Transactional
-    public Order purchase(String accountId, UUID campaignId, UUID packageId) {
+    public Order purchase(String accountId, UUID campaignId, UUID packageId, String providerName, String method) {
         if (campaignId == null || packageId == null) throw new InvalidInputException("campaign_id and package_id are required");
         debts.findOpen(accountId, campaignId).ifPresent(d -> {
             throw new PurchaseBlockedException(d.id(), d.amount(), d.currency());
@@ -53,20 +54,23 @@ public class CreateOrderService {
         if (!offer.campaignOpen()) throw new CampaignClosedException("the campaign no longer sells packages");
         if (!offer.active()) throw new PackageUnavailableException("this vote package is not on sale");
 
-        Order order = Order.purchase(Uuid7.next(), accountId, offer, clock.now());
-        return create(order);
+        var choice = campaignProviders.choose(campaignId, offer.currency(), providerName, method);
+        return create(Order.purchase(Uuid7.next(), accountId, offer, choice.provider().name(), choice.method(), clock.now()), choice.provider());
     }
 
     /** Idempotent: a settlement that is still waiting for payment is returned instead of a second one. */
     @Transactional
-    public Order settleDebt(String accountId, UUID debtId) {
+    public Order settleDebt(String accountId, UUID debtId, String providerName, String method) {
         Debt debt = debts.find(debtId).filter(d -> d.accountId().equals(accountId))
                 .orElseThrow(() -> new DebtNotFoundException("debt " + debtId + " does not exist"));
         if (debt.state() != DebtState.OPEN) throw new InvalidInputException("this debt is already settled");
-        return orders.findPendingSettlement(debtId).orElseGet(() -> create(Order.settlement(Uuid7.next(), debt, clock.now())));
+        return orders.findPendingSettlement(debtId).orElseGet(() -> {
+            var choice = campaignProviders.choose(debt.campaignId(), debt.currency(), providerName, method);
+            return create(Order.settlement(Uuid7.next(), debt, choice.provider().name(), choice.method(), clock.now()), choice.provider());
+        });
     }
 
-    private Order create(Order order) {
+    private Order create(Order order, PaymentProvider provider) {
         orders.insert(order, clock.now());
         orders.setCheckout(order.id(), provider.checkout(order), clock.now());
         return orders.find(order.id()).orElseThrow();

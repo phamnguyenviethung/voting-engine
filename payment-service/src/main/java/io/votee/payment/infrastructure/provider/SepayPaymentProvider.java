@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,7 +18,6 @@ import java.util.stream.Collectors;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.HttpClientErrorException;
@@ -30,6 +30,7 @@ import io.votee.payment.domain.model.CheckoutInstruction;
 import io.votee.payment.domain.model.Order;
 import io.votee.payment.domain.model.ProviderEvent;
 import io.votee.payment.domain.model.ProviderEventType;
+import io.votee.payment.infrastructure.config.ConditionalOnPaymentProvider;
 import io.votee.payment.infrastructure.config.PaymentProperties;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -41,9 +42,10 @@ import tools.jackson.databind.ObjectMapper;
  * Reconciliation reads an order with {@code GET /v1/order/detail/{invoice}} and Basic auth.
  */
 @Component
-@ConditionalOnProperty(name = "votee.payment.provider", havingValue = "sepay")
+@ConditionalOnPaymentProvider(SepayPaymentProvider.NAME)
 public class SepayPaymentProvider implements PaymentProvider {
     public static final String NAME = "sepay";
+    static final String HOSTED_CHECKOUT = "hosted_checkout";
     static final String SECRET_HEADER = "X-Secret-Key";
 
     private static final String CURRENCY = "VND";
@@ -74,8 +76,18 @@ public class SepayPaymentProvider implements PaymentProvider {
     }
 
     @Override
+    public boolean supportsCurrency(String currency) {
+        return CURRENCY.equals(currency);
+    }
+
+    @Override
+    public List<String> methods() {
+        return List.of(HOSTED_CHECKOUT);
+    }
+
+    @Override
     public CheckoutInstruction checkout(Order order) {
-        if (!CURRENCY.equals(order.currency())) throw new InvalidInputException("SePay only takes VND");
+        if (!supportsCurrency(order.currency())) throw new InvalidInputException("SePay only takes VND");
         var fields = new LinkedHashMap<String, String>();
         fields.put("operation", "PURCHASE");
         fields.put("order_invoice_number", order.id().toString());

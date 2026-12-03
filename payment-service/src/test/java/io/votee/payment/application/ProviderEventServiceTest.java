@@ -1,6 +1,7 @@
 package io.votee.payment.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.Test;
 
 import io.votee.payment.application.port.Clock;
 import io.votee.payment.application.port.PaymentEventPublisher;
+import io.votee.payment.domain.exception.OrderNotFoundException;
 import io.votee.payment.domain.model.Order;
 import io.votee.payment.domain.model.OrderKind;
 import io.votee.payment.domain.model.OrderState;
@@ -38,7 +40,7 @@ class ProviderEventServiceTest {
 
     @BeforeEach
     void orderPricedAt99000() {
-        var order = new Order(ORDER, "acc", UUID.randomUUID(), UUID.randomUUID(), OrderKind.PURCHASE, 99000, "VND", 1000,
+        var order = new Order(ORDER, "acc", UUID.randomUUID(), UUID.randomUUID(), OrderKind.PURCHASE, "sepay", "hosted_checkout", 99000, "VND", 1000,
                 OrderState.PENDING, null, null, 0, NOW);
         when(orders.findForUpdate(ORDER)).thenReturn(Optional.of(order));
         when(webhooks.insertIfAbsent(anyString(), any(), any())).thenReturn(true);
@@ -65,8 +67,17 @@ class ProviderEventServiceTest {
 
     @Test
     void anEventWithoutAnAmountIsNotChecked() {
-        var outcome = service.handle("fake", new ProviderEvent("e-1", ProviderEventType.SUCCEEDED, ORDER, null, NOW));
+        var outcome = service.handle("sepay", new ProviderEvent("e-1", ProviderEventType.SUCCEEDED, ORDER, null, NOW));
 
         assertThat(outcome).isEqualTo(ProviderEventService.Outcome.APPLIED);
+    }
+
+    @Test
+    void aProviderCannotConfirmAnOrderOfAnotherProvider() {
+        assertThatThrownBy(() -> service.handle("fake", new ProviderEvent("e-1", ProviderEventType.SUCCEEDED, ORDER, null, NOW)))
+                .isInstanceOf(OrderNotFoundException.class);
+
+        verify(orders, never()).updateState(any(), any(), any());
+        verify(publisher, never()).paymentConfirmed(any(), any());
     }
 }

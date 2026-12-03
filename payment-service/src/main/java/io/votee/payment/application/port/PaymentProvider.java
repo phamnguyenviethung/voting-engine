@@ -1,5 +1,6 @@
 package io.votee.payment.application.port;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -9,11 +10,20 @@ import io.votee.payment.domain.model.Order;
 import io.votee.payment.domain.model.ProviderEvent;
 import io.votee.payment.domain.model.ProviderEventType;
 
-/** A payment provider. Implementations: the fake (development) and SePay's sandbox. */
+/**
+ * A payment provider. Implementations: the fake (development) and SePay's sandbox. Several run side by side: an order
+ * remembers its provider, and webhooks, reconciliation and refunds go to that one.
+ */
 public interface PaymentProvider {
     String name();
 
-    /** How the buyer pays the order. Idempotent by order id: the same order always yields the same instruction. */
+    /** Whether this provider charges in the currency (ISO 4217); an order in another currency cannot use it. */
+    boolean supportsCurrency(String currency);
+
+    /** The ways a buyer can pay through this provider; the first is the default when the buyer does not choose. */
+    List<String> methods();
+
+    /** How the buyer pays the order, by {@code order.method()}. Idempotent by order id: the same order always yields the same instruction. */
     CheckoutInstruction checkout(Order order);
 
     /**

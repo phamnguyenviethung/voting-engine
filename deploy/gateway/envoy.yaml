@@ -178,6 +178,14 @@ static_resources:
                           route: { cluster: payment, timeout: 15s, retry_policy: *retry_get }
                         - match: { safe_regex: { regex: '^/v1/debts/[^/]+/settlement$' }, headers: *post }
                           route: { cluster: payment, timeout: 15s }
+                        # Which payment providers a campaign accepts: the buyer's view, and the administrator's switch
+                        # (payment-service requires the ADMIN role for the latter).
+                        - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/(payment-methods|payment-providers)$' }, headers: *get }
+                          route: { cluster: payment, timeout: 15s, retry_policy: *retry_get }
+                        - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/payment-providers/[^/]+$' }, headers: &payment_put [{ name: ":method", string_match: { exact: PUT } }] }
+                          route: { cluster: payment, timeout: 15s }
+                        - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/payment-providers/[^/]+$' }, headers: [{ name: ":method", string_match: { exact: DELETE } }] }
+                          route: { cluster: payment, timeout: 15s }
                         # Provider callbacks: signed over the raw body, so nothing here may touch the body.
                         - match: { safe_regex: { regex: '^/v1/webhooks/[^/]+$' }, headers: *post }
                           route: { cluster: payment, timeout: 15s }

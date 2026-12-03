@@ -27,7 +27,7 @@ import io.votee.platform.Uuid7;
  *   <li>the transition comes from {@link OrderPlan}, which converges whatever the arrival order;</li>
  *   <li>PaymentConfirmed is written to the outbox in the same transaction as the state change.</li>
  * </ol>
- * An event for an unknown order rolls the whole transaction back (the event id is not kept), so the
+ * An event for an unknown order, or for an order of another provider, rolls the whole transaction back (the event id is not kept), so the
  * provider's retry can succeed once the order exists.
  */
 public class ProviderEventService {
@@ -57,6 +57,11 @@ public class ProviderEventService {
 
         Order order = orders.findForUpdate(event.orderId())
                 .orElseThrow(() -> new OrderNotFoundException("order " + event.orderId() + " does not exist"));
+        // Each provider vouches only for its own orders: another provider's (possibly weaker) credential must not confirm this one.
+        if (!order.provider().equals(providerName)) {
+            log.warn("provider {} sent event {} for order {}, which belongs to provider {}", providerName, event.eventId(), order.id(), order.provider());
+            throw new OrderNotFoundException("order " + event.orderId() + " does not exist for provider " + providerName);
+        }
         // A payment for another amount is recorded (so the delivery is not retried) but never confirms the order.
         if (event.type() == ProviderEventType.SUCCEEDED && event.amount() != null && event.amount() != order.amount()) {
             log.warn("event {} pays {} for order {} priced at {}; not applied", event.eventId(), event.amount(), order.id(), order.amount());

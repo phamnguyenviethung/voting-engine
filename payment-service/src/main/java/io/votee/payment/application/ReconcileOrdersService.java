@@ -16,7 +16,7 @@ import io.votee.payment.domain.repository.OrderRepository;
 
 /**
  * Catches up on orders whose webhook never arrived: PENDING orders older than {@code pendingAfter} are
- * compared with what the provider reports. The answer goes through the same path as a webhook, with a
+ * compared with what their own provider reports. The answer goes through the same path as a webhook, with a
  * synthetic event id, so it is idempotent and cannot disagree with a webhook that arrives later. An
  * order the provider knows nothing about for {@code abandonAfter} is marked FAILED (checkout abandoned).
  */
@@ -27,16 +27,16 @@ public class ReconcileOrdersService {
     public record Report(int checked, int applied, int abandoned) {}
 
     private final OrderRepository orders;
-    private final PaymentProvider provider;
+    private final PaymentProviders providers;
     private final ProviderEventService events;
     private final Clock clock;
     private final Duration pendingAfter;
     private final Duration abandonAfter;
 
-    public ReconcileOrdersService(OrderRepository orders, PaymentProvider provider, ProviderEventService events, Clock clock,
+    public ReconcileOrdersService(OrderRepository orders, PaymentProviders providers, ProviderEventService events, Clock clock,
                                   Duration pendingAfter, Duration abandonAfter) {
         this.orders = orders;
-        this.provider = provider;
+        this.providers = providers;
         this.events = events;
         this.clock = clock;
         this.pendingAfter = pendingAfter;
@@ -49,10 +49,13 @@ public class ReconcileOrdersService {
      */
     public Report run() {
         Instant now = clock.now();
-        List<Order> due = orders.findPendingOlderThan(now.minus(pendingAfter), BATCH);
+        // Only orders of a provider this deployment runs: orders of a provider that was removed must not fill the batch and starve the rest.
+        List<String> running = providers.all().stream().map(PaymentProvider::name).toList();
+        List<Order> due = orders.findPendingOlderThan(now.minus(pendingAfter), running, BATCH);
         int applied = 0;
         int abandoned = 0;
         for (Order order : due) {
+            PaymentProvider provider = providers.get(order.provider());
             try {
                 var status = provider.status(order.id());
                 if (status.isPresent()) {

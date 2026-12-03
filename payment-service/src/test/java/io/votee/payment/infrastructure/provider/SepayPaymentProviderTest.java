@@ -47,7 +47,7 @@ class SepayPaymentProviderTest {
         pgapi.start();
         String base = "http://127.0.0.1:" + pgapi.getAddress().getPort();
         var sepay = new PaymentProperties.Sepay(MERCHANT, SECRET_KEY, IPN_KEY, base, null);
-        provider = new SepayPaymentProvider(new PaymentProperties(null, null, "sepay", null, false, sepay, null, null, false, null, null),
+        provider = new SepayPaymentProvider(new PaymentProperties(null, null, "sepay", null, null, false, sepay, null, null, false, null, null),
                 new ObjectMapper(), RestClient.builder());
     }
 
@@ -77,7 +77,7 @@ class SepayPaymentProviderTest {
     }
 
     static Order order(String currency) {
-        return new Order(ORDER, "acc", UUID.randomUUID(), UUID.randomUUID(), OrderKind.PURCHASE, 99000, currency, 1000,
+        return new Order(ORDER, "acc", UUID.randomUUID(), UUID.randomUUID(), OrderKind.PURCHASE, "sepay", "hosted_checkout", 99000, currency, 1000,
                 OrderState.PENDING, null, null, 0, Instant.parse("2026-01-01T00:00:00Z"));
     }
 

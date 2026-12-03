@@ -224,7 +224,7 @@ run-identity: java-build ## identity-service on :8083; creates the development a
 		--votee.identity.bootstrap-admin-email=admin@votee.local --votee.identity.bootstrap-admin-password=admin-password-change-me \
 		--votee.identity.mail.provider=smtp --spring.mail.host=localhost --spring.mail.port=11025
 
-run-payment: java-build ## payment-service on :8084; VOTEE_PAYMENT_PROVIDER=sepay selects the SePay sandbox (default: fake)
+run-payment: java-build ## payment-service on :8084; VOTEE_PAYMENT_ENABLED_PROVIDERS=fake,sepay runs both (default: fake only)
 	cd $(JAVA_DIR) && $(JAVA) -jar payment-service/target/payment-service-0.1.0-SNAPSHOT.jar
 
 asn-download: ## Download the public-domain ip2asn database (iptoasn.com) to deploy/asn/ for VOTEE_ASN_DB

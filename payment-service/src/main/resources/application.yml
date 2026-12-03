@@ -33,7 +33,11 @@ votee:
   payment:
     campaign-url: http://localhost:8081
     credit-url: http://localhost:8082
-    provider: ${VOTEE_PAYMENT_PROVIDER:fake}   # fake | sepay (SePay sandbox; development only)
+    # providers this deployment runs side by side (fake | sepay); a campaign can switch one off for itself.
+    # Empty: just `provider`.
+    enabled-providers: ${VOTEE_PAYMENT_ENABLED_PROVIDERS:}
+    # used when neither the buyer nor the campaign picks one; empty: the first of enabled-providers, else fake
+    provider: ${VOTEE_PAYMENT_PROVIDER:}
     fake-provider-enabled: true    # development: /internal/v1/fake-provider/** plays the provider (fake only)
     sepay:
       merchant-id: ${VOTEE_SEPAY_MERCHANT_ID:}

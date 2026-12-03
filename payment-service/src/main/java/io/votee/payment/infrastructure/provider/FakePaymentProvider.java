@@ -6,6 +6,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -14,7 +15,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import io.votee.payment.application.port.PaymentProvider;
@@ -24,6 +24,7 @@ import io.votee.payment.domain.model.CheckoutInstruction;
 import io.votee.payment.domain.model.Order;
 import io.votee.payment.domain.model.ProviderEvent;
 import io.votee.payment.domain.model.ProviderEventType;
+import io.votee.payment.infrastructure.config.ConditionalOnPaymentProvider;
 import io.votee.payment.infrastructure.config.PaymentProperties;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -35,9 +36,10 @@ import tools.jackson.databind.ObjectMapper;
  * Body: {@code {"event_id","type":"payment.succeeded|payment.failed|payment.disputed","order_id","occurred_at"}}.
  */
 @Component
-@ConditionalOnProperty(name = "votee.payment.provider", havingValue = "fake", matchIfMissing = true)
+@ConditionalOnPaymentProvider(FakePaymentProvider.NAME)
 public class FakePaymentProvider implements PaymentProvider {
     public static final String NAME = "fake";
+    static final String HOSTED_CHECKOUT = "hosted_checkout";
     public static final String SIGNATURE_HEADER = "X-Fake-Signature";
 
     private final byte[] secret;
@@ -52,6 +54,16 @@ public class FakePaymentProvider implements PaymentProvider {
     @Override
     public String name() {
         return NAME;
+    }
+
+    @Override
+    public boolean supportsCurrency(String currency) {
+        return true;
+    }
+
+    @Override
+    public List<String> methods() {
+        return List.of(HOSTED_CHECKOUT);
     }
 
     @Override

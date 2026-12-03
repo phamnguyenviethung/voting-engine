@@ -1,6 +1,7 @@
 package io.votee.payment.domain.repository;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,6 +27,6 @@ public interface OrderRepository {
 
     void markRefunded(UUID id, long refundedCredits, Instant now);
 
-    /** PENDING orders created before {@code olderThan}, oldest first. */
-    List<Order> findPendingOlderThan(Instant olderThan, int limit);
+    /** PENDING orders of the given providers created before {@code olderThan}, oldest first. */
+    List<Order> findPendingOlderThan(Instant olderThan, Collection<String> providers, int limit);
 }

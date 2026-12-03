@@ -177,7 +177,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-payment:5432/votee?currentSchema=payment
       VOTEE_PAYMENT_CAMPAIGN_URL: http://campaign-service:8081
       VOTEE_PAYMENT_CREDIT_URL: http://credit-service:8082
-      VOTEE_PAYMENT_PROVIDER: ${VOTEE_PAYMENT_PROVIDER:-fake}   # fake | sepay (sandbox)
+      VOTEE_PAYMENT_PROVIDER: ${VOTEE_PAYMENT_PROVIDER:-fake}   # default provider: fake | sepay (sandbox)
+      VOTEE_PAYMENT_ENABLED_PROVIDERS: ${VOTEE_PAYMENT_ENABLED_PROVIDERS:-}   # e.g. fake,sepay; empty: only the provider above
       VOTEE_SEPAY_MERCHANT_ID: ${VOTEE_SEPAY_MERCHANT_ID:-}
       VOTEE_SEPAY_SECRET_KEY: ${VOTEE_SEPAY_SECRET_KEY:-}
       VOTEE_SEPAY_IPN_SECRET_KEY: ${VOTEE_SEPAY_IPN_SECRET_KEY:-}

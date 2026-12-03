@@ -28,12 +28,12 @@ class InternalController {
 
     /**
      * Plays the provider for development: records what happened to the charge and delivers the signed
-     * webhook to this service's own intake. Only exists while the fake is the provider and
+     * webhook to this service's own intake. Only exists while the fake is an enabled provider and
      * {@code votee.payment.fake-provider-enabled} is true.
      */
     @RestController
-    @org.springframework.boot.autoconfigure.condition.ConditionalOnExpression(
-            "'${votee.payment.provider:fake}' == 'fake' and ${votee.payment.fake-provider-enabled:false}")
+    @io.votee.payment.infrastructure.config.ConditionalOnPaymentProvider(FakePaymentProvider.NAME)
+    @org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name = "votee.payment.fake-provider-enabled", havingValue = "true")
     static class FakeProviderController {
         private final FakePaymentProvider provider;
         private final WebhookService webhooks;
