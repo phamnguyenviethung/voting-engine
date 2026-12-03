@@ -41,7 +41,12 @@ ownership changes.
 
 ## Payment provider: SePay sandbox (development)
 
-`payment-service` uses the fake provider unless `VOTEE_PAYMENT_PROVIDER=sepay`. The SePay adapter is configured for the
+`payment-service` runs the providers listed in `VOTEE_PAYMENT_ENABLED_PROVIDERS` (comma separated, for example `fake,sepay`)
+side by side; when it is empty only `VOTEE_PAYMENT_PROVIDER` runs, and that is `fake` unless set. `VOTEE_PAYMENT_PROVIDER`
+is also the default for orders that name no provider (it defaults to the first enabled one). A campaign switches a
+provider off for itself through `PUT /v1/campaigns/{id}/payment-providers/{provider}` (ADMIN). Do not remove a provider
+from the list while it still has `PENDING` orders: its webhooks would be refused and reconciliation would skip them.
+The SePay adapter is configured for the
 **sandbox only** (`pgapi-sandbox.sepay.vn`, `pay-sandbox.sepay.vn`); production hosts are not configured.
 
 One-time setup:
@@ -53,7 +58,8 @@ One-time setup:
 Run:
 
 ```bash
-export VOTEE_PAYMENT_PROVIDER=sepay
+export VOTEE_PAYMENT_ENABLED_PROVIDERS=fake,sepay   # or just VOTEE_PAYMENT_PROVIDER=sepay
+export VOTEE_PAYMENT_PROVIDER=fake                  # default for orders that name no provider
 export VOTEE_SEPAY_MERCHANT_ID=<merchant id>
 export VOTEE_SEPAY_SECRET_KEY=<sandbox secret key>
 export VOTEE_SEPAY_IPN_SECRET_KEY=<IPN secret>

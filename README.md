@@ -35,7 +35,7 @@ make kafka-topics   # topics and dead-letter topics
 make run-identity   # identity-service on :8083 (separate terminal); admin@votee.local for development
 make run-campaign   # campaign-service on :8081 (separate terminal)
 make run-credit     # credit-service on :8082 (separate terminal)
-make run-payment    # payment-service on :8084, fake payment provider (separate terminal)
+make run-payment    # payment-service on :8084, fake payment provider; VOTEE_PAYMENT_ENABLED_PROVIDERS=fake,sepay runs both (separate terminal)
 make run-api        # voting-api on :8080, internal API on 127.0.0.1:8090
 make run-relay      # outbox → Kafka
 make run-projector  # live ranking

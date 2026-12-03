@@ -35,6 +35,7 @@ Chargeback là khoản tiền mà ngân hàng của người mua đòi lại t�
 | `PAY-F3` | Khi order được thanh toán, cấp credit đúng một lần | Chức năng | [C13](#c13) |
 | `PAY-F4` | Đối soát với cổng thanh toán để phát hiện thông báo bị mất | Chức năng | [C13](#c13) |
 | `PAY-F5` | Ghi nhận chargeback thành nợ và chặn mua tiếp trong campaign đó cho tới khi tất toán | Chức năng | [C15](#c15) |
+| `PAY-F6` | Chạy nhiều cổng thanh toán cùng lúc; mỗi campaign tắt hoặc bật từng cổng cho riêng mình, và người mua chọn cổng trong số được bật | Chức năng | — |
 | `PAY-N1` | Dù thông báo đến theo thứ tự nào, trạng thái cuối của order như nhau | Phi chức năng (nhất quán) | [C13](#c13) |
 | `PAY-N2` | Order giữ nguyên giá và số credit lúc tạo | Phi chức năng (nhất quán) | [C13](#c13) |
 | `PAY-N3` | Việc cấp credit không bao giờ mất khi sự cố xảy ra giữa chừng | Phi chức năng (độ bền) | [C13](#c13) |
@@ -44,6 +45,7 @@ Chargeback là khoản tiền mà ngân hàng của người mua đòi lại t�
 ### Trong phạm vi
 
 - Vote package, order, thông báo từ cổng thanh toán, đối soát, hoàn tiền phần credit chưa dùng, chargeback và tất toán nợ.
+- Chọn cổng thanh toán cho order mới: cổng nào tồn tại do cấu hình hệ thống, campaign có thể tắt cổng cho riêng mình.
 - Hai cổng thanh toán: một cổng giả lập cho phát triển và kiểm thử, và cổng thử nghiệm (sandbox) của SePay chỉ dùng khi phát triển.
 
 ### Ngoài phạm vi
@@ -90,6 +92,7 @@ Chargeback là khoản tiền mà ngân hàng của người mua đòi lại t�
 | Vote package | Là cấu hình của campaign; order lưu giá tại thời điểm tạo |
 | Chargeback | Ghi thành khoản nợ của người đó trong campaign đó và chặn mua tiếp cho tới khi tất toán; các vote đã chấp nhận giữ nguyên |
 | Tất toán nợ | Bằng một order riêng đúng số tiền nợ, không cấp credit |
+| Cổng thanh toán của order | Chọn lúc tạo order trong số cổng hệ thống chạy mà campaign không tắt; order giữ cổng đó suốt đời. Tắt một cổng ở campaign chỉ chặn order mới, tiền đang chờ vẫn được xác nhận |
 
 Chi tiết: [Quy tắc nghiệp vụ](./rules#6-mua-credit-và-vote-bằng-credit).
 

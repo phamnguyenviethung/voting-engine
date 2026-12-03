@@ -6,12 +6,12 @@ description: "Schema của payment-service: order với giá chụp lúc tạo, 
 ---
 
 :::tip[TL;DR]
-- **Schema này giữ gì:** `payment_order` (order, giá chụp lúc tạo), `payment_debt` (khoản nợ chargeback), `webhook_event` (mỗi lần cổng thanh toán gọi, để chống trùng) và `outbox_event`.
+- **Schema này giữ gì:** `payment_order` (order, giá chụp lúc tạo, provider và method của order), `payment_debt` (khoản nợ chargeback), `webhook_event` (mỗi lần cổng thanh toán gọi, để chống trùng), `campaign_payment_provider` (campaign tắt/bật provider) và `outbox_event`.
 - **Ai ghi:** payment-service, role `payment_service`, migration bằng Flyway.
 - **Ràng buộc quan trọng nhất:** khoá chính `(provider, event_id)` của `webhook_event` làm thông báo giao lại không có tác dụng; `CHECK` ghép chặn một order ở tổ hợp trạng thái vô lý.
 - **Giải case:** [C13](../../business/payment#c13), [C15](../../business/payment#c15).
 - **Cần biết trước:** [Nguyên tắc thiết kế schema](../principles), [Payment Service](../../payment-service/overview).
-- **Từ khoá:** `price snapshot`, `webhook dedup`, `chargeback debt`, `minor units`, `json vs jsonb`.
+- **Từ khoá:** `price snapshot`, `webhook dedup`, `per-campaign override`, `chargeback debt`, `minor units`, `json vs jsonb`.
 :::
 
 ## 1. Vai trò của schema
@@ -22,11 +22,11 @@ payment-service là cửa vào duy nhất của credit: tiền đã thu phải k
 
 ## 2. Sơ đồ tổng quan
 
-![Mô hình thực thể quan hệ của schema payment: bảng gốc payment_order (order_id PK, account_id, campaign_id, package_id, kind, amount, currency, credits, state, debt_id, refunded_credits, checkout_fields) có quan hệ hai chiều 1 đến 0 hoặc 1 với payment_debt (debt_id PK, order_id UK, state, settled_by_order_id, amount) cho order bị khiếu nại và order tất toán nợ; cùng bảng đứng riêng webhook_event (provider PK, event_id PK, order_id, event_type).](/img/diagrams/schema-payment.svg)
+![Mô hình thực thể quan hệ của schema payment: bảng gốc payment_order (order_id PK, account_id, campaign_id, package_id, kind, provider, method, amount, currency, credits, state, debt_id, refunded_credits, checkout_fields) có quan hệ hai chiều 1 đến 0 hoặc 1 với payment_debt (debt_id PK, order_id UK, state, settled_by_order_id, amount) cho order bị khiếu nại và order tất toán nợ; cùng hai bảng đứng riêng: webhook_event (provider PK, event_id PK, order_id, event_type) và campaign_payment_provider (campaign_id PK, provider PK, enabled, updated_by, updated_at).](/img/diagrams/schema-payment.svg)
 
 *Hình 1. Mô hình thực thể quan hệ của schema `payment`. Nguồn: `website/diagrams/schema-payment.html`.*
 
-**Cách đọc.** `payment_order` là gốc. Một order bị khiếu nại (`DISPUTED`) mở một `payment_debt` (một nợ cho mỗi order, ép bằng `order_id UNIQUE`). Nợ được tất toán bằng một order khác loại `DEBT_SETTLEMENT`, nên hai bảng trỏ vào nhau. `webhook_event` đứng riêng: nó chỉ để chống trùng.
+**Cách đọc.** `payment_order` là gốc. Một order bị khiếu nại (`DISPUTED`) mở một `payment_debt` (một nợ cho mỗi order, ép bằng `order_id UNIQUE`). Nợ được tất toán bằng một order khác loại `DEBT_SETTLEMENT`, nên hai bảng trỏ vào nhau. `webhook_event` đứng riêng: nó chỉ để chống trùng. `campaign_payment_provider` cũng đứng riêng và không có khoá ngoại, vì campaign thuộc service khác; `provider` của nó khớp với `payment_order.provider` bằng tên, không bằng ràng buộc.
 
 **Sơ đồ không cho thấy:** `outbox_event` (cấu trúc chung) và các index một phần.
 
@@ -45,12 +45,20 @@ payment-service là cửa vào duy nhất của credit: tiền đã thu phải k
 | `currency` | `text` | Mã ba chữ cái | `~ '^[A-Z]{3}$'` |
 | `credits` | `bigint` | Số credit sẽ cấp; 0 với đơn trả nợ | `>= 0` |
 | `state` | `text` | `PENDING`, `PAID`, `FAILED`, `REFUNDED`, `DISPUTED` | `CHECK` |
+| `provider` | `text` | Cổng thanh toán đã thu order này, ghi lúc tạo và không đổi; webhook, đối soát và refund đi tới đúng cổng này dù campaign tắt cổng sau đó | không null |
+| `method` | `text` | Cách trả qua cổng đó (hiện `hosted_checkout`) | không null |
 | `refunded_credits` | `bigint` | Số credit đã hoàn của order này | `>= 0` |
 | `checkout_fields` | `json` | Các trường form gửi cổng thanh toán | mặc định `{}` |
 
 - **`CHECK` ghép:** `PURCHASE` phải có `package_id`, `credits > 0` và không có `debt_id`; `DEBT_SETTLEMENT` phải có `debt_id` và `credits = 0`. Cơ sở dữ liệu nhờ đó chặn một order mang tổ hợp trường vô lý.
 - **`json` chứ không phải `jsonb`:** `jsonb` không giữ thứ tự khoá, mà cổng thanh toán ký các trường theo đúng thứ tự (migration ghi rõ).
 - **Index:** `payment_order_pending_idx` một phần cho các order `PENDING` (cho đối soát), `payment_order_account_idx (account_id, campaign_id)` cho danh sách order của người mua, `payment_order_debt_idx` một phần cho đơn trả nợ.
+
+### `campaign_payment_provider`
+
+- **Vai trò:** công tắc của campaign cho một provider, theo khoá chính `(campaign_id, provider)`. Chỉ lưu **override**: provider không có dòng nào thì campaign theo cấu hình của deployment, xoá dòng thì campaign quay về mặc định.
+- **Phương án đã xét:** lưu giá trị "bật" cho mọi cặp (campaign, provider) buộc mỗi provider mới phải ghi dữ liệu cho mọi campaign cũ.
+- **Lựa chọn đáng chú ý:** `enabled` là `boolean`; `updated_by` và `updated_at` ghi ai đổi công tắc lần cuối (tài khoản ADMIN). Không có khoá ngoại tới campaign vì campaign thuộc service khác; bảng chỉ có tác dụng cho order **mới**.
 
 ### `payment_debt`
 
