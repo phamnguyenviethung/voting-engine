@@ -33,7 +33,7 @@
 
     .eyebrow {
       font-family: var(--font-mono);
-      font-size: 0.66rem;
+      font-size: 0.75rem;
       font-weight: 500;
       letter-spacing: 0.18em;
       text-transform: uppercase;
@@ -95,19 +95,19 @@
         <!-- Transaction scope frames (Txn A and Txn B over voting-api & PG) -->
         <rect x="344" y="124" width="340" height="96" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <rect x="344" y="124" width="52" height="16" rx="2" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="370" y="135" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">TXN A</text>
+        <text x="370" y="135" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">TXN A</text>
 
         <rect x="344" y="328" width="340" height="224" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <rect x="344" y="328" width="52" height="16" rx="2" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="370" y="339" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">TXN B</text>
+        <text x="370" y="339" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">TXN B</text>
 
         <!-- ALT combined fragment inside Txn B -->
         <rect x="352" y="420" width="324" height="124" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <rect x="352" y="420" width="40" height="16" rx="2" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="372" y="431" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.07em">ALT</text>
-        <text x="400" y="432" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">[accept]</text>
+        <text x="372" y="431" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.07em">ALT</text>
+        <text x="400" y="432" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">[accept]</text>
         <line x1="360" y1="484" x2="668" y2="484" stroke="#000000" stroke-width="1" stroke-dasharray="4,3"/>
-        <text x="364" y="500" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">[else · reject]</text>
+        <text x="364" y="500" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">[else · reject]</text>
 
         <!-- Activation bars -->
         <rect x="364" y="104" width="8" height="476" fill="#ffffff" stroke="#000000" stroke-width="0.8"/>
@@ -140,103 +140,103 @@
         <!-- Message labels (mask rect + centered mono text, 6–10px gap above stroke) -->
         <!-- 1 -->
         <rect x="148" y="84" width="180" height="12" rx="2" fill="#ffffff"/>
-        <text x="238" y="93" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">01 · POST VOTES (VOTE_TYPE=PAID)</text>
+        <text x="238" y="93" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">01 · POST VOTES (VOTE_TYPE=PAID)</text>
 
         <!-- 2 -->
         <rect x="416" y="136" width="200" height="12" rx="2" fill="#ffffff"/>
-        <text x="516" y="145" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">02 · CLAIM IDEMPOTENCY KEY, DECIDE()</text>
+        <text x="516" y="145" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">02 · CLAIM IDEMPOTENCY KEY, DECIDE()</text>
 
         <!-- 3 (two clean lines above y=204) -->
         <rect x="396" y="172" width="240" height="24" rx="2" fill="#ffffff"/>
-        <text x="516" y="182" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">03 · INSERT VOTE_ATTEMPT PENDING_RESERVATION</text>
-        <text x="516" y="193" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">IDEMPOTENCY BECOMES PENDING</text>
+        <text x="516" y="182" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">03 · INSERT VOTE_ATTEMPT PENDING_RESERVATION</text>
+        <text x="516" y="193" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">IDEMPOTENCY BECOMES PENDING</text>
 
         <!-- 4 (centered in gap x=660..956 at x=808, never over PG lifeline) -->
         <rect x="708" y="232" width="200" height="24" rx="2" fill="#ffffff"/>
-        <text x="808" y="242" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">04 · POST /INTERNAL/V1/RESERVATIONS</text>
-        <text x="808" y="253" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">RESERVATION_KEY = ATTEMPT_ID</text>
+        <text x="808" y="242" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">04 · POST /INTERNAL/V1/RESERVATIONS</text>
+        <text x="808" y="253" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">RESERVATION_KEY = ATTEMPT_ID</text>
 
         <!-- 5 (centered at x=808) -->
         <rect x="672" y="288" width="272" height="12" rx="2" fill="#ffffff"/>
-        <text x="808" y="297" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">05 · 201/200 RESERVED (OR 409 INSUFFICIENT_CREDIT)</text>
+        <text x="808" y="297" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">05 · 201/200 RESERVED (OR 409 INSUFFICIENT_CREDIT)</text>
 
         <!-- 6 -->
         <rect x="432" y="344" width="168" height="12" rx="2" fill="#ffffff"/>
-        <text x="516" y="353" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">06 · SELECT ATTEMPT FOR UPDATE</text>
+        <text x="516" y="353" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">06 · SELECT ATTEMPT FOR UPDATE</text>
 
         <!-- 7 -->
         <rect x="404" y="384" width="224" height="12" rx="2" fill="#ffffff"/>
-        <text x="516" y="393" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">07 · RE-CHECK RULES + QUOTA (NEW CLOCK)</text>
+        <text x="516" y="393" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">07 · RE-CHECK RULES + QUOTA (NEW CLOCK)</text>
 
         <!-- 8 (two lines inside [accept] above y=472) -->
         <rect x="408" y="440" width="216" height="24" rx="2" fill="#ffffff"/>
-        <text x="516" y="450" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">08 · VOTE + LEDGER + OUTBOX</text>
-        <text x="516" y="461" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">VOTEACCEPTED&#123;RESERVATION_ID&#125;</text>
+        <text x="516" y="450" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">08 · VOTE + LEDGER + OUTBOX</text>
+        <text x="516" y="461" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">VOTEACCEPTED&#123;RESERVATION_ID&#125;</text>
 
         <!-- 9 (two lines inside [else] above y=536) -->
         <rect x="408" y="504" width="216" height="24" rx="2" fill="#ffffff"/>
-        <text x="516" y="514" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">09 · ATTEMPT REJECTED + OUTBOX</text>
-        <text x="516" y="525" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">CREDITRELEASEREQUESTED</text>
+        <text x="516" y="514" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">09 · ATTEMPT REJECTED + OUTBOX</text>
+        <text x="516" y="525" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">CREDITRELEASEREQUESTED</text>
 
         <!-- 10 -->
         <rect x="188" y="560" width="100" height="12" rx="2" fill="#ffffff"/>
-        <text x="238" y="569" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">10 · 201 OR 409</text>
+        <text x="238" y="569" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">10 · 201 OR 409</text>
 
         <!-- 11 (two lines between credit-service and Kafka, centered at x=1064) -->
         <rect x="976" y="584" width="176" height="24" rx="2" fill="#ffffff"/>
-        <text x="1064" y="594" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">11 · VOTEACCEPTED: CAPTURE /</text>
-        <text x="1064" y="605" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">CREDITRELEASEREQUESTED: RELEASE</text>
+        <text x="1064" y="594" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">11 · VOTEACCEPTED: CAPTURE /</text>
+        <text x="1064" y="605" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">CREDITRELEASEREQUESTED: RELEASE</text>
 
         <!-- Actor boxes (drawn last) -->
         <!-- Client -->
         <rect x="32" y="20" width="160" height="52" rx="6" fill="#ffffff"/>
         <rect x="32" y="20" width="160" height="52" rx="10" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
-        <rect x="40" y="26" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="56" y="35" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+        <rect x="40" y="23" width="32" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="56" y="36" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EXT</text>
         <text x="112" y="50" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Client</text>
         <text x="112" y="64" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Idempotency-Key</text>
 
         <!-- voting-api (focal orchestrator) -->
         <rect x="288" y="20" width="160" height="52" rx="6" fill="#ffffff"/>
         <rect x="288" y="20" width="160" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="296" y="26" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="312" y="35" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">API</text>
-        <use href="#ic-go" x="318.7" y="34.5" width="20" height="20"/><text x="380.0" y="50" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api</text>
-        <text x="368" y="64" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">orchestrator</text>
+        <rect x="296" y="23" width="32" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="312" y="36" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">API</text>
+        <use href="#ic-go" x="395.3" y="36.5" width="20" height="20"/><text x="354.0" y="52.0" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api</text>
+        <text x="368" y="66.0" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">orchestrator</text>
 
         <!-- PostgreSQL (voting) (store) -->
         <rect x="568" y="20" width="184" height="52" rx="6" fill="#ffffff"/>
         <rect x="568" y="20" width="184" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <rect x="576" y="26" width="28" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="590" y="35" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
-        <use href="#ic-postgresql" x="577" y="34.5" width="20" height="20"/><text x="672.0" y="50" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PostgreSQL (voting)</text>
-        <text x="660" y="64" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">attempts · outbox</text>
+        <rect x="576" y="23" width="28" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="590" y="36" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
+        <use href="#ic-postgresql" x="721" y="36.5" width="20" height="20"/><text x="646.0" y="52.0" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PostgreSQL (voting)</text>
+        <text x="660" y="66.0" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">attempts · outbox</text>
 
         <!-- credit-service (backend) -->
         <rect x="876" y="20" width="160" height="52" rx="6" fill="#ffffff"/>
         <rect x="876" y="20" width="160" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="884" y="26" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="900" y="35" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
-        <use href="#ic-spring-boot" x="893.6" y="34.5" width="20" height="20"/><text x="968.0" y="50" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">credit-service</text>
-        <text x="956" y="64" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">reservations</text>
+        <rect x="884" y="23" width="32" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="900" y="36" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
+        <use href="#ic-spring-boot" x="996.4" y="36.5" width="20" height="20"/><text x="942.0" y="52.0" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">credit-service</text>
+        <text x="956" y="66.0" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">reservations</text>
 
         <!-- Kafka (async bus) -->
         <rect x="1100" y="20" width="148" height="52" rx="6" fill="#ffffff"/>
         <rect x="1100" y="20" width="148" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="4,3"/>
-        <rect x="1108" y="26" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="1124" y="35" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">BUS</text>
-        <use href="#ic-kafka" x="1140" y="34.5" width="20" height="20"/><text x="1186.0" y="50" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Kafka</text>
-        <text x="1174" y="64" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">events · async</text>
+        <rect x="1108" y="23" width="32" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="1124" y="36" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">BUS</text>
+        <use href="#ic-kafka" x="1186" y="36.5" width="20" height="20"/><text x="1160.0" y="52.0" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Kafka</text>
+        <text x="1174" y="66.0" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">events · async</text>
 
         <!-- Legend strip -->
         <line x1="32" y1="644" x2="1248" y2="644" stroke="#d9d9d9" stroke-width="0.8"/>
-        <text x="32" y="662" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="32" y="662" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
         <rect x="32" y="678" width="14" height="10" rx="5" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <text x="54" y="687" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Orchestrator / headline accept</text>
 
         <rect x="248" y="676" width="32" height="14" rx="7" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="264" y="686" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">TXN</text>
+        <text x="264" y="686" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">TXN</text>
         <text x="288" y="687" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">DB transaction / ALT branch</text>
 
         <line x1="480" y1="683" x2="508" y2="683" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>

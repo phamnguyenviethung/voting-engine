@@ -33,7 +33,7 @@
 
     .eyebrow {
       font-family: var(--font-mono);
-      font-size: 0.66rem;
+      font-size: 0.75rem;
       font-weight: 500;
       letter-spacing: 0.18em;
       text-transform: uppercase;
@@ -79,18 +79,18 @@
         <!-- Zones (drawn first) -->
         <!-- Zone 1: Authoritative vote, ledger & saga -->
         <rect x="32" y="28" width="928" height="708" rx="14" fill="#f1ecfb" stroke="#7a56c2" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="48" y="32" width="224" height="12" rx="2" fill="#f1ecfb"/>
-        <text x="160" y="41" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">AUTHORITATIVE · VOTE, LEDGER &amp; SAGA</text>
+        <rect x="44" y="32" width="10" height="12" rx="2" fill="#f1ecfb"/>
+        <text x="50" y="41" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">AUTHORITATIVE · VOTE, LEDGER &amp; SAGA</text>
 
         <!-- Zone 2: Replica campaign read model -->
         <rect x="984" y="28" width="264" height="228" rx="14" fill="#e8f1fb" stroke="#2f6fb3" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="1000" y="32" width="188" height="12" rx="2" fill="#e8f1fb"/>
-        <text x="1094" y="41" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">REPLICA · CAMPAIGN READ MODEL</text>
+        <rect x="996" y="32" width="10" height="12" rx="2" fill="#e8f1fb"/>
+        <text x="1002" y="41" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">REPLICA · CAMPAIGN READ MODEL</text>
 
         <!-- Zone 3: Versioned tally & frozen ranking -->
         <rect x="984" y="276" width="264" height="460" rx="14" fill="#e9f6ec" stroke="#3c8a4f" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="1000" y="280" width="176" height="12" rx="2" fill="#e9f6ec"/>
-        <text x="1088" y="289" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">VERSIONED · TALLY &amp; FROZEN</text>
+        <rect x="996" y="280" width="10" height="12" rx="2" fill="#e9f6ec"/>
+        <text x="1002" y="289" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">VERSIONED · TALLY &amp; FROZEN</text>
 
         <!-- Hairline divider inside Zone 3 between final tally pair and frozen ranking pair -->
         <line x1="1000" y1="512" x2="1232" y2="512" stroke="#d9d9d9" stroke-width="0.8"/>
@@ -116,8 +116,8 @@
         <rect x="500" y="176" width="32" height="12" rx="2" fill="#f1ecfb"/>
         <text x="516" y="185" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">1..N</text>
         <rect x="404" y="136" width="108" height="24" rx="2" fill="#f1ecfb"/>
-        <text x="458" y="145" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">ACCEPTED</text>
-        <text x="458" y="156" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">(+ INVALIDATED)</text>
+        <text x="458" y="145" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">ACCEPTED</text>
+        <text x="458" y="156" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">(+ INVALIDATED)</text>
 
         <!-- 2. vote to idempotency_record (1 to 0..1) -->
         <rect x="384" y="400" width="16" height="12" rx="2" fill="#f1ecfb"/>
@@ -125,7 +125,7 @@
         <rect x="500" y="400" width="32" height="12" rx="2" fill="#f1ecfb"/>
         <text x="516" y="409" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">0..1</text>
         <rect x="400" y="372" width="116" height="12" rx="2" fill="#f1ecfb"/>
-        <text x="458" y="381" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">OUTCOME ACCEPTED</text>
+        <text x="458" y="381" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">OUTCOME ACCEPTED</text>
 
         <!-- 3. vote_attempt to vote (0..1 to 0..1) -->
         <rect x="176" y="512" width="32" height="12" rx="2" fill="#f1ecfb"/>
@@ -133,7 +133,7 @@
         <rect x="176" y="444" width="32" height="12" rx="2" fill="#f1ecfb"/>
         <text x="192" y="453" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">0..1</text>
         <rect x="224" y="476" width="96" height="12" rx="2" fill="#f1ecfb"/>
-        <text x="272" y="485" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">PAID: ACCEPTED</text>
+        <text x="272" y="485" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">PAID: ACCEPTED</text>
 
         <!-- 4. campaign_snapshot to candidate_snapshot (1 to 0..N) -->
         <rect x="1092" y="132" width="16" height="12" rx="2" fill="#e8f1fb"/>
@@ -141,7 +141,7 @@
         <rect x="1076" y="160" width="32" height="12" rx="2" fill="#e8f1fb"/>
         <text x="1092" y="169" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">0..N</text>
         <rect x="1124" y="144" width="32" height="12" rx="2" fill="#e8f1fb"/>
-        <text x="1140" y="153" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">HAS</text>
+        <text x="1140" y="153" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">HAS</text>
 
         <!-- 5. final_tally_run to final_tally (1 to 1..N) -->
         <rect x="1092" y="380" width="16" height="12" rx="2" fill="#e9f6ec"/>
@@ -149,7 +149,7 @@
         <rect x="1076" y="408" width="32" height="12" rx="2" fill="#e9f6ec"/>
         <text x="1092" y="417" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">1..N</text>
         <rect x="1124" y="392" width="36" height="12" rx="2" fill="#e9f6ec"/>
-        <text x="1142" y="401" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">ROWS</text>
+        <text x="1142" y="401" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">ROWS</text>
 
         <!-- 6. frozen_ranking_run to frozen_ranking (1 to 1..N) -->
         <rect x="1092" y="608" width="16" height="12" rx="2" fill="#e9f6ec"/>
@@ -157,7 +157,7 @@
         <rect x="1076" y="636" width="32" height="12" rx="2" fill="#e9f6ec"/>
         <text x="1092" y="645" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">1..N</text>
         <rect x="1124" y="620" width="36" height="12" rx="2" fill="#e9f6ec"/>
-        <text x="1142" y="629" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">ROWS</text>
+        <text x="1142" y="629" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">ROWS</text>
 
         <!-- Zone 1 Entities -->
         <!-- Entity: vote (focal aggregate root, 13 fields) -->
@@ -166,7 +166,7 @@
         <rect x="48" y="80" width="332" height="44" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
         <rect x="48" y="116" width="332" height="8" fill="#ffffff"/>
         <line x1="48" y1="124" x2="380" y2="124" stroke="#000000" stroke-width="1"/>
-        <text x="64" y="98" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · AGGREGATE ROOT</text>
+        <text x="64" y="98" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · AGGREGATE ROOT</text>
         <text x="64" y="116" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">vote</text>
 
         <text x="64" y="148" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># vote_id</text>
@@ -202,7 +202,7 @@
         <rect x="48" y="532" width="332" height="44" rx="10" fill="#ffffff" stroke="none"/>
         <rect x="48" y="568" width="332" height="8" fill="#ffffff"/>
         <line x1="48" y1="576" x2="380" y2="576" stroke="#000000" stroke-width="1"/>
-        <text x="64" y="550" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · PAID SAGA</text>
+        <text x="64" y="550" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · PAID SAGA</text>
         <text x="64" y="568" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">vote_attempt</text>
 
         <text x="64" y="600" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># attempt_id</text>
@@ -222,7 +222,7 @@
         <rect x="536" y="80" width="408" height="44" rx="10" fill="#ffffff" stroke="none"/>
         <rect x="536" y="116" width="408" height="8" fill="#ffffff"/>
         <line x1="536" y1="124" x2="944" y2="124" stroke="#000000" stroke-width="1"/>
-        <text x="552" y="98" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · APPEND-ONLY</text>
+        <text x="552" y="98" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · APPEND-ONLY</text>
         <text x="552" y="116" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">vote_ledger_entry</text>
 
         <text x="552" y="148" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># entry_id</text>
@@ -242,7 +242,7 @@
         <rect x="536" y="344" width="408" height="44" rx="10" fill="#ffffff" stroke="none"/>
         <rect x="536" y="380" width="408" height="8" fill="#ffffff"/>
         <line x1="536" y1="388" x2="944" y2="388" stroke="#000000" stroke-width="1"/>
-        <text x="552" y="362" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY</text>
+        <text x="552" y="362" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY</text>
         <text x="552" y="380" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">idempotency_record</text>
 
         <text x="552" y="412" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># actor_id</text>
@@ -269,7 +269,7 @@
         <rect x="1000" y="64" width="232" height="36" rx="10" fill="#ffffff" stroke="none"/>
         <rect x="1000" y="92" width="232" height="8" fill="#ffffff"/>
         <line x1="1000" y1="100" x2="1232" y2="100" stroke="#000000" stroke-width="1"/>
-        <text x="1012" y="78" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">REPLICA</text>
+        <text x="1012" y="78" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">REPLICA</text>
         <text x="1012" y="94" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">campaign_snapshot</text>
         <text x="1012" y="118" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">rules jsonb · snapshot_version</text>
 
@@ -279,7 +279,7 @@
         <rect x="1000" y="176" width="232" height="36" rx="10" fill="#ffffff" stroke="none"/>
         <rect x="1000" y="204" width="232" height="8" fill="#ffffff"/>
         <line x1="1000" y1="212" x2="1232" y2="212" stroke="#000000" stroke-width="1"/>
-        <text x="1012" y="190" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">REPLICA</text>
+        <text x="1012" y="190" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">REPLICA</text>
         <text x="1012" y="206" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">candidate_snapshot</text>
         <text x="1012" y="230" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">ON DELETE CASCADE (see §3)</text>
 
@@ -290,7 +290,7 @@
         <rect x="1000" y="312" width="232" height="36" rx="10" fill="#ffffff" stroke="none"/>
         <rect x="1000" y="340" width="232" height="8" fill="#ffffff"/>
         <line x1="1000" y1="348" x2="1232" y2="348" stroke="#000000" stroke-width="1"/>
-        <text x="1012" y="326" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">RUN · APPEND-ONLY</text>
+        <text x="1012" y="326" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">RUN · APPEND-ONLY</text>
         <text x="1012" y="342" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">final_tally_run</text>
         <text x="1012" y="366" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">tally_version · watermark</text>
 
@@ -300,7 +300,7 @@
         <rect x="1000" y="424" width="232" height="36" rx="10" fill="#ffffff" stroke="none"/>
         <rect x="1000" y="452" width="232" height="8" fill="#ffffff"/>
         <line x1="1000" y1="460" x2="1232" y2="460" stroke="#000000" stroke-width="1"/>
-        <text x="1012" y="438" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ROWS · APPEND-ONLY</text>
+        <text x="1012" y="438" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ROWS · APPEND-ONLY</text>
         <text x="1012" y="454" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">final_tally</text>
         <text x="1012" y="478" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">candidate tally rows (see §3)</text>
 
@@ -310,7 +310,7 @@
         <rect x="1000" y="540" width="232" height="36" rx="10" fill="#ffffff" stroke="none"/>
         <rect x="1000" y="568" width="232" height="8" fill="#ffffff"/>
         <line x1="1000" y1="576" x2="1232" y2="576" stroke="#000000" stroke-width="1"/>
-        <text x="1012" y="554" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">RUN · APPEND-ONLY</text>
+        <text x="1012" y="554" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">RUN · APPEND-ONLY</text>
         <text x="1012" y="570" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">frozen_ranking_run</text>
         <text x="1012" y="594" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">frozen_at · watermark</text>
 
@@ -320,22 +320,22 @@
         <rect x="1000" y="652" width="232" height="36" rx="10" fill="#ffffff" stroke="none"/>
         <rect x="1000" y="680" width="232" height="8" fill="#ffffff"/>
         <line x1="1000" y1="688" x2="1232" y2="688" stroke="#000000" stroke-width="1"/>
-        <text x="1012" y="666" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ROWS · APPEND-ONLY</text>
+        <text x="1012" y="666" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ROWS · APPEND-ONLY</text>
         <text x="1012" y="682" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">frozen_ranking</text>
         <text x="1012" y="706" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">frozen rank rows (see §3)</text>
 
         <!-- Legend strip -->
         <line x1="32" y1="756" x2="1248" y2="756" stroke="#d9d9d9" stroke-width="0.8"/>
-        <text x="32" y="776" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="32" y="776" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <rect x="32" y="792" width="16" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="56" y="801" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Vote root</text>
+        <rect x="32" y="789" width="16" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="56" y="802" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Vote root</text>
 
-        <rect x="140" y="792" width="16" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="164" y="801" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Detailed entity</text>
+        <rect x="140" y="789" width="16" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="164" y="802" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Detailed entity</text>
 
-        <rect x="272" y="792" width="16" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="3,2"/>
-        <text x="296" y="801" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Replica / run summary (columns in §3)</text>
+        <rect x="272" y="789" width="16" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="3,2"/>
+        <text x="296" y="802" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Replica / run summary (columns in §3)</text>
 
         <text x="536" y="801" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700">#</text>
         <text x="552" y="801" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Primary key</text>

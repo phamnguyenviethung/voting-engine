@@ -33,7 +33,7 @@
 
     .eyebrow {
       font-family: var(--font-mono);
-      font-size: 0.66rem;
+      font-size: 0.75rem;
       font-weight: 500;
       letter-spacing: 0.18em;
       text-transform: uppercase;
@@ -106,56 +106,56 @@
         <!-- Message labels (mask rect + centered mono text, 6–10px clear of stroke, clear of lifelines) -->
         <!-- 1 -->
         <rect x="332" y="100" width="196" height="24" rx="2" fill="#ffffff"/>
-        <text x="430" y="110" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">01 · SELECT CAMPAIGN_ID … DUE …</text>
-        <text x="430" y="121" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">LIMIT 50 FOR UPDATE SKIP LOCKED</text>
+        <text x="430" y="110" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">01 · SELECT CAMPAIGN_ID … DUE …</text>
+        <text x="430" y="121" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">LIMIT 50 FOR UPDATE SKIP LOCKED</text>
 
         <!-- 2 -->
         <rect x="760" y="164" width="184" height="24" rx="2" fill="#ffffff"/>
-        <text x="852" y="174" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">02 · (SAME QUERY)</text>
-        <text x="852" y="185" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">SKIPS THE ROW S1 HAS LOCKED</text>
+        <text x="852" y="174" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">02 · (SAME QUERY)</text>
+        <text x="852" y="185" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">SKIPS THE ROW S1 HAS LOCKED</text>
 
         <!-- 3 -->
         <rect x="276" y="248" width="196" height="24" rx="2" fill="#ffffff"/>
-        <text x="374" y="258" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">03 · C.ADVANCE(NOW, GRACE)</text>
-        <text x="374" y="269" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">→ DOMAIN EVENTS</text>
+        <text x="374" y="258" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">03 · C.ADVANCE(NOW, GRACE)</text>
+        <text x="374" y="269" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">→ DOMAIN EVENTS</text>
 
         <!-- 4 -->
         <rect x="316" y="320" width="228" height="24" rx="2" fill="#ffffff"/>
-        <text x="430" y="330" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">04 · SAVE + CAMPAIGN_TRANSITION +</text>
-        <text x="430" y="341" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.03em">OUTBOX SNAPSHOT (+ FINALIZATIONREQUESTED)</text>
+        <text x="430" y="330" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">04 · SAVE + CAMPAIGN_TRANSITION +</text>
+        <text x="430" y="341" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.03em">OUTBOX SNAPSHOT (+ FINALIZATIONREQUESTED)</text>
 
         <!-- 5 -->
         <rect x="380" y="396" width="100" height="12" rx="2" fill="#ffffff"/>
-        <text x="430" y="405" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">05 · COMMIT</text>
+        <text x="430" y="405" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">05 · COMMIT</text>
 
         <!-- Actor boxes (drawn last) -->
         <!-- Instance 1 scheduler (focal coral) -->
         <rect x="124" y="24" width="192" height="56" rx="6" fill="#ffffff"/>
         <rect x="124" y="24" width="192" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="132" y="32" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="148" y="41" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
-        <text x="220" y="56" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Instance 1 scheduler</text>
-        <text x="220" y="71" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">locks due batch</text>
+        <rect x="132" y="29" width="32" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="148" y="42" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
+        <text x="220" y="59.0" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Instance 1 scheduler</text>
+        <text x="220" y="74.0" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">locks due batch</text>
 
         <!-- Instance 2 scheduler -->
         <rect x="544" y="24" width="192" height="56" rx="6" fill="#ffffff"/>
         <rect x="544" y="24" width="192" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="552" y="32" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="568" y="41" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
-        <text x="640" y="56" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Instance 2 scheduler</text>
-        <text x="640" y="71" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">concurrent tick</text>
+        <rect x="552" y="29" width="32" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="568" y="42" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
+        <text x="640" y="59.0" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Instance 2 scheduler</text>
+        <text x="640" y="74.0" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">concurrent tick</text>
 
         <!-- campaign schema (store) -->
         <rect x="964" y="24" width="192" height="56" rx="6" fill="#ffffff"/>
         <rect x="964" y="24" width="192" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <rect x="972" y="32" width="28" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="986" y="41" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
-        <text x="1060" y="56" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign schema</text>
-        <text x="1060" y="71" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PostgreSQL</text>
+        <rect x="972" y="29" width="28" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="986" y="42" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
+        <text x="1060" y="59.0" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign schema</text>
+        <text x="1060" y="74.0" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PostgreSQL</text>
 
         <!-- Legend strip -->
         <line x1="44" y1="468" x2="1236" y2="468" stroke="#d9d9d9" stroke-width="0.8"/>
-        <text x="44" y="484" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="44" y="484" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
         <rect x="44" y="500" width="14" height="10" rx="5" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <text x="66" y="509" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Active instance / commit</text>

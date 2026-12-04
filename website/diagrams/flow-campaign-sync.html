@@ -33,7 +33,7 @@
 
     .eyebrow {
       font-family: var(--font-mono);
-      font-size: 0.66rem;
+      font-size: 0.75rem;
       font-weight: 500;
       letter-spacing: 0.18em;
       text-transform: uppercase;
@@ -112,28 +112,28 @@
         <!-- Message labels (opaque paper mask, 6–10px clear of stroke, clear of lifelines) -->
         <!-- 1 -->
         <rect x="120" y="84" width="148" height="24" rx="2" fill="#ffffff"/>
-        <text x="194" y="94" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">POST /V1/CAMPAIGNS/</text>
-        <text x="194" y="105" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">&#123;ID&#125;/PAUSE</text>
+        <text x="194" y="94" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">POST /V1/CAMPAIGNS/</text>
+        <text x="194" y="105" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">&#123;ID&#125;/PAUSE</text>
 
         <!-- 2 -->
         <rect x="304" y="144" width="216" height="36" rx="2" fill="#ffffff"/>
-        <text x="412" y="154" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">1 TXN: CAMPAIGN (@VERSION,</text>
-        <text x="412" y="165" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">SNAPSHOT_VERSION+1)</text>
-        <text x="412" y="176" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">+ CAMPAIGN_TRANSITION + OUTBOX SNAPSHOT</text>
+        <text x="412" y="154" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">1 TXN: CAMPAIGN (@VERSION,</text>
+        <text x="412" y="165" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">SNAPSHOT_VERSION+1)</text>
+        <text x="412" y="176" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">+ CAMPAIGN_TRANSITION + OUTBOX SNAPSHOT</text>
 
         <!-- 3 (centered in clear gap PG..Kafka at x=648) -->
         <rect x="556" y="220" width="184" height="24" rx="2" fill="#ffffff"/>
-        <text x="648" y="230" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">RELAY: CAMPAIGNSNAPSHOTPUBLISHED</text>
-        <text x="648" y="241" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">(KEY CAMPAIGN_ID)</text>
+        <text x="648" y="230" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">RELAY: CAMPAIGNSNAPSHOTPUBLISHED</text>
+        <text x="648" y="241" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">(KEY CAMPAIGN_ID)</text>
 
         <!-- 4 -->
         <rect x="812" y="284" width="64" height="12" rx="2" fill="#ffffff"/>
-        <text x="844" y="293" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">SNAPSHOT</text>
+        <text x="844" y="293" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">SNAPSHOT</text>
 
         <!-- 5 -->
         <rect x="952" y="332" width="160" height="24" rx="2" fill="#ffffff"/>
-        <text x="1032" y="342" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">UPSERT WHERE</text>
-        <text x="1032" y="353" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">STORED.SNAPSHOT_VERSION &lt; NEW</text>
+        <text x="1032" y="342" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">UPSERT WHERE</text>
+        <text x="1032" y="353" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">STORED.SNAPSHOT_VERSION &lt; NEW</text>
 
         <!-- Note over PostgreSQL (voting) -->
         <rect x="1036" y="396" width="192" height="40" rx="4" fill="#ffffff"/>
@@ -145,57 +145,57 @@
         <!-- Admin -->
         <rect x="40" y="24" width="128" height="52" rx="6" fill="#ffffff"/>
         <rect x="40" y="24" width="128" height="52" rx="10" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
-        <rect x="48" y="28" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="64" y="37" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">ADM</text>
+        <rect x="48" y="25" width="39" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="67.5" y="38" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">ADM</text>
         <text x="104" y="54" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Admin</text>
         <text x="104" y="68" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign admin</text>
 
         <!-- campaign-service -->
         <rect x="200" y="24" width="168" height="52" rx="6" fill="#ffffff"/>
         <rect x="200" y="24" width="168" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="208" y="28" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="224" y="37" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
-        <use href="#ic-spring-boot" x="209.7" y="39" width="20" height="20"/><text x="296.0" y="54" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign-service</text>
+        <rect x="208" y="25" width="32" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="224" y="38" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
+        <use href="#ic-spring-boot" x="336.3" y="39" width="20" height="20"/><text x="270.0" y="54" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign-service</text>
         <text x="284" y="68" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">spring · :8081</text>
 
         <!-- PostgreSQL (campaign) -->
         <rect x="440" y="24" width="192" height="52" rx="6" fill="#ffffff"/>
         <rect x="440" y="24" width="192" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <rect x="448" y="28" width="28" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="462" y="37" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
-        <use href="#ic-postgresql" x="451.5" y="40.5" width="18" height="18"/><text x="548.0" y="54" fill="#000000" font-size="12.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PostgreSQL (campaign)</text>
+        <rect x="448" y="25" width="28" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="462" y="38" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
+        <use href="#ic-postgresql" x="602.5" y="40.5" width="18" height="18"/><text x="524.0" y="54" fill="#000000" font-size="12.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PostgreSQL (campaign)</text>
         <text x="536" y="68" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign · outbox</text>
 
         <!-- Kafka -->
         <rect x="692" y="24" width="136" height="52" rx="6" fill="#ffffff"/>
         <rect x="692" y="24" width="136" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="4,3"/>
-        <rect x="700" y="28" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="716" y="37" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">BUS</text>
-        <use href="#ic-kafka" x="726" y="38.5" width="20" height="20"/><text x="772.0" y="54" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Kafka</text>
+        <rect x="700" y="25" width="32" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="716" y="38" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">BUS</text>
+        <use href="#ic-kafka" x="772" y="38.5" width="20" height="20"/><text x="746.0" y="54" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Kafka</text>
         <text x="760" y="68" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign-events</text>
 
         <!-- campaign-sync (focal coral) -->
         <rect x="852" y="24" width="160" height="52" rx="6" fill="#ffffff"/>
         <rect x="852" y="24" width="160" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="860" y="28" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="876" y="37" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WRK</text>
+        <rect x="860" y="25" width="38" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="879" y="38" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WRK</text>
         <text x="932" y="54" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign-sync</text>
         <text x="932" y="68" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting core worker</text>
 
         <!-- PostgreSQL (voting) -->
         <rect x="1040" y="24" width="184" height="52" rx="6" fill="#ffffff"/>
         <rect x="1040" y="24" width="184" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <rect x="1048" y="28" width="28" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="1062" y="37" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
-        <use href="#ic-postgresql" x="1049" y="38.5" width="20" height="20"/><text x="1144.0" y="54" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PostgreSQL (voting)</text>
+        <rect x="1048" y="25" width="28" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="1062" y="38" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
+        <use href="#ic-postgresql" x="1193" y="38.5" width="20" height="20"/><text x="1118.0" y="54" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PostgreSQL (voting)</text>
         <text x="1132" y="68" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign_snapshot</text>
 
         <!-- Legend strip -->
         <line x1="40" y1="476" x2="1240" y2="476" stroke="#d9d9d9" stroke-width="0.8"/>
-        <text x="40" y="496" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="40" y="496" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <rect x="40" y="512" width="16" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="64" y="522" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Focal sync worker / monotonic upsert</text>
+        <rect x="40" y="509" width="16" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="64" y="523" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Focal sync worker / monotonic upsert</text>
 
         <line x1="308" y1="518" x2="336" y2="518" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
         <text x="344" y="522" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Admin HTTP request</text>
@@ -206,8 +206,8 @@
         <line x1="704" y1="518" x2="732" y2="518" stroke="#000000" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
         <text x="740" y="522" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Async Kafka delivery</text>
 
-        <rect x="896" y="512" width="16" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="920" y="522" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Subsequent read invariant</text>
+        <rect x="896" y="509" width="16" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="920" y="523" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Subsequent read invariant</text>
       </svg>
     </div>
   </div>

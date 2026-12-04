@@ -33,7 +33,7 @@
 
     .eyebrow {
       font-family: var(--font-mono);
-      font-size: 0.66rem;
+      font-size: 0.75rem;
       font-weight: 500;
       letter-spacing: 0.18em;
       text-transform: uppercase;
@@ -84,13 +84,13 @@
 
         <!-- Top Lane Zone: Free votes (unaffected) -->
         <rect x="40" y="36" width="1200" height="140" rx="14" fill="#e9f6ec" stroke="#3c8a4f" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="56" y="40" width="248" height="12" rx="2" fill="#e9f6ec"/>
-        <text x="180" y="49" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">FREE VOTE LANE · NEVER TOUCHES CREDIT-SERVICE</text>
+        <rect x="52" y="40" width="10" height="12" rx="2" fill="#e9f6ec"/>
+        <text x="58" y="49" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">FREE VOTE LANE · NEVER TOUCHES CREDIT-SERVICE</text>
 
         <!-- Bottom Lane Zone: Paid votes (guarded sync HTTP) -->
         <rect x="40" y="200" width="1200" height="276" rx="14" fill="#e8f1fb" stroke="#2f6fb3" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="56" y="204" width="284" height="12" rx="2" fill="#e8f1fb"/>
-        <text x="198" y="213" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">PAID VOTE LANE · GUARDED SYNC RESERVE (CREDITCLIENT)</text>
+        <rect x="52" y="204" width="10" height="12" rx="2" fill="#e8f1fb"/>
+        <text x="58" y="213" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">PAID VOTE LANE · GUARDED SYNC RESERVE (CREDITCLIENT)</text>
 
         <!-- Top lane arrows -->
         <line x1="216" y1="112" x2="344" y2="112" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
@@ -109,75 +109,75 @@
 
         <!-- Labels on arrows -->
         <rect x="596" y="92" width="108" height="12" rx="2" fill="#e9f6ec"/>
-        <text x="650" y="101" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1 PG TX (5S MAX)</text>
+        <text x="650" y="101" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1 PG TX (5S MAX)</text>
 
         <rect x="292" y="348" width="90" height="12" rx="2" fill="#e8f1fb"/>
-        <text x="337" y="357" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">SEM FULL (128)</text>
+        <text x="337" y="357" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">SEM FULL (128)</text>
 
         <rect x="668" y="344" width="96" height="12" rx="2" fill="#e8f1fb"/>
-        <text x="716" y="353" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">STATE = OPEN</text>
+        <text x="716" y="353" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">STATE = OPEN</text>
 
         <!-- TOP LANE NODES -->
         <rect x="64" y="80" width="152" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="140" y="108" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Free vote request</text>
-        <text x="140" y="124" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">vote_type = FREE</text>
+        <text x="140" y="124" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">vote_type = FREE</text>
 
         <rect x="344" y="80" width="220" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <use href="#ic-go" x="363.2" y="92.9" width="20" height="20"/><text x="465.5" y="108" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api (direct path)</text>
-        <text x="454" y="124" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">zero creditclient wait</text>
+        <text x="454" y="124" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">zero creditclient wait</text>
 
         <rect x="736" y="80" width="220" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <use href="#ic-postgresql" x="778.3" y="92.9" width="20" height="20"/><text x="857.5" y="108" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-voting</text>
-        <text x="846" y="124" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">pool 20 stays healthy</text>
+        <text x="846" y="124" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">pool 20 stays healthy</text>
 
         <rect x="1044" y="80" width="172" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <text x="1130" y="108" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">201 Created</text>
-        <text x="1130" y="124" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">100% unaffected</text>
+        <text x="1130" y="124" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">100% unaffected</text>
 
         <!-- BOTTOM LANE NODES -->
         <rect x="64" y="244" width="152" height="80" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="140" y="274" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Paid vote (Txn A)</text>
-        <text x="140" y="292" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">attempt = PENDING</text>
-        <text x="140" y="306" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">outside DB tx</text>
+        <text x="140" y="292" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">attempt = PENDING</text>
+        <text x="140" y="306" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">outside DB tx</text>
 
         <!-- Bulkhead -->
         <rect x="296" y="244" width="188" height="80" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="304" y="252" width="52" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="330" y="261" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">GUARD 1</text>
+        <rect x="304" y="249" width="57" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="332.5" y="262" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">GUARD 1</text>
         <text x="390" y="286" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Bulkhead</text>
-        <text x="390" y="304" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">max 128 in-flight</text>
+        <text x="390" y="304" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">max 128 in-flight</text>
 
         <!-- Circuit Breaker (focal coral) -->
         <rect x="556" y="244" width="208" height="80" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="564" y="252" width="52" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="590" y="261" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">GUARD 2</text>
+        <rect x="564" y="249" width="59" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="593.5" y="262" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">GUARD 2</text>
         <text x="660" y="284" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Circuit Breaker</text>
-        <text x="660" y="300" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">5 failures -&gt; 10s OPEN</text>
-        <text x="660" y="314" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1 half-open probe</text>
+        <text x="660" y="300" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">5 failures -&gt; 10s OPEN</text>
+        <text x="660" y="314" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1 half-open probe</text>
 
         <!-- Retry + Timeout -->
         <rect x="836" y="244" width="176" height="80" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="844" y="252" width="52" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="870" y="261" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">GUARD 3</text>
+        <rect x="844" y="249" width="59" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="873.5" y="262" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">GUARD 3</text>
         <text x="924" y="284" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">HTTP Timeout</text>
-        <text x="924" y="300" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">2 tries x 3s (100ms)</text>
-        <text x="924" y="314" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">4xx resets breaker</text>
+        <text x="924" y="300" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">2 tries x 3s (100ms)</text>
+        <text x="924" y="314" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">4xx resets breaker</text>
 
         <!-- credit-service -->
         <rect x="1056" y="244" width="160" height="80" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <use href="#ic-spring-boot" x="1074.8" y="260.9" width="20" height="20"/><text x="1147.5" y="276" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">credit-service</text>
-        <text x="1136" y="294" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">POST /reservations</text>
-        <text x="1136" y="308" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">idempotent by key</text>
+        <text x="1136" y="294" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">POST /reservations</text>
+        <text x="1136" y="308" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">idempotent by key</text>
 
         <!-- Fast-fail 503 Box -->
         <rect x="460" y="372" width="460" height="72" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="690" y="398" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Fast-fail: 503 CREDIT_UNAVAILABLE + Retry-After: 5</text>
-        <text x="690" y="416" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Attempt stays PENDING; client resumes safely with same Idempotency-Key</text>
-        <text x="690" y="432" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">No goroutines piled up waiting 6s per request</text>
+        <text x="690" y="416" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Attempt stays PENDING; client resumes safely with same Idempotency-Key</text>
+        <text x="690" y="432" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">No goroutines piled up waiting 6s per request</text>
 
         <!-- Legend strip -->
         <line x1="40" y1="504" x2="1240" y2="504" stroke="#d9d9d9" stroke-width="0.8"/>
-        <text x="40" y="526" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">NOTE</text>
+        <text x="40" y="526" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">NOTE</text>
         <text x="96" y="526" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">409 INSUFFICIENT_CREDIT counts as a healthy credit-service response and never trips the circuit breaker; only 5xx or transport timeouts trip it.</text>
       </svg>
     </div>

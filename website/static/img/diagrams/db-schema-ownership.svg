@@ -32,12 +32,12 @@
 
         <!-- Zones (drawn first) -->
         <rect x="40" y="32" width="400" height="628" rx="14" fill="#e9f6ec" stroke="#3c8a4f" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="56" y="36" width="144" height="12" rx="2" fill="#e9f6ec"/>
-        <text x="128" y="45" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SERVICES · 5 WRITERS</text>
+        <rect x="52" y="36" width="10" height="12" rx="2" fill="#e9f6ec"/>
+        <text x="58" y="45" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">SERVICES · 5 WRITERS</text>
 
         <rect x="800" y="32" width="440" height="628" rx="14" fill="#fff4e0" stroke="#b8740f" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="816" y="36" width="180" height="12" rx="2" fill="#fff4e0"/>
-        <text x="906" y="45" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">POSTGRESQL 17 · 7 SCHEMAS</text>
+        <rect x="812" y="36" width="10" height="12" rx="2" fill="#fff4e0"/>
+        <text x="818" y="45" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">POSTGRESQL 17 · 7 SCHEMAS</text>
 
         <!-- Ownership write arrows (drawn before nodes) -->
         <!-- Voting Core (Go) -> voting -->
@@ -56,40 +56,40 @@
         <!-- Voting Core (Go) (focal coral 1) -->
         <rect x="80" y="124" width="328" height="128" rx="6" fill="#e9f6ec"/>
         <rect x="80" y="124" width="328" height="128" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="88" y="132" width="32" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="104" y="141" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">GO</text>
+        <rect x="88" y="129" width="32" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="104" y="142" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">GO</text>
         <use href="#ic-go" x="173.2" y="166.5" width="20" height="20"/><text x="256.0" y="182" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Voting Core (Go)</text>
         <text x="244" y="200" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role voting_service · goose</text>
 
         <!-- campaign-service -->
         <rect x="80" y="324" width="328" height="64" rx="6" fill="#e9f6ec"/>
         <rect x="80" y="324" width="328" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="88" y="332" width="48" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="112" y="341" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SPRING</text>
+        <rect x="88" y="329" width="56" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="116" y="342" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SPRING</text>
         <use href="#ic-spring-boot" x="167.4" y="344.5" width="20" height="20"/><text x="256.0" y="360" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign-service</text>
         <text x="244" y="376" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role campaign_service · Flyway</text>
 
         <!-- credit-service -->
         <rect x="80" y="408" width="328" height="64" rx="6" fill="#e9f6ec"/>
         <rect x="80" y="408" width="328" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="88" y="416" width="48" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="112" y="425" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SPRING</text>
+        <rect x="88" y="413" width="56" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="116" y="426" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SPRING</text>
         <use href="#ic-spring-boot" x="181.6" y="428.5" width="20" height="20"/><text x="256.0" y="444" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">credit-service</text>
         <text x="244" y="460" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role credit_service · Flyway</text>
 
         <!-- identity-service -->
         <rect x="80" y="492" width="328" height="64" rx="6" fill="#e9f6ec"/>
         <rect x="80" y="492" width="328" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="88" y="500" width="48" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="112" y="509" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SPRING</text>
+        <rect x="88" y="497" width="56" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="116" y="510" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SPRING</text>
         <use href="#ic-spring-boot" x="175.3" y="512.5" width="20" height="20"/><text x="256.0" y="528" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">identity-service</text>
         <text x="244" y="544" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role identity_service · Flyway</text>
 
         <!-- payment-service -->
         <rect x="80" y="576" width="328" height="64" rx="6" fill="#e9f6ec"/>
         <rect x="80" y="576" width="328" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="88" y="584" width="48" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="112" y="593" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SPRING</text>
+        <rect x="88" y="581" width="56" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="116" y="594" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SPRING</text>
         <use href="#ic-spring-boot" x="171.3" y="596.5" width="20" height="20"/><text x="256.0" y="612" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">payment-service</text>
         <text x="244" y="628" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role payment_service · Flyway</text>
 
@@ -97,71 +97,71 @@
         <!-- voting (focal coral 2) -->
         <rect x="832" y="72" width="376" height="64" rx="6" fill="#fff4e0"/>
         <rect x="832" y="72" width="376" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="840" y="80" width="48" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="864" y="89" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SCHEMA</text>
+        <rect x="840" y="77" width="63" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="871.5" y="90" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SCHEMA</text>
         <text x="1020" y="108" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting</text>
         <text x="1020" y="124" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">authoritative + replica · goose</text>
 
         <!-- ranking -->
         <rect x="832" y="156" width="376" height="64" rx="6" fill="#fff4e0"/>
         <rect x="832" y="156" width="376" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="840" y="164" width="48" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.45"/>
-        <text x="864" y="173" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SCHEMA</text>
+        <rect x="840" y="161" width="63" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="871.5" y="174" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SCHEMA</text>
         <text x="1020" y="192" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ranking</text>
         <text x="1020" y="208" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">derived projection · goose</text>
 
         <!-- integrity -->
         <rect x="832" y="240" width="376" height="64" rx="6" fill="#fff4e0"/>
         <rect x="832" y="240" width="376" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="840" y="248" width="48" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.45"/>
-        <text x="864" y="257" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SCHEMA</text>
+        <rect x="840" y="245" width="63" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="871.5" y="258" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SCHEMA</text>
         <text x="1020" y="276" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">integrity</text>
         <text x="1020" y="292" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">timed signals + cases · goose</text>
 
         <!-- campaign -->
         <rect x="832" y="324" width="376" height="64" rx="6" fill="#fff4e0"/>
         <rect x="832" y="324" width="376" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="840" y="332" width="48" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.45"/>
-        <text x="864" y="341" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SCHEMA</text>
+        <rect x="840" y="329" width="63" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="871.5" y="342" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SCHEMA</text>
         <text x="1020" y="360" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign</text>
         <text x="1020" y="376" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">authoritative · Flyway</text>
 
         <!-- credit -->
         <rect x="832" y="408" width="376" height="64" rx="6" fill="#fff4e0"/>
         <rect x="832" y="408" width="376" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="840" y="416" width="48" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.45"/>
-        <text x="864" y="425" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SCHEMA</text>
+        <rect x="840" y="413" width="63" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="871.5" y="426" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SCHEMA</text>
         <text x="1020" y="444" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">credit</text>
         <text x="1020" y="460" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">authoritative · Flyway</text>
 
         <!-- identity -->
         <rect x="832" y="492" width="376" height="64" rx="6" fill="#fff4e0"/>
         <rect x="832" y="492" width="376" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="840" y="500" width="48" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.45"/>
-        <text x="864" y="509" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SCHEMA</text>
+        <rect x="840" y="497" width="63" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="871.5" y="510" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SCHEMA</text>
         <text x="1020" y="528" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">identity</text>
         <text x="1020" y="544" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">authoritative + PII · Flyway</text>
 
         <!-- payment -->
         <rect x="832" y="576" width="376" height="64" rx="6" fill="#fff4e0"/>
         <rect x="832" y="576" width="376" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="840" y="584" width="48" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.45"/>
-        <text x="864" y="593" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SCHEMA</text>
+        <rect x="840" y="581" width="63" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.45"/>
+        <text x="871.5" y="594" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SCHEMA</text>
         <text x="1020" y="612" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">payment</text>
         <text x="1020" y="628" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">authoritative · Flyway</text>
 
         <!-- Legend strip -->
         <line x1="40" y1="680" x2="1240" y2="680" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="40" y="700" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="40" y="700" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <rect x="40" y="716" width="16" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="64" y="725" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Core Go writer / primary vote schema</text>
+        <rect x="40" y="713" width="16" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="64" y="726" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Core Go writer / primary vote schema</text>
 
-        <rect x="296" y="716" width="16" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="320" y="725" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Spring Boot service</text>
+        <rect x="296" y="713" width="16" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="320" y="726" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Spring Boot service</text>
 
-        <rect x="456" y="716" width="16" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="480" y="725" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">PostgreSQL schema store</text>
+        <rect x="456" y="713" width="16" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="480" y="726" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">PostgreSQL schema store</text>
 
         <line x1="652" y1="721" x2="680" y2="721" stroke="#000000" stroke-width="1.2" marker-end="url(#db-schema-ownership-arrow)"/>
         <text x="688" y="725" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Exclusive write role boundary (no cross-service writes)</text>

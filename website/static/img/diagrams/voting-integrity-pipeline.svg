@@ -32,13 +32,13 @@
 
         <!-- Zones (drawn first) -->
         <rect x="32" y="28" width="1216" height="132" rx="14" fill="#e8f1fb" stroke="#2f6fb3" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <text x="48" y="48" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ASYNC SIGNAL PIPELINE · OUT-OF-BAND</text>
+        <text x="48" y="48" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ASYNC SIGNAL PIPELINE · OUT-OF-BAND</text>
 
         <rect x="32" y="216" width="772" height="136" rx="14" fill="#e9f6ec" stroke="#3c8a4f" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <text x="48" y="236" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">HUMAN DECISION &amp; AUDITED INVALIDATION</text>
+        <text x="48" y="236" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">HUMAN DECISION &amp; AUDITED INVALIDATION</text>
 
         <rect x="828" y="216" width="420" height="136" rx="14" fill="#fff4e0" stroke="#b8740f" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <text x="844" y="236" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">REVIEW QUEUE &amp; AUDIT</text>
+        <text x="844" y="236" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">REVIEW QUEUE &amp; AUDIT</text>
 
         <!-- Connectors (drawn before labels and nodes) -->
         <!-- 1. V -> T: VoteSignalsRecorded / same outbox txn -->
@@ -68,28 +68,28 @@
         <!-- Edge labels (opaque paper mask, 6–10px clear of stroke) -->
         <!-- V -> T -->
         <rect x="216" y="72" width="132" height="24" rx="2" fill="#e8f1fb"/>
-        <text x="282" y="82" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">VOTESIGNALSRECORDED</text>
-        <text x="282" y="93" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">SAME OUTBOX TXN</text>
+        <text x="282" y="82" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">VOTESIGNALSRECORDED</text>
+        <text x="282" y="93" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">SAME OUTBOX TXN</text>
 
         <!-- O -> API -->
         <rect x="180" y="272" width="120" height="12" rx="2" fill="#e9f6ec"/>
-        <text x="240" y="281" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">CONFIRM OR DISMISS</text>
+        <text x="240" y="281" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">CONFIRM OR DISMISS</text>
 
         <!-- API -> INV -->
         <rect x="488" y="272" width="116" height="12" rx="2" fill="#e9f6ec"/>
-        <text x="546" y="281" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">BATCH INVALIDATION</text>
+        <text x="546" y="281" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">BATCH INVALIDATION</text>
 
         <!-- A -> RC -->
         <rect x="956" y="272" width="92" height="12" rx="2" fill="#fff4e0"/>
-        <text x="1002" y="281" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">READ THE QUEUE</text>
+        <text x="1002" y="281" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">READ THE QUEUE</text>
 
         <!-- Nodes: Top Zone (y=76..132, h=56) -->
         <!-- V: voting-api / vote txn -->
         <rect x="48" y="76" width="152" height="56" rx="6" fill="#e8f1fb"/>
         <rect x="48" y="76" width="152" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="56" y="82" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="70" y="91" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">API</text>
-        <use href="#ic-go" x="74.7" y="92.5" width="20" height="20"/><text x="136.0" y="108" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api</text>
+        <rect x="56" y="79" width="28" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="70" y="92" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">API</text>
+        <use href="#ic-go" x="151.3" y="92.5" width="20" height="20"/><text x="110.0" y="108" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api</text>
         <text x="124" y="124" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">vote txn</text>
 
         <!-- T: vote-signals topic -->
@@ -100,22 +100,22 @@
         <!-- I: integrity-ingest -->
         <rect x="564" y="76" width="152" height="56" rx="6" fill="#e8f1fb"/>
         <rect x="564" y="76" width="152" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="572" y="82" width="32" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="588" y="91" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WRK</text>
+        <rect x="572" y="79" width="38" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="591" y="92" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WRK</text>
         <text x="640" y="110" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">integrity-ingest</text>
 
         <!-- S: integrity.vote_signal (store) -->
         <rect x="756" y="76" width="176" height="56" rx="6" fill="#e8f1fb"/>
         <rect x="756" y="76" width="176" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="764" y="82" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.40"/>
-        <text x="778" y="91" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
+        <rect x="764" y="79" width="28" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="778" y="92" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
         <text x="844" y="110" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">integrity.vote_signal</text>
 
         <!-- SC: integrity-scan / periodic -->
         <rect x="1056" y="76" width="176" height="56" rx="6" fill="#e8f1fb"/>
         <rect x="1056" y="76" width="176" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="1064" y="82" width="32" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="1080" y="91" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WRK</text>
+        <rect x="1064" y="79" width="38" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="1083" y="92" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WRK</text>
         <text x="1144" y="108" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">integrity-scan</text>
         <text x="1144" y="124" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">periodic</text>
 
@@ -128,15 +128,15 @@
         <!-- API: voting-api internal -->
         <rect x="312" y="264" width="164" height="56" rx="6" fill="#e9f6ec"/>
         <rect x="312" y="264" width="164" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="320" y="270" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="334" y="279" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">INT</text>
-        <use href="#ic-go" x="322.4" y="283.5" width="19" height="19"/><text x="406.0" y="298" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api internal</text>
+        <rect x="320" y="267" width="28" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="334" y="280" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">INT</text>
+        <use href="#ic-go" x="445.6" y="283.5" width="19" height="19"/><text x="381.0" y="298" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api internal</text>
 
         <!-- INV: ordinary invalidation / (audited) -->
         <rect x="616" y="264" width="172" height="56" rx="6" fill="#e9f6ec"/>
         <rect x="616" y="264" width="172" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="624" y="270" width="32" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="640" y="279" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">AUD</text>
+        <rect x="624" y="267" width="37" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="642.5" y="280" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">AUD</text>
         <text x="702" y="296" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ordinary invalidation</text>
         <text x="702" y="312" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">(audited)</text>
 
@@ -149,28 +149,28 @@
         <!-- RC: integrity.review_case (focal coral store) -->
         <rect x="1056" y="264" width="176" height="56" rx="6" fill="#fff4e0"/>
         <rect x="1056" y="264" width="176" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="1064" y="270" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="1078" y="279" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
+        <rect x="1064" y="267" width="28" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="1078" y="280" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
         <text x="1144" y="298" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">integrity.review_case</text>
 
         <!-- Legend strip -->
         <line x1="32" y1="400" x2="1248" y2="400" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="32" y="420" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="32" y="420" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <rect x="32" y="436" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="60" y="446" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Service / worker</text>
+        <rect x="32" y="433" width="20" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="60" y="447" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Service / worker</text>
 
-        <rect x="180" y="436" width="20" height="12" rx="6" fill="#ffffff" stroke="#262626" stroke-width="1"/>
-        <text x="208" y="446" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Human actor</text>
+        <rect x="180" y="433" width="20" height="18" rx="9" fill="#ffffff" stroke="#262626" stroke-width="1"/>
+        <text x="208" y="447" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Human actor</text>
 
-        <rect x="316" y="436" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="344" y="446" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">PostgreSQL table</text>
+        <rect x="316" y="433" width="20" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="344" y="447" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">PostgreSQL table</text>
 
-        <rect x="476" y="436" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="504" y="446" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Review case queue (focal)</text>
+        <rect x="476" y="433" width="20" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="504" y="447" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Review case queue (focal)</text>
 
-        <rect x="676" y="436" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="3,2" stroke-opacity="0.30"/>
-        <text x="704" y="446" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Kafka topic</text>
+        <rect x="676" y="433" width="20" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="3,2" stroke-opacity="0.30"/>
+        <text x="704" y="447" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Kafka topic</text>
 
         <line x1="808" y1="442" x2="836" y2="442" stroke="#000000" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#voting-integrity-pipeline-arrow)"/>
         <text x="844" y="446" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Async event</text>

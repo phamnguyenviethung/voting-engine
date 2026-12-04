@@ -33,7 +33,7 @@
 
     .eyebrow {
       font-family: var(--font-mono);
-      font-size: 0.66rem;
+      font-size: 0.75rem;
       font-weight: 500;
       letter-spacing: 0.18em;
       text-transform: uppercase;
@@ -94,8 +94,8 @@
         <!-- OPT combined fragment over voting-api & PostgreSQL (voting) -->
         <rect x="384" y="316" width="432" height="120" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <rect x="384" y="316" width="40" height="16" rx="2" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="404" y="327" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.07em">OPT</text>
-        <text x="432" y="328" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">[campaign already has a final tally]</text>
+        <text x="404" y="327" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.07em">OPT</text>
+        <text x="432" y="328" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">[campaign already has a final tally]</text>
 
         <!-- Activation bar on voting-api (internal) -->
         <rect x="412" y="124" width="8" height="300" fill="#ffffff" stroke="#000000" stroke-width="0.8"/>
@@ -117,76 +117,76 @@
         <!-- Message labels -->
         <!-- 1 -->
         <rect x="200" y="92" width="152" height="24" rx="2" fill="#ffffff"/>
-        <text x="276" y="102" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">POST /INTERNAL/V1/VOTES/</text>
-        <text x="276" y="113" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">&#123;ID&#125;/INVALIDATE &#123;REASON&#125;</text>
+        <text x="276" y="102" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">POST /INTERNAL/V1/VOTES/</text>
+        <text x="276" y="113" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">&#123;ID&#125;/INVALIDATE &#123;REASON&#125;</text>
 
         <!-- 2 -->
         <rect x="516" y="152" width="176" height="24" rx="2" fill="#ffffff"/>
-        <text x="604" y="162" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">ADVISORY LOCK</text>
-        <text x="604" y="173" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">(THE SAME LOCK AS THE FINALIZER)</text>
+        <text x="604" y="162" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">ADVISORY LOCK</text>
+        <text x="604" y="173" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">(THE SAME LOCK AS THE FINALIZER)</text>
 
         <!-- 3 (coral) -->
         <rect x="512" y="212" width="184" height="24" rx="2" fill="#ffffff"/>
-        <text x="604" y="222" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">INSERT LEDGER VOTE_INVALIDATED</text>
-        <text x="604" y="233" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">(NEGATIVE) ON CONFLICT DO NOTHING</text>
+        <text x="604" y="222" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">INSERT LEDGER VOTE_INVALIDATED</text>
+        <text x="604" y="233" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">(NEGATIVE) ON CONFLICT DO NOTHING</text>
 
         <!-- 4 -->
         <rect x="536" y="272" width="136" height="12" rx="2" fill="#ffffff"/>
-        <text x="604" y="281" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">OUTBOX VOTEINVALIDATED</text>
+        <text x="604" y="281" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">OUTBOX VOTEINVALIDATED</text>
 
         <!-- 5 (inside OPT) -->
         <rect x="492" y="376" width="224" height="24" rx="2" fill="#ffffff"/>
-        <text x="604" y="386" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">NEW TALLY VERSION (REASON = CORRECTION)</text>
-        <text x="604" y="397" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">+ OUTBOX FINALTALLYCOMPUTED</text>
+        <text x="604" y="386" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">NEW TALLY VERSION (REASON = CORRECTION)</text>
+        <text x="604" y="397" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">+ OUTBOX FINALTALLYCOMPUTED</text>
 
         <!-- 6 (right of Kafka U-loop) -->
         <rect x="1028" y="464" width="188" height="36" rx="2" fill="#ffffff"/>
-        <text x="1036" y="476" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">PROJECTOR SUBTRACTS POINTS,</text>
-        <text x="1036" y="487" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">CAMPAIGN-SERVICE RECORDS</text>
-        <text x="1036" y="497" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">THE CORRECTION</text>
+        <text x="1036" y="476" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">PROJECTOR SUBTRACTS POINTS,</text>
+        <text x="1036" y="487" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">CAMPAIGN-SERVICE RECORDS</text>
+        <text x="1036" y="497" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">THE CORRECTION</text>
 
         <!-- Actor boxes (drawn last) -->
         <!-- Operator -->
         <rect x="64" y="24" width="144" height="52" rx="6" fill="#ffffff"/>
         <rect x="64" y="24" width="144" height="52" rx="10" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
-        <rect x="72" y="28" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="88" y="37" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">OPS</text>
+        <rect x="72" y="25" width="32" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="88" y="38" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">OPS</text>
         <text x="136" y="54" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Operator</text>
         <text x="136" y="68" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">internal token</text>
 
         <!-- voting-api (internal) (focal coral) -->
         <rect x="320" y="24" width="192" height="52" rx="6" fill="#ffffff"/>
         <rect x="320" y="24" width="192" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="328" y="28" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="344" y="37" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">API</text>
-        <use href="#ic-go" x="333.5" y="38.5" width="20" height="20"/><text x="428.0" y="54" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api (internal)</text>
+        <rect x="328" y="25" width="32" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="344" y="38" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">API</text>
+        <use href="#ic-go" x="476.5" y="38.5" width="20" height="20"/><text x="402.0" y="54" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api (internal)</text>
         <text x="416" y="68" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">go · :8090</text>
 
         <!-- PostgreSQL (voting) -->
         <rect x="692" y="24" width="192" height="52" rx="6" fill="#ffffff"/>
         <rect x="692" y="24" width="192" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <rect x="700" y="28" width="28" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="714" y="37" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
-        <use href="#ic-postgresql" x="705" y="38.5" width="20" height="20"/><text x="800.0" y="54" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PostgreSQL (voting)</text>
+        <rect x="700" y="25" width="28" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="714" y="38" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
+        <use href="#ic-postgresql" x="849" y="38.5" width="20" height="20"/><text x="774.0" y="54" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PostgreSQL (voting)</text>
         <text x="788" y="68" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ledger · tally · outbox</text>
 
         <!-- Kafka -->
         <rect x="912" y="24" width="144" height="52" rx="6" fill="#ffffff"/>
         <rect x="912" y="24" width="144" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="4,3"/>
-        <rect x="920" y="28" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="936" y="37" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">BUS</text>
-        <use href="#ic-kafka" x="950" y="38.5" width="20" height="20"/><text x="996.0" y="54" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Kafka</text>
+        <rect x="920" y="25" width="32" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="936" y="38" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">BUS</text>
+        <use href="#ic-kafka" x="996" y="38.5" width="20" height="20"/><text x="970.0" y="54" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Kafka</text>
         <text x="984" y="68" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">vote · tally events</text>
 
         <!-- Legend strip -->
         <line x1="64" y1="548" x2="1216" y2="548" stroke="#d9d9d9" stroke-width="0.8"/>
-        <text x="64" y="568" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="64" y="568" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <rect x="64" y="584" width="16" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="88" y="594" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Focal invalidation handler / append-only entry</text>
+        <rect x="64" y="581" width="16" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="88" y="595" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Focal invalidation handler / append-only entry</text>
 
         <rect x="380" y="584" width="32" height="16" rx="2" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="396" y="595" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">OPT</text>
+        <text x="396" y="595" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">OPT</text>
         <text x="420" y="594" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Conditional correction tally</text>
 
         <line x1="592" y1="590" x2="620" y2="590" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>

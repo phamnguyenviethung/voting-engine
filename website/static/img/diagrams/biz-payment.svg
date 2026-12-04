@@ -66,78 +66,78 @@
         <!-- Message labels (mask rect + centered mono text, 6-10px clear of stroke) -->
         <!-- 1 -->
         <rect x="184" y="80" width="180" height="24" rx="2" fill="#ffffff"/>
-        <text x="274" y="90" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">PICK THE 20-VOTE PACKAGE,</text>
-        <text x="274" y="101" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">CREATE AN ORDER</text>
+        <text x="274" y="90" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">PICK THE 20-VOTE PACKAGE,</text>
+        <text x="274" y="101" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">CREATE AN ORDER</text>
 
         <!-- 2 -->
         <rect x="476" y="152" width="184" height="24" rx="2" fill="#ffffff"/>
-        <text x="568" y="162" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">RECORD THE ORDER WITH THE</text>
-        <text x="568" y="173" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">CURRENT PRICE AND CREDITS</text>
+        <text x="568" y="162" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">RECORD THE ORDER WITH THE</text>
+        <text x="568" y="173" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">CURRENT PRICE AND CREDITS</text>
 
         <!-- 3 -->
         <rect x="200" y="204" width="148" height="24" rx="2" fill="#ffffff"/>
-        <text x="274" y="214" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">REDIRECT TO THE</text>
-        <text x="274" y="225" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">PAYMENT PROVIDER</text>
+        <text x="274" y="214" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">REDIRECT TO THE</text>
+        <text x="274" y="225" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">PAYMENT PROVIDER</text>
 
         <!-- 4 (centered in gap 424..724) -->
         <rect x="552" y="268" width="44" height="12" rx="2" fill="#ffffff"/>
-        <text x="574" y="277" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">PAY</text>
+        <text x="574" y="277" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">PAY</text>
 
         <!-- 5 -->
         <rect x="496" y="308" width="156" height="24" rx="2" fill="#ffffff"/>
-        <text x="574" y="318" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">SUCCESS NOTIFICATION</text>
-        <text x="574" y="329" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">(WEBHOOK)</text>
+        <text x="574" y="318" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">SUCCESS NOTIFICATION</text>
+        <text x="574" y="329" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">(WEBHOOK)</text>
 
         <!-- 6 (coral focal) -->
         <rect x="476" y="384" width="192" height="24" rx="2" fill="#ffffff"/>
-        <text x="572" y="394" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">ORDER BECOMES PAID, RECORD</text>
-        <text x="572" y="405" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">THE PAYMENTCONFIRMED EVENT</text>
+        <text x="572" y="394" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">ORDER BECOMES PAID, RECORD</text>
+        <text x="572" y="405" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">THE PAYMENTCONFIRMED EVENT</text>
 
         <!-- 7 (centered in gap 724..1004, never over Payment provider lifeline) -->
         <rect x="800" y="464" width="128" height="12" rx="2" fill="#ffffff"/>
-        <text x="864" y="473" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">PAYMENTCONFIRMED</text>
+        <text x="864" y="473" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">PAYMENTCONFIRMED</text>
 
         <!-- 8 -->
         <rect x="1056" y="532" width="164" height="24" rx="2" fill="#ffffff"/>
-        <text x="1138" y="542" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">ADD 20 CREDITS FOR AN</text>
-        <text x="1138" y="553" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">IN THIS CAMPAIGN</text>
+        <text x="1138" y="542" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">ADD 20 CREDITS FOR AN</text>
+        <text x="1138" y="553" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">IN THIS CAMPAIGN</text>
 
         <!-- Actor boxes (drawn last) -->
         <!-- An -->
         <rect x="48" y="20" width="160" height="56" rx="6" fill="#ffffff"/>
         <rect x="48" y="20" width="160" height="56" rx="10" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
-        <rect x="56" y="28" width="32" height="12" rx="6" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
-        <text x="72" y="37" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+        <rect x="56" y="25" width="32" height="18" rx="9" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="72" y="38" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EXT</text>
         <text x="128" y="50" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">An</text>
         <text x="128" y="64" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">buyer</text>
 
         <!-- payment-service (focal coral) -->
         <rect x="332" y="20" width="184" height="56" rx="6" fill="#ffffff"/>
         <rect x="332" y="20" width="184" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="340" y="28" width="32" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="356" y="37" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
-        <use href="#ic-spring-boot" x="351.3" y="34.5" width="20" height="20"/><text x="436.0" y="50" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">payment-service</text>
-        <text x="424" y="64" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">orders · outbox</text>
+        <rect x="340" y="25" width="32" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="356" y="38" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
+        <use href="#ic-spring-boot" x="474.7" y="40.5" width="20" height="20"/><text x="410.0" y="56.0" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">payment-service</text>
+        <text x="424" y="70.0" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">orders · outbox</text>
 
         <!-- Payment provider -->
         <rect x="632" y="20" width="184" height="56" rx="6" fill="#ffffff"/>
         <rect x="632" y="20" width="184" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5" stroke-dasharray="4,3"/>
-        <rect x="640" y="28" width="32" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.30"/>
-        <text x="656" y="37" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EXT</text>
-        <text x="724" y="50" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Payment provider</text>
-        <text x="724" y="64" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">checkout · webhook</text>
+        <rect x="640" y="25" width="32" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.30"/>
+        <text x="656" y="38" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+        <text x="724" y="56.0" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Payment provider</text>
+        <text x="724" y="70.0" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">checkout · webhook</text>
 
         <!-- credit-service -->
         <rect x="912" y="20" width="184" height="56" rx="6" fill="#ffffff"/>
         <rect x="912" y="20" width="184" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="920" y="28" width="32" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="936" y="37" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
-        <use href="#ic-spring-boot" x="941.6" y="34.5" width="20" height="20"/><text x="1016.0" y="50" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">credit-service</text>
-        <text x="1004" y="64" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign balance</text>
+        <rect x="920" y="25" width="32" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="936" y="38" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
+        <use href="#ic-spring-boot" x="1044.4" y="40.5" width="20" height="20"/><text x="990.0" y="56.0" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">credit-service</text>
+        <text x="1004" y="70.0" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign balance</text>
 
         <!-- Legend strip -->
         <line x1="40" y1="644" x2="1240" y2="644" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="40" y="662" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="40" y="662" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
         <rect x="40" y="678" width="14" height="10" rx="5" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <text x="62" y="687" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Order owner / PAID commit</text>

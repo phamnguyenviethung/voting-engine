@@ -29,13 +29,13 @@
 
         <!-- Left Zone: Strong consistency (single PG tx) -->
         <rect x="40" y="40" width="440" height="512" rx="14" fill="#fff4e0" stroke="#b8740f" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="56" y="44" width="248" height="12" rx="2" fill="#fff4e0"/>
-        <text x="180" y="53" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">STRONG · ONE POSTGRESQL TX (READ COMMITTED)</text>
+        <rect x="52" y="44" width="10" height="12" rx="2" fill="#fff4e0"/>
+        <text x="58" y="53" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">STRONG · ONE POSTGRESQL TX (READ COMMITTED)</text>
 
         <!-- Right Zone: Eventual consistency -->
         <rect x="784" y="40" width="456" height="512" rx="14" fill="#e3f5f4" stroke="#2a8f8a" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="800" y="44" width="248" height="12" rx="2" fill="#e3f5f4"/>
-        <text x="924" y="53" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EVENTUAL · BOUNDED LAG &amp; SAFE FALLBACKS</text>
+        <rect x="796" y="44" width="10" height="12" rx="2" fill="#e3f5f4"/>
+        <text x="802" y="53" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">EVENTUAL · BOUNDED LAG &amp; SAFE FALLBACKS</text>
 
         <!-- Connectors (drawn before nodes) -->
         <!-- Strong zone -> Outbox/Kafka bridge -> Eventual zone -->
@@ -45,89 +45,89 @@
         <!-- Identity refresh -> JWT claims TTL (dashed direct JWKS/token path along bottom) -->
         <line x1="464" y1="496" x2="800" y2="496" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arch-consistency-boundary-arrow)"/>
         <rect x="556" y="476" width="152" height="12" rx="2" fill="#ffffff"/>
-        <text x="632" y="485" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">JWT TTL &amp; JWKS CACHE</text>
+        <text x="632" y="485" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">JWT TTL &amp; JWKS CACHE</text>
 
         <!-- Center Bridge Node: Transactional Outbox + Kafka -->
         <rect x="544" y="192" width="176" height="112" rx="6" fill="#ffffff"/>
         <rect x="544" y="192" width="176" height="112" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="552" y="200" width="52" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="578" y="209" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">BRIDGE</text>
+        <rect x="552" y="197" width="52" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="578" y="210" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">BRIDGE</text>
         <text x="632" y="236" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Outbox + Kafka</text>
-        <text x="632" y="254" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">200ms poll · acks=all</text>
-        <text x="632" y="270" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">at-least-once delivery</text>
-        <text x="632" y="286" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">no distributed 2PC</text>
+        <text x="632" y="254" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">200ms poll · acks=all</text>
+        <text x="632" y="270" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">at-least-once delivery</text>
+        <text x="632" y="286" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">no distributed 2PC</text>
 
         <!-- LEFT NODES (5 atomic strong transaction scopes) -->
         <!-- 1. Voting Core (focal coral) -->
         <rect x="56" y="76" width="408" height="84" rx="6" fill="#fff4e0"/>
         <rect x="56" y="76" width="408" height="84" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="64" y="84" width="52" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="90" y="93" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">ATOMIC</text>
+        <rect x="64" y="81" width="59" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="93.5" y="94" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">ATOMIC</text>
         <text x="260" y="114" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Voting Core: free vote &amp; paid Txn B</text>
-        <text x="260" y="132" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">idempotency + quota + vote + ledger + outbox</text>
-        <text x="260" y="148" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">5s transaction_timeout · single LEFT JOIN snapshot</text>
+        <text x="260" y="132" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">idempotency + quota + vote + ledger + outbox</text>
+        <text x="260" y="148" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">5s transaction_timeout · single LEFT JOIN snapshot</text>
 
         <!-- 2. Campaign -->
         <rect x="56" y="176" width="408" height="72" rx="6" fill="#fff4e0"/>
         <rect x="56" y="176" width="408" height="72" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="260" y="204" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Campaign command / scheduler</text>
-        <text x="260" y="222" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign (@Version) + transition + rules + outbox</text>
-        <text x="260" y="236" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">DbClock now() · SKIP LOCKED batch 50</text>
+        <text x="260" y="222" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign (@Version) + transition + rules + outbox</text>
+        <text x="260" y="236" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">DbClock now() · SKIP LOCKED batch 50</text>
 
         <!-- 3. Credit -->
         <rect x="56" y="264" width="408" height="72" rx="6" fill="#fff4e0"/>
         <rect x="56" y="264" width="408" height="72" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="260" y="292" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Credit reserve / capture / refund</text>
-        <text x="260" y="310" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">reservation + conditional balance + credit ledger</text>
-        <text x="260" y="324" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">WHERE available &gt;= :amt · LEAST(granted, available)</text>
+        <text x="260" y="310" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">reservation + conditional balance + credit ledger</text>
+        <text x="260" y="324" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">WHERE available &gt;= :amt · LEAST(granted, available)</text>
 
         <!-- 4. Payment -->
         <rect x="56" y="352" width="408" height="72" rx="6" fill="#fff4e0"/>
         <rect x="56" y="352" width="408" height="72" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="260" y="380" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Payment webhook</text>
-        <text x="260" y="398" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">webhook_event dedup + order lock + debt + outbox</text>
-        <text x="260" y="412" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">pure OrderPlan converges out-of-order events</text>
+        <text x="260" y="398" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">webhook_event dedup + order lock + debt + outbox</text>
+        <text x="260" y="412" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">pure OrderPlan converges out-of-order events</text>
 
         <!-- 5. Identity -->
         <rect x="56" y="440" width="408" height="92" rx="6" fill="#fff4e0"/>
         <rect x="56" y="440" width="408" height="92" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="260" y="472" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Identity refresh &amp; lockout</text>
-        <text x="260" y="492" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">UPDATE refresh_token WHERE used_at IS NULL</text>
-        <text x="260" y="510" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">replay revokes entire token family atomically</text>
+        <text x="260" y="492" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">UPDATE refresh_token WHERE used_at IS NULL</text>
+        <text x="260" y="510" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">replay revokes entire token family atomically</text>
 
         <!-- RIGHT NODES (5 eventual consistency windows) -->
         <rect x="800" y="76" width="424" height="76" rx="6" fill="#e3f5f4"/>
         <rect x="800" y="76" width="424" height="76" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="1012" y="102" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Live ranking (PG projection + Redis)</text>
-        <text x="1012" y="120" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">lag: ~hundreds of ms · never blocks vote intake</text>
-        <text x="1012" y="136" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">rebuildable from voting.vote_ledger_entry</text>
+        <text x="1012" y="120" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">lag: ~hundreds of ms · never blocks vote intake</text>
+        <text x="1012" y="136" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">rebuildable from voting.vote_ledger_entry</text>
 
         <rect x="800" y="168" width="424" height="76" rx="6" fill="#e3f5f4"/>
         <rect x="800" y="168" width="424" height="76" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="1012" y="194" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Credit grant &amp; reservation capture</text>
-        <text x="1012" y="212" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">lag: ~hundreds of ms · available already reserved</text>
-        <text x="1012" y="228" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">refund returns GRANT_PENDING while grant lags</text>
+        <text x="1012" y="212" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">lag: ~hundreds of ms · available already reserved</text>
+        <text x="1012" y="228" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">refund returns GRANT_PENDING while grant lags</text>
 
         <rect x="800" y="260" width="424" height="76" rx="6" fill="#e3f5f4"/>
         <rect x="800" y="260" width="424" height="76" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="1012" y="286" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Campaign snapshot in Voting Core</text>
-        <text x="1012" y="304" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">lag: ~hundreds of ms for manual PAUSE / END</text>
-        <text x="1012" y="320" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">scheduled [starts_at, ends_at) exact via DB clock</text>
+        <text x="1012" y="304" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">lag: ~hundreds of ms for manual PAUSE / END</text>
+        <text x="1012" y="320" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">scheduled [starts_at, ends_at) exact via DB clock</text>
 
         <rect x="800" y="352" width="424" height="76" rx="6" fill="#e3f5f4"/>
         <rect x="800" y="352" width="424" height="76" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="1012" y="378" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Campaign FINALIZED status</text>
-        <text x="1012" y="396" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">lag: seconds after closing barrier (ends_at + 10s)</text>
-        <text x="1012" y="412" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">final tally itself is served directly by Voting Core</text>
+        <text x="1012" y="396" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">lag: seconds after closing barrier (ends_at + 10s)</text>
+        <text x="1012" y="412" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">final tally itself is served directly by Voting Core</text>
 
         <rect x="800" y="444" width="424" height="88" rx="6" fill="#e3f5f4"/>
         <rect x="800" y="444" width="424" height="88" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="1012" y="472" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">JWT claims (identity_level, roles)</text>
-        <text x="1012" y="492" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">lag: up to 15 min (access token TTL)</text>
-        <text x="1012" y="510" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">JWKS overlap 25m keeps key rotation zero-downtime</text>
+        <text x="1012" y="492" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">lag: up to 15 min (access token TTL)</text>
+        <text x="1012" y="510" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">JWKS overlap 25m keeps key rotation zero-downtime</text>
 
         <!-- Legend strip -->
         <line x1="40" y1="588" x2="1240" y2="588" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="40" y="610" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">PRINCIPLE</text>
+        <text x="40" y="610" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">PRINCIPLE</text>
         <text x="132" y="610" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Strong invariants never span two databases. Every eventual window has an explicit ceiling and never breaks vote acceptance.</text>
       </svg>

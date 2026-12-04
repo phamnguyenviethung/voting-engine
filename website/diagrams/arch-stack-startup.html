@@ -33,7 +33,7 @@
 
     .eyebrow {
       font-family: var(--font-mono);
-      font-size: 0.66rem;
+      font-size: 0.75rem;
       font-weight: 500;
       letter-spacing: 0.18em;
       text-transform: uppercase;
@@ -80,10 +80,10 @@
         <rect width="100%" height="100%" fill="#ffffff"/>
 
         <!-- Rank column eyebrow headers -->
-        <text x="40" y="48" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">1 · INFRASTRUCTURE</text>
-        <text x="352" y="48" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">2 · ONE-SHOT INIT</text>
-        <text x="672" y="48" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">3 · APPLICATION SERVICES</text>
-        <text x="1036" y="48" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">4 · INGRESS</text>
+        <text x="40" y="48" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">1 · INFRASTRUCTURE</text>
+        <text x="352" y="48" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">2 · ONE-SHOT INIT</text>
+        <text x="672" y="48" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">3 · APPLICATION SERVICES</text>
+        <text x="1036" y="48" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">4 · INGRESS</text>
 
         <!-- Dependency edges (drawn before nodes) -->
         <!-- 1. 4x Spring Postgres + Mailpit -> 4 Spring services -->
@@ -116,68 +116,68 @@
         <!-- Nodes (drawn last) -->
         <!-- Rank 1: Infrastructure -->
         <rect x="40" y="72" width="216" height="84" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <rect x="48" y="80" width="44" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="70" y="89" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">INFRA</text>
+        <rect x="48" y="77" width="44" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="70" y="90" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">INFRA</text>
         <text x="148" y="116" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">4x Spring PG + Mailpit</text>
-        <text x="148" y="136" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign · credit · id · pay</text>
+        <text x="148" y="136" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign · credit · id · pay</text>
 
         <rect x="40" y="184" width="216" height="80" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <rect x="48" y="192" width="44" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="70" y="201" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">INFRA</text>
+        <rect x="48" y="189" width="44" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="70" y="202" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">INFRA</text>
         <use href="#ic-postgresql" x="53.9" y="210.9" width="20" height="20"/><text x="159.5" y="226" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-voting healthy</text>
-        <text x="148" y="244" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PG 17 :15432</text>
+        <text x="148" y="244" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PG 17 :15432</text>
 
         <rect x="40" y="300" width="216" height="80" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <rect x="48" y="308" width="44" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="70" y="317" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">INFRA</text>
+        <rect x="48" y="305" width="44" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="70" y="318" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">INFRA</text>
         <use href="#ic-kafka" x="77.4" y="326.9" width="20" height="20"/><text x="159.5" y="342" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Kafka 4.1 healthy</text>
-        <text x="148" y="360" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">auto-create topics OFF</text>
+        <text x="148" y="360" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">auto-create topics OFF</text>
 
         <rect x="40" y="460" width="216" height="80" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <rect x="48" y="468" width="44" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="70" y="477" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">INFRA</text>
+        <rect x="48" y="465" width="44" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="70" y="478" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">INFRA</text>
         <use href="#ic-redis" x="80.9" y="486.9" width="24" height="20"/><text x="161.0" y="502" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Redis 7 healthy</text>
-        <text x="148" y="520" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:6379 internal</text>
+        <text x="148" y="520" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:6379 internal</text>
 
         <!-- Rank 2: One-shot init -->
         <rect x="352" y="184" width="208" height="80" rx="10" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
-        <rect x="360" y="192" width="56" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="388" y="201" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ONE-SHOT</text>
+        <rect x="360" y="189" width="69" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="394.5" y="202" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ONE-SHOT</text>
         <text x="456" y="226" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-migrate</text>
-        <text x="456" y="244" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Goose schemas &amp; triggers</text>
+        <text x="456" y="244" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Goose schemas &amp; triggers</text>
 
         <rect x="352" y="344" width="208" height="80" rx="10" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
-        <rect x="360" y="352" width="56" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="388" y="361" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ONE-SHOT</text>
+        <rect x="360" y="349" width="69" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="394.5" y="362" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ONE-SHOT</text>
         <use href="#ic-kafka" x="399.6" y="370.9" width="20" height="20"/><text x="467.5" y="386" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">kafka-topics</text>
-        <text x="456" y="404" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">explicit 6 partitions + .dlq</text>
+        <text x="456" y="404" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">explicit 6 partitions + .dlq</text>
 
         <!-- Rank 3: Application Services -->
         <rect x="672" y="76" width="268" height="96" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="680" y="84" width="44" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="702" y="93" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">JAVA 25</text>
+        <rect x="680" y="81" width="54" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="707" y="94" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">JAVA 25</text>
         <text x="806" y="118" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">4 Spring Boot services</text>
-        <text x="806" y="136" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">identity · campaign · credit · payment</text>
-        <text x="806" y="152" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Flyway on own PG · /actuator/health</text>
+        <text x="806" y="136" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">identity · campaign · credit · payment</text>
+        <text x="806" y="152" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Flyway on own PG · /actuator/health</text>
 
         <rect x="672" y="368" width="268" height="116" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="680" y="376" width="52" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="706" y="385" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">GO CORE</text>
+        <rect x="680" y="373" width="60" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="710" y="386" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">GO CORE</text>
         <use href="#ic-go" x="694.2" y="394.9" width="20" height="20"/><text x="818.0" y="410" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api + 8 stack workers</text>
-        <text x="806" y="428" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">relay · projector · sync · finalizer</text>
-        <text x="806" y="444" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">sweeper · outbox-cleanup · integrity x2</text>
-        <text x="806" y="464" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api /healthz (idemp-cleanup manual)</text>
+        <text x="806" y="428" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">relay · projector · sync · finalizer</text>
+        <text x="806" y="444" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">sweeper · outbox-cleanup · integrity x2</text>
+        <text x="806" y="464" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api /healthz (idemp-cleanup manual)</text>
 
         <!-- Rank 4: Gateway (focal coral) -->
         <rect x="1036" y="232" width="204" height="88" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="1044" y="240" width="36" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="1062" y="249" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">EDGE</text>
+        <rect x="1044" y="237" width="36" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="1062" y="250" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">EDGE</text>
         <use href="#ic-envoy" x="1047.8" y="258.9" width="27" height="20"/><text x="1153.0" y="274" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Envoy accepts traffic</text>
-        <text x="1138" y="294" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">opens :8000 after 5/5 healthy</text>
+        <text x="1138" y="294" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">opens :8000 after 5/5 healthy</text>
 
         <!-- Legend strip -->
         <line x1="40" y1="596" x2="1240" y2="596" stroke="#d9d9d9" stroke-width="0.8"/>
-        <text x="40" y="618" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">CONDITIONS</text>
+        <text x="40" y="618" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">CONDITIONS</text>
         <text x="140" y="618" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Arrows mean Compose depends_on (service_healthy or service_completed_successfully). No request hits an unready service.</text>
       </svg>
     </div>

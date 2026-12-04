@@ -38,22 +38,22 @@
         <!-- 3-branch ALT combined fragment (spans all 3 lifelines) -->
         <rect x="180" y="184" width="920" height="404" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <rect x="180" y="184" width="44" height="16" rx="2" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="202" y="195" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.07em">ALT</text>
+        <text x="202" y="195" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.07em">ALT</text>
 
         <!-- Branch 1 guard -->
-        <text x="192" y="220" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">[before frozen_at + 10 s]</text>
+        <text x="192" y="220" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">[before frozen_at + 10 s]</text>
 
         <!-- Divider 1 -->
         <line x1="188" y1="300" x2="1092" y2="300" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" stroke-opacity="0.20"/>
 
         <!-- Branch 2 guard -->
-        <text x="192" y="320" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">[else · barrier passed, first read]</text>
+        <text x="192" y="320" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">[else · barrier passed, first read]</text>
 
         <!-- Divider 2 -->
         <line x1="188" y1="452" x2="1092" y2="452" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" stroke-opacity="0.20"/>
 
         <!-- Branch 3 guard -->
-        <text x="192" y="472" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">[else · later reads]</text>
+        <text x="192" y="472" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">[else · later reads]</text>
 
         <!-- Activation bar on voting-api -->
         <rect x="636" y="148" width="8" height="420" fill="#ffffff" stroke="#000000" stroke-width="0.8"/>
@@ -75,64 +75,64 @@
         <!-- Message labels (6–10px clear above stroke) -->
         <!-- 1 -->
         <rect x="316" y="120" width="224" height="24" rx="2" fill="#ffffff"/>
-        <text x="428" y="130" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">GET RANKING KIND=LIVE</text>
-        <text x="428" y="141" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">(inside the last ranking_freeze_seconds)</text>
+        <text x="428" y="130" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">GET RANKING KIND=LIVE</text>
+        <text x="428" y="141" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">(inside the last ranking_freeze_seconds)</text>
 
         <!-- 2 -->
         <rect x="324" y="248" width="208" height="12" rx="2" fill="#ffffff"/>
-        <text x="428" y="257" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">503 RANKING_FREEZING + RETRY-AFTER</text>
+        <text x="428" y="257" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">503 RANKING_FREEZING + RETRY-AFTER</text>
 
         <!-- 3 -->
         <rect x="756" y="344" width="192" height="24" rx="2" fill="#ffffff"/>
-        <text x="852" y="354" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">COMPUTE LEDGER AS OF FROZEN_AT,</text>
-        <text x="852" y="365" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">STORE APPEND-ONLY</text>
+        <text x="852" y="354" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">COMPUTE LEDGER AS OF FROZEN_AT,</text>
+        <text x="852" y="365" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">STORE APPEND-ONLY</text>
 
         <!-- 4 (coral headline) -->
         <rect x="376" y="400" width="104" height="12" rx="2" fill="#ffffff"/>
-        <text x="428" y="409" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">200 KIND FROZEN</text>
+        <text x="428" y="409" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">200 KIND FROZEN</text>
 
         <!-- 5 -->
         <rect x="760" y="496" width="184" height="12" rx="2" fill="#ffffff"/>
-        <text x="852" y="505" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">READ THE STORED FROZEN RANKING</text>
+        <text x="852" y="505" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">READ THE STORED FROZEN RANKING</text>
 
         <!-- 6 -->
         <rect x="376" y="540" width="104" height="12" rx="2" fill="#ffffff"/>
-        <text x="428" y="549" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">200 KIND FROZEN</text>
+        <text x="428" y="549" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">200 KIND FROZEN</text>
 
         <!-- Actor boxes (drawn last) -->
         <!-- Public reader -->
         <rect x="120" y="40" width="200" height="56" rx="6" fill="#ffffff"/>
         <rect x="120" y="40" width="200" height="56" rx="10" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
-        <rect x="128" y="48" width="32" height="12" rx="6" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
-        <text x="144" y="57" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+        <rect x="128" y="45" width="32" height="18" rx="9" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="144" y="58" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EXT</text>
         <text x="220" y="72" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Public reader</text>
         <text x="220" y="87" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">any viewer</text>
 
         <!-- voting-api (focal) -->
         <rect x="540" y="40" width="200" height="56" rx="6" fill="#ffffff"/>
         <rect x="540" y="40" width="200" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="548" y="48" width="32" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="564" y="57" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">API</text>
+        <rect x="548" y="45" width="32" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="564" y="58" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">API</text>
         <use href="#ic-go" x="590.7" y="56.5" width="20" height="20"/><text x="652.0" y="72" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api</text>
         <text x="640" y="87" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ranking query</text>
 
         <!-- PostgreSQL (voting) -->
         <rect x="960" y="40" width="200" height="56" rx="6" fill="#ffffff"/>
         <rect x="960" y="40" width="200" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="968" y="48" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.40"/>
-        <text x="982" y="57" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
-        <use href="#ic-postgresql" x="977" y="56.5" width="20" height="20"/><text x="1072.0" y="72" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PostgreSQL (voting)</text>
-        <text x="1060" y="87" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">frozen_ranking[_run]</text>
+        <rect x="968" y="45" width="28" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="982" y="58" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
+        <use href="#ic-postgresql" x="1121" y="59.5" width="20" height="20"/><text x="1046.0" y="75.0" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PostgreSQL (voting)</text>
+        <text x="1060" y="90.0" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">frozen_ranking[_run]</text>
 
         <!-- Legend strip -->
         <line x1="32" y1="644" x2="1248" y2="644" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="32" y="662" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="32" y="662" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
         <rect x="32" y="678" width="14" height="10" rx="5" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <text x="54" y="687" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Focal handler / primary frozen response</text>
 
         <rect x="308" y="676" width="32" height="14" rx="7" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="324" y="686" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ALT</text>
+        <text x="324" y="686" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ALT</text>
         <text x="348" y="687" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">3-branch barrier &amp; read guard</text>
 
         <line x1="556" y1="683" x2="584" y2="683" stroke="#000000" stroke-width="1.2" marker-end="url(#voting-ranking-freeze-arrow-link)"/>

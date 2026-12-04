@@ -33,7 +33,7 @@
 
     .eyebrow {
       font-family: var(--font-mono);
-      font-size: 0.66rem;
+      font-size: 0.75rem;
       font-weight: 500;
       letter-spacing: 0.18em;
       text-transform: uppercase;
@@ -83,21 +83,21 @@
         <rect width="100%" height="100%" fill="#ffffff"/>
 
         <!-- Column Headers -->
-        <text x="152" y="48" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">1 · INBOUND ADAPTER</text>
-        <text x="424" y="48" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">2 · APPLICATION USE CASE</text>
-        <text x="720" y="48" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">3A · PURE DOMAIN (UNIT TEST)</text>
-        <text x="1064" y="48" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">3B · ATOMIC SQL BEHIND PORT</text>
+        <text x="152" y="48" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">1 · INBOUND ADAPTER</text>
+        <text x="424" y="48" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">2 · APPLICATION USE CASE</text>
+        <text x="720" y="48" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">3A · PURE DOMAIN (UNIT TEST)</text>
+        <text x="1064" y="48" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">3B · ATOMIC SQL BEHIND PORT</text>
         <line x1="40" y1="60" x2="1240" y2="60" stroke="#d9d9d9" stroke-width="0.8"/>
 
         <!-- Top Track Zone: Go (voting-service) -->
         <rect x="40" y="76" width="1200" height="184" rx="14" fill="#e8f1fb" stroke="#2f6fb3" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="56" y="80" width="224" height="12" rx="2" fill="#e8f1fb"/>
-        <text x="168" y="89" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">GO · VOTING-SERVICE (TestDomainIsPure)</text>
+        <rect x="52" y="80" width="10" height="12" rx="2" fill="#e8f1fb"/>
+        <text x="58" y="89" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">GO · VOTING-SERVICE (TestDomainIsPure)</text>
 
         <!-- Bottom Track Zone: Java (credit-service) -->
         <rect x="40" y="292" width="1200" height="184" rx="14" fill="#e9f6ec" stroke="#3c8a4f" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="56" y="296" width="232" height="12" rx="2" fill="#e9f6ec"/>
-        <text x="172" y="305" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">JAVA · CREDIT-SERVICE (ArchUnit Rules)</text>
+        <rect x="52" y="296" width="10" height="12" rx="2" fill="#e9f6ec"/>
+        <text x="58" y="305" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">JAVA · CREDIT-SERVICE (ArchUnit Rules)</text>
 
         <!-- TOP TRACK ARROWS (Go) -->
         <line x1="248" y1="176" x2="312" y2="176" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
@@ -112,63 +112,63 @@
         <!-- TOP TRACK NODES (Go) -->
         <rect x="64" y="120" width="184" height="108" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="156" y="152" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">internal/httpapi</text>
-        <text x="156" y="172" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">POST /v1/.../votes</text>
-        <text x="156" y="190" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">JWT · rate limit · PoW</text>
-        <text x="156" y="206" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">JSON -&gt; CastVoteCmd</text>
+        <text x="156" y="172" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">POST /v1/.../votes</text>
+        <text x="156" y="190" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">JWT · rate limit · PoW</text>
+        <text x="156" y="206" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">JSON -&gt; CastVoteCmd</text>
 
         <rect x="312" y="120" width="224" height="108" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="424" y="152" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">internal/voting/app</text>
-        <text x="424" y="172" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Service.CastVote()</text>
-        <text x="424" y="190" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">opens TxRunner port</text>
-        <text x="424" y="206" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">orchestrates Decide + Tx</text>
+        <text x="424" y="172" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Service.CastVote()</text>
+        <text x="424" y="190" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">opens TxRunner port</text>
+        <text x="424" y="206" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">orchestrates Decide + Tx</text>
 
         <rect x="596" y="112" width="248" height="112" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="720" y="140" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">internal/voting (pure)</text>
-        <text x="720" y="160" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Decide(camp, cand, cmd, now)</text>
-        <text x="720" y="178" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">min_identity · age · OTP · window</text>
-        <text x="720" y="194" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">0 imports: no pgx, http, json, kgo</text>
-        <text x="720" y="210" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">returns sorted []QuotaClaim</text>
+        <text x="720" y="160" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Decide(camp, cand, cmd, now)</text>
+        <text x="720" y="178" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">min_identity · age · OTP · window</text>
+        <text x="720" y="194" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">0 imports: no pgx, http, json, kgo</text>
+        <text x="720" y="210" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">returns sorted []QuotaClaim</text>
 
         <rect x="908" y="112" width="308" height="112" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="1062" y="140" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">internal/voting/pgstore</text>
-        <text x="1062" y="160" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Tx.ClaimQuotas(claims)</text>
-        <text x="1062" y="178" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">SAVEPOINT + ON CONFLICT DO UPDATE</text>
-        <text x="1062" y="194" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">WHERE used + EXCLUDED.used &lt;= limit</text>
-        <text x="1062" y="210" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">never loads quota into memory first</text>
+        <text x="1062" y="160" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Tx.ClaimQuotas(claims)</text>
+        <text x="1062" y="178" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">SAVEPOINT + ON CONFLICT DO UPDATE</text>
+        <text x="1062" y="194" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">WHERE used + EXCLUDED.used &lt;= limit</text>
+        <text x="1062" y="210" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">never loads quota into memory first</text>
 
         <!-- BOTTOM TRACK NODES (Java) -->
         <rect x="64" y="336" width="184" height="108" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="156" y="368" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">infrastructure/web</text>
-        <text x="156" y="388" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">POST /internal/.../res</text>
-        <text x="156" y="406" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">InternalAuthFilter</text>
-        <text x="156" y="422" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">maps DTO to command</text>
+        <text x="156" y="388" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">POST /internal/.../res</text>
+        <text x="156" y="406" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">InternalAuthFilter</text>
+        <text x="156" y="422" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">maps DTO to command</text>
 
         <rect x="312" y="336" width="224" height="108" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="424" y="368" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">application</text>
-        <text x="424" y="388" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ReserveCreditService</text>
-        <text x="424" y="406" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">@Transactional boundary</text>
-        <text x="424" y="422" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">calls domain + repo ports</text>
+        <text x="424" y="388" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ReserveCreditService</text>
+        <text x="424" y="406" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">@Transactional boundary</text>
+        <text x="424" y="422" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">calls domain + repo ports</text>
 
         <rect x="596" y="328" width="248" height="112" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="720" y="356" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">domain/model (pure)</text>
-        <text x="720" y="376" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Reservation &amp; ReservationTtl</text>
-        <text x="720" y="394" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">clamps TTL [30s, 3600s] · ledger deltas</text>
-        <text x="720" y="410" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">plain Java (no Spring / JPA / JDBC)</text>
-        <text x="720" y="426" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">tested in ms without DB</text>
+        <text x="720" y="376" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Reservation &amp; ReservationTtl</text>
+        <text x="720" y="394" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">clamps TTL [30s, 3600s] · ledger deltas</text>
+        <text x="720" y="410" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">plain Java (no Spring / JPA / JDBC)</text>
+        <text x="720" y="426" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">tested in ms without DB</text>
 
         <rect x="908" y="328" width="308" height="112" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="1062" y="356" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">infrastructure/persistence</text>
-        <text x="1062" y="376" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">JdbcCreditAccountRepository</text>
-        <text x="1062" y="394" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">UPDATE credit_account SET avail=avail-:amt</text>
-        <text x="1062" y="410" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">WHERE account=:a AND available &gt;= :amt</text>
-        <text x="1062" y="426" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">no load-modify-save balance race</text>
+        <text x="1062" y="376" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">JdbcCreditAccountRepository</text>
+        <text x="1062" y="394" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">UPDATE credit_account SET avail=avail-:amt</text>
+        <text x="1062" y="410" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">WHERE account=:a AND available &gt;= :amt</text>
+        <text x="1062" y="426" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">no load-modify-save balance race</text>
 
         <!-- Clean under-bypass arrows from Application (col 2) to Atomic SQL (col 4) staying inside y=242 and y=458 -->
         <!-- Note: re-ordered below! Let's fix z-order by moving these two paths above the nodes in the edit check! -->
 
         <!-- Legend strip -->
         <line x1="40" y1="516" x2="1240" y2="516" stroke="#d9d9d9" stroke-width="0.8"/>
-        <text x="40" y="538" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">SPLIT RULE</text>
+        <text x="40" y="538" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">SPLIT RULE</text>
         <text x="132" y="538" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Stateless business rules live in pure domain (fast unit tests); concurrency invariants stay as named atomic SQL operations behind repository ports.</text>
       </svg>
     </div>

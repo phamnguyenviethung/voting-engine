@@ -33,7 +33,7 @@
 
     .eyebrow {
       font-family: var(--font-mono);
-      font-size: 0.66rem;
+      font-size: 0.75rem;
       font-weight: 500;
       letter-spacing: 0.18em;
       text-transform: uppercase;
@@ -82,15 +82,15 @@
         <!-- Left vertical authority axis -->
         <line x1="60" y1="88" x2="60" y2="416" stroke="#000000" stroke-width="1" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
         <rect x="20" y="64" width="80" height="14" rx="2" fill="#ffffff"/>
-        <text x="60" y="74" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">AUTHORITY ↑</text>
+        <text x="60" y="74" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">AUTHORITY ↑</text>
         <rect x="20" y="424" width="80" height="14" rx="2" fill="#ffffff"/>
-        <text x="60" y="434" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">SPEED / LOSS ↓</text>
+        <text x="60" y="434" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">SPEED / LOSS ↓</text>
 
         <!-- Column headers -->
-        <text x="148" y="64" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">TIER &amp; PROMISE</text>
-        <text x="416" y="64" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">USED FOR</text>
-        <text x="720" y="64" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">NEVER USED FOR</text>
-        <text x="992" y="64" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">IF IT GOES DOWN</text>
+        <text x="148" y="64" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">TIER &amp; PROMISE</text>
+        <text x="416" y="64" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">USED FOR</text>
+        <text x="720" y="64" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">NEVER USED FOR</text>
+        <text x="992" y="64" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">IF IT GOES DOWN</text>
         <line x1="128" y1="76" x2="1240" y2="76" stroke="#d9d9d9" stroke-width="0.8"/>
 
         <!-- Flow arrows between tiers on far right / left transition -->
@@ -104,26 +104,26 @@
         <line x1="700" y1="108" x2="700" y2="180" stroke="#000000" stroke-width="0.8"/>
         <line x1="972" y1="108" x2="972" y2="180" stroke="#000000" stroke-width="0.8"/>
 
-        <rect x="144" y="106" width="101" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="194.5" y="115" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SOURCE OF TRUTH</text>
+        <rect x="144" y="103" width="128" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="208" y="116" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SOURCE OF TRUTH</text>
         <use href="#ic-postgresql" x="142" y="124.6" width="23" height="23"/><text x="171.0" y="142" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">PostgreSQL 17 (5x)</text>
         <text x="144" y="162" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">ACID · durable · authoritative</text>
-        <text x="144" y="178" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">1 dedicated instance per context</text>
+        <text x="144" y="178" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">1 dedicated instance per context</text>
 
         <text x="416" y="124" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Decisions &amp; durable state</text>
         <text x="416" y="144" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">vote · ledger · quota · idempotency</text>
         <text x="416" y="160" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">credit · campaign · orders · outbox</text>
-        <text x="416" y="176" fill="#262626" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">DB clock now() · 5s tx timeout</text>
+        <text x="416" y="176" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">DB clock now() · 5s tx timeout</text>
 
         <text x="720" y="124" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Cross-service fan-out</text>
         <text x="720" y="144" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">no cross-schema joins or FKs</text>
         <text x="720" y="160" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">no polling by external services</text>
-        <text x="720" y="176" fill="#262626" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">outbox bridges into Kafka</text>
+        <text x="720" y="176" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">outbox bridges into Kafka</text>
 
         <text x="992" y="124" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Fail closed (503)</text>
         <text x="992" y="144" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">votes pause; zero data corruption</text>
         <text x="992" y="160" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">clients retry with same key</text>
-        <text x="992" y="176" fill="#262626" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">cannot be rebuilt from Kafka/Redis</text>
+        <text x="992" y="176" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">cannot be rebuilt from Kafka/Redis</text>
 
         <!-- Tier 2: Kafka KRaft -->
         <rect x="128" y="220" width="1112" height="100" rx="8" fill="#ffffff"/>
@@ -132,26 +132,26 @@
         <line x1="700" y1="236" x2="700" y2="304" stroke="#d9d9d9" stroke-width="0.8"/>
         <line x1="972" y1="236" x2="972" y2="304" stroke="#d9d9d9" stroke-width="0.8"/>
 
-        <rect x="144" y="234" width="78" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="183" y="243" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">PROPAGATION</text>
+        <rect x="144" y="231" width="97" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="192.5" y="244" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">PROPAGATION</text>
         <use href="#ic-kafka" x="142" y="252.6" width="23" height="23"/><text x="171.0" y="270" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Kafka 4.1 (KRaft)</text>
         <text x="144" y="290" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">at-least-once · replayable log</text>
-        <text x="144" y="306" fill="#262626" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">5 topics + 5 .dlq · murmur2 key</text>
+        <text x="144" y="306" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">5 topics + 5 .dlq · murmur2 key</text>
 
         <text x="416" y="252" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Decoupled fan-out &amp; replay</text>
         <text x="416" y="272" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">VoteAccepted -> ranking &amp; credit</text>
         <text x="416" y="288" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">snapshots · tallies · PaymentConfirmed</text>
-        <text x="416" y="304" fill="#262626" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">VoteSignalsRecorded -> integrity</text>
+        <text x="416" y="304" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">VoteSignalsRecorded -> integrity</text>
 
         <text x="720" y="252" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Vote validity or sync RPC</text>
         <text x="720" y="272" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">never consulted to accept a vote</text>
         <text x="720" y="288" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">no request/reply for reservation</text>
-        <text x="720" y="304" fill="#262626" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">not primary audit storage</text>
+        <text x="720" y="304" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">not primary audit storage</text>
 
         <text x="992" y="252" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Outbox buffers, votes continue</text>
         <text x="992" y="272" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">events wait in PG outbox_event</text>
         <text x="992" y="288" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">ranking/capture lags temporarily</text>
-        <text x="992" y="304" fill="#262626" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">relay drains once broker recovers</text>
+        <text x="992" y="304" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">relay drains once broker recovers</text>
 
         <!-- Tier 3: Redis 7 -->
         <rect x="128" y="344" width="1112" height="100" rx="8" fill="#ffffff"/>
@@ -160,30 +160,30 @@
         <line x1="700" y1="360" x2="700" y2="428" stroke="#d9d9d9" stroke-width="0.8"/>
         <line x1="972" y1="360" x2="972" y2="428" stroke="#d9d9d9" stroke-width="0.8"/>
 
-        <rect x="144" y="358" width="79" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="183.5" y="367" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">ACCELERATOR</text>
+        <rect x="144" y="355" width="99" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="193.5" y="368" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">ACCELERATOR</text>
         <use href="#ic-redis" x="142" y="376.6" width="26" height="23"/><text x="174.0" y="394" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Redis 7</text>
         <text x="144" y="414" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">fast · ephemeral · disposable</text>
-        <text x="144" y="430" fill="#262626" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Lua version-guarded ZSET (30d TTL)</text>
+        <text x="144" y="430" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Lua version-guarded ZSET (30d TTL)</text>
 
         <text x="416" y="376" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Read speed &amp; edge guards</text>
         <text x="416" y="396" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">live top-N ranking sorted sets</text>
         <text x="416" y="412" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">per-actor rate limit (20/s)</text>
-        <text x="416" y="428" fill="#262626" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">PoW single-use replay guard</text>
+        <text x="416" y="428" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">PoW single-use replay guard</text>
 
         <text x="720" y="376" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Quota or idempotency</text>
         <text x="720" y="396" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">never enforces vote quota caps</text>
         <text x="720" y="412" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">never stores idempotency keys</text>
-        <text x="720" y="428" fill="#262626" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">never holds final tally truth</text>
+        <text x="720" y="428" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">never holds final tally truth</text>
 
         <text x="992" y="376" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Fail open + PG fallback</text>
         <text x="992" y="396" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">ranking falls back to PG &amp; re-warms</text>
         <text x="992" y="412" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">rate limit &amp; PoW guard fail open</text>
-        <text x="992" y="428" fill="#262626" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">flush/restart causes zero data loss</text>
+        <text x="992" y="428" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">flush/restart causes zero data loss</text>
 
         <!-- Legend strip -->
         <line x1="40" y1="484" x2="1240" y2="484" stroke="#d9d9d9" stroke-width="0.8"/>
-        <text x="40" y="504" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">DESIGN RULE</text>
+        <text x="40" y="504" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">DESIGN RULE</text>
         <text x="148" y="504" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Data flows downward from PostgreSQL through Kafka to Redis. Correctness never depends on a lower tier.</text>
       </svg>
     </div>

@@ -45,10 +45,10 @@
 
         <!-- Relationship verb labels (8px above strokes) -->
         <rect x="604" y="96" width="152" height="12" rx="2" fill="#ffffff"/>
-        <text x="680" y="105" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">DISPUTED ORDER OPENS →</text>
+        <text x="680" y="105" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">DISPUTED ORDER OPENS →</text>
 
         <rect x="632" y="168" width="96" height="12" rx="2" fill="#ffffff"/>
-        <text x="680" y="177" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">← SETTLED BY</text>
+        <text x="680" y="177" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">← SETTLED BY</text>
 
         <!-- Entity: payment_order (focal aggregate root, 14 fields) -->
         <rect x="56" y="64" width="472" height="380" rx="6" fill="#ffffff"/>
@@ -56,7 +56,7 @@
         <rect x="56" y="64" width="472" height="44" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
         <rect x="56" y="100" width="472" height="8" fill="#ffffff"/>
         <line x1="56" y1="108" x2="528" y2="108" stroke="#000000" stroke-width="1"/>
-        <text x="72" y="82" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · AGGREGATE ROOT</text>
+        <text x="72" y="82" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · AGGREGATE ROOT</text>
         <text x="72" y="100" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">payment_order</text>
 
         <text x="72" y="132" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># order_id</text>
@@ -94,7 +94,7 @@
         <rect x="832" y="64" width="392" height="44" rx="10" fill="#ffffff" stroke="none"/>
         <rect x="832" y="100" width="392" height="8" fill="#ffffff"/>
         <line x1="832" y1="108" x2="1224" y2="108" stroke="#000000" stroke-width="1"/>
-        <text x="848" y="82" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY</text>
+        <text x="848" y="82" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY</text>
         <text x="848" y="100" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">payment_debt</text>
 
         <text x="848" y="132" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># debt_id</text>
@@ -114,7 +114,7 @@
         <rect x="832" y="280" width="392" height="44" rx="10" fill="#ffffff" stroke="none"/>
         <rect x="832" y="316" width="392" height="8" fill="#ffffff"/>
         <line x1="832" y1="324" x2="1224" y2="324" stroke="#000000" stroke-width="1"/>
-        <text x="848" y="298" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · DEDUP</text>
+        <text x="848" y="298" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · DEDUP</text>
         <text x="848" y="316" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">webhook_event</text>
 
         <text x="848" y="348" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># provider</text>
@@ -132,7 +132,7 @@
         <rect x="832" y="472" width="392" height="44" rx="10" fill="#ffffff" stroke="none"/>
         <rect x="832" y="508" width="392" height="8" fill="#ffffff"/>
         <line x1="832" y1="516" x2="1224" y2="516" stroke="#000000" stroke-width="1"/>
-        <text x="848" y="490" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · PER-CAMPAIGN OVERRIDE</text>
+        <text x="848" y="490" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · PER-CAMPAIGN OVERRIDE</text>
         <text x="848" y="508" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">campaign_payment_provider</text>
 
         <text x="848" y="540" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># campaign_id</text>
@@ -148,13 +148,13 @@
 
 <!-- Legend strip -->
         <line x1="40" y1="704" x2="1240" y2="704" stroke="#d9d9d9" stroke-width="0.8"/>
-        <text x="40" y="724" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="40" y="724" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <rect x="40" y="740" width="16" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="64" y="749" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Order aggregate root</text>
+        <rect x="40" y="737" width="16" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="64" y="750" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Order aggregate root</text>
 
-        <rect x="208" y="740" width="16" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="232" y="749" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Other entity</text>
+        <rect x="208" y="737" width="16" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="232" y="750" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Other entity</text>
 
         <text x="380" y="749" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700">#</text>
         <text x="396" y="749" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Primary key</text>

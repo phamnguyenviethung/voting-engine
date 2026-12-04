@@ -32,10 +32,10 @@
 
         <!-- Zones (drawn first) -->
         <rect x="40" y="28" width="420" height="512" rx="14" fill="#e8f1fb" stroke="#2f6fb3" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <text x="56" y="48" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ACTORS &amp; EXTERNAL</text>
+        <text x="56" y="48" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ACTORS &amp; EXTERNAL</text>
 
         <rect x="720" y="28" width="520" height="512" rx="14" fill="#e9f6ec" stroke="#3c8a4f" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <text x="736" y="48" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">SYSTEM CAPABILITIES</text>
+        <text x="736" y="48" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">SYSTEM CAPABILITIES</text>
 
         <!-- Connectors (drawn before nodes) -->
         <!-- An, voter -> Vote and view ranking (coral focal path) -->
@@ -55,40 +55,40 @@
         <!-- An, voter -->
         <rect x="64" y="80" width="372" height="64" rx="20" fill="#e8f1fb"/>
         <rect x="64" y="80" width="372" height="64" rx="20" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
-        <rect x="80" y="90" width="44" height="12" rx="6" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
-        <text x="102" y="99" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">VOTER</text>
+        <rect x="80" y="87" width="51" height="18" rx="9" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="105.5" y="100" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">VOTER</text>
         <text x="250" y="116" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">An, voter</text>
         <text x="250" y="132" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">registered account</text>
 
         <!-- Payment provider -->
         <rect x="64" y="220" width="372" height="64" rx="20" fill="#e8f1fb"/>
         <rect x="64" y="220" width="372" height="64" rx="20" fill="#ffffff" stroke="#000000" stroke-width="1.5" stroke-dasharray="4,3"/>
-        <rect x="80" y="230" width="36" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.30"/>
-        <text x="98" y="239" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+        <rect x="80" y="227" width="36" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.30"/>
+        <text x="98" y="240" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EXT</text>
         <text x="250" y="256" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Payment provider</text>
         <text x="250" y="272" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">webhooks · refunds · chargebacks</text>
 
         <!-- Chi, campaign admin -->
         <rect x="64" y="300" width="372" height="64" rx="20" fill="#e8f1fb"/>
         <rect x="64" y="300" width="372" height="64" rx="20" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
-        <rect x="80" y="310" width="44" height="12" rx="6" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
-        <text x="102" y="319" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">ADMIN</text>
+        <rect x="80" y="307" width="52" height="18" rx="9" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="106" y="320" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">ADMIN</text>
         <text x="250" y="336" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Chi, campaign admin</text>
         <text x="250" y="352" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign configuration</text>
 
         <!-- Dung, operator -->
         <rect x="64" y="380" width="372" height="64" rx="20" fill="#e8f1fb"/>
         <rect x="64" y="380" width="372" height="64" rx="20" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
-        <rect x="80" y="390" width="36" height="12" rx="6" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
-        <text x="98" y="399" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">OPS</text>
+        <rect x="80" y="387" width="36" height="18" rx="9" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="98" y="400" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">OPS</text>
         <text x="250" y="416" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Dung, operator</text>
         <text x="250" y="432" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">system operations</text>
 
         <!-- Auditor -->
         <rect x="64" y="460" width="372" height="64" rx="20" fill="#e8f1fb"/>
         <rect x="64" y="460" width="372" height="64" rx="20" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
-        <rect x="80" y="470" width="44" height="12" rx="6" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
-        <text x="102" y="479" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">AUDIT</text>
+        <rect x="80" y="467" width="44" height="18" rx="9" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="102" y="480" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">AUDIT</text>
         <text x="250" y="496" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Auditor</text>
         <text x="250" y="512" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">read-only reviewer</text>
 
@@ -96,61 +96,61 @@
         <!-- Vote and view ranking (focal coral) -->
         <rect x="752" y="68" width="464" height="64" rx="6" fill="#e9f6ec"/>
         <rect x="752" y="68" width="464" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="764" y="76" width="36" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="782" y="85" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">CORE</text>
+        <rect x="764" y="73" width="44" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="786" y="86" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">CORE</text>
         <text x="984" y="102" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Vote and view ranking</text>
         <text x="984" y="118" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">free quota · paid credit · live ranking</text>
 
         <!-- Buy a vote package -->
         <rect x="752" y="188" width="464" height="64" rx="6" fill="#e9f6ec"/>
         <rect x="752" y="188" width="464" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="764" y="196" width="36" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="782" y="205" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">PAID</text>
+        <rect x="764" y="193" width="36" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="782" y="206" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">PAID</text>
         <text x="984" y="222" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Buy a vote package</text>
         <text x="984" y="238" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">orders · webhook confirmation · credit grant</text>
 
         <!-- Manage campaigns -->
         <rect x="752" y="300" width="464" height="64" rx="6" fill="#e9f6ec"/>
         <rect x="752" y="300" width="464" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="764" y="308" width="44" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="786" y="317" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">ADMIN</text>
+        <rect x="764" y="305" width="52" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="790" y="318" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">ADMIN</text>
         <text x="984" y="334" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Manage campaigns</text>
         <text x="984" y="350" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">candidates · rule sets · packages · lifecycle</text>
 
         <!-- Invalidate votes, refund credit -->
         <rect x="752" y="380" width="464" height="64" rx="6" fill="#e9f6ec"/>
         <rect x="752" y="380" width="464" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="764" y="388" width="36" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="782" y="397" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">OPS</text>
+        <rect x="764" y="385" width="36" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="782" y="398" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">OPS</text>
         <text x="984" y="414" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Invalidate votes, refund credit</text>
         <text x="984" y="430" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">fraud corrections · unused balance · identity level</text>
 
         <!-- View results and audit trail -->
         <rect x="752" y="460" width="464" height="64" rx="6" fill="#e9f6ec"/>
         <rect x="752" y="460" width="464" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="764" y="468" width="44" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.40"/>
-        <text x="786" y="477" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">AUDIT</text>
+        <rect x="764" y="465" width="44" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="786" y="478" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">AUDIT</text>
         <text x="984" y="494" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">View results and audit trail</text>
         <text x="984" y="510" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">tallies · state history · invalidated votes</text>
 
         <!-- Legend strip -->
         <line x1="40" y1="556" x2="1240" y2="556" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="40" y="574" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="40" y="574" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <rect x="40" y="588" width="20" height="12" rx="6" fill="#ffffff" stroke="#262626" stroke-width="1"/>
-        <text x="68" y="598" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Votee actor / role</text>
+        <rect x="40" y="585" width="20" height="18" rx="9" fill="#ffffff" stroke="#262626" stroke-width="1"/>
+        <text x="68" y="599" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Votee actor / role</text>
 
-        <rect x="216" y="588" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" stroke-opacity="0.30"/>
-        <text x="244" y="598" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">External system</text>
+        <rect x="216" y="585" width="20" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" stroke-opacity="0.30"/>
+        <text x="244" y="599" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">External system</text>
 
-        <rect x="384" y="588" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="412" y="598" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Core voting capability</text>
+        <rect x="384" y="585" width="20" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="412" y="599" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Core voting capability</text>
 
-        <rect x="576" y="588" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="604" y="598" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">System action</text>
+        <rect x="576" y="585" width="20" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="604" y="599" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">System action</text>
 
-        <rect x="732" y="588" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="760" y="598" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Read-only inspection</text>
+        <rect x="732" y="585" width="20" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="760" y="599" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Read-only inspection</text>
 
         <line x1="920" y1="594" x2="948" y2="594" stroke="#000000" stroke-width="1.2" marker-end="url(#biz-scope-actors-arrow-link)"/>
         <text x="956" y="598" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">External webhook</text>

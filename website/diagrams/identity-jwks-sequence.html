@@ -33,7 +33,7 @@
 
     .eyebrow {
       font-family: var(--font-mono);
-      font-size: 0.66rem;
+      font-size: 0.75rem;
       font-weight: 500;
       letter-spacing: 0.18em;
       text-transform: uppercase;
@@ -110,32 +110,32 @@
         <!-- Message labels -->
         <!-- 1 -->
         <rect x="304" y="104" width="168" height="12" rx="2" fill="#ffffff"/>
-        <text x="388" y="113" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">01 · POST /V1/AUTH/LOGIN</text>
+        <text x="388" y="113" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">01 · POST /V1/AUTH/LOGIN</text>
 
         <!-- 2 -->
         <rect x="280" y="152" width="216" height="24" rx="2" fill="#ffffff"/>
-        <text x="388" y="162" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">02 · ACCESS TOKEN (RS256, KID)</text>
-        <text x="388" y="173" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">+ REFRESH TOKEN</text>
+        <text x="388" y="162" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">02 · ACCESS TOKEN (RS256, KID)</text>
+        <text x="388" y="173" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">+ REFRESH TOKEN</text>
 
         <!-- 3 (centered cleanly between identity-service=600 and voting-api=1020) -->
         <rect x="712" y="216" width="196" height="24" rx="2" fill="#ffffff"/>
-        <text x="810" y="226" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">03 · POST /VOTES</text>
-        <text x="810" y="237" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">AUTHORIZATION: BEARER …</text>
+        <text x="810" y="226" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">03 · POST /VOTES</text>
+        <text x="810" y="237" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">AUTHORIZATION: BEARER …</text>
 
         <!-- 4 -->
         <rect x="1072" y="288" width="176" height="24" rx="2" fill="#ffffff"/>
-        <text x="1160" y="298" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">04 · VERIFY THE SIGNATURE</text>
-        <text x="1160" y="309" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">WITH THE CACHED JWKS</text>
+        <text x="1160" y="298" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">04 · VERIFY THE SIGNATURE</text>
+        <text x="1160" y="309" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">WITH THE CACHED JWKS</text>
 
         <!-- 5 (centered cleanly between Client=180 and identity-service=600) -->
         <rect x="276" y="428" width="228" height="12" rx="2" fill="#ffffff"/>
-        <text x="390" y="437" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">05 · 201 / 403 ACCOUNT_REQUIRED / 401</text>
+        <text x="390" y="437" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">05 · 201 / 403 ACCOUNT_REQUIRED / 401</text>
 
         <!-- Note over V,I -->
         <rect x="624" y="340" width="372" height="56" rx="4" fill="#ffffff"/>
         <rect x="624" y="340" width="372" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="4,3"/>
-        <rect x="632" y="348" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="648" y="357" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">NOTE</text>
+        <rect x="632" y="345" width="44" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="654" y="358" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">NOTE</text>
         <text x="810" y="370" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Only on an unknown kid:</text>
         <text x="810" y="386" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">GET /.well-known/jwks.json (at most once per 10 s)</text>
 
@@ -143,30 +143,30 @@
         <!-- Client -->
         <rect x="100" y="20" width="160" height="56" rx="6" fill="#ffffff"/>
         <rect x="100" y="20" width="160" height="56" rx="10" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
-        <rect x="108" y="28" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="124" y="37" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">APP</text>
+        <rect x="108" y="25" width="32" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="124" y="38" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">APP</text>
         <text x="180" y="52" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Client</text>
         <text x="180" y="67" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voter · bearer token</text>
 
         <!-- identity-service -->
         <rect x="512" y="20" width="176" height="56" rx="6" fill="#ffffff"/>
         <rect x="512" y="20" width="176" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="520" y="28" width="36" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="538" y="37" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">AUTH</text>
-        <use href="#ic-spring-boot" x="531.3" y="36.5" width="20" height="20"/><text x="612.0" y="52" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">identity-service</text>
-        <text x="600" y="67" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">RS256 · JWKS</text>
+        <rect x="520" y="25" width="45" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="542.5" y="38" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">AUTH</text>
+        <use href="#ic-spring-boot" x="646.7" y="39.5" width="20" height="20"/><text x="586.0" y="55.0" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">identity-service</text>
+        <text x="600" y="70.0" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">RS256 · JWKS</text>
 
         <!-- voting-api (focal coral) -->
         <rect x="940" y="20" width="160" height="56" rx="6" fill="#ffffff"/>
         <rect x="940" y="20" width="160" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="948" y="28" width="28" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="962" y="37" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">API</text>
-        <use href="#ic-go" x="970.7" y="36.5" width="20" height="20"/><text x="1032.0" y="52" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api</text>
-        <text x="1020" y="67" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">local verify</text>
+        <rect x="948" y="25" width="28" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="962" y="38" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">API</text>
+        <use href="#ic-go" x="1047.3" y="39.5" width="20" height="20"/><text x="1006.0" y="55.0" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api</text>
+        <text x="1020" y="70.0" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">local verify</text>
 
         <!-- Legend strip -->
         <line x1="44" y1="496" x2="1236" y2="496" stroke="#d9d9d9" stroke-width="0.8"/>
-        <text x="44" y="512" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="44" y="512" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
         <rect x="44" y="528" width="14" height="10" rx="5" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <text x="66" y="537" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Local verifier</text>

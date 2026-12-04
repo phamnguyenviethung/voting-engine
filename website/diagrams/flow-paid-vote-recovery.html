@@ -33,7 +33,7 @@
 
     .eyebrow {
       font-family: var(--font-mono);
-      font-size: 0.66rem;
+      font-size: 0.75rem;
       font-weight: 500;
       letter-spacing: 0.18em;
       text-transform: uppercase;
@@ -83,10 +83,10 @@
         <rect width="100%" height="100%" fill="#ffffff"/>
 
         <!-- Column Headers -->
-        <text x="164" y="48" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">1. FAILURE SCENARIO</text>
-        <text x="488" y="48" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">2. INTERMEDIATE STATE</text>
-        <text x="820" y="48" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">3. RECOVERY MECHANISM</text>
-        <text x="1124" y="48" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">4. FINAL OUTCOME</text>
+        <text x="164" y="48" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">1. FAILURE SCENARIO</text>
+        <text x="488" y="48" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">2. INTERMEDIATE STATE</text>
+        <text x="820" y="48" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">3. RECOVERY MECHANISM</text>
+        <text x="1124" y="48" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">4. FINAL OUTCOME</text>
         <line x1="40" y1="60" x2="1240" y2="60" stroke="#d9d9d9" stroke-width="0.8"/>
 
         <!-- Row 1 arrows -->
@@ -106,80 +106,80 @@
 
         <!-- ROW 1: Timeout during HTTP reserve -->
         <rect x="40" y="84" width="248" height="104" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="48" y="92" width="64" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="80" y="101" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">WINDOW 1</text>
+        <rect x="48" y="89" width="64" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="80" y="102" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">WINDOW 1</text>
         <text x="164" y="128" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Reserve HTTP timeout / 5xx</text>
-        <text x="164" y="146" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">unknown if credit reserved</text>
-        <text x="164" y="164" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">or circuit breaker OPEN</text>
+        <text x="164" y="146" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">unknown if credit reserved</text>
+        <text x="164" y="164" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">or circuit breaker OPEN</text>
 
         <rect x="352" y="84" width="272" height="104" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="488" y="118" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Attempt stays PENDING</text>
-        <text x="488" y="138" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">API returns 503 + Retry-After</text>
-        <text x="488" y="156" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">idempotency_record stays PENDING</text>
+        <text x="488" y="138" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">API returns 503 + Retry-After</text>
+        <text x="488" y="156" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">idempotency_record stays PENDING</text>
 
         <rect x="684" y="84" width="272" height="104" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="820" y="118" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Client retries same key</text>
-        <text x="820" y="138" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">resumes existing attempt_id</text>
-        <text x="820" y="156" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">POST /reservations deduped by key</text>
+        <text x="820" y="138" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">resumes existing attempt_id</text>
+        <text x="820" y="156" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">POST /reservations deduped by key</text>
 
         <rect x="1012" y="84" width="228" height="104" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <text x="1126" y="122" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Single reserve + 1 vote</text>
-        <text x="1126" y="142" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">never double-reserved</text>
-        <text x="1126" y="158" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">continues into Txn B</text>
+        <text x="1126" y="142" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">never double-reserved</text>
+        <text x="1126" y="158" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">continues into Txn B</text>
 
         <!-- ROW 2 (FOCAL CORAL): Crash after reserve before Txn B -->
         <rect x="40" y="224" width="248" height="128" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="48" y="232" width="116" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="106" y="241" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">WINDOW 2 · CRITICAL</text>
+        <rect x="48" y="229" width="129" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="112.5" y="242" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">WINDOW 2 · CRITICAL</text>
         <text x="164" y="274" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Crash between reserve &amp; Txn B</text>
-        <text x="164" y="294" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">20 credit held; client never retries</text>
-        <text x="164" y="314" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">(or Kafka lags past 10m TTL)</text>
+        <text x="164" y="294" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">20 credit held; client never retries</text>
+        <text x="164" y="314" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">(or Kafka lags past 10m TTL)</text>
 
         <rect x="352" y="224" width="272" height="128" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="488" y="262" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Credit NEVER auto-releases</text>
-        <text x="488" y="282" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">auto-release could give free paid vote</text>
-        <text x="488" y="302" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">reservation stays RESERVED until</text>
-        <text x="488" y="318" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Voting Core confirms definitive state</text>
+        <text x="488" y="282" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">auto-release could give free paid vote</text>
+        <text x="488" y="302" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">reservation stays RESERVED until</text>
+        <text x="488" y="318" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Voting Core confirms definitive state</text>
 
         <rect x="684" y="224" width="272" height="128" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="820" y="258" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Dual safety net (sweeper + poll)</text>
-        <text x="820" y="278" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1. attempt-sweeper (30s): &gt;2m -&gt; ABANDONED</text>
-        <text x="820" y="294" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">   emits CreditReleaseRequested</text>
-        <text x="820" y="314" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">2. expiry job (5s): GET /resolution</text>
-        <text x="820" y="330" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">   PENDING/err -&gt; recheck after 30s</text>
+        <text x="820" y="278" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1. attempt-sweeper (30s): &gt;2m -&gt; ABANDONED</text>
+        <text x="820" y="294" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">   emits CreditReleaseRequested</text>
+        <text x="820" y="314" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">2. expiry job (5s): GET /resolution</text>
+        <text x="820" y="330" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">   PENDING/err -&gt; recheck after 30s</text>
 
         <rect x="1012" y="224" width="228" height="128" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <text x="1126" y="264" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Terminal ABANDONED</text>
-        <text x="1126" y="284" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">credit safely RELEASED</text>
-        <text x="1126" y="302" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">late client retry gets</text>
-        <text x="1126" y="318" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">409 ATTEMPT_ABANDONED</text>
+        <text x="1126" y="284" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">credit safely RELEASED</text>
+        <text x="1126" y="302" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">late client retry gets</text>
+        <text x="1126" y="318" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">409 ATTEMPT_ABANDONED</text>
 
         <!-- ROW 3: Release arrives before late reservation -->
         <rect x="40" y="388" width="248" height="112" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="48" y="396" width="64" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="80" y="405" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">WINDOW 3</text>
+        <rect x="48" y="393" width="70" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="83" y="406" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">WINDOW 3</text>
         <text x="164" y="432" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Release before late reserve</text>
-        <text x="164" y="450" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">sweeper emits release while</text>
-        <text x="164" y="466" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">slow HTTP reserve still in flight</text>
+        <text x="164" y="450" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">sweeper emits release while</text>
+        <text x="164" y="466" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">slow HTTP reserve still in flight</text>
 
         <rect x="352" y="388" width="272" height="112" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="488" y="424" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Listener sees NOT_FOUND</text>
-        <text x="488" y="444" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">releaseByKey treats NOT_FOUND</text>
-        <text x="488" y="460" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">as safe no-op (not poison/DLQ)</text>
+        <text x="488" y="444" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">releaseByKey treats NOT_FOUND</text>
+        <text x="488" y="460" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">as safe no-op (not poison/DLQ)</text>
 
         <rect x="684" y="388" width="272" height="112" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="820" y="424" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Late reserve expires after 10m</text>
-        <text x="820" y="444" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">expiry job calls GET /resolution</text>
-        <text x="820" y="460" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Voting Core answers RELEASE</text>
+        <text x="820" y="444" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">expiry job calls GET /resolution</text>
+        <text x="820" y="460" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Voting Core answers RELEASE</text>
 
         <rect x="1012" y="388" width="228" height="112" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <text x="1126" y="426" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Zero leaked credit</text>
-        <text x="1126" y="446" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ABANDONED never revives,</text>
-        <text x="1126" y="462" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">so late acceptance cannot race</text>
+        <text x="1126" y="446" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ABANDONED never revives,</text>
+        <text x="1126" y="462" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">so late acceptance cannot race</text>
 
         <!-- Legend strip -->
         <line x1="40" y1="548" x2="1240" y2="548" stroke="#d9d9d9" stroke-width="0.8"/>
-        <text x="40" y="570" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">INVARIANT</text>
+        <text x="40" y="570" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">INVARIANT</text>
         <text x="132" y="570" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Voting Core locks vote_attempt FOR UPDATE on every transition (Txn B, sweeper, /resolution), guaranteeing exactly one terminal outcome.</text>
       </svg>
     </div>

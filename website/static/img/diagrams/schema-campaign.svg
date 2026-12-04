@@ -61,16 +61,16 @@
 
         <!-- Relationship verb labels -->
         <rect x="388" y="156" width="40" height="12" rx="2" fill="#ffffff"/>
-        <text x="408" y="165" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">HAS</text>
+        <text x="408" y="165" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">HAS</text>
 
         <rect x="380" y="440" width="56" height="12" rx="2" fill="#ffffff"/>
-        <text x="408" y="449" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">AUDITED</text>
+        <text x="408" y="449" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">AUDITED</text>
 
         <rect x="840" y="150" width="64" height="12" rx="2" fill="#ffffff"/>
-        <text x="872" y="159" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">VERSIONS</text>
+        <text x="872" y="159" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">VERSIONS</text>
 
         <rect x="844" y="424" width="56" height="12" rx="2" fill="#ffffff"/>
-        <text x="872" y="433" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">SELLS</text>
+        <text x="872" y="433" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">SELLS</text>
 
         <!-- Entity: campaign (focal aggregate root, 11 fields) -->
         <rect x="464" y="128" width="352" height="328" rx="6" fill="#ffffff"/>
@@ -78,7 +78,7 @@
         <rect x="464" y="128" width="352" height="44" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
         <rect x="464" y="164" width="352" height="8" fill="#ffffff"/>
         <line x1="464" y1="172" x2="816" y2="172" stroke="#000000" stroke-width="1" stroke-opacity="0.40"/>
-        <text x="480" y="146" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · AGGREGATE ROOT</text>
+        <text x="480" y="146" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · AGGREGATE ROOT</text>
         <text x="480" y="164" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">campaign</text>
 
         <text x="480" y="196" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># campaign_id</text>
@@ -110,7 +110,7 @@
         <rect x="32" y="68" width="316" height="44" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
         <rect x="32" y="104" width="316" height="8" fill="#ffffff"/>
         <line x1="32" y1="112" x2="348" y2="112" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="48" y="86" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY</text>
+        <text x="48" y="86" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY</text>
         <text x="48" y="104" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">candidate</text>
 
         <text x="48" y="136" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># candidate_id</text>
@@ -130,7 +130,7 @@
         <rect x="32" y="388" width="316" height="44" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
         <rect x="32" y="424" width="316" height="8" fill="#ffffff"/>
         <line x1="32" y1="432" x2="348" y2="432" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="48" y="406" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">AUDIT LOG</text>
+        <text x="48" y="406" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">AUDIT LOG</text>
         <text x="48" y="424" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">campaign_transition</text>
         <text x="48" y="454" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">state transition audit rows (see §3)</text>
 
@@ -140,7 +140,7 @@
         <rect x="932" y="68" width="316" height="44" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
         <rect x="932" y="104" width="316" height="8" fill="#ffffff"/>
         <line x1="932" y1="112" x2="1248" y2="112" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="948" y="86" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">HISTORY</text>
+        <text x="948" y="86" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">HISTORY</text>
         <text x="948" y="104" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">rule_set_history</text>
 
         <text x="948" y="136" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># campaign_id</text>
@@ -156,7 +156,7 @@
         <rect x="932" y="324" width="316" height="44" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
         <rect x="932" y="360" width="316" height="8" fill="#ffffff"/>
         <line x1="932" y1="368" x2="1248" y2="368" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="948" y="342" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY</text>
+        <text x="948" y="342" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY</text>
         <text x="948" y="360" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">vote_package</text>
 
         <text x="948" y="392" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># package_id</text>
@@ -174,7 +174,7 @@
 
         <!-- Legend strip -->
         <line x1="32" y1="636" x2="1248" y2="636" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="32" y="656" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="32" y="656" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
         <rect x="32" y="672" width="14" height="10" rx="5" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <text x="54" y="681" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Aggregate root</text>

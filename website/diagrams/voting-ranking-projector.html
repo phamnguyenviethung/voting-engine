@@ -33,7 +33,7 @@
 
     .eyebrow {
       font-family: var(--font-mono);
-      font-size: 0.66rem;
+      font-size: 0.75rem;
       font-weight: 500;
       letter-spacing: 0.18em;
       text-transform: uppercase;
@@ -81,8 +81,8 @@
 
         <!-- Zone: 1 transaction (drawn first) -->
         <rect x="492" y="48" width="748" height="172" rx="14" fill="#e8f1fb" stroke="#2f6fb3" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="508" y="52" width="100" height="12" rx="2" fill="#e8f1fb"/>
-        <text x="558" y="61" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">1 TRANSACTION</text>
+        <rect x="504" y="52" width="10" height="12" rx="2" fill="#e8f1fb"/>
+        <text x="510" y="61" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">1 TRANSACTION</text>
 
         <!-- Arrows (drawn before nodes) -->
         <!-- vote-events -> Decode -->
@@ -102,46 +102,46 @@
 
         <!-- Arrow labels -->
         <rect x="284" y="312" width="152" height="12" rx="2" fill="#ffffff"/>
-        <text x="360" y="321" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">ADVISORY LOCK EXCLUSIVE</text>
+        <text x="360" y="321" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">ADVISORY LOCK EXCLUSIVE</text>
 
         <!-- Nodes (drawn last) -->
         <!-- K: vote-events -->
         <rect x="40" y="96" width="120" height="80" rx="6" fill="#ffffff"/>
         <rect x="40" y="96" width="120" height="80" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="4,3"/>
-        <rect x="48" y="104" width="36" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="66" y="113" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">TOPIC</text>
+        <rect x="48" y="101" width="48" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="72" y="114" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">TOPIC</text>
         <text x="100" y="140" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">vote-events</text>
         <text x="100" y="156" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Kafka</text>
 
         <!-- D: Decode -->
         <rect x="184" y="96" width="128" height="80" rx="6" fill="#ffffff"/>
         <rect x="184" y="96" width="128" height="80" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="192" y="104" width="36" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="210" y="113" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">STEP</text>
+        <rect x="192" y="101" width="42" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="213" y="114" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">STEP</text>
         <text x="248" y="140" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Decode</text>
         <text x="248" y="156" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">poison → DLQ</text>
 
         <!-- A: Apply(batch) -->
         <rect x="336" y="96" width="128" height="80" rx="6" fill="#ffffff"/>
         <rect x="336" y="96" width="128" height="80" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="344" y="104" width="36" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="362" y="113" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">STEP</text>
+        <rect x="344" y="101" width="42" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="365" y="114" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">STEP</text>
         <text x="400" y="140" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Apply(batch)</text>
         <text x="400" y="156" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">batch entries</text>
 
         <!-- L: advisory lock SHARED -->
         <rect x="512" y="84" width="184" height="104" rx="6" fill="#e8f1fb"/>
         <rect x="512" y="84" width="184" height="104" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="520" y="92" width="36" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="538" y="101" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">LOCK</text>
+        <rect x="520" y="89" width="44" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="542" y="102" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">LOCK</text>
         <text x="604" y="132" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">advisory lock SHARED</text>
         <text x="604" y="150" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">per campaign</text>
 
         <!-- M: INSERT applied_ledger_entry (focal coral #1) -->
         <rect x="720" y="84" width="240" height="104" rx="6" fill="#e8f1fb"/>
         <rect x="720" y="84" width="240" height="104" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="728" y="92" width="40" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="748" y="101" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DEDUP</text>
+        <rect x="728" y="89" width="53" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="754.5" y="102" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DEDUP</text>
         <text x="840" y="124" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">INSERT applied_ledger_entry</text>
         <text x="840" y="142" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ORDER BY entry_id</text>
         <text x="840" y="156" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ON CONFLICT DO NOTHING</text>
@@ -150,8 +150,8 @@
         <!-- T: aggregate delta per candidate -->
         <rect x="984" y="84" width="236" height="104" rx="6" fill="#e8f1fb"/>
         <rect x="984" y="84" width="236" height="104" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="992" y="92" width="40" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="1012" y="101" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">TALLY</text>
+        <rect x="992" y="89" width="48" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="1016" y="102" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">TALLY</text>
         <text x="1102" y="128" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">aggregate delta per candidate</text>
         <text x="1102" y="146" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">UPSERT candidate_tally</text>
         <text x="1102" y="160" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">(sorted)</text>
@@ -159,30 +159,30 @@
         <!-- C: Redis Lua -->
         <rect x="984" y="288" width="256" height="88" rx="6" fill="#ffffff"/>
         <rect x="984" y="288" width="256" height="88" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <rect x="992" y="296" width="40" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="1012" y="305" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">CACHE</text>
+        <rect x="992" y="293" width="53" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="1018.5" y="306" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">CACHE</text>
         <use href="#ic-redis" x="1063.5" y="316.5" width="23" height="20"/><text x="1125.5" y="332" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Redis Lua</text>
         <text x="1112" y="350" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ZADD if version &gt;= cached</text>
 
         <!-- R: ranking-rebuild -->
         <rect x="40" y="288" width="188" height="88" rx="6" fill="#ffffff"/>
         <rect x="40" y="288" width="188" height="88" rx="10" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
-        <rect x="48" y="296" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="64" y="305" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">JOB</text>
+        <rect x="48" y="293" width="32" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="64" y="306" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">JOB</text>
         <text x="134" y="332" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ranking-rebuild</text>
         <text x="134" y="350" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">operator CLI</text>
 
         <!-- txn2: 1 statement CTE (focal coral #2) -->
         <rect x="492" y="288" width="312" height="88" rx="6" fill="#ffffff"/>
         <rect x="492" y="288" width="312" height="88" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="500" y="296" width="52" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
-        <text x="526" y="305" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">REBUILD</text>
+        <rect x="500" y="293" width="63" height="18" rx="9" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="531.5" y="306" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">REBUILD</text>
         <text x="648" y="332" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1 statement CTE</text>
         <text x="648" y="350" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">mark + tally from the ledger</text>
 
         <!-- Legend strip -->
         <line x1="32" y1="428" x2="1248" y2="428" stroke="#d9d9d9" stroke-width="0.8"/>
-        <text x="32" y="448" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="32" y="448" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
         <rect x="32" y="464" width="14" height="10" rx="5" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <text x="54" y="473" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Core atomic invariant (dedup / single-CTE rebuild)</text>

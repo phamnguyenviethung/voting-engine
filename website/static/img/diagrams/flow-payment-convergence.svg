@@ -32,13 +32,13 @@
 
         <!-- LEFT ZONE: OrderPlan Convergence -->
         <rect x="40" y="36" width="600" height="464" rx="14" fill="#e8f1fb" stroke="#2f6fb3" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="56" y="40" width="256" height="12" rx="2" fill="#e8f1fb"/>
-        <text x="184" y="49" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">ORDERPLAN · OUT-OF-ORDER CONVERGENCE</text>
+        <rect x="52" y="40" width="10" height="12" rx="2" fill="#e8f1fb"/>
+        <text x="58" y="49" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">ORDERPLAN · OUT-OF-ORDER CONVERGENCE</text>
 
         <!-- RIGHT ZONE: Chargeback Debt Lifecycle -->
         <rect x="676" y="36" width="564" height="464" rx="14" fill="#e9f6ec" stroke="#3c8a4f" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="692" y="40" width="280" height="12" rx="2" fill="#e9f6ec"/>
-        <text x="832" y="49" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">CHARGEBACK DEBT · ZERO NEGATIVE CREDIT BALANCE</text>
+        <rect x="688" y="40" width="10" height="12" rx="2" fill="#e9f6ec"/>
+        <text x="694" y="49" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">CHARGEBACK DEBT · ZERO NEGATIVE CREDIT BALANCE</text>
 
         <!-- LEFT ARROWS (OrderPlan transitions) -->
         <!-- PENDING -> FAILED -->
@@ -65,68 +65,68 @@
 
         <!-- Labels on Left Arrows -->
         <rect x="248" y="88" width="140" height="12" rx="2" fill="#e8f1fb"/>
-        <text x="318" y="97" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">SUCCEEDED -&gt; GRANT</text>
+        <text x="318" y="97" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">SUCCEEDED -&gt; GRANT</text>
 
         <rect x="88" y="176" width="60" height="12" rx="2" fill="#e8f1fb"/>
-        <text x="118" y="185" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">FAILED</text>
+        <text x="118" y="185" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">FAILED</text>
 
         <rect x="242" y="232" width="132" height="22" rx="2" fill="#e8f1fb"/>
-        <text x="308" y="241" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">LATE SUCCEEDED</text>
-        <text x="308" y="251" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">(out-of-order wins)</text>
+        <text x="308" y="241" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">LATE SUCCEEDED</text>
+        <text x="308" y="251" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">(out-of-order wins)</text>
 
         <rect x="514" y="252" width="112" height="22" rx="2" fill="#e8f1fb"/>
-        <text x="570" y="261" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">DISPUTED</text>
-        <text x="570" y="271" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">opens debt only</text>
+        <text x="570" y="261" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">DISPUTED</text>
+        <text x="570" y="271" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">opens debt only</text>
 
         <rect x="172" y="392" width="212" height="22" rx="2" fill="#e8f1fb"/>
-        <text x="278" y="401" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">DISPUTED BEFORE SUCCEEDED</text>
-        <text x="278" y="411" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">confirmsPayment=true + opensDebt=true</text>
+        <text x="278" y="401" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">DISPUTED BEFORE SUCCEEDED</text>
+        <text x="278" y="411" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">confirmsPayment=true + opensDebt=true</text>
 
         <!-- LEFT NODES (4 Order states) -->
         <rect x="80" y="76" width="152" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="156" y="106" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PENDING</text>
-        <text x="156" y="124" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">price snapshotted</text>
+        <text x="156" y="124" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">price snapshotted</text>
 
         <rect x="80" y="232" width="152" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="156" y="262" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">FAILED</text>
-        <text x="156" y="280" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">non-final if paid later</text>
+        <text x="156" y="280" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">non-final if paid later</text>
 
         <rect x="404" y="76" width="200" height="68" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="504" y="104" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PAID</text>
-        <text x="504" y="122" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">late FAILED = no-op</text>
-        <text x="504" y="135" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">outbox: PaymentConfirmed</text>
+        <text x="504" y="122" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">late FAILED = no-op</text>
+        <text x="504" y="135" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">outbox: PaymentConfirmed</text>
 
         <rect x="404" y="388" width="200" height="72" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="504" y="416" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">DISPUTED</text>
-        <text x="504" y="434" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">terminal for order</text>
-        <text x="504" y="448" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">late SUCCEEDED/FAILED = no-op</text>
+        <text x="504" y="434" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">terminal for order</text>
+        <text x="504" y="448" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">late SUCCEEDED/FAILED = no-op</text>
 
         <!-- RIGHT NODES (4 Debt stages, ordered bottom->top? NO: let's match arrow at y=420 cleanly by placing OPEN debt at y=84? Wait, line above went straight from (604,420) to (716,420)! Let's fix that cleanly: put step 1 OPEN debt at y=84 and connect (604,420) via clean elbow x=658 up to (716,120)! Let's inspect coordinates so zero overlaps!) -->
         <!-- Step 1: payment_debt OPEN -->
         <rect x="716" y="80" width="484" height="84" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="958" y="108" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1. Open payment_debt (account, campaign)</text>
-        <text x="958" y="126" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">UNIQUE(order_id) · state = OPEN · amount = disputed</text>
-        <text x="958" y="144" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Credit balance stays &gt;= 0; accepted votes stay intact</text>
+        <text x="958" y="126" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">UNIQUE(order_id) · state = OPEN · amount = disputed</text>
+        <text x="958" y="144" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Credit balance stays &gt;= 0; accepted votes stay intact</text>
 
         <!-- Step 2: Purchase blocked -->
         <rect x="716" y="204" width="484" height="72" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="958" y="232" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">2. New credit orders blocked in that campaign</text>
-        <text x="958" y="250" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">CreateOrderService rejects with PurchaseBlockedException</text>
-        <text x="958" y="264" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Other campaigns remain unaffected (per-campaign scope)</text>
+        <text x="958" y="250" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">CreateOrderService rejects with PurchaseBlockedException</text>
+        <text x="958" y="264" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Other campaigns remain unaffected (per-campaign scope)</text>
 
         <!-- Step 3: Settlement order -->
         <rect x="716" y="316" width="484" height="72" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="958" y="344" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">3. Buyer pays DEBT_SETTLEMENT order</text>
-        <text x="958" y="362" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">kind = DEBT_SETTLEMENT · credits = 0 (DB CHECK)</text>
-        <text x="958" y="376" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">reuses open pending settlement order for same debt_id</text>
+        <text x="958" y="362" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">kind = DEBT_SETTLEMENT · credits = 0 (DB CHECK)</text>
+        <text x="958" y="376" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">reuses open pending settlement order for same debt_id</text>
 
         <!-- Step 4: Debt settled -->
         <rect x="716" y="424" width="484" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="958" y="448" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">4. Debt SETTLED (emits NO PaymentConfirmed)</text>
-        <text x="958" y="466" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Future package purchases in that campaign resume</text>
+        <text x="958" y="466" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Future package purchases in that campaign resume</text>
 
         <!-- Legend strip -->
         <line x1="40" y1="532" x2="1240" y2="532" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="40" y="554" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">TAKEAWAY</text>
+        <text x="40" y="554" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">TAKEAWAY</text>
         <text x="128" y="554" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Pure state transitions absorb out-of-order webhooks; keeping chargebacks as debt in payment-service preserves credit_account &gt;= 0.</text>
       </svg>

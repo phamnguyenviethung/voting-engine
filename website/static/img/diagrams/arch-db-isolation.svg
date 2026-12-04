@@ -27,8 +27,8 @@
         <rect width="100%" height="100%" fill="#ffffff"/>
 
         <rect x="48" y="36" width="1184" height="458" rx="14" fill="#fff4e0" stroke="#b8740f" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="68" y="30" width="286" height="14" rx="2" fill="#fff4e0"/>
-        <text x="211" y="40" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">FIVE ISOLATED POSTGRESQL 17 INSTANCES</text>
+        <rect x="60" y="30" width="10" height="14" rx="2" fill="#fff4e0"/>
+        <text x="66" y="40" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">FIVE ISOLATED POSTGRESQL 17 INSTANCES</text>
 
         <!-- Connectors -->
         <line x1="320" y1="101" x2="620" y2="101" stroke="#000000" stroke-width="1.5" marker-end="url(#arch-db-isolation-arrow-accent)"/>
@@ -40,98 +40,98 @@
 
         <!-- Connector labels -->
         <rect x="358" y="83" width="224" height="14" rx="2" fill="#fff4e0"/>
-        <text x="470" y="93" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">transaction_timeout = 5s · pool max 20</text>
+        <text x="470" y="93" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">transaction_timeout = 5s · pool max 20</text>
 
         <rect x="352" y="163" width="236" height="14" rx="2" fill="#fff4e0"/>
-        <text x="470" y="173" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">CONNECTION LIMIT 40 · pool 2-4 / worker</text>
+        <text x="470" y="173" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">CONNECTION LIMIT 40 · pool 2-4 / worker</text>
 
         <rect x="364" y="255" width="212" height="14" rx="2" fill="#fff4e0"/>
-        <text x="470" y="265" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
+        <text x="470" y="265" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
 
         <rect x="364" y="315" width="212" height="14" rx="2" fill="#fff4e0"/>
-        <text x="470" y="325" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
+        <text x="470" y="325" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
 
         <rect x="364" y="375" width="212" height="14" rx="2" fill="#fff4e0"/>
-        <text x="470" y="385" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
+        <text x="470" y="385" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
 
         <rect x="364" y="435" width="212" height="14" rx="2" fill="#fff4e0"/>
-        <text x="470" y="445" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
+        <text x="470" y="445" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
 
         <!-- Service Nodes (Left) -->
         <rect x="80" y="72" width="240" height="58" rx="6" fill="#fff4e0"/>
         <rect x="80" y="72" width="240" height="58" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <use href="#ic-go" x="150.8" y="81.9" width="20" height="20"/><text x="212.0" y="97" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api</text>
-        <text x="200" y="114" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role: voting_service</text>
+        <text x="200" y="114" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role: voting_service</text>
 
         <rect x="80" y="152" width="240" height="58" rx="6" fill="#fff4e0"/>
         <rect x="80" y="152" width="240" height="58" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <use href="#ic-go" x="125.7" y="161.9" width="20" height="20"/><text x="212.0" y="177" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-worker (9)</text>
-        <text x="200" y="194" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role: voting_worker</text>
+        <text x="200" y="194" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role: voting_worker</text>
 
         <rect x="80" y="248" width="240" height="50" rx="6" fill="#fff4e0"/>
         <rect x="80" y="248" width="240" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <use href="#ic-spring-boot" x="125.2" y="254.9" width="20" height="20"/><text x="211.5" y="270" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign-service</text>
-        <text x="200" y="286" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role: campaign_service</text>
+        <text x="200" y="286" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role: campaign_service</text>
 
         <rect x="80" y="308" width="240" height="50" rx="6" fill="#fff4e0"/>
         <rect x="80" y="308" width="240" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <use href="#ic-spring-boot" x="138.8" y="314.9" width="20" height="20"/><text x="211.5" y="330" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">credit-service</text>
-        <text x="200" y="346" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role: credit_service</text>
+        <text x="200" y="346" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role: credit_service</text>
 
         <rect x="80" y="368" width="240" height="50" rx="6" fill="#fff4e0"/>
         <rect x="80" y="368" width="240" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <use href="#ic-spring-boot" x="132.8" y="374.9" width="20" height="20"/><text x="211.5" y="390" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">identity-service</text>
-        <text x="200" y="406" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role: identity_service</text>
+        <text x="200" y="406" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role: identity_service</text>
 
         <rect x="80" y="428" width="240" height="50" rx="6" fill="#fff4e0"/>
         <rect x="80" y="428" width="240" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <use href="#ic-spring-boot" x="128.9" y="434.9" width="20" height="20"/><text x="211.5" y="450" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">payment-service</text>
-        <text x="200" y="466" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role: payment_service</text>
+        <text x="200" y="466" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role: payment_service</text>
 
         <!-- Database Nodes (Right) -->
         <rect x="620" y="66" width="580" height="158" rx="6" fill="#fff4e0"/>
         <rect x="620" y="66" width="580" height="158" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="634" y="75" width="84" height="13" rx="7" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="676" y="84" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">HOT-PATH DB</text>
+        <rect x="634" y="75" width="92" height="13" rx="7" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="680" y="84" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">HOT-PATH DB</text>
         <use href="#ic-postgresql" x="808.6" y="75.1" width="22" height="22"/><text x="922.5" y="92" fill="#000000" font-size="15" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-voting :15432</text>
 
         <!-- 3 internal schema boxes -->
         <rect x="640" y="108" width="172" height="74" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="726" y="132" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting</text>
-        <text x="726" y="150" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">authoritative ledger</text>
-        <text x="726" y="165" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">+ campaign replica</text>
+        <text x="726" y="150" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">authoritative ledger</text>
+        <text x="726" y="165" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">+ campaign replica</text>
 
         <rect x="824" y="108" width="172" height="74" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="910" y="132" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ranking</text>
-        <text x="910" y="150" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">derived projection</text>
-        <text x="910" y="165" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">rebuilt from ledger</text>
+        <text x="910" y="150" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">derived projection</text>
+        <text x="910" y="165" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">rebuilt from ledger</text>
 
         <rect x="1008" y="108" width="172" height="74" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <text x="1094" y="132" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">integrity</text>
-        <text x="1094" y="150" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">90d anonymous signals</text>
-        <text x="1094" y="165" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">+ review cases</text>
+        <text x="1094" y="150" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">90d anonymous signals</text>
+        <text x="1094" y="165" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">+ review cases</text>
 
-        <text x="910" y="206" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Shared instance enables single-snapshot writable CTE rebuild &amp; pg_advisory_xact_lock</text>
+        <text x="910" y="206" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Shared instance enables single-snapshot writable CTE rebuild &amp; pg_advisory_xact_lock</text>
 
         <!-- 4 Spring DB instances -->
         <rect x="620" y="248" width="580" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <use href="#ic-postgresql" x="803.5" y="254.9" width="20" height="20"/><text x="922.0" y="270" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-campaign :15433</text>
-        <text x="910" y="286" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">schema: campaign · authoritative</text>
+        <text x="910" y="286" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">schema: campaign · authoritative</text>
 
         <rect x="620" y="308" width="580" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <use href="#ic-postgresql" x="817.3" y="314.9" width="20" height="20"/><text x="922.0" y="330" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-credit :15434</text>
-        <text x="910" y="346" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">schema: credit · authoritative balances &amp; reservations</text>
+        <text x="910" y="346" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">schema: credit · authoritative balances &amp; reservations</text>
 
         <rect x="620" y="368" width="580" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <use href="#ic-postgresql" x="811.3" y="374.9" width="20" height="20"/><text x="922.0" y="390" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-identity :15435</text>
-        <text x="910" y="406" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">schema: identity · PII isolated</text>
+        <text x="910" y="406" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">schema: identity · PII isolated</text>
 
         <rect x="620" y="428" width="580" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <use href="#ic-postgresql" x="807.2" y="434.9" width="20" height="20"/><text x="922.0" y="450" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-payment :15436</text>
-        <text x="910" y="466" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">schema: payment · authoritative orders &amp; debts</text>
+        <text x="910" y="466" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">schema: payment · authoritative orders &amp; debts</text>
 
         <!-- Summary strip -->
         <line x1="48" y1="516" x2="1232" y2="516" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="48" y="538" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ISOLATION</text>
+        <text x="48" y="538" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ISOLATION</text>
         <text x="148" y="538" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Five independent PostgreSQL 17 instances eliminate cross-service noisy neighbors; voting_worker is capped at 40 connections on postgres-voting to protect voting-api.</text>
       </svg>

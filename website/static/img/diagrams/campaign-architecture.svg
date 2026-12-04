@@ -32,8 +32,8 @@
 
         <!-- Zone: Infrastructure adapters (drawn first) -->
         <rect x="44" y="32" width="284" height="500" rx="14" fill="#e8f1fb" stroke="#2f6fb3" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="60" y="36" width="164" height="12" rx="2" fill="#e8f1fb"/>
-        <text x="142" y="45" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">INFRASTRUCTURE ADAPTERS</text>
+        <rect x="56" y="36" width="10" height="12" rx="2" fill="#e8f1fb"/>
+        <text x="62" y="45" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">INFRASTRUCTURE ADAPTERS</text>
 
         <!-- Connectors (drawn before label masks and nodes) -->
         <!-- 1. infrastructure.web -> platform-common -->
@@ -66,76 +66,76 @@
         <!-- Arrow labels (opaque paper mask, 6–10px clear of stroke) -->
         <!-- messaging -. implements .-> application -->
         <rect x="336" y="276" width="72" height="12" rx="2" fill="#ffffff"/>
-        <text x="372" y="285" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">IMPLEMENTS</text>
+        <text x="372" y="285" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">IMPLEMENTS</text>
 
         <!-- persistence -. implements .-> application -->
         <rect x="344" y="432" width="76" height="12" rx="2" fill="#ffffff"/>
-        <text x="382" y="441" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">IMPLEMENTS</text>
+        <text x="382" y="441" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">IMPLEMENTS</text>
 
         <!-- persistence -. implements .-> domain -->
         <rect x="620" y="464" width="80" height="12" rx="2" fill="#ffffff"/>
-        <text x="660" y="473" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">IMPLEMENTS</text>
+        <text x="660" y="473" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">IMPLEMENTS</text>
 
         <!-- Nodes (drawn last) -->
         <!-- infrastructure.web -->
         <rect x="64" y="60" width="240" height="76" rx="6" fill="#e8f1fb"/>
         <rect x="64" y="60" width="240" height="76" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="72" y="68" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="86" y="77" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WEB</text>
+        <rect x="72" y="65" width="38" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="91" y="78" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WEB</text>
         <text x="184" y="102" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">infrastructure.web</text>
         <text x="184" y="120" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">controllers · DTOs</text>
 
         <!-- infrastructure.messaging -->
         <rect x="64" y="184" width="240" height="80" rx="6" fill="#e8f1fb"/>
         <rect x="64" y="184" width="240" height="80" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="72" y="192" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="86" y="201" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">MSG</text>
+        <rect x="72" y="189" width="38" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="91" y="202" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">MSG</text>
         <text x="184" y="228" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">infrastructure.messaging</text>
         <text x="184" y="246" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">TallyListener · outbox</text>
 
         <!-- infrastructure.scheduling -->
         <rect x="64" y="312" width="240" height="76" rx="6" fill="#e8f1fb"/>
         <rect x="64" y="312" width="240" height="76" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="72" y="320" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="86" y="329" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">JOB</text>
+        <rect x="72" y="317" width="35" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="89.5" y="330" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">JOB</text>
         <text x="184" y="354" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">infrastructure.scheduling</text>
         <text x="184" y="372" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">CampaignScheduler · 1s</text>
 
         <!-- infrastructure.persistence -->
         <rect x="64" y="436" width="240" height="76" rx="6" fill="#e8f1fb"/>
         <rect x="64" y="436" width="240" height="76" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="72" y="444" width="24" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.40"/>
-        <text x="84" y="453" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
+        <rect x="72" y="441" width="24" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="84" y="454" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
         <text x="184" y="478" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">infrastructure.persistence</text>
         <text x="184" y="496" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">JPA · JdbcClient · DbClock</text>
 
         <!-- platform-common -->
         <rect x="420" y="104" width="240" height="76" rx="6" fill="#ffffff"/>
         <rect x="420" y="104" width="240" height="76" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="428" y="112" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.25"/>
-        <text x="442" y="121" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">LIB</text>
+        <rect x="428" y="109" width="28" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.25"/>
+        <text x="442" y="122" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">LIB</text>
         <text x="540" y="146" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">platform-common</text>
         <text x="540" y="164" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">OutboxWriter, EventReader</text>
 
         <!-- application -->
         <rect x="536" y="272" width="224" height="112" rx="6" fill="#ffffff"/>
         <rect x="536" y="272" width="224" height="112" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="544" y="280" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="558" y="289" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">APP</text>
+        <rect x="544" y="277" width="35" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="561.5" y="290" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">APP</text>
         <text x="648" y="326" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">application</text>
         <text x="648" y="344" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">use cases · ports</text>
 
         <!-- domain (focal coral) -->
         <rect x="936" y="288" width="264" height="104" rx="6" fill="#ffffff"/>
         <rect x="936" y="288" width="264" height="104" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="944" y="296" width="37" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="962.5" y="305" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">CORE</text>
+        <rect x="944" y="293" width="44" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="966" y="306" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">CORE</text>
         <text x="1068" y="338" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">domain</text>
         <text x="1068" y="356" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">pure Java · Campaign aggregate</text>
 
         <!-- Legend strip -->
         <line x1="44" y1="556" x2="1236" y2="556" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="44" y="574" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="44" y="574" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
         <rect x="44" y="592" width="14" height="10" rx="5" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <text x="66" y="601" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Pure domain core</text>

@@ -36,8 +36,8 @@
         <!-- LOOP combined fragment (spans outbox_event, outbox-relay, Kafka) -->
         <rect x="408" y="188" width="764" height="312" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <rect x="408" y="188" width="52" height="16" rx="2" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="434" y="199" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.07em">LOOP</text>
-        <text x="420" y="224" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">[per batch]</text>
+        <text x="434" y="199" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.07em">LOOP</text>
+        <text x="420" y="224" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">[per batch]</text>
 
         <!-- Activation bars -->
         <rect x="136" y="132" width="8" height="32" fill="#ffffff" stroke="#000000" stroke-width="0.8"/>
@@ -59,67 +59,67 @@
         <!-- Message labels (6–10px clear above stroke) -->
         <!-- 1 -->
         <rect x="160" y="128" width="260" height="12" rx="2" fill="#ffffff"/>
-        <text x="290" y="137" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">INSERT EVENT (SAME TXN AS THE VOTE), COMMIT</text>
+        <text x="290" y="137" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">INSERT EVENT (SAME TXN AS THE VOTE), COMMIT</text>
 
         <!-- 2 (two lines above y=280) -->
         <rect x="476" y="248" width="264" height="24" rx="2" fill="#ffffff"/>
-        <text x="608" y="258" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">BEGIN, SELECT … WHERE PUBLISHED_AT IS NULL</text>
-        <text x="608" y="269" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">ORDER BY ID LIMIT 500 FOR UPDATE SKIP LOCKED</text>
+        <text x="608" y="258" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">BEGIN, SELECT … WHERE PUBLISHED_AT IS NULL</text>
+        <text x="608" y="269" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">ORDER BY ID LIMIT 500 FOR UPDATE SKIP LOCKED</text>
 
         <!-- 3 (coral headline) -->
         <rect x="836" y="324" width="248" height="12" rx="2" fill="#ffffff"/>
-        <text x="960" y="333" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">PRODUCESYNC(RECORDS) IDEMPOTENT, ACKS=ALL</text>
+        <text x="960" y="333" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">PRODUCESYNC(RECORDS) IDEMPOTENT, ACKS=ALL</text>
 
         <!-- 4 -->
         <rect x="928" y="380" width="64" height="12" rx="2" fill="#ffffff"/>
-        <text x="960" y="389" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">ACK ALL</text>
+        <text x="960" y="389" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">ACK ALL</text>
 
         <!-- 5 -->
         <rect x="500" y="444" width="216" height="12" rx="2" fill="#ffffff"/>
-        <text x="608" y="453" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">UPDATE PUBLISHED_AT = NOW(), COMMIT</text>
+        <text x="608" y="453" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">UPDATE PUBLISHED_AT = NOW(), COMMIT</text>
 
         <!-- Actor boxes (drawn last) -->
         <!-- Business txn -->
         <rect x="40" y="40" width="200" height="56" rx="6" fill="#ffffff"/>
         <rect x="40" y="40" width="200" height="56" rx="10" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
-        <rect x="48" y="48" width="32" height="12" rx="6" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
-        <text x="64" y="57" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">TXN</text>
+        <rect x="48" y="45" width="32" height="18" rx="9" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="64" y="58" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">TXN</text>
         <text x="140" y="72" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Business txn</text>
         <text x="140" y="87" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">vote / attempt</text>
 
         <!-- outbox_event -->
         <rect x="340" y="40" width="200" height="56" rx="6" fill="#ffffff"/>
         <rect x="340" y="40" width="200" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="348" y="48" width="36" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.40"/>
-        <text x="366" y="57" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">TABLE</text>
-        <text x="440" y="72" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">outbox_event</text>
-        <text x="440" y="87" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting.outbox_event</text>
+        <rect x="348" y="45" width="49" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="372.5" y="58" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">TABLE</text>
+        <text x="440" y="75.0" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">outbox_event</text>
+        <text x="440" y="90.0" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting.outbox_event</text>
 
         <!-- outbox-relay (focal) -->
         <rect x="680" y="40" width="200" height="56" rx="6" fill="#ffffff"/>
         <rect x="680" y="40" width="200" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="688" y="48" width="51" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="713.5" y="57" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WORKER</text>
-        <text x="780" y="72" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">outbox-relay</text>
-        <text x="780" y="87" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">polling relay</text>
+        <rect x="688" y="45" width="63" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="719.5" y="58" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WORKER</text>
+        <text x="780" y="75.0" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">outbox-relay</text>
+        <text x="780" y="90.0" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">polling relay</text>
 
         <!-- Kafka -->
         <rect x="1040" y="40" width="200" height="56" rx="6" fill="#ffffff"/>
         <rect x="1040" y="40" width="200" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5" stroke-dasharray="4,3"/>
-        <rect x="1048" y="48" width="32" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.30"/>
-        <text x="1064" y="57" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">BUS</text>
+        <rect x="1048" y="45" width="32" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.30"/>
+        <text x="1064" y="58" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">BUS</text>
         <use href="#ic-kafka" x="1106" y="56.5" width="20" height="20"/><text x="1152.0" y="72" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Kafka</text>
         <text x="1140" y="87" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">acks=all · murmur2</text>
 
         <!-- Legend strip -->
         <line x1="32" y1="556" x2="1248" y2="556" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="32" y="576" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="32" y="576" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
         <rect x="32" y="592" width="14" height="10" rx="5" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <text x="54" y="601" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Relay worker / headline produce</text>
 
         <rect x="260" y="590" width="36" height="14" rx="7" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="278" y="600" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">LOOP</text>
+        <text x="278" y="600" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">LOOP</text>
         <text x="304" y="601" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Batch loop (holds row lock across produce)</text>
 
         <line x1="564" y1="597" x2="592" y2="597" stroke="#000000" stroke-width="1.2" marker-end="url(#voting-outbox-relay-arrow)"/>

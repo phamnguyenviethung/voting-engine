@@ -51,13 +51,13 @@
 
         <!-- Arrow labels (opaque paper mask, 6–10px clear of stroke) -->
         <rect x="340" y="168" width="88" height="12" rx="2" fill="#ffffff"/>
-        <text x="384" y="177" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">ERR (POISON)</text>
+        <text x="384" y="177" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">ERR (POISON)</text>
 
         <rect x="648" y="256" width="32" height="12" rx="2" fill="#ffffff"/>
-        <text x="664" y="265" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">OK</text>
+        <text x="664" y="265" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">OK</text>
 
         <rect x="872" y="168" width="48" height="12" rx="2" fill="#ffffff"/>
-        <text x="896" y="177" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SKIP</text>
+        <text x="896" y="177" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SKIP</text>
 
         <!-- Nodes (drawn last) -->
         <!-- P: PollRecords (<=1000) (input oval) -->
@@ -99,20 +99,20 @@
 
         <!-- Legend strip -->
         <line x1="32" y1="636" x2="1248" y2="636" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="32" y="656" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND · SHAPE CARRIES TYPE</text>
+        <text x="32" y="656" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND · SHAPE CARRIES TYPE</text>
 
-        <rect x="32" y="672" width="24" height="12" rx="6" fill="#ffffff" stroke="#262626" stroke-width="1"/>
-        <text x="64" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Poll start / end</text>
+        <rect x="32" y="669" width="24" height="18" rx="9" fill="#ffffff" stroke="#262626" stroke-width="1"/>
+        <text x="64" y="683" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Poll start / end</text>
 
         <polygon points="184,678 196,672 208,678 196,684" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <text x="216" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Decode branch</text>
 
-        <rect x="320" y="672" width="24" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="352" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Batch handler</text>
+        <rect x="320" y="669" width="24" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="352" y="683" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Batch handler</text>
 
-        <rect x="460" y="672" width="24" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="492" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Poison isolation / post-handle commit gate</text>
+        <rect x="460" y="669" width="24" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="492" y="683" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Poison isolation / post-handle commit gate</text>
 
-        <rect x="748" y="672" width="24" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="3,2" stroke-opacity="0.28"/>
-        <text x="780" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Skipped record path</text>
+        <rect x="748" y="669" width="24" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="3,2" stroke-opacity="0.28"/>
+        <text x="780" y="683" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Skipped record path</text>
       </svg>

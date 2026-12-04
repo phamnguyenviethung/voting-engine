@@ -33,18 +33,18 @@
         <!-- Zones (drawn first) -->
         <!-- Zone 1: Voting Core (Go) -->
         <rect x="464" y="40" width="308" height="224" rx="14" fill="#e8f1fb" stroke="#2f6fb3" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="480" y="44" width="108" height="12" rx="2" fill="#e8f1fb"/>
-        <text x="534" y="53" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">VOTING CORE · GO</text>
+        <rect x="476" y="44" width="10" height="12" rx="2" fill="#e8f1fb"/>
+        <text x="482" y="53" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">VOTING CORE · GO</text>
 
         <!-- Zone 2: Spring Boot Services -->
         <rect x="464" y="292" width="308" height="316" rx="14" fill="#e9f6ec" stroke="#3c8a4f" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="480" y="296" width="160" height="12" rx="2" fill="#e9f6ec"/>
-        <text x="560" y="305" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SPRING BOOT · JAVA 25</text>
+        <rect x="476" y="296" width="10" height="12" rx="2" fill="#e9f6ec"/>
+        <text x="482" y="305" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">SPRING BOOT · JAVA 25</text>
 
         <!-- Zone 3: Data & Messaging -->
         <rect x="896" y="40" width="348" height="568" rx="14" fill="#fff4e0" stroke="#b8740f" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="912" y="44" width="116" height="12" rx="2" fill="#fff4e0"/>
-        <text x="970" y="53" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DATA &amp; MESSAGING</text>
+        <rect x="908" y="44" width="10" height="12" rx="2" fill="#fff4e0"/>
+        <text x="914" y="53" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">DATA &amp; MESSAGING</text>
 
         <!-- Arrows (drawn before nodes) -->
         <!-- Operator -> voting-api (:8090 internal direct) -->
@@ -101,27 +101,27 @@
 
         <!-- Arrow labels (opaque paper mask, >= 8px clear) -->
         <rect x="248" y="88" width="160" height="12" rx="2" fill="#ffffff"/>
-        <text x="328" y="97" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">:8090 + INTERNAL TOKEN</text>
+        <text x="328" y="97" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">:8090 + INTERNAL TOKEN</text>
 
         <rect x="336" y="188" width="76" height="12" rx="2" fill="#ffffff"/>
-        <text x="374" y="197" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">SYNC HTTP</text>
+        <text x="374" y="197" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">SYNC HTTP</text>
 
         <rect x="780" y="78" width="108" height="12" rx="2" fill="#ffffff"/>
-        <text x="834" y="87" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">SQL · 5S TIMEOUT</text>
+        <text x="834" y="87" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">SQL · 5S TIMEOUT</text>
 
         <rect x="772" y="264" width="52" height="24" rx="2" fill="#ffffff"/>
-        <text x="798" y="274" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.03em">RESERVE /</text>
-        <text x="798" y="285" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.03em">RESOLVE</text>
+        <text x="798" y="274" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.03em">RESERVE /</text>
+        <text x="798" y="285" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.03em">RESOLVE</text>
 
         <rect x="796" y="582" width="84" height="12" rx="2" fill="#ffffff"/>
-        <text x="838" y="591" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">SMTP (DEV)</text>
+        <text x="838" y="591" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">SMTP (DEV)</text>
 
         <!-- Nodes (drawn last) -->
         <!-- Clients -->
         <rect x="40" y="76" width="156" height="64" rx="6" fill="#ffffff"/>
         <rect x="40" y="76" width="156" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="48" y="84" width="58" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="77" y="93" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">INTERNAL</text>
+        <rect x="48" y="81" width="72" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="84" y="94" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">INTERNAL</text>
         <text x="118" y="112" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Operator</text>
         <text x="118" y="128" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">invalidate · review</text>
 
@@ -138,101 +138,101 @@
         <!-- Envoy Gateway -->
         <rect x="252" y="276" width="136" height="96" rx="6" fill="#ffffff"/>
         <rect x="252" y="276" width="136" height="96" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="260" y="284" width="36" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="278" y="293" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EDGE</text>
-        <use href="#ic-envoy" x="261.7" y="305.3" width="23" height="17"/><text x="335.0" y="318" fill="#000000" font-size="11.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Envoy gateway</text>
+        <rect x="260" y="281" width="43" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="281.5" y="294" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EDGE</text>
+        <use href="#ic-envoy" x="263.5" y="305.3" width="23" height="17"/><text x="335.0" y="318" fill="#000000" font-size="11.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Envoy gateway</text>
         <text x="320" y="336" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:8000 allowlist</text>
-        <text x="320" y="352" fill="#262626" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">no /internal · no JWT</text>
+        <text x="320" y="352" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">no /internal · no JWT</text>
 
         <!-- Voting Core nodes -->
         <!-- voting-api (focal coral #1) -->
         <rect x="480" y="76" width="276" height="80" rx="6" fill="#e8f1fb"/>
         <rect x="480" y="76" width="276" height="80" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="488" y="84" width="58" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="517" y="93" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">HOT PATH</text>
+        <rect x="488" y="81" width="72" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="524" y="94" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">HOT PATH</text>
         <use href="#ic-go" x="568.8" y="98.9" width="20" height="20"/><text x="630.0" y="114" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api</text>
         <text x="618" y="130" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:8080 public · :8090 internal</text>
-        <text x="618" y="144" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">vote · quota · idempotency · PoW · saga</text>
+        <text x="618" y="144" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">vote · quota · idempotency · PoW · saga</text>
 
         <!-- voting-worker -->
         <rect x="480" y="176" width="276" height="72" rx="6" fill="#e8f1fb"/>
         <rect x="480" y="176" width="276" height="72" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="488" y="184" width="66" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="521" y="193" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">9 WORKERS</text>
-        <use href="#ic-go" x="555.1" y="196.9" width="20" height="20"/><text x="630.0" y="212" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-worker</text>
-        <text x="618" y="228" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">outbox · ranking · sync · finalizer</text>
-        <text x="618" y="240" fill="#262626" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">sweeper · cleanup · integrity (x2)</text>
+        <rect x="488" y="181" width="83" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="529.5" y="194" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">9 WORKERS</text>
+        <use href="#ic-go" x="658.9" y="196.9" width="20" height="20"/><text x="604.0" y="212" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-worker</text>
+        <text x="618" y="228" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">outbox · ranking · sync · finalizer</text>
+        <text x="618" y="240" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">sweeper · cleanup · integrity (x2)</text>
 
         <!-- Spring Boot services -->
         <rect x="480" y="324" width="276" height="56" rx="6" fill="#e9f6ec"/>
         <rect x="480" y="324" width="276" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <use href="#ic-spring-boot" x="541.5" y="332.9" width="20" height="20"/><text x="630.0" y="348" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign-service</text>
-        <text x="618" y="364" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:8081 · lifecycle · rules · packages</text>
+        <text x="618" y="364" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:8081 · lifecycle · rules · packages</text>
 
         <rect x="480" y="396" width="276" height="56" rx="6" fill="#e9f6ec"/>
         <rect x="480" y="396" width="276" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <use href="#ic-spring-boot" x="555.6" y="404.9" width="20" height="20"/><text x="630.0" y="420" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">credit-service</text>
-        <text x="618" y="436" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:8082 · per-campaign balance · saga</text>
+        <text x="618" y="436" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:8082 · per-campaign balance · saga</text>
 
         <rect x="480" y="468" width="276" height="56" rx="6" fill="#e9f6ec"/>
         <rect x="480" y="468" width="276" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <use href="#ic-spring-boot" x="545.3" y="476.9" width="20" height="20"/><text x="630.0" y="492" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">payment-service</text>
-        <text x="618" y="508" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:8084 · orders · webhooks · debt</text>
+        <text x="618" y="508" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:8084 · orders · webhooks · debt</text>
 
         <rect x="480" y="540" width="276" height="56" rx="6" fill="#e9f6ec"/>
         <rect x="480" y="540" width="276" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
         <use href="#ic-spring-boot" x="549.4" y="548.9" width="20" height="20"/><text x="630.0" y="564" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">identity-service</text>
-        <text x="618" y="580" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:8083 · accounts · OTP · OIDC · JWKS</text>
+        <text x="618" y="580" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:8083 · accounts · OTP · OIDC · JWKS</text>
 
         <!-- Data & Messaging nodes -->
         <!-- postgres-voting (focal coral #2) -->
         <rect x="912" y="76" width="316" height="76" rx="6" fill="#fff4e0"/>
         <rect x="912" y="76" width="316" height="76" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="920" y="84" width="101" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="970.5" y="93" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SOURCE OF TRUTH</text>
+        <rect x="920" y="81" width="128" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="984" y="94" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SOURCE OF TRUTH</text>
         <use href="#ic-postgresql" x="975.4" y="98.9" width="20" height="20"/><text x="1082.0" y="114" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-voting (PG 17)</text>
-        <text x="1070" y="130" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:15432 · voting · ranking · integrity</text>
-        <text x="1070" y="143" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">roles: voting_service + voting_worker (cap 40)</text>
+        <text x="1070" y="130" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:15432 · voting · ranking · integrity</text>
+        <text x="1070" y="143" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">roles: voting_service + voting_worker (cap 40)</text>
 
         <!-- Redis 7 -->
         <rect x="912" y="176" width="316" height="64" rx="6" fill="#fff4e0"/>
         <rect x="912" y="176" width="316" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="920" y="184" width="68" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.40"/>
-        <text x="954" y="193" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EPHEMERAL</text>
+        <rect x="920" y="181" width="84" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="962" y="194" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EPHEMERAL</text>
         <use href="#ic-redis" x="1029.9" y="194.9" width="23" height="20"/><text x="1083.5" y="210" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Redis 7</text>
-        <text x="1070" y="226" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:16379 · ranking ZSET · rate limit · PoW</text>
+        <text x="1070" y="226" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:16379 · ranking ZSET · rate limit · PoW</text>
 
         <!-- Kafka KRaft -->
         <rect x="912" y="268" width="316" height="72" rx="6" fill="#fff4e0"/>
         <rect x="912" y="268" width="316" height="72" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="920" y="276" width="60" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="950" y="285" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EVENT BUS</text>
-        <use href="#ic-kafka" x="999.5" y="288.9" width="20" height="20"/><text x="1082.0" y="304" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Kafka 4.1 (KRaft)</text>
-        <text x="1070" y="322" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:29092 · 5 topics + 5 .dlq · 6 partitions</text>
+        <rect x="920" y="273" width="80" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="960" y="286" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EVENT BUS</text>
+        <use href="#ic-kafka" x="1118.5" y="288.9" width="20" height="20"/><text x="1056.0" y="304" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Kafka 4.1 (KRaft)</text>
+        <text x="1070" y="322" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:29092 · 5 topics + 5 .dlq · 6 partitions</text>
 
         <!-- 4 isolated PostgreSQL instances -->
         <rect x="912" y="368" width="316" height="140" rx="6" fill="#fff4e0"/>
         <rect x="912" y="368" width="316" height="140" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="920" y="376" width="124" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="982" y="385" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">4 ISOLATED INSTANCES</text>
+        <rect x="920" y="373" width="156" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="998" y="386" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">4 ISOLATED INSTANCES</text>
         <use href="#ic-postgresql" x="966.7" y="392.9" width="20" height="20"/><text x="1082.0" y="408" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PostgreSQL 17 per service</text>
-        <text x="1070" y="432" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-campaign :15433 (campaign)</text>
-        <text x="1070" y="450" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-credit   :15434 (credit)</text>
-        <text x="1070" y="468" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-identity :15435 (identity)</text>
-        <text x="1070" y="486" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-payment  :15436 (payment)</text>
+        <text x="1070" y="432" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-campaign :15433 (campaign)</text>
+        <text x="1070" y="450" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-credit   :15434 (credit)</text>
+        <text x="1070" y="468" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-identity :15435 (identity)</text>
+        <text x="1070" y="486" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-payment  :15436 (payment)</text>
 
         <!-- Mailpit -->
         <rect x="912" y="544" width="316" height="52" rx="6" fill="#fff4e0"/>
         <rect x="912" y="544" width="316" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5" stroke-dasharray="4,3"/>
         <use href="#ic-mailpit" x="997.3" y="552.9" width="22" height="20"/><text x="1082.5" y="568" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Mailpit (dev only)</text>
-        <text x="1070" y="584" fill="#262626" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:1025 SMTP · :18025 UI · catches OTP emails</text>
+        <text x="1070" y="584" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:1025 SMTP · :18025 UI · catches OTP emails</text>
 
         <!-- Legend strip -->
         <line x1="40" y1="636" x2="1244" y2="636" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="40" y="656" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="40" y="656" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <rect x="40" y="674" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="68" y="684" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Vote hot path &amp; authority</text>
+        <rect x="40" y="671" width="20" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="68" y="685" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Vote hot path &amp; authority</text>
 
         <line x1="248" y1="680" x2="276" y2="680" stroke="#000000" stroke-width="1.2" marker-end="url(#arch-system-overview-arrow-link)"/>
         <text x="284" y="684" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Sync HTTP (wait for response)</text>

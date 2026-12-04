@@ -32,7 +32,7 @@
 
         <!-- Zone: Private stack network (drawn before arrows and nodes) -->
         <rect x="348" y="32" width="892" height="548" rx="14" fill="#e8f1fb" stroke="#2f6fb3" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <text x="364" y="52" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">PRIVATE STACK NETWORK (NO PUBLISHED PORTS)</text>
+        <text x="364" y="52" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">PRIVATE STACK NETWORK (NO PUBLISHED PORTS)</text>
 
         <!-- Arrows (drawn before nodes) -->
         <!-- External clients -> gateway -->
@@ -59,46 +59,46 @@
         <!-- Arrow labels (opaque paper mask, >= 8px clear of stroke) -->
         <!-- :8000 -->
         <rect x="236" y="196" width="44" height="12" rx="2" fill="#ffffff"/>
-        <text x="258" y="205" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">:8000</text>
+        <text x="258" y="205" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">:8000</text>
 
         <!-- 127.0.0.1:8001 / *.localhost, Swagger -->
         <rect x="200" y="364" width="116" height="24" rx="2" fill="#ffffff"/>
-        <text x="258" y="374" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">127.0.0.1:8001</text>
-        <text x="258" y="385" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.03em">*.localhost, Swagger</text>
+        <text x="258" y="374" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">127.0.0.1:8001</text>
+        <text x="258" y="385" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.03em">*.localhost, Swagger</text>
 
         <!-- /internal + token (4 labels, 8px clear to the right of vertical segments) -->
         <rect x="968" y="248" width="108" height="12" rx="2" fill="#e8f1fb"/>
-        <text x="1022" y="257" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">/INTERNAL + TOKEN</text>
+        <text x="1022" y="257" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">/INTERNAL + TOKEN</text>
 
         <rect x="1112" y="240" width="108" height="12" rx="2" fill="#e8f1fb"/>
-        <text x="1166" y="249" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">/INTERNAL + TOKEN</text>
+        <text x="1166" y="249" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">/INTERNAL + TOKEN</text>
 
         <rect x="968" y="352" width="108" height="12" rx="2" fill="#e8f1fb"/>
-        <text x="1022" y="361" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">/INTERNAL + TOKEN</text>
+        <text x="1022" y="361" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">/INTERNAL + TOKEN</text>
 
         <rect x="968" y="468" width="108" height="12" rx="2" fill="#e8f1fb"/>
-        <text x="1022" y="477" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">/INTERNAL + TOKEN</text>
+        <text x="1022" y="477" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">/INTERNAL + TOKEN</text>
 
         <!-- Nodes (drawn last) -->
         <!-- Frontend / provider (input) -->
         <rect x="40" y="184" width="152" height="64" rx="20" fill="#ffffff"/>
         <rect x="40" y="184" width="152" height="64" rx="20" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
-        <rect x="48" y="192" width="28" height="12" rx="6" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
-        <text x="62" y="201" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+        <rect x="48" y="189" width="34" height="18" rx="9" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="65" y="202" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EXT</text>
         <text x="116" y="224" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Frontend / provider</text>
 
         <!-- Dev browser (optional/dev input) -->
         <rect x="40" y="364" width="152" height="64" rx="20" fill="#ffffff"/>
         <rect x="40" y="364" width="152" height="64" rx="20" fill="#ffffff" stroke="#000000" stroke-width="1.5" stroke-dasharray="4,3"/>
-        <rect x="48" y="372" width="28" height="12" rx="6" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
-        <text x="62" y="381" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DEV</text>
+        <rect x="48" y="369" width="35" height="18" rx="9" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="65.5" y="382" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DEV</text>
         <text x="116" y="404" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Dev browser</text>
 
         <!-- gateway (Envoy) (focal coral) -->
         <rect x="380" y="244" width="188" height="128" rx="6" fill="#e8f1fb"/>
         <rect x="380" y="244" width="188" height="128" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="388" y="252" width="32" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="404" y="261" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EDGE</text>
+        <rect x="388" y="249" width="43" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="409.5" y="262" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EDGE</text>
         <use href="#ic-envoy" x="399" y="286.5" width="27" height="20"/><text x="489.0" y="302" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">gateway (Envoy)</text>
         <text x="474" y="320" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">allowlist, CORS, limits</text>
 
@@ -106,53 +106,53 @@
         <!-- identity-service -->
         <rect x="720" y="68" width="180" height="64" rx="6" fill="#e8f1fb"/>
         <rect x="720" y="68" width="180" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="728" y="76" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="742" y="85" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
-        <use href="#ic-spring-boot" x="741.3" y="90.5" width="20" height="20"/><text x="822.0" y="106" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">identity-service</text>
+        <rect x="728" y="73" width="35" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="745.5" y="86" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
+        <use href="#ic-spring-boot" x="856.7" y="90.5" width="20" height="20"/><text x="796.0" y="106" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">identity-service</text>
 
         <!-- voting-api -->
         <rect x="720" y="172" width="180" height="64" rx="6" fill="#e8f1fb"/>
         <rect x="720" y="172" width="180" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="728" y="180" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="742" y="189" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">API</text>
+        <rect x="728" y="177" width="28" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="742" y="190" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">API</text>
         <use href="#ic-go" x="760.7" y="194.5" width="20" height="20"/><text x="822.0" y="210" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api</text>
 
         <!-- credit-service -->
         <rect x="720" y="276" width="180" height="64" rx="6" fill="#e8f1fb"/>
         <rect x="720" y="276" width="180" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="728" y="284" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="742" y="293" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
-        <use href="#ic-spring-boot" x="747.6" y="298.5" width="20" height="20"/><text x="822.0" y="314" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">credit-service</text>
+        <rect x="728" y="281" width="35" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="745.5" y="294" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
+        <use href="#ic-spring-boot" x="850.4" y="298.5" width="20" height="20"/><text x="796.0" y="314" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">credit-service</text>
 
         <!-- payment-service -->
         <rect x="720" y="380" width="180" height="64" rx="6" fill="#e8f1fb"/>
         <rect x="720" y="380" width="180" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="728" y="388" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="742" y="397" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
-        <use href="#ic-spring-boot" x="737.3" y="402.5" width="20" height="20"/><text x="822.0" y="418" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">payment-service</text>
+        <rect x="728" y="385" width="35" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="745.5" y="398" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
+        <use href="#ic-spring-boot" x="860.7" y="402.5" width="20" height="20"/><text x="796.0" y="418" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">payment-service</text>
 
         <!-- campaign-service -->
         <rect x="720" y="484" width="180" height="64" rx="6" fill="#e8f1fb"/>
         <rect x="720" y="484" width="180" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="728" y="492" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="742" y="501" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
-        <use href="#ic-spring-boot" x="733.4" y="506.5" width="20" height="20"/><text x="822.0" y="522" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign-service</text>
+        <rect x="728" y="489" width="35" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="745.5" y="502" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
+        <use href="#ic-spring-boot" x="864.6" y="506.5" width="20" height="20"/><text x="796.0" y="522" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign-service</text>
 
         <!-- Legend strip -->
         <line x1="40" y1="632" x2="1240" y2="632" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="40" y="652" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="40" y="652" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <rect x="40" y="672" width="24" height="12" rx="6" fill="#ffffff" stroke="#262626" stroke-width="1"/>
-        <text x="72" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">External client</text>
+        <rect x="40" y="669" width="24" height="18" rx="9" fill="#ffffff" stroke="#262626" stroke-width="1"/>
+        <text x="72" y="683" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">External client</text>
 
-        <rect x="192" y="672" width="24" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" stroke-opacity="0.28"/>
-        <text x="224" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Localhost dev docs browser</text>
+        <rect x="192" y="669" width="24" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" stroke-opacity="0.28"/>
+        <text x="224" y="683" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Localhost dev docs browser</text>
 
-        <rect x="400" y="672" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="428" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Single public ingress (Envoy)</text>
+        <rect x="400" y="669" width="20" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="428" y="683" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Single public ingress (Envoy)</text>
 
-        <rect x="616" y="672" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="644" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Internal service (no published port)</text>
+        <rect x="616" y="669" width="20" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="644" y="683" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Internal service (no published port)</text>
 
         <line x1="872" y1="678" x2="900" y2="678" stroke="#000000" stroke-width="1.2" marker-end="url(#arch-api-gateway-arrow-link)"/>
         <text x="908" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">HTTP / internal token call</text>

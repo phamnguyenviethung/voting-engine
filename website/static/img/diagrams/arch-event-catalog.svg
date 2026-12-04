@@ -29,16 +29,16 @@
 
         <!-- Zones (3 flat zones, drawn first) -->
         <rect x="32" y="28" width="228" height="600" rx="14" fill="#e8f1fb" stroke="#2f6fb3" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="44" y="32" width="72" height="12" rx="2" fill="#e8f1fb"/>
-        <text x="80" y="41" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">PRODUCERS</text>
+        <rect x="44" y="32" width="10" height="12" rx="2" fill="#e8f1fb"/>
+        <text x="50" y="41" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">PRODUCERS</text>
 
         <rect x="504" y="28" width="248" height="600" rx="14" fill="#e3f5f4" stroke="#2a8f8a" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="516" y="32" width="96" height="12" rx="2" fill="#e3f5f4"/>
-        <text x="564" y="41" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">KAFKA TOPICS</text>
+        <rect x="516" y="32" width="10" height="12" rx="2" fill="#e3f5f4"/>
+        <text x="522" y="41" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">KAFKA TOPICS</text>
 
         <rect x="960" y="28" width="288" height="600" rx="14" fill="#e3f5f4" stroke="#2a8f8a" stroke-width="1.2" stroke-dasharray="6,4"/>
-        <rect x="972" y="32" width="76" height="12" rx="2" fill="#e3f5f4"/>
-        <text x="1010" y="41" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">CONSUMERS</text>
+        <rect x="972" y="32" width="10" height="12" rx="2" fill="#e3f5f4"/>
+        <text x="978" y="41" fill="#262626" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="start" letter-spacing="0.08em">CONSUMERS</text>
 
         <!-- Arrows (drawn before label masks and nodes) -->
         <!-- Producers -> Topics -->
@@ -72,46 +72,46 @@
 
         <!-- Arrow labels (opaque paper masks, 6–10px clear of stroke) -->
         <rect x="324" y="80" width="116" height="12" rx="2" fill="#ffffff"/>
-        <text x="382" y="89" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">VOTESIGNALSRECORDED</text>
+        <text x="382" y="89" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">VOTESIGNALSRECORDED</text>
 
         <rect x="296" y="172" width="172" height="12" rx="2" fill="#ffffff"/>
-        <text x="382" y="181" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">VOTEACCEPTED, VOTEINVALIDATED,</text>
+        <text x="382" y="181" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">VOTEACCEPTED, VOTEINVALIDATED,</text>
         <rect x="316" y="184" width="132" height="12" rx="2" fill="#ffffff"/>
-        <text x="382" y="193" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">CREDITRELEASEREQUESTED</text>
+        <text x="382" y="193" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">CREDITRELEASEREQUESTED</text>
 
         <rect x="328" y="288" width="108" height="12" rx="2" fill="#ffffff"/>
-        <text x="382" y="297" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">FINALTALLYCOMPUTED</text>
+        <text x="382" y="297" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">FINALTALLYCOMPUTED</text>
 
         <rect x="368" y="396" width="100" height="12" rx="2" fill="#ffffff"/>
-        <text x="418" y="405" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">PAYMENTCONFIRMED</text>
+        <text x="418" y="405" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">PAYMENTCONFIRMED</text>
 
         <rect x="340" y="512" width="152" height="12" rx="2" fill="#ffffff"/>
-        <text x="416" y="521" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">CAMPAIGNSNAPSHOTPUBLISHED,</text>
+        <text x="416" y="521" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">CAMPAIGNSNAPSHOTPUBLISHED,</text>
         <rect x="354" y="524" width="124" height="12" rx="2" fill="#ffffff"/>
-        <text x="416" y="533" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">FINALIZATIONREQUESTED</text>
+        <text x="416" y="533" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">FINALIZATIONREQUESTED</text>
 
         <!-- Nodes: Producers (x=56..236, w=180) -->
         <!-- Voting Core (focal coral) -->
         <rect x="56" y="68" width="180" height="276" rx="6" fill="#e8f1fb"/>
         <rect x="56" y="68" width="180" height="276" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="64" y="76" width="36" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="82" y="85" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">CORE</text>
+        <rect x="64" y="73" width="44" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="86" y="86" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">CORE</text>
         <text x="146" y="200" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Voting Core</text>
         <text x="146" y="218" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Go · outbox + api</text>
 
         <!-- payment-service -->
         <rect x="56" y="384" width="180" height="64" rx="6" fill="#e8f1fb"/>
         <rect x="56" y="384" width="180" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="64" y="392" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="78" y="401" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
-        <use href="#ic-spring-boot" x="73.3" y="402.5" width="20" height="20"/><text x="158.0" y="418" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">payment-service</text>
+        <rect x="64" y="389" width="35" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="81.5" y="402" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
+        <use href="#ic-spring-boot" x="196.7" y="402.5" width="20" height="20"/><text x="132.0" y="418" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">payment-service</text>
         <text x="146" y="434" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">outbox</text>
 
         <!-- campaign-service -->
         <rect x="56" y="492" width="180" height="76" rx="6" fill="#e8f1fb"/>
         <rect x="56" y="492" width="180" height="76" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="64" y="500" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="78" y="509" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
+        <rect x="64" y="497" width="35" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="81.5" y="510" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
         <use href="#ic-spring-boot" x="69.4" y="516.5" width="20" height="20"/><text x="158.0" y="532" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign-service</text>
         <text x="146" y="548" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">producer + tally</text>
 
@@ -144,42 +144,42 @@
         <!-- Nodes: Consumers (x=988..1220, w=232) -->
         <rect x="988" y="68" width="232" height="64" rx="6" fill="#e3f5f4"/>
         <rect x="988" y="68" width="232" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="996" y="76" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="1010" y="85" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WRK</text>
+        <rect x="996" y="73" width="38" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="1015" y="86" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WRK</text>
         <text x="1104" y="102" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">integrity-ingest</text>
         <text x="1104" y="118" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">fraud signal store</text>
 
         <rect x="988" y="164" width="232" height="64" rx="6" fill="#e3f5f4"/>
         <rect x="988" y="164" width="232" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="996" y="172" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="1010" y="181" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WRK</text>
+        <rect x="996" y="169" width="38" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="1015" y="182" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WRK</text>
         <text x="1104" y="198" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ranking-projector</text>
         <text x="1104" y="214" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">candidate_tally + Redis</text>
 
         <rect x="988" y="272" width="232" height="84" rx="6" fill="#e3f5f4"/>
         <rect x="988" y="272" width="232" height="84" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="996" y="280" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="1010" y="289" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
+        <rect x="996" y="277" width="35" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="1013.5" y="290" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
         <use href="#ic-spring-boot" x="1041.6" y="298.5" width="20" height="20"/><text x="1116.0" y="314" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">credit-service</text>
         <text x="1104" y="332" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">capture, release, grant</text>
 
         <rect x="988" y="400" width="232" height="64" rx="6" fill="#e3f5f4"/>
         <rect x="988" y="400" width="232" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="996" y="408" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="1010" y="417" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WRK</text>
+        <rect x="996" y="405" width="38" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="1015" y="418" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WRK</text>
         <text x="1104" y="434" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign-sync</text>
         <text x="1104" y="450" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign_snapshot upsert</text>
 
         <rect x="988" y="512" width="232" height="64" rx="6" fill="#e3f5f4"/>
         <rect x="988" y="512" width="232" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
-        <rect x="996" y="520" width="28" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="1010" y="529" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WRK</text>
+        <rect x="996" y="517" width="38" height="18" rx="9" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="1015" y="530" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WRK</text>
         <text x="1104" y="546" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">finalizer</text>
         <text x="1104" y="562" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">final_tally compute</text>
 
         <!-- Legend strip -->
         <line x1="32" y1="652" x2="1248" y2="652" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="32" y="672" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <text x="32" y="672" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
         <rect x="32" y="692" width="14" height="10" rx="5" fill="#ffffff" stroke="#000000" stroke-width="1"/>
         <text x="54" y="701" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Core producer / highest-volume topic</text>
