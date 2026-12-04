@@ -4,17 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Code Structure · Hexagonal Architecture</title>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
-      --color-paper:   #f5f5f5;
-      --color-ink:     #2d3142;
-      --color-muted:   #4f5d75;
-      --color-accent:  #bf4520;
-      --font-sans:     'Geist', system-ui, sans-serif;
-      --font-serif:    'Instrument Serif', serif;
-      --font-mono:     'Geist Mono', ui-monospace, monospace;
+      --color-paper:   #ffffff;
+      --color-ink:     #000000;
+      --color-muted:   #000000;
+      --color-accent:  #000000;
+      --font-sans:     'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-serif:    'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-mono:     'Inter', 'Helvetica Neue', Arial, sans-serif;
     }
 
     body {
@@ -69,90 +69,90 @@
         <desc id="arch-code-structure-desc">Architecture diagram showing Inbound adapters calling Application, Application calling the pure Domain core, and Outbound adapters implementing ports defined by both Application and Domain.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
         </defs>
 
         <!-- Clean paper background -->
-        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="#ffffff"/>
 
         <!-- Arrows (drawn before nodes) -->
         <!-- Inbound adapters -> Application -->
-        <line x1="368" y1="196" x2="516" y2="196" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="368" y1="196" x2="516" y2="196" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
 
         <!-- Application -> Domain (focal inward dependency) -->
-        <line x1="764" y1="196" x2="912" y2="196" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <line x1="764" y1="196" x2="912" y2="196" stroke="#000000" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
 
         <!-- Outbound adapters -. implements .-> Application -->
-        <path d="M 768,412 V 348 Q 768,340 760,340 H 648 Q 640,340 640,332 V 252" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <path d="M 768,412 V 348 Q 768,340 760,340 H 648 Q 640,340 640,332 V 252" fill="none" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
 
         <!-- Outbound adapters -. implements .-> Domain -->
-        <path d="M 912,412 V 348 Q 912,340 920,340 H 1028 Q 1036,340 1036,332 V 252" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <path d="M 912,412 V 348 Q 912,340 920,340 H 1028 Q 1036,340 1036,332 V 252" fill="none" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
 
         <!-- Arrow labels (opaque paper mask, 8px clear of stroke) -->
-        <rect x="668" y="320" width="72" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="704" y="329" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">IMPLEMENTS</text>
+        <rect x="668" y="320" width="72" height="12" rx="2" fill="#ffffff"/>
+        <text x="704" y="329" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">IMPLEMENTS</text>
 
-        <rect x="936" y="320" width="72" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="972" y="329" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">IMPLEMENTS</text>
+        <rect x="936" y="320" width="72" height="12" rx="2" fill="#ffffff"/>
+        <text x="972" y="329" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">IMPLEMENTS</text>
 
         <!-- Nodes (drawn last) -->
         <!-- Inbound adapters -->
-        <rect x="120" y="140" width="248" height="112" rx="6" fill="#f5f5f5"/>
-        <rect x="120" y="140" width="248" height="112" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
-        <rect x="128" y="148" width="24" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
-        <text x="140" y="157" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">IN</text>
-        <text x="244" y="194" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Inbound adapters</text>
-        <text x="244" y="212" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">HTTP, Kafka listeners, schedulers</text>
+        <rect x="120" y="140" width="248" height="112" rx="6" fill="#ffffff"/>
+        <rect x="120" y="140" width="248" height="112" rx="10" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
+        <rect x="128" y="148" width="24" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="140" y="157" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">IN</text>
+        <text x="244" y="194" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Inbound adapters</text>
+        <text x="244" y="212" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">HTTP, Kafka listeners, schedulers</text>
 
         <!-- Application -->
-        <rect x="516" y="140" width="248" height="112" rx="6" fill="#f5f5f5"/>
-        <rect x="516" y="140" width="248" height="112" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="524" y="148" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
-        <text x="538" y="157" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">APP</text>
-        <text x="640" y="194" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Application</text>
-        <text x="640" y="212" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">one method per use case</text>
+        <rect x="516" y="140" width="248" height="112" rx="6" fill="#ffffff"/>
+        <rect x="516" y="140" width="248" height="112" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="524" y="148" width="28" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="538" y="157" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">APP</text>
+        <text x="640" y="194" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Application</text>
+        <text x="640" y="212" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">one method per use case</text>
 
         <!-- Domain (focal coral) -->
-        <rect x="912" y="140" width="248" height="112" rx="6" fill="#f5f5f5"/>
-        <rect x="912" y="140" width="248" height="112" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
-        <rect x="920" y="148" width="32" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
-        <text x="936" y="157" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CORE</text>
-        <text x="1036" y="194" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Domain</text>
-        <text x="1036" y="212" fill="#bf4520" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">aggregates, rules, events, ports</text>
+        <rect x="912" y="140" width="248" height="112" rx="6" fill="#ffffff"/>
+        <rect x="912" y="140" width="248" height="112" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="920" y="148" width="37" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="938.5" y="157" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">CORE</text>
+        <text x="1036" y="194" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Domain</text>
+        <text x="1036" y="212" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">aggregates, rules, events, ports</text>
 
         <!-- Outbound adapters -->
-        <rect x="696" y="412" width="288" height="112" rx="6" fill="#f5f5f5"/>
-        <rect x="696" y="412" width="288" height="112" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
-        <rect x="704" y="420" width="28" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.40)" stroke-width="0.8"/>
-        <text x="718" y="429" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">OUT</text>
-        <text x="840" y="466" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Outbound adapters</text>
-        <text x="840" y="484" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">SQL repositories, outbox, HTTP clients</text>
+        <rect x="696" y="412" width="288" height="112" rx="6" fill="#ffffff"/>
+        <rect x="696" y="412" width="288" height="112" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <rect x="704" y="420" width="28" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="718" y="429" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">OUT</text>
+        <text x="840" y="466" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Outbound adapters</text>
+        <text x="840" y="484" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">SQL repositories, outbox, HTTP clients</text>
 
         <!-- Legend strip -->
-        <line x1="40" y1="632" x2="1240" y2="632" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
-        <text x="40" y="652" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+        <line x1="40" y1="632" x2="1240" y2="632" stroke="#d9d9d9" stroke-width="0.8"/>
+        <text x="40" y="652" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <rect x="40" y="672" width="20" height="12" rx="2" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
-        <text x="68" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Inbound adapters</text>
+        <rect x="40" y="672" width="20" height="12" rx="6" fill="#ffffff" stroke="#262626" stroke-width="1"/>
+        <text x="68" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Inbound adapters</text>
 
-        <rect x="196" y="672" width="20" height="12" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="224" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Application use cases</text>
+        <rect x="196" y="672" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="224" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Application use cases</text>
 
-        <rect x="372" y="672" width="20" height="12" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
-        <text x="400" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Pure domain core (zero external imports)</text>
+        <rect x="372" y="672" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="400" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Pure domain core (zero external imports)</text>
 
-        <rect x="640" y="672" width="20" height="12" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
-        <text x="668" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Outbound adapters</text>
+        <rect x="640" y="672" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="668" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Outbound adapters</text>
 
-        <line x1="808" y1="678" x2="836" y2="678" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <text x="844" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Calls (inward)</text>
+        <line x1="808" y1="678" x2="836" y2="678" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="844" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Calls (inward)</text>
 
-        <line x1="956" y1="678" x2="984" y2="678" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
-        <text x="992" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Implements port</text>
+        <line x1="956" y1="678" x2="984" y2="678" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <text x="992" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Implements port</text>
       </svg>
     </div>
   </div>

@@ -4,17 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Bounded Contexts &amp; Data Ownership · Architecture</title>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
-      --color-paper:   #f5f5f5;
-      --color-ink:     #2d3142;
-      --color-muted:   #4f5d75;
-      --color-accent:  #bf4520;
-      --font-sans:     'Geist', system-ui, sans-serif;
-      --font-serif:    'Instrument Serif', serif;
-      --font-mono:     'Geist Mono', ui-monospace, monospace;
+      --color-paper:   #ffffff;
+      --color-ink:     #000000;
+      --color-muted:   #000000;
+      --color-accent:  #000000;
+      --font-sans:     'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-serif:    'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-mono:     'Inter', 'Helvetica Neue', Arial, sans-serif;
     }
 
     body {
@@ -69,208 +69,208 @@
         <desc id="arch-bounded-contexts-desc">Context map across seven bounded contexts showing Identity JWKS verification, Campaign snapshot and tally exchange with Voting core, Credit saga calls and Payment grants, downstream Ranking projection, and downstream Integrity review opening cases for operator invalidation.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
           <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
         </defs>
 
         <!-- Clean paper background -->
-        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="#ffffff"/>
 
         <!-- Arrows (drawn before nodes) -->
         <!-- 1. Identity -> Campaign & Rules (JWKS, dashed) -->
-        <line x1="228" y1="112" x2="228" y2="252" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <line x1="228" y1="112" x2="228" y2="252" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
 
         <!-- 2. Identity -> Payment (JWKS, dashed, outer left lane) -->
-        <path d="M 128,76 H 88 Q 80,76 80,84 V 496 Q 80,504 88,504 H 128" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <path d="M 128,76 H 88 Q 80,76 80,84 V 496 Q 80,504 88,504 H 128" fill="none" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
 
         <!-- 3. Identity -> Voting (JWKS: local token verification, dashed) -->
-        <path d="M 328,76 H 556 Q 564,76 564,84 V 132 Q 564,140 572,140 H 600" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <path d="M 328,76 H 556 Q 564,76 564,84 V 132 Q 564,140 572,140 H 600" fill="none" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
 
         <!-- 4. Campaign & Rules -> Voting (CampaignSnapshotPublished / FinalizationRequested) -->
-        <path d="M 328,272 H 532 Q 540,272 540,264 V 172 Q 540,164 548,164 H 600" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 328,272 H 532 Q 540,272 540,264 V 172 Q 540,164 548,164 H 600" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
 
         <!-- 5. Voting -> Campaign & Rules (FinalTallyComputed) -->
-        <path d="M 600,188 H 572 Q 564,188 564,196 V 292 Q 564,300 556,300 H 328" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 600,188 H 572 Q 564,188 564,196 V 292 Q 564,300 556,300 H 328" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
 
         <!-- 6. Campaign & Rules -> Payment (vote packages (sync, read)) -->
-        <line x1="228" y1="320" x2="228" y2="468" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <line x1="228" y1="320" x2="228" y2="468" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
 
         <!-- 7. Voting -> Ranking projection (VoteAccepted / VoteInvalidated, focal flow) -->
-        <line x1="840" y1="148" x2="1032" y2="148" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <line x1="840" y1="148" x2="1032" y2="148" stroke="#000000" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
 
         <!-- 8. Voting -> Integrity review (VoteSignalsRecorded) -->
-        <path d="M 840,176 H 960 Q 968,176 968,184 V 292 Q 968,300 976,300 H 1032" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 840,176 H 960 Q 968,176 968,184 V 292 Q 968,300 976,300 H 1032" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
 
         <!-- 9. Integrity review -> Voting (operator confirm -> batch invalidate, dashed feedback) -->
-        <path d="M 1032,332 H 948 Q 940,332 940,324 V 196 Q 940,188 932,188 H 840" fill="none" stroke="#2e5aa8" stroke-width="1.1" stroke-dasharray="4,3" marker-end="url(#arrow-link)"/>
+        <path d="M 1032,332 H 948 Q 940,332 940,324 V 196 Q 940,188 932,188 H 840" fill="none" stroke="#000000" stroke-width="1.1" stroke-dasharray="4,3" marker-end="url(#arrow-link)"/>
 
         <!-- 10. Voting -> Credit (reserve (sync, idempotent)) -->
-        <line x1="632" y1="204" x2="632" y2="468" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <line x1="632" y1="204" x2="632" y2="468" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
 
         <!-- 11. Voting -> Credit (VoteAccepted: capture / CreditReleaseRequested: release) -->
-        <line x1="688" y1="204" x2="688" y2="468" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="688" y1="204" x2="688" y2="468" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
 
         <!-- 12. Credit -> Voting (resolution? (sync), vertical lane at x=812 inside right edge) -->
-        <line x1="812" y1="468" x2="812" y2="204" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <line x1="812" y1="468" x2="812" y2="204" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
 
         <!-- 13. Payment -> Credit (PaymentConfirmed: GRANT) -->
-        <line x1="328" y1="488" x2="600" y2="488" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="328" y1="488" x2="600" y2="488" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
 
         <!-- 14. Payment -> Credit (refund (sync, idempotent)) -->
-        <line x1="328" y1="524" x2="600" y2="524" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <line x1="328" y1="524" x2="600" y2="524" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
 
         <!-- Arrow labels (opaque paper mask, >= 8px clear of stroke) -->
         <!-- 1: Identity -> Campaign -->
-        <rect x="236" y="176" width="36" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="254" y="185" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">JWKS</text>
+        <rect x="236" y="176" width="36" height="12" rx="2" fill="#ffffff"/>
+        <text x="254" y="185" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">JWKS</text>
 
         <!-- 2: Identity -> Payment -->
-        <rect x="36" y="284" width="36" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="54" y="293" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">JWKS</text>
+        <rect x="36" y="284" width="36" height="12" rx="2" fill="#ffffff"/>
+        <text x="54" y="293" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">JWKS</text>
 
         <!-- 3: Identity -> Voting -->
-        <rect x="356" y="56" width="180" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="446" y="65" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">JWKS: LOCAL TOKEN VERIFICATION</text>
+        <rect x="356" y="56" width="180" height="12" rx="2" fill="#ffffff"/>
+        <text x="446" y="65" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">JWKS: LOCAL TOKEN VERIFICATION</text>
 
         <!-- 4: Campaign -> Voting -->
-        <rect x="360" y="240" width="148" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="434" y="250" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">CAMPAIGNSNAPSHOTPUBLISHED</text>
-        <text x="434" y="261" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">FINALIZATIONREQUESTED</text>
+        <rect x="360" y="240" width="148" height="24" rx="2" fill="#ffffff"/>
+        <text x="434" y="250" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">CAMPAIGNSNAPSHOTPUBLISHED</text>
+        <text x="434" y="261" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">FINALIZATIONREQUESTED</text>
 
         <!-- 5: Voting -> Campaign -->
-        <rect x="384" y="308" width="112" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="440" y="317" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">FINALTALLYCOMPUTED</text>
+        <rect x="384" y="308" width="112" height="12" rx="2" fill="#ffffff"/>
+        <text x="440" y="317" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">FINALTALLYCOMPUTED</text>
 
         <!-- 6: Campaign -> Payment -->
-        <rect x="236" y="384" width="88" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="280" y="394" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">VOTE PACKAGES</text>
-        <text x="280" y="405" fill="#2e5aa8" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">(sync, read)</text>
+        <rect x="236" y="384" width="88" height="24" rx="2" fill="#ffffff"/>
+        <text x="280" y="394" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">VOTE PACKAGES</text>
+        <text x="280" y="405" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">(sync, read)</text>
 
         <!-- 7: Voting -> Ranking (coral) -->
-        <rect x="880" y="116" width="112" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="936" y="126" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">VOTEACCEPTED /</text>
-        <text x="936" y="137" fill="#bf4520" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">VOTEINVALIDATED</text>
+        <rect x="880" y="116" width="112" height="24" rx="2" fill="#ffffff"/>
+        <text x="936" y="126" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">VOTEACCEPTED /</text>
+        <text x="936" y="137" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">VOTEINVALIDATED</text>
 
         <!-- 8: Voting -> Integrity -->
-        <rect x="976" y="244" width="128" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="1040" y="253" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">VOTESIGNALSRECORDED</text>
+        <rect x="976" y="244" width="128" height="12" rx="2" fill="#ffffff"/>
+        <text x="1040" y="253" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">VOTESIGNALSRECORDED</text>
 
         <!-- 9: Integrity -> Voting -->
-        <rect x="920" y="352" width="108" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="974" y="362" fill="#2e5aa8" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.03em">OPERATOR CONFIRM</text>
-        <text x="974" y="373" fill="#2e5aa8" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.03em">INVALIDATE BATCH</text>
+        <rect x="920" y="352" width="108" height="24" rx="2" fill="#ffffff"/>
+        <text x="974" y="362" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.03em">OPERATOR CONFIRM</text>
+        <text x="974" y="373" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.03em">INVALIDATE BATCH</text>
 
         <!-- 10: Voting -> Credit (reserve) -->
-        <rect x="504" y="344" width="120" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="564" y="354" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">RESERVE</text>
-        <text x="564" y="365" fill="#2e5aa8" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">(sync, idempotent)</text>
+        <rect x="504" y="344" width="120" height="24" rx="2" fill="#ffffff"/>
+        <text x="564" y="354" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">RESERVE</text>
+        <text x="564" y="365" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">(sync, idempotent)</text>
 
         <!-- 11: Voting -> Credit (capture / release) -->
-        <rect x="694" y="400" width="110" height="34" rx="2" fill="#f5f5f5"/>
-        <text x="749" y="411" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.03em">VOTEACCEPTED</text>
-        <text x="749" y="422" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.03em">CREDITRELEASE</text>
-        <text x="749" y="432" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.03em">(capture / release)</text>
+        <rect x="694" y="400" width="110" height="34" rx="2" fill="#ffffff"/>
+        <text x="749" y="411" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.03em">VOTEACCEPTED</text>
+        <text x="749" y="422" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.03em">CREDITRELEASE</text>
+        <text x="749" y="432" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.03em">(capture / release)</text>
 
         <!-- 12: Credit -> Voting (resolution?) -->
-        <rect x="820" y="316" width="84" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="862" y="326" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">RESOLUTION?</text>
-        <text x="862" y="337" fill="#2e5aa8" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">(sync)</text>
+        <rect x="820" y="316" width="84" height="24" rx="2" fill="#ffffff"/>
+        <text x="862" y="326" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">RESOLUTION?</text>
+        <text x="862" y="337" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">(sync)</text>
 
         <!-- 13: Payment -> Credit (GRANT) -->
-        <rect x="396" y="468" width="136" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="464" y="477" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">PAYMENTCONFIRMED: GRANT</text>
+        <rect x="396" y="468" width="136" height="12" rx="2" fill="#ffffff"/>
+        <text x="464" y="477" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">PAYMENTCONFIRMED: GRANT</text>
 
         <!-- 14: Payment -> Credit (refund) -->
-        <rect x="392" y="532" width="144" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="464" y="541" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">REFUND (SYNC, IDEMPOTENT)</text>
+        <rect x="392" y="532" width="144" height="12" rx="2" fill="#ffffff"/>
+        <text x="464" y="541" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">REFUND (SYNC, IDEMPOTENT)</text>
 
         <!-- Nodes (drawn last) -->
         <!-- 1. Identity (upstream) -->
-        <rect x="128" y="44" width="200" height="68" rx="6" fill="#f5f5f5"/>
-        <rect x="128" y="44" width="200" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="136" y="52" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
-        <text x="152" y="61" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">AUTH</text>
-        <text x="228" y="80" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Identity</text>
-        <text x="228" y="96" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">upstream · PII owner</text>
+        <rect x="128" y="44" width="200" height="68" rx="6" fill="#ffffff"/>
+        <rect x="128" y="44" width="200" height="68" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="136" y="52" width="37" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="154.5" y="61" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">AUTH</text>
+        <text x="228" y="80" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Identity</text>
+        <text x="228" y="96" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">upstream · PII owner</text>
 
         <!-- 2. Campaign & Rules (upstream) -->
-        <rect x="128" y="252" width="200" height="68" rx="6" fill="#f5f5f5"/>
-        <rect x="128" y="252" width="200" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="136" y="260" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
-        <text x="150" y="269" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CTX</text>
-        <text x="228" y="288" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Campaign &amp; Rules</text>
-        <text x="228" y="304" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">upstream · config</text>
+        <rect x="128" y="252" width="200" height="68" rx="6" fill="#ffffff"/>
+        <rect x="128" y="252" width="200" height="68" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="136" y="260" width="28" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="150" y="269" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">CTX</text>
+        <text x="228" y="288" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Campaign &amp; Rules</text>
+        <text x="228" y="304" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">upstream · config</text>
 
         <!-- 3. Payment -->
-        <rect x="128" y="468" width="200" height="72" rx="6" fill="#f5f5f5"/>
-        <rect x="128" y="468" width="200" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="136" y="476" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
-        <text x="150" y="485" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CTX</text>
-        <text x="228" y="506" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Payment</text>
-        <text x="228" y="522" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">orders · webhooks · debt</text>
+        <rect x="128" y="468" width="200" height="72" rx="6" fill="#ffffff"/>
+        <rect x="128" y="468" width="200" height="72" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="136" y="476" width="28" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="150" y="485" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">CTX</text>
+        <text x="228" y="506" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Payment</text>
+        <text x="228" y="522" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">orders · webhooks · debt</text>
 
         <!-- 4. Voting (core) (focal coral) -->
-        <rect x="600" y="124" width="240" height="80" rx="6" fill="#f5f5f5"/>
-        <rect x="600" y="124" width="240" height="80" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
-        <rect x="608" y="132" width="32" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
-        <text x="624" y="141" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CORE</text>
-        <text x="720" y="164" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Voting</text>
-        <text x="720" y="180" fill="#bf4520" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">sole vote validity authority</text>
+        <rect x="600" y="124" width="240" height="80" rx="6" fill="#ffffff"/>
+        <rect x="600" y="124" width="240" height="80" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="608" y="132" width="37" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="626.5" y="141" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">CORE</text>
+        <text x="720" y="164" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Voting</text>
+        <text x="720" y="180" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">sole vote validity authority</text>
 
         <!-- 5. Credit -->
-        <rect x="600" y="468" width="240" height="72" rx="6" fill="#f5f5f5"/>
-        <rect x="600" y="468" width="240" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="608" y="476" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
-        <text x="622" y="485" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CTX</text>
-        <text x="720" y="506" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Credit</text>
-        <text x="720" y="522" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">per (account, campaign)</text>
+        <rect x="600" y="468" width="240" height="72" rx="6" fill="#ffffff"/>
+        <rect x="600" y="468" width="240" height="72" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="608" y="476" width="28" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="622" y="485" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">CTX</text>
+        <text x="720" y="506" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Credit</text>
+        <text x="720" y="522" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">per (account, campaign)</text>
 
         <!-- 6. Ranking projection (downstream, derived) -->
-        <rect x="1032" y="112" width="212" height="72" rx="6" fill="#f5f5f5"/>
-        <rect x="1032" y="112" width="212" height="72" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
-        <rect x="1040" y="120" width="32" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.40)" stroke-width="0.8"/>
-        <text x="1056" y="129" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">VIEW</text>
-        <text x="1138" y="150" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Ranking projection</text>
-        <text x="1138" y="166" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">downstream · derived</text>
+        <rect x="1032" y="112" width="212" height="72" rx="6" fill="#ffffff"/>
+        <rect x="1032" y="112" width="212" height="72" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <rect x="1040" y="120" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="1056" y="129" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">VIEW</text>
+        <text x="1138" y="150" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Ranking projection</text>
+        <text x="1138" y="166" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">downstream · derived</text>
 
         <!-- 7. Integrity review (downstream, pseudonymous signals + review cases) -->
-        <rect x="1032" y="280" width="212" height="76" rx="6" fill="#f5f5f5"/>
-        <rect x="1032" y="280" width="212" height="76" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
-        <rect x="1040" y="288" width="44" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.40)" stroke-width="0.8"/>
-        <text x="1062" y="297" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">REVIEW</text>
-        <text x="1138" y="318" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Integrity review</text>
-        <text x="1138" y="334" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">signals (90d) · review cases</text>
+        <rect x="1032" y="280" width="212" height="76" rx="6" fill="#ffffff"/>
+        <rect x="1032" y="280" width="212" height="76" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <rect x="1040" y="288" width="44" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="1062" y="297" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">REVIEW</text>
+        <text x="1138" y="318" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Integrity review</text>
+        <text x="1138" y="334" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">signals (90d) · review cases</text>
 
         <!-- Legend strip -->
-        <line x1="40" y1="632" x2="1240" y2="632" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
-        <text x="40" y="652" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+        <line x1="40" y1="632" x2="1240" y2="632" stroke="#d9d9d9" stroke-width="0.8"/>
+        <text x="40" y="652" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <rect x="40" y="672" width="20" height="12" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
-        <text x="68" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Core bounded context</text>
+        <rect x="40" y="672" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="68" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Core bounded context</text>
 
-        <rect x="220" y="672" width="20" height="12" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="248" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Authoritative context</text>
+        <rect x="220" y="672" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="248" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Authoritative context</text>
 
-        <rect x="396" y="672" width="20" height="12" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
-        <text x="424" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Downstream / derived context</text>
+        <rect x="396" y="672" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="424" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Downstream / derived context</text>
 
-        <line x1="604" y1="678" x2="632" y2="678" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
-        <text x="640" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Sync HTTP call / read</text>
+        <line x1="604" y1="678" x2="632" y2="678" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="640" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Sync HTTP call / read</text>
 
-        <line x1="784" y1="678" x2="812" y2="678" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <text x="820" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Domain event flow</text>
+        <line x1="784" y1="678" x2="812" y2="678" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="820" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Domain event flow</text>
 
-        <line x1="948" y1="678" x2="976" y2="678" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
-        <text x="984" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Vote ledger events</text>
+        <line x1="948" y1="678" x2="976" y2="678" stroke="#000000" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <text x="984" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Vote ledger events</text>
 
-        <line x1="1104" y1="678" x2="1132" y2="678" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
-        <text x="1140" y="682" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">JWKS / operator</text>
+        <line x1="1104" y1="678" x2="1132" y2="678" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <text x="1140" y="682" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">JWKS / operator</text>
       </svg>
     </div>
   </div>

@@ -4,17 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Credit purchase flow · Sequence</title>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
-      --color-paper:   #f5f5f5;
-      --color-ink:     #2d3142;
-      --color-muted:   #4f5d75;
-      --color-accent:  #bf4520;
-      --font-sans:     'Geist', system-ui, sans-serif;
-      --font-serif:    'Instrument Serif', serif;
-      --font-mono:     'Geist Mono', ui-monospace, monospace;
+      --color-paper:   #ffffff;
+      --color-ink:     #000000;
+      --color-muted:   #000000;
+      --color-accent:  #000000;
+      --font-sans:     'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-serif:    'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-mono:     'Inter', 'Helvetica Neue', Arial, sans-serif;
     }
 
     body {
@@ -67,181 +67,181 @@
       <svg viewBox="0 0 1280 800" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="flow-credit-purchase-title flow-credit-purchase-desc">
         <title id="flow-credit-purchase-title">Credit purchase sequence diagram</title>
         <desc id="flow-credit-purchase-desc">Ten-step sequence showing Buyer creating a price-snapshotted order in payment-service, Provider sending an HMAC-signed webhook that marks the order PAID and writes PaymentConfirmed to the outbox, and credit-service granting credits idempotently via Kafka.</desc>
-        <defs>
+        <defs><symbol id="ic-spring-boot" viewBox="0 0 24.00 24"><image width="24.00" height="24" href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjNkRCMzNGIiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+U3ByaW5nIEJvb3Q8L3RpdGxlPjxwYXRoIGQ9Im0yMy42OTMgMTAuNzA1OC00LjczLTguMTg0NGMtLjQwOTQtLjcxMDYtMS40MTY2LTEuMjk0Mi0yLjI0MDItMS4yOTQySDcuMjcyNWMtLjgxOSAwLTEuODMwOC41ODM2LTIuMjQwMiAxLjI5NDJMLjMwNyAxMC43MDU4Yy0uNDA5NS43MTA2LS40MDk1IDEuODczIDAgMi41ODM3bDQuNzI1MiA4LjE4OWMuNDA5NC43MTA3IDEuNDE2NiAxLjI5NDMgMi4yNDAyIDEuMjk0M2g5LjQ1NWMuODE5IDAgMS44MjYtLjU4MzYgMi4yNDAyLTEuMjk0Mmw0LjcyNTItOC4xODljLjQwOTUtLjcxMDcuNDA5NS0xLjg3MzIgMC0yLjU4Mzh6TTEwLjk3NjMgNS43NTQ3YzAtLjUzNjUuNDM3Ny0uOTc0Mi45NzQyLS45NzQycy45NzQyLjQzNzcuOTc0Mi45NzQydjUuODIxN2MwIC41MzY2LS40Mzc3Ljk3NDItLjk3NDIuOTc0MnMtLjk3NDItLjQzNzYtLjk3NDItLjk3NDJ6bS45NzQyIDEyLjQyOTRjLTMuNjQyNyAwLTYuNjA3Ny0yLjk2NS02LjYwNzctNi42MDc3LjAwNDctMi4wODk2Ljk5My00LjA1MjEgMi42Njg1LTUuMzA0YS44NjU3Ljg2NTcgMCAwIDEgMS4yMTQyLjE3ODguODY1Ny44NjU3IDAgMCAxLS4xNzg4IDEuMjE0M2MtMi4xNjAyIDEuNjA0OC0yLjYxMiA0LjY1OTItMS4wMDcyIDYuODE5NCAxLjYwNDkgMi4xNjAzIDQuNjU5MyAyLjYxMiA2LjgxOTUgMS4wMDcyIDEuMjM3OC0uOTE3NyAxLjk2NzMtMi4zNzIgMS45NjczLTMuOTE1N2E0Ljg5NzIgNC44OTcyIDAgMCAwLTEuOTg2MS0zLjkyNWMtLjM4Ni0uMjgyNC0uNDY2LS44Mjg0LS4xODM2LTEuMjE0My4yODI0LS4zODYuODI4My0uNDY2IDEuMjE0My0uMTgzNSAxLjY4OTUgMS4yNDcxIDIuNjgyNiAzLjIyMzggMi42ODczIDUuMzIyOCAwIDMuNjQ3NC0yLjk2NSA2LjYwNzctNi42MDc3IDYuNjA3N3oiLz48L3N2Zz4="/></symbol><symbol id="ic-kafka" viewBox="0 0 24.00 24"><image width="24.00" height="24" href="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz48c3ZnIHdpZHRoPSI4MDBweCIgaGVpZ2h0PSI4MDBweCIgdmlld0JveD0iLTc4LjUgMCA0MTMgNDEzIiB2ZXJzaW9uPSIxLjEiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgeG1sbnM6eGxpbms9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIHByZXNlcnZlQXNwZWN0UmF0aW89InhNaWRZTWlkIj4gICAgPGc+ICAgICAgICA8cGF0aCBkPSJNODcuOTMyMDY5MiwzNi43MTQxODEgQzgzLjM4MjkzNiwzMi4xNDI3NDgyIDc3LjAzNjQ0OTEsMjkuMzE5NjA5NiA2OS45ODA4MzI3LDI5LjMxOTYwOTYgQzYyLjk1MTk3NTksMjkuMzE5NjA5NiA1Ni42NTQ1NDgzLDMyLjE0Mjc0ODIgNTIuMTU4OTM0MywzNi43MTQxODEgTDUyLjAyOTU5NjIsMzYuNzE0MTgxIEM0Ny40OTM4NDI4LDQxLjI2MzMxNDMgNDQuNjcwNzA0Miw0Ny42MTQyNjEgNDQuNjcwNzA0Miw1NC42NDMxMTc5IEM0NC42NzA3MDQyLDYxLjY5ODczNDMgNDcuNDkzODQyOCw2Ny45OTYxNjE4IDUyLjAyOTU5NjIsNzIuNTE4NTM1NSBMNTIuMTU4OTM0Myw3Mi42MjExMTM5IEM1Ni42NTQ1NDgzLDc3LjE3MDI0NzIgNjIuOTUxOTc1OSw3OS45NjY2MjYxIDY5Ljk4MDgzMjcsNzkuOTY2NjI2MSBDNzcuMDM2NDQ5MSw3OS45NjY2MjYxIDgzLjM4MjkzNiw3Ny4xNzAyNDcyIDg3LjkzMjA2OTIsNzIuNjIxMTEzOSBMODcuOTk4OTY4Miw3Mi41MTg1MzU1IEM5Mi41NTcwMjEzLDY3Ljk5NjE2MTggOTUuMzUzNDAwMiw2MS42OTg3MzQzIDk1LjM1MzQwMDIsNTQuNjQzMTE3OSBDOTUuMzUzNDAwMiw0Ny42MTQyNjEgOTIuNTU3MDIxMyw0MS4yNjMzMTQzIDg3Ljk5ODk2ODIsMzYuNzE0MTgxIEw4Ny45MzIwNjkyLDM2LjcxNDE4MSBaIE02OS45ODA4MzI3LDM4My4zNTM2NzIgQzc3LjAzNjQ0OTEsMzgzLjM1MzY3MiA4My4zODI5MzYsMzgwLjQ4MTQ3NSA4Ny45MzIwNjkyLDM3NS45ODU4NjEgTDg3Ljk5ODk2ODIsMzc1Ljg1MjA2MyBDOTIuNTU3MDIxMywzNzEuMzY1MzY4IDk1LjM1MzQwMDIsMzY1LjAxNDQyMiA5NS4zNTM0MDAyLDM1OC4wMzQ2MjQgQzk1LjM1MzQwMDIsMzUwLjk3OTAwOCA5Mi41NTcwMjEzLDM0NC42NTQ4MjEgODcuOTk4OTY4MiwzNDAuMDgzMzg4IEw4Ny45MzIwNjkyLDM0MC4wODMzODggQzgzLjM4MjkzNiwzMzUuNDU4NDM2IDc3LjAzNjQ0OTEsMzMyLjY2MjA1NyA2OS45ODA4MzI3LDMzMi42NjIwNTcgQzYyLjk1MTk3NTksMzMyLjY2MjA1NyA1Ni42NTQ1NDgzLDMzNS40NTg0MzYgNTIuMTU4OTM0MywzNDAuMDgzMzg4IEw1Mi4wMjk1OTYyLDM0MC4wODMzODggQzQ3LjQ5Mzg0MjgsMzQ0LjY1NDgyMSA0NC42NzA3MDQyLDM1MC45NzkwMDggNDQuNjcwNzA0MiwzNTguMDM0NjI0IEM0NC42NzA3MDQyLDM2NS4wMTQ0MjIgNDcuNDkzODQyOCwzNzEuMzY1MzY4IDUyLjAyOTU5NjIsMzc1Ljg1MjA2MyBMNTIuMTU4OTM0MywzNzUuOTg1ODYxIEM1Ni42NTQ1NDgzLDM4MC40ODE0NzUgNjIuOTUxOTc1OSwzODMuMzUzNjcyIDY5Ljk4MDgzMjcsMzgzLjM1MzY3MiBaIE0yMDcuOTUzMzY3LDMwNi42MzM4NzkgQzIxNC4yMjg0OTUsMzA0Ljk4ODE2MyAyMTkuOTEwNDUyLDMwMC45NjA4NDIgMjIzLjM3NTgyMSwyOTQuODczMDMxIEwyMjMuODQ0MTE0LDI5My45ODU1MDQgQzIyNi45MjU5MjksMjg4LjIwOTg4OSAyMjcuNDg3ODgxLDI4MS41NDY3NDcgMjI1Ljg0MjE2NSwyNzUuNjQxNzk0IEMyMjQuMTgzMDY5LDI2OS4zMTc2MDcgMjIwLjEwNjY4OSwyNjMuNzI0ODQ5IDIxNC4wMzIyNTgsMjYwLjIyMzggTDIxMy42Nzk5MjMsMjU5Ljk4NzQyMyBDMjA3Ljc2MTU5LDI1Ni43NDUwNTEgMjAxLjAxODE2OSwyNTYuMDQwMzgxIDE5NC44MjMzMiwyNTcuNzEyODU3IEMxODguNTI1ODkzLDI1OS4yODI3NTQgMTgyLjg3MDY5NiwyNjMuNDg4NDcyIDE3OS40MjMxNjYsMjY5LjUyNzIyMyBDMTc1LjkzMTAzNywyNzUuNTA3OTk2IDE3NS4xOTk2MDgsMjgyLjQwNzUxNCAxNzYuODcyMDg0LDI4OC43NTg0NjEgQzE3OC41OTgwNzgsMjk1LjAwMjM2OSAxODIuNjM0MzE5LDMwMC42NDg2NDcgMTg4LjY2ODYxLDMwNC4xNzY0NTUgTDE4OC43MDg3NSwzMDQuMTc2NDU1IEMxOTQuNzU2NDIxLDMwNy42NTA3NDQgMjAxLjYwNjg4LDMwOC4yNzk1OTUgMjA3Ljk1MzM2NywzMDYuNjMzODc5IFogTTk1Ljk2ODg3MTIsMTgwLjM4NjUxMiBDODkuMzE0NjQ4OSwxNzMuNzUwMTI5IDgwLjE0NTAyMzUsMTY5LjU5MzQ3IDY5Ljk4MDgzMjcsMTY5LjU5MzQ3IEM1OS44NTY3ODEzLDE2OS41OTM0NyA1MC43MDk0NTU2LDE3My43NTAxMjkgNDQuMDY4NjEzMSwxODAuMzg2NTEyIEMzNy40NTg5OTAxLDE4Ny4wMDA1OTUgMzMuMzgyNjEsMTk2LjE0NzkyMSAzMy4zODI2MSwyMDYuMjg1MzUyIEMzMy4zODI2MSwyMTYuNDQ5NTQzIDM3LjQ1ODk5MDEsMjI1LjYyMzYyOCA0NC4wNjg2MTMxLDIzMi4zMTM1MyBDNTAuNzA5NDU1NiwyMzguODk2MzkzIDU5Ljg1Njc4MTMsMjQzLjAyNjI5MiA2OS45ODA4MzI3LDI0My4wMjYyOTIgQzgwLjE0NTAyMzUsMjQzLjAyNjI5MiA4OS4zMTQ2NDg5LDIzOC44OTYzOTMgOTUuOTY4ODcxMiwyMzIuMzEzNTMgQzEwMi41OTE4NzQsMjI1LjYyMzYyOCAxMDYuNjY4MjU0LDIxNi40NDk1NDMgMTA2LjY2ODI1NCwyMDYuMjg1MzUyIEMxMDYuNjY4MjU0LDE5Ni4xNDc5MjEgMTAyLjU5MTg3NCwxODcuMDAwNTk1IDk1Ljk2ODg3MTIsMTgwLjM4NjUxMiBaIE04MS4zNTgxMjU3LDEzNy4yMjMyNjYgQzk2LjA4NDgyOTUsMTM5LjY0OTQ3IDEwOS4zMzUyOTUsMTQ2LjcwNTA4NiAxMTkuNDQ1OTY3LDE1Ni44OTYwMzcgTDExOS41MjYyNDUsMTU2Ljg5NjAzNyBDMTIxLjEzMTgyMiwxNTguNTE0OTkzIDEyMi43MDE3MTksMTYwLjI2Nzc0NyAxMjQuMTUxMTk4LDE2Mi4wNDI4MDEgTDE0OS40MzQ1NjYsMTQ3LjQxNDIxNiBDMTQ2LjAzNjA5NiwxMzcuMTQyOTg3IDE0NS44Nzk5OTksMTI2LjQwMzQ2NCAxNDguNjA5NDc4LDExNi4zNDE4NTIgQzE1Mi4yMTc1NjUsMTAyLjg1NTAxIDE2MC45NTkwMzcsOTAuNzgxOTY3NCAxNzQuMDYyMzI1LDgzLjIwNDUzODYgTDE3NC40OTQ5MzgsODIuOTQ1ODYyNCBDMTg3LjQ1NTUwOCw3NS42MDAzNTAyIDIwMi4xOTExMzIsNzQuMDgzOTcyNSAyMTUuNDk1MTE3LDc3LjY5MjA1OTUgQzIyOC45NjQxMTksODEuMjk1Njg2NiAyNDEuMTE3NDQsOTAuMDc3Mjk3NyAyNDguNjgxNDg5LDEwMy4xNzE2NjUgTDI0OC42ODE0ODksMTAzLjE5ODQyNSBDMjU2LjIwOTg1OSwxMTYuMjEyNTE0IDI1Ny43Mzk2MTYsMTMxLjE1Nzc1NSAyNTQuMTQ0OTA5LDE0NC41OTEwNzcgQzI1MC41NjM1ODIsMTU4LjA2OSAyNDEuNzgxOTcxLDE3MC4yMjIzMjEgMjI4LjY5MjA2MywxNzcuNzQ2MjMxIEwyMjUuMjQwMDc0LDE3OS43ODg4ODEgTDIyNC44ODc3MzksMTc5Ljc4ODg4MSBDMjEyLjc3OTAxNiwxODUuNTYwMDM2IDE5OS40NjE2NTIsMTg2LjQ1MjAyMyAxODcuMjMyNTExLDE4My4yMzY0MSBDMTc3LjE4ODczOSwxODAuNTY5MzY5IDE2Ny45NzQ1MTQsMTc0Ljk3NjYxMSAxNjAuNzYyOCwxNjcuMDA2NzA4IEwxMzUuNTE5NTcxLDE4MS41OTA2OTQgQzEzOC40MTg1MjgsMTg5LjI3MDcwMiAxNDAuMDI4NTY0LDE5Ny41NTcyNiAxNDAuMDI4NTY0LDIwNi4yODUzNTIgQzE0MC4wMjg1NjQsMjE0Ljk4NjY4NCAxMzguNDE4NTI4LDIyMy4zNzU4MjEgMTM1LjUxOTU3MSwyMzEuMTA5MzQ3IEwxNjAuNzYyOCwyNDUuNjM5ODE0IEMxNjcuOTc0NTE0LDIzNy41NjczMzMgMTc3LjE4ODczOSwyMzIuMDc3MTUzIDE4Ny4yMzI1MTEsMjI5LjQxMDExMiBDMjAwLjcwMTUxNCwyMjUuNzI2MjA2IDIxNS42Mzc4MzUsMjI3LjI5NjEwMyAyMjguNjkyMDYzLDIzNC45MDAyOTIgTDIyOS41MjYwNzEsMjM1LjI5Mjc2NiBMMjI5LjUyNjA3MSwyMzUuMzQ2Mjg1IEMyNDIuMTM4NzY1LDI0Mi45NzI3NzMgMjUwLjYwMzcyMSwyNTQuNzg3MTQgMjU0LjE0NDkwOSwyNjguMTEzNDI0IEMyNTcuNzM5NjE2LDI4MS40NjY0NjggMjU2LjIwOTg1OSwyOTYuNDE2MTY5IDI0OC42ODE0ODksMzA5LjQ1NzAxNyBMMjQ4LjIyNjU3NiwzMTAuMzcxMzA0IEwyNDguMTczMDU3LDMxMC4yOTEwMjUgQzI0MC42MDkwMDgsMzIyLjg2MzU4IDIyOC42OTIwNjMsMzMxLjM4MjA1NSAyMTUuNTM1MjU2LDMzNC45ODU2ODMgQzIwMi4wMzUwMzQsMzM4LjU0MDI1IDE4Ny4xMDMxNzMsMzM3LjAyMzg3MyAxNzQuMDYyMzI1LDMyOS41MjY3MjMgTDE3NC4wNjIzMjUsMzI5LjQxOTY4NCBDMTYwLjk1OTAzNywzMjEuODQyMjU1IDE1Mi4yMTc1NjUsMzA5Ljc0MjQ1MyAxNDguNjA5NDc4LDI5Ni4yODY4MzEgQzE0NS44Nzk5OTksMjg2LjI1MTk3OCAxNDYuMDM2MDk2LDI3NS41MDc5OTYgMTQ5LjQzNDU2NiwyNjUuMjQxMjI2IEwxMjQuMTUxMTk4LDI1MC42NTcyNCBDMTIyLjcwMTcxOSwyNTIuNDM2NzU0IDEyMS4xMzE4MjIsMjU0LjEwOTIzIDExOS41MjYyNDUsMjU1LjcyODE4NiBMMTE5LjQ0NTk2NywyNTUuODA0MDA1IEMxMDkuMzM1Mjk1LDI2NS45NDU4OTYgOTYuMDg0ODI5NSwyNzMuMDAxNTEyIDgxLjM1ODEyNTcsMjc1LjM1MTg5OCBMODEuMzU4MTI1NywzMDQuNTY4OTI5IEM5MS44NTIzNTE2LDMwNi43NjMyMTcgMTAxLjI1ODM1NCwzMTIuMDE3MDIgMTA4LjYzMDYyNSwzMTkuMzg0ODMyIEwxMDguNjY2MzA1LDMxOS40NjUxMSBDMTE4LjU0NTA2LDMyOS4yOTAzNDYgMTI0LjY1OTYzLDM0Mi45ODIzNDUgMTI0LjY1OTYzLDM1OC4wMzQ2MjQgQzEyNC42NTk2MywzNzMuMDM3ODQ0IDExOC41NDUwNiwzODYuNjQ1MTA0IDEwOC42NjYzMDUsMzk2LjUyMzg1OSBMMTA4LjYzMDYyNSwzOTYuNjc5OTU3IEM5OC42ODQ5NzEzLDQwNi41NTg3MTIgODUuMDMzMTExNyw0MTIuNjczMjgyIDY5Ljk4MDgzMjcsNDEyLjY3MzI4MiBDNTUuMDA4ODMyNSw0MTIuNjczMjgyIDQxLjMzOTEzMzIsNDA2LjU1ODcxMiAzMS40MjAyMzg4LDM5Ni42Nzk5NTcgTDMxLjM4NDU1OTMsMzk2LjY3OTk1NyBMMzEuMzg0NTU5MywzOTYuNTIzODU5IEMyMS40OTI0MjQ1LDM4Ni42NDUxMDQgMTUuMzY0NDc0NSwzNzMuMDM3ODQ0IDE1LjM2NDQ3NDUsMzU4LjAzNDYyNCBDMTUuMzY0NDc0NSwzNDIuOTgyMzQ1IDIxLjQ5MjQyNDUsMzI5LjI5MDM0NiAzMS4zODQ1NTkzLDMxOS40NjUxMSBMMzEuMzg0NTU5MywzMTkuMzg0ODMyIEwzMS40MjAyMzg4LDMxOS4zODQ4MzIgQzM4Ljc3OTEzMDcsMzEyLjAxNzAyIDQ4LjE5ODUxMjUsMzA2Ljc2MzIxNyA1OC42NjU5Nzg4LDMwNC41Njg5MjkgTDU4LjY2NTk3ODgsMjc1LjM1MTg5OCBDNDMuOTI1ODk1MiwyNzMuMDAxNTEyIDMwLjcxNTU2OTEsMjY1Ljk0NTg5NiAyMC42MTgyNzczLDI1NS44MDQwMDUgTDIwLjUxMTIzODksMjU1LjcyODE4NiBDNy44ODk2MjQxOCwyNDMuMDUzMDUyIDAsMjI1LjYyMzYyOCAwLDIwNi4yODUzNTIgQzAsMTg3LjAwMDU5NSA3Ljg4OTYyNDE4LDE2OS41NzExNzEgMjAuNTExMjM4OSwxNTYuODk2MDM3IEwyMC42MTgyNzczLDE1Ni44OTYwMzcgQzMwLjcxNTU2OTEsMTQ2LjcwNTA4NiA0My45MjU4OTUyLDEzOS42NDk0NyA1OC42NjU5Nzg4LDEzNy4yMjMyNjYgTDU4LjY2NTk3ODgsMTA4LjEzNTU3MyBDNDguMTk4NTEyNSwxMDUuODYxMDA2IDM4Ljc3OTEzMDcsMTAwLjYxMTY2MyAzMS40MjAyMzg4LDkzLjI5MjkxMDUgTDMxLjM4NDU1OTMsOTMuMjkyOTEwNSBMMzEuMzg0NTU5Myw5My4yMTI2MzE3IEMyMS40OTI0MjQ1LDgzLjI4NDgxNzQgMTUuMzY0NDc0NSw2OS42OTUzOTY5IDE1LjM2NDQ3NDUsNTQuNjQzMTE3OSBDMTUuMzY0NDc0NSwzOS42NjY2NTc3IDIxLjQ5MjQyNDUsMjUuOTQ3ODk5MSAzMS4zODQ1NTkzLDE2LjA2OTE0NDEgTDMxLjQyMDIzODgsMTYuMDIwMDg0OCBDNDEuMzM5MTMzMiw2LjExNDU3MDI0IDU1LjAwODgzMjUsMCA2OS45ODA4MzI3LDAgQzg1LjAzMzExMTcsMCA5OC42ODQ5NzEzLDYuMTE0NTcwMjQgMTA4LjYzMDYyNSwxNi4wMjAwODQ4IEwxMDguNjMwNjI1LDE2LjA2OTE0NDEgTDEwOC42NjYzMDUsMTYuMDY5MTQ0MSBDMTE4LjU0NTA2LDI1Ljk0Nzg5OTEgMTI0LjY1OTYzLDM5LjY2NjY1NzcgMTI0LjY1OTYzLDU0LjY0MzExNzkgQzEyNC42NTk2Myw2OS42OTUzOTY5IDExOC41NDUwNiw4My4yODQ4MTc0IDEwOC42NjYzMDUsOTMuMjEyNjMxNyBMMTA4LjYzMDYyNSw5My4yOTI5MTA1IEMxMDEuMjU4MzU0LDEwMC42MTE2NjMgOTEuODUyMzUxNiwxMDUuODYxMDA2IDgxLjM1ODEyNTcsMTA4LjEzNTU3MyBMODEuMzU4MTI1NywxMzcuMjIzMjY2IFogTTIyMy4zNzU4MjEsMTE3LjgzMTQ3IEwyMjMuMTY2MjA0LDExNy41MTkyNzUgQzIxOS42NzQwNzUsMTExLjYzNjYyMSAyMTQuMTA4MDc3LDEwNy43MTYzMzkgMjA3Ljk1MzM2NywxMDYuMDE3MTA0IEMyMDEuNjA2ODgsMTA0LjM0NDYyOCAxOTQuNzU2NDIxLDEwNS4wNTM3NTggMTg4LjY2ODYxLDEwOC41MjgwNDcgTDE4OC43MDg3NSwxMDguNTI4MDQ3IEMxODIuNjM0MzE5LDExMS45NzU1NzYgMTc4LjU3MTMxOSwxMTcuNjIxODUzIDE3Ni44NzIwODQsMTIzLjk0NjA0MSBDMTc1LjE5OTYwOCwxMzAuMjE2NzA4IDE3NS45MzEwMzcsMTM3LjE0Mjk4NyAxNzkuNDIzMTY2LDE0My4xNzcyNzggTDE3OS41MzkxMjQsMTQzLjMzNzgzNiBDMTgzLjA0MDE3MywxNDkuMjkxODQ4IDE4OC42MDYxNzEsMTUzLjI4Nzk1IDE5NC44MjMzMiwxNTQuOTA2OTA2IEMyMDEuMDcxNjg4LDE1Ni42NTk2NiAyMDguMDMzNjQ2LDE1NS45MjgyMzEgMjE0LjAzMjI1OCwxNTIuNDI3MTgyIEwyMTQuMzU3ODMzLDE1Mi4yNzEwODUgQzIyMC4yNjI3ODcsMTQ4Ljc0MzI3NiAyMjQuMTk2NDQ5LDE0My4xNzcyNzggMjI1Ljg0MjE2NSwxMzcuMDYyNzA4IEMyMjcuNTE0NjQsMTMwLjc2NTI4IDIyNi44NTAxMSwxMjMuODY1NzYyIDIyMy4zNzU4MjEsMTE3LjgzMTQ3IFoiIGZpbGw9IiMxQTE5MTkiPg08L3BhdGg+ICAgIDwvZz48L3N2Zz4K"/></symbol>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
           <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
           <marker id="arrow-open" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polyline points="0 0, 8 3, 0 6" fill="none" stroke="#4f5d75" stroke-width="1.2"/>
+            <polyline points="0 0, 8 3, 0 6" fill="none" stroke="#000000" stroke-width="1.2"/>
           </marker>
         </defs>
 
         <!-- Clean paper background -->
-        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="#ffffff"/>
 
         <!-- Lifelines: Buyer=100, payment-service=296, campaign-service=552, Provider=744, Kafka=904, credit-service=1068 -->
-        <line x1="100" y1="72" x2="100" y2="696" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
-        <line x1="296" y1="72" x2="296" y2="696" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
-        <line x1="552" y1="72" x2="552" y2="696" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
-        <line x1="744" y1="72" x2="744" y2="696" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
-        <line x1="904" y1="72" x2="904" y2="696" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
-        <line x1="1068" y1="72" x2="1068" y2="696" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="100" y1="72" x2="100" y2="696" stroke="#000000" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="296" y1="72" x2="296" y2="696" stroke="#000000" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="552" y1="72" x2="552" y2="696" stroke="#000000" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="744" y1="72" x2="744" y2="696" stroke="#000000" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="904" y1="72" x2="904" y2="696" stroke="#000000" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="1068" y1="72" x2="1068" y2="696" stroke="#000000" stroke-width="1" stroke-dasharray="3,3"/>
 
         <!-- Activation bars -->
         <!-- payment-service order creation (01..04) -->
-        <rect x="292" y="112" width="8" height="176" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+        <rect x="292" y="112" width="8" height="176" fill="#ffffff" stroke="#000000" stroke-width="0.8"/>
         <!-- payment-service webhook handling (05..08) -->
-        <rect x="292" y="356" width="8" height="176" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+        <rect x="292" y="356" width="8" height="176" fill="#ffffff" stroke="#000000" stroke-width="0.8"/>
         <!-- credit-service grant (09..10) -->
-        <rect x="1064" y="584" width="8" height="76" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+        <rect x="1064" y="584" width="8" height="76" fill="#ffffff" stroke="#000000" stroke-width="0.8"/>
 
         <!-- Message arrows (drawn before label masks) -->
         <!-- 01: Buyer -> payment-service -->
-        <line x1="100" y1="112" x2="292" y2="112" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <line x1="100" y1="112" x2="292" y2="112" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
         <!-- 02: payment-service -> campaign-service -->
-        <line x1="300" y1="164" x2="552" y2="164" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <line x1="300" y1="164" x2="552" y2="164" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
         <!-- 03: payment-service -> payment-service (U-loop) -->
-        <path d="M 300,196 H 328 Q 336,196 336,204 V 224 Q 336,232 328,232 H 300" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 300,196 H 328 Q 336,196 336,204 V 224 Q 336,232 328,232 H 300" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
         <!-- 04: payment-service -->> Buyer -->
-        <line x1="292" y1="288" x2="100" y2="288" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <line x1="292" y1="288" x2="100" y2="288" stroke="#000000" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
         <!-- 05: Provider -> payment-service -->
-        <line x1="744" y1="356" x2="300" y2="356" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <line x1="744" y1="356" x2="300" y2="356" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
         <!-- 06: payment-service -> payment-service (U-loop) -->
-        <path d="M 300,384 H 328 Q 336,384 336,392 V 408 Q 336,416 328,416 H 300" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 300,384 H 328 Q 336,384 336,392 V 408 Q 336,416 328,416 H 300" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
         <!-- 07: payment-service -> payment-service (headline coral U-loop) -->
-        <path d="M 300,452 H 328 Q 336,452 336,460 V 476 Q 336,484 328,484 H 300" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <path d="M 300,452 H 328 Q 336,452 336,460 V 476 Q 336,484 328,484 H 300" fill="none" stroke="#000000" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
         <!-- 08: payment-service -> Kafka -->
-        <line x1="300" y1="532" x2="904" y2="532" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="300" y1="532" x2="904" y2="532" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
         <!-- 09: Kafka -> credit-service (async) -->
-        <line x1="904" y1="584" x2="1064" y2="584" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
+        <line x1="904" y1="584" x2="1064" y2="584" stroke="#000000" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
         <!-- 10: credit-service -> credit-service (U-loop) -->
-        <path d="M 1072,612 H 1096 Q 1104,612 1104,620 V 644 Q 1104,652 1096,652 H 1072" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 1072,612 H 1096 Q 1104,612 1104,620 V 644 Q 1104,652 1096,652 H 1072" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
 
         <!-- Message labels -->
         <!-- 01 -->
-        <rect x="124" y="80" width="144" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="196" y="90" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">01 · POST /V1/ORDERS</text>
-        <text x="196" y="101" fill="#2e5aa8" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">&#123;CAMPAIGN_ID, PACKAGE_ID&#125;</text>
+        <rect x="124" y="80" width="144" height="24" rx="2" fill="#ffffff"/>
+        <text x="196" y="90" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">01 · POST /V1/ORDERS</text>
+        <text x="196" y="101" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">&#123;CAMPAIGN_ID, PACKAGE_ID&#125;</text>
 
         <!-- 02 -->
-        <rect x="348" y="132" width="156" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="426" y="142" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">02 · GET /INTERNAL/V1/</text>
-        <text x="426" y="153" fill="#2e5aa8" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">CAMPAIGNS/&#123;C&#125;/PACKAGES/&#123;P&#125;</text>
+        <rect x="348" y="132" width="156" height="24" rx="2" fill="#ffffff"/>
+        <text x="426" y="142" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">02 · GET /INTERNAL/V1/</text>
+        <text x="426" y="153" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">CAMPAIGNS/&#123;C&#125;/PACKAGES/&#123;P&#125;</text>
 
         <!-- 03 (right of PAY U-loop) -->
-        <rect x="344" y="196" width="168" height="36" rx="2" fill="#f5f5f5"/>
-        <text x="352" y="207" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">03 · SNAPSHOT THE PRICE INTO</text>
-        <text x="352" y="218" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" letter-spacing="0.04em">A PENDING ORDER (BLOCKED IF</text>
-        <text x="352" y="229" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" letter-spacing="0.04em">A CHARGEBACK DEBT EXISTS)</text>
+        <rect x="344" y="196" width="168" height="36" rx="2" fill="#ffffff"/>
+        <text x="352" y="207" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">03 · SNAPSHOT THE PRICE INTO</text>
+        <text x="352" y="218" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">A PENDING ORDER (BLOCKED IF</text>
+        <text x="352" y="229" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">A CHARGEBACK DEBT EXISTS)</text>
 
         <!-- 04 -->
-        <rect x="124" y="244" width="144" height="36" rx="2" fill="#f5f5f5"/>
-        <text x="196" y="254" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">04 · 201 + CHECKOUT_URL</text>
-        <text x="196" y="265" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">(+ CHECKOUT_FIELDS FOR</text>
-        <text x="196" y="276" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">A SIGNED FORM)</text>
+        <rect x="124" y="244" width="144" height="36" rx="2" fill="#ffffff"/>
+        <text x="196" y="254" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">04 · 201 + CHECKOUT_URL</text>
+        <text x="196" y="265" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">(+ CHECKOUT_FIELDS FOR</text>
+        <text x="196" y="276" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">A SIGNED FORM)</text>
 
         <!-- 05 (centered in clear gap campaign-service..Provider at x=648) -->
-        <rect x="576" y="324" width="144" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="648" y="334" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">05 · HMAC-SIGNED WEBHOOK</text>
-        <text x="648" y="345" fill="#2e5aa8" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">(SUCCEEDED)</text>
+        <rect x="576" y="324" width="144" height="24" rx="2" fill="#ffffff"/>
+        <text x="648" y="334" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">05 · HMAC-SIGNED WEBHOOK</text>
+        <text x="648" y="345" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">(SUCCEEDED)</text>
 
         <!-- 06 (right of PAY U-loop, 16px clear of CS=552) -->
-        <rect x="344" y="388" width="184" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="352" y="398" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.03em">06 · RECORD (PROVIDER, EVENT_ID)</text>
-        <text x="352" y="409" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" letter-spacing="0.04em">+ LOCK THE ORDER + ORDERPLAN</text>
+        <rect x="344" y="388" width="184" height="24" rx="2" fill="#ffffff"/>
+        <text x="352" y="398" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.03em">06 · RECORD (PROVIDER, EVENT_ID)</text>
+        <text x="352" y="409" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">+ LOCK THE ORDER + ORDERPLAN</text>
 
         <!-- 07 (headline coral, right of PAY U-loop) -->
-        <rect x="344" y="456" width="156" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="352" y="466" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">07 · ORDER PAID + OUTBOX</text>
-        <text x="352" y="477" fill="#bf4520" font-size="7.5" font-family="'Geist Mono', monospace" letter-spacing="0.04em">PAYMENTCONFIRMED (SAME TXN)</text>
+        <rect x="344" y="456" width="156" height="24" rx="2" fill="#ffffff"/>
+        <text x="352" y="466" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">07 · ORDER PAID + OUTBOX</text>
+        <text x="352" y="477" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">PAYMENTCONFIRMED (SAME TXN)</text>
 
         <!-- 08 (centered in clear gap Provider..Kafka at x=824) -->
-        <rect x="768" y="512" width="112" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="824" y="521" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">08 · OUTBOX RELAY</text>
+        <rect x="768" y="512" width="112" height="12" rx="2" fill="#ffffff"/>
+        <text x="824" y="521" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">08 · OUTBOX RELAY</text>
 
         <!-- 09 -->
-        <rect x="920" y="564" width="128" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="984" y="573" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">09 · PAYMENTCONFIRMED</text>
+        <rect x="920" y="564" width="128" height="12" rx="2" fill="#ffffff"/>
+        <text x="984" y="573" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">09 · PAYMENTCONFIRMED</text>
 
         <!-- 10 (right of credit-service U-loop) -->
-        <rect x="1112" y="612" width="124" height="36" rx="2" fill="#f5f5f5"/>
-        <text x="1120" y="623" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">10 · GRANT (ACCOUNT,</text>
-        <text x="1120" y="634" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" letter-spacing="0.04em">CAMPAIGN), REFERENCE</text>
-        <text x="1120" y="645" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" letter-spacing="0.04em">PAYMENT:ORDER_ID</text>
+        <rect x="1112" y="612" width="124" height="36" rx="2" fill="#ffffff"/>
+        <text x="1120" y="623" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">10 · GRANT (ACCOUNT,</text>
+        <text x="1120" y="634" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">CAMPAIGN), REFERENCE</text>
+        <text x="1120" y="645" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">PAYMENT:ORDER_ID</text>
 
         <!-- Actor boxes (drawn last) -->
         <!-- Buyer -->
-        <rect x="40" y="20" width="120" height="52" rx="6" fill="#f5f5f5"/>
-        <rect x="40" y="20" width="120" height="52" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
-        <rect x="48" y="24" width="32" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
-        <text x="64" y="33" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
-        <text x="100" y="50" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Buyer</text>
-        <text x="100" y="64" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">voter · browser</text>
+        <rect x="40" y="20" width="120" height="52" rx="6" fill="#ffffff"/>
+        <rect x="40" y="20" width="120" height="52" rx="10" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
+        <rect x="48" y="24" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="64" y="33" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+        <text x="100" y="50" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Buyer</text>
+        <text x="100" y="64" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voter · browser</text>
 
         <!-- payment-service (focal coral) -->
-        <rect x="216" y="20" width="160" height="52" rx="6" fill="#f5f5f5"/>
-        <rect x="216" y="20" width="160" height="52" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
-        <rect x="224" y="24" width="32" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
-        <text x="240" y="33" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SVC</text>
-        <text x="296" y="50" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">payment-service</text>
-        <text x="296" y="64" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">spring · :8084</text>
+        <rect x="216" y="20" width="160" height="52" rx="6" fill="#ffffff"/>
+        <rect x="216" y="20" width="160" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="224" y="24" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="240" y="33" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
+        <use href="#ic-spring-boot" x="225.4" y="35" width="20" height="20"/><text x="308.0" y="50" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">payment-service</text>
+        <text x="296" y="64" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">spring · :8084</text>
 
         <!-- campaign-service -->
-        <rect x="468" y="20" width="168" height="52" rx="6" fill="#f5f5f5"/>
-        <rect x="468" y="20" width="168" height="52" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="476" y="24" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
-        <text x="492" y="33" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SVC</text>
-        <text x="552" y="50" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">campaign-service</text>
-        <text x="552" y="64" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">package catalog</text>
+        <rect x="468" y="20" width="168" height="52" rx="6" fill="#ffffff"/>
+        <rect x="468" y="20" width="168" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="476" y="24" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="492" y="33" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
+        <use href="#ic-spring-boot" x="477.7" y="35" width="20" height="20"/><text x="564.0" y="50" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign-service</text>
+        <text x="552" y="64" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">package catalog</text>
 
         <!-- Provider -->
-        <rect x="680" y="20" width="128" height="52" rx="6" fill="#f5f5f5"/>
-        <rect x="680" y="20" width="128" height="52" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
-        <rect x="688" y="24" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.30)" stroke-width="0.8"/>
-        <text x="704" y="33" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
-        <text x="744" y="50" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Provider</text>
-        <text x="744" y="64" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">checkout · webhook</text>
+        <rect x="680" y="20" width="128" height="52" rx="6" fill="#ffffff"/>
+        <rect x="680" y="20" width="128" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <rect x="688" y="24" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="704" y="33" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+        <text x="744" y="50" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Provider</text>
+        <text x="744" y="64" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">checkout · webhook</text>
 
         <!-- Kafka -->
-        <rect x="840" y="20" width="128" height="52" rx="6" fill="#f5f5f5"/>
-        <rect x="840" y="20" width="128" height="52" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1" stroke-dasharray="4,3"/>
-        <rect x="848" y="24" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.30)" stroke-width="0.8"/>
-        <text x="864" y="33" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">BUS</text>
-        <text x="904" y="50" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Kafka</text>
-        <text x="904" y="64" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">payment-events</text>
+        <rect x="840" y="20" width="128" height="52" rx="6" fill="#ffffff"/>
+        <rect x="840" y="20" width="128" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="4,3"/>
+        <rect x="848" y="24" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="864" y="33" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">BUS</text>
+        <use href="#ic-kafka" x="870" y="34.5" width="20" height="20"/><text x="916.0" y="50" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Kafka</text>
+        <text x="904" y="64" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">payment-events</text>
 
         <!-- credit-service -->
-        <rect x="988" y="20" width="160" height="52" rx="6" fill="#f5f5f5"/>
-        <rect x="988" y="20" width="160" height="52" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="996" y="24" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
-        <text x="1012" y="33" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SVC</text>
-        <text x="1068" y="50" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">credit-service</text>
-        <text x="1068" y="64" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">balance · ledger</text>
+        <rect x="988" y="20" width="160" height="52" rx="6" fill="#ffffff"/>
+        <rect x="988" y="20" width="160" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="996" y="24" width="32" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="1012" y="33" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SVC</text>
+        <use href="#ic-spring-boot" x="1005.6" y="34.5" width="20" height="20"/><text x="1080.0" y="50" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">credit-service</text>
+        <text x="1068" y="64" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">balance · ledger</text>
 
         <!-- Legend strip -->
-        <line x1="40" y1="716" x2="1240" y2="716" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
-        <text x="40" y="736" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+        <line x1="40" y1="716" x2="1240" y2="716" stroke="#d9d9d9" stroke-width="0.8"/>
+        <text x="40" y="736" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <rect x="40" y="752" width="16" height="12" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
-        <text x="64" y="762" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Focal payment service / atomic PAID + outbox txn</text>
+        <rect x="40" y="752" width="16" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="64" y="762" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Focal payment service / atomic PAID + outbox txn</text>
 
-        <line x1="364" y1="758" x2="392" y2="758" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
-        <text x="400" y="762" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">HTTP / webhook call</text>
+        <line x1="364" y1="758" x2="392" y2="758" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="400" y="762" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">HTTP / webhook call</text>
 
-        <line x1="544" y1="758" x2="572" y2="758" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <text x="580" y="762" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Local step / relay publish</text>
+        <line x1="544" y1="758" x2="572" y2="758" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="580" y="762" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Local step / relay publish</text>
 
-        <line x1="744" y1="758" x2="772" y2="758" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
-        <text x="780" y="762" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Sync return</text>
+        <line x1="744" y1="758" x2="772" y2="758" stroke="#000000" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <text x="780" y="762" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Sync return</text>
 
-        <line x1="888" y1="758" x2="916" y2="758" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
-        <text x="924" y="762" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Async Kafka delivery</text>
+        <line x1="888" y1="758" x2="916" y2="758" stroke="#000000" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow-open)"/>
+        <text x="924" y="762" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Async Kafka delivery</text>
       </svg>
     </div>
   </div>

@@ -2,132 +2,132 @@
 <svg width="1280" height="640" viewBox="0 0 1280 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-outbox-relay-title voting-outbox-relay-desc" id="voting-outbox-relay-root">
         <title id="voting-outbox-relay-title">Transactional outbox and polling relay sequence</title>
         <desc id="voting-outbox-relay-desc">Sequence diagram showing Business txn writing to outbox_event and outbox-relay polling batches with FOR UPDATE SKIP LOCKED, publishing synchronously to Kafka, and marking published_at before commit.</desc>
-        <defs>
-      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
-      #voting-outbox-relay-root { --color-paper:   #f5f5f5;
-      --color-ink:     #2d3142;
-      --color-muted:   #4f5d75;
-      --color-accent:  #bf4520;
-      --font-sans:     'Geist', system-ui, sans-serif;
-      --font-serif:    'Instrument Serif', serif;
-      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+        <defs><symbol id="ic-kafka" viewBox="0 0 24.00 24"><image width="24.00" height="24" href="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz48c3ZnIHdpZHRoPSI4MDBweCIgaGVpZ2h0PSI4MDBweCIgdmlld0JveD0iLTc4LjUgMCA0MTMgNDEzIiB2ZXJzaW9uPSIxLjEiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgeG1sbnM6eGxpbms9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIHByZXNlcnZlQXNwZWN0UmF0aW89InhNaWRZTWlkIj4gICAgPGc+ICAgICAgICA8cGF0aCBkPSJNODcuOTMyMDY5MiwzNi43MTQxODEgQzgzLjM4MjkzNiwzMi4xNDI3NDgyIDc3LjAzNjQ0OTEsMjkuMzE5NjA5NiA2OS45ODA4MzI3LDI5LjMxOTYwOTYgQzYyLjk1MTk3NTksMjkuMzE5NjA5NiA1Ni42NTQ1NDgzLDMyLjE0Mjc0ODIgNTIuMTU4OTM0MywzNi43MTQxODEgTDUyLjAyOTU5NjIsMzYuNzE0MTgxIEM0Ny40OTM4NDI4LDQxLjI2MzMxNDMgNDQuNjcwNzA0Miw0Ny42MTQyNjEgNDQuNjcwNzA0Miw1NC42NDMxMTc5IEM0NC42NzA3MDQyLDYxLjY5ODczNDMgNDcuNDkzODQyOCw2Ny45OTYxNjE4IDUyLjAyOTU5NjIsNzIuNTE4NTM1NSBMNTIuMTU4OTM0Myw3Mi42MjExMTM5IEM1Ni42NTQ1NDgzLDc3LjE3MDI0NzIgNjIuOTUxOTc1OSw3OS45NjY2MjYxIDY5Ljk4MDgzMjcsNzkuOTY2NjI2MSBDNzcuMDM2NDQ5MSw3OS45NjY2MjYxIDgzLjM4MjkzNiw3Ny4xNzAyNDcyIDg3LjkzMjA2OTIsNzIuNjIxMTEzOSBMODcuOTk4OTY4Miw3Mi41MTg1MzU1IEM5Mi41NTcwMjEzLDY3Ljk5NjE2MTggOTUuMzUzNDAwMiw2MS42OTg3MzQzIDk1LjM1MzQwMDIsNTQuNjQzMTE3OSBDOTUuMzUzNDAwMiw0Ny42MTQyNjEgOTIuNTU3MDIxMyw0MS4yNjMzMTQzIDg3Ljk5ODk2ODIsMzYuNzE0MTgxIEw4Ny45MzIwNjkyLDM2LjcxNDE4MSBaIE02OS45ODA4MzI3LDM4My4zNTM2NzIgQzc3LjAzNjQ0OTEsMzgzLjM1MzY3MiA4My4zODI5MzYsMzgwLjQ4MTQ3NSA4Ny45MzIwNjkyLDM3NS45ODU4NjEgTDg3Ljk5ODk2ODIsMzc1Ljg1MjA2MyBDOTIuNTU3MDIxMywzNzEuMzY1MzY4IDk1LjM1MzQwMDIsMzY1LjAxNDQyMiA5NS4zNTM0MDAyLDM1OC4wMzQ2MjQgQzk1LjM1MzQwMDIsMzUwLjk3OTAwOCA5Mi41NTcwMjEzLDM0NC42NTQ4MjEgODcuOTk4OTY4MiwzNDAuMDgzMzg4IEw4Ny45MzIwNjkyLDM0MC4wODMzODggQzgzLjM4MjkzNiwzMzUuNDU4NDM2IDc3LjAzNjQ0OTEsMzMyLjY2MjA1NyA2OS45ODA4MzI3LDMzMi42NjIwNTcgQzYyLjk1MTk3NTksMzMyLjY2MjA1NyA1Ni42NTQ1NDgzLDMzNS40NTg0MzYgNTIuMTU4OTM0MywzNDAuMDgzMzg4IEw1Mi4wMjk1OTYyLDM0MC4wODMzODggQzQ3LjQ5Mzg0MjgsMzQ0LjY1NDgyMSA0NC42NzA3MDQyLDM1MC45NzkwMDggNDQuNjcwNzA0MiwzNTguMDM0NjI0IEM0NC42NzA3MDQyLDM2NS4wMTQ0MjIgNDcuNDkzODQyOCwzNzEuMzY1MzY4IDUyLjAyOTU5NjIsMzc1Ljg1MjA2MyBMNTIuMTU4OTM0MywzNzUuOTg1ODYxIEM1Ni42NTQ1NDgzLDM4MC40ODE0NzUgNjIuOTUxOTc1OSwzODMuMzUzNjcyIDY5Ljk4MDgzMjcsMzgzLjM1MzY3MiBaIE0yMDcuOTUzMzY3LDMwNi42MzM4NzkgQzIxNC4yMjg0OTUsMzA0Ljk4ODE2MyAyMTkuOTEwNDUyLDMwMC45NjA4NDIgMjIzLjM3NTgyMSwyOTQuODczMDMxIEwyMjMuODQ0MTE0LDI5My45ODU1MDQgQzIyNi45MjU5MjksMjg4LjIwOTg4OSAyMjcuNDg3ODgxLDI4MS41NDY3NDcgMjI1Ljg0MjE2NSwyNzUuNjQxNzk0IEMyMjQuMTgzMDY5LDI2OS4zMTc2MDcgMjIwLjEwNjY4OSwyNjMuNzI0ODQ5IDIxNC4wMzIyNTgsMjYwLjIyMzggTDIxMy42Nzk5MjMsMjU5Ljk4NzQyMyBDMjA3Ljc2MTU5LDI1Ni43NDUwNTEgMjAxLjAxODE2OSwyNTYuMDQwMzgxIDE5NC44MjMzMiwyNTcuNzEyODU3IEMxODguNTI1ODkzLDI1OS4yODI3NTQgMTgyLjg3MDY5NiwyNjMuNDg4NDcyIDE3OS40MjMxNjYsMjY5LjUyNzIyMyBDMTc1LjkzMTAzNywyNzUuNTA3OTk2IDE3NS4xOTk2MDgsMjgyLjQwNzUxNCAxNzYuODcyMDg0LDI4OC43NTg0NjEgQzE3OC41OTgwNzgsMjk1LjAwMjM2OSAxODIuNjM0MzE5LDMwMC42NDg2NDcgMTg4LjY2ODYxLDMwNC4xNzY0NTUgTDE4OC43MDg3NSwzMDQuMTc2NDU1IEMxOTQuNzU2NDIxLDMwNy42NTA3NDQgMjAxLjYwNjg4LDMwOC4yNzk1OTUgMjA3Ljk1MzM2NywzMDYuNjMzODc5IFogTTk1Ljk2ODg3MTIsMTgwLjM4NjUxMiBDODkuMzE0NjQ4OSwxNzMuNzUwMTI5IDgwLjE0NTAyMzUsMTY5LjU5MzQ3IDY5Ljk4MDgzMjcsMTY5LjU5MzQ3IEM1OS44NTY3ODEzLDE2OS41OTM0NyA1MC43MDk0NTU2LDE3My43NTAxMjkgNDQuMDY4NjEzMSwxODAuMzg2NTEyIEMzNy40NTg5OTAxLDE4Ny4wMDA1OTUgMzMuMzgyNjEsMTk2LjE0NzkyMSAzMy4zODI2MSwyMDYuMjg1MzUyIEMzMy4zODI2MSwyMTYuNDQ5NTQzIDM3LjQ1ODk5MDEsMjI1LjYyMzYyOCA0NC4wNjg2MTMxLDIzMi4zMTM1MyBDNTAuNzA5NDU1NiwyMzguODk2MzkzIDU5Ljg1Njc4MTMsMjQzLjAyNjI5MiA2OS45ODA4MzI3LDI0My4wMjYyOTIgQzgwLjE0NTAyMzUsMjQzLjAyNjI5MiA4OS4zMTQ2NDg5LDIzOC44OTYzOTMgOTUuOTY4ODcxMiwyMzIuMzEzNTMgQzEwMi41OTE4NzQsMjI1LjYyMzYyOCAxMDYuNjY4MjU0LDIxNi40NDk1NDMgMTA2LjY2ODI1NCwyMDYuMjg1MzUyIEMxMDYuNjY4MjU0LDE5Ni4xNDc5MjEgMTAyLjU5MTg3NCwxODcuMDAwNTk1IDk1Ljk2ODg3MTIsMTgwLjM4NjUxMiBaIE04MS4zNTgxMjU3LDEzNy4yMjMyNjYgQzk2LjA4NDgyOTUsMTM5LjY0OTQ3IDEwOS4zMzUyOTUsMTQ2LjcwNTA4NiAxMTkuNDQ1OTY3LDE1Ni44OTYwMzcgTDExOS41MjYyNDUsMTU2Ljg5NjAzNyBDMTIxLjEzMTgyMiwxNTguNTE0OTkzIDEyMi43MDE3MTksMTYwLjI2Nzc0NyAxMjQuMTUxMTk4LDE2Mi4wNDI4MDEgTDE0OS40MzQ1NjYsMTQ3LjQxNDIxNiBDMTQ2LjAzNjA5NiwxMzcuMTQyOTg3IDE0NS44Nzk5OTksMTI2LjQwMzQ2NCAxNDguNjA5NDc4LDExNi4zNDE4NTIgQzE1Mi4yMTc1NjUsMTAyLjg1NTAxIDE2MC45NTkwMzcsOTAuNzgxOTY3NCAxNzQuMDYyMzI1LDgzLjIwNDUzODYgTDE3NC40OTQ5MzgsODIuOTQ1ODYyNCBDMTg3LjQ1NTUwOCw3NS42MDAzNTAyIDIwMi4xOTExMzIsNzQuMDgzOTcyNSAyMTUuNDk1MTE3LDc3LjY5MjA1OTUgQzIyOC45NjQxMTksODEuMjk1Njg2NiAyNDEuMTE3NDQsOTAuMDc3Mjk3NyAyNDguNjgxNDg5LDEwMy4xNzE2NjUgTDI0OC42ODE0ODksMTAzLjE5ODQyNSBDMjU2LjIwOTg1OSwxMTYuMjEyNTE0IDI1Ny43Mzk2MTYsMTMxLjE1Nzc1NSAyNTQuMTQ0OTA5LDE0NC41OTEwNzcgQzI1MC41NjM1ODIsMTU4LjA2OSAyNDEuNzgxOTcxLDE3MC4yMjIzMjEgMjI4LjY5MjA2MywxNzcuNzQ2MjMxIEwyMjUuMjQwMDc0LDE3OS43ODg4ODEgTDIyNC44ODc3MzksMTc5Ljc4ODg4MSBDMjEyLjc3OTAxNiwxODUuNTYwMDM2IDE5OS40NjE2NTIsMTg2LjQ1MjAyMyAxODcuMjMyNTExLDE4My4yMzY0MSBDMTc3LjE4ODczOSwxODAuNTY5MzY5IDE2Ny45NzQ1MTQsMTc0Ljk3NjYxMSAxNjAuNzYyOCwxNjcuMDA2NzA4IEwxMzUuNTE5NTcxLDE4MS41OTA2OTQgQzEzOC40MTg1MjgsMTg5LjI3MDcwMiAxNDAuMDI4NTY0LDE5Ny41NTcyNiAxNDAuMDI4NTY0LDIwNi4yODUzNTIgQzE0MC4wMjg1NjQsMjE0Ljk4NjY4NCAxMzguNDE4NTI4LDIyMy4zNzU4MjEgMTM1LjUxOTU3MSwyMzEuMTA5MzQ3IEwxNjAuNzYyOCwyNDUuNjM5ODE0IEMxNjcuOTc0NTE0LDIzNy41NjczMzMgMTc3LjE4ODczOSwyMzIuMDc3MTUzIDE4Ny4yMzI1MTEsMjI5LjQxMDExMiBDMjAwLjcwMTUxNCwyMjUuNzI2MjA2IDIxNS42Mzc4MzUsMjI3LjI5NjEwMyAyMjguNjkyMDYzLDIzNC45MDAyOTIgTDIyOS41MjYwNzEsMjM1LjI5Mjc2NiBMMjI5LjUyNjA3MSwyMzUuMzQ2Mjg1IEMyNDIuMTM4NzY1LDI0Mi45NzI3NzMgMjUwLjYwMzcyMSwyNTQuNzg3MTQgMjU0LjE0NDkwOSwyNjguMTEzNDI0IEMyNTcuNzM5NjE2LDI4MS40NjY0NjggMjU2LjIwOTg1OSwyOTYuNDE2MTY5IDI0OC42ODE0ODksMzA5LjQ1NzAxNyBMMjQ4LjIyNjU3NiwzMTAuMzcxMzA0IEwyNDguMTczMDU3LDMxMC4yOTEwMjUgQzI0MC42MDkwMDgsMzIyLjg2MzU4IDIyOC42OTIwNjMsMzMxLjM4MjA1NSAyMTUuNTM1MjU2LDMzNC45ODU2ODMgQzIwMi4wMzUwMzQsMzM4LjU0MDI1IDE4Ny4xMDMxNzMsMzM3LjAyMzg3MyAxNzQuMDYyMzI1LDMyOS41MjY3MjMgTDE3NC4wNjIzMjUsMzI5LjQxOTY4NCBDMTYwLjk1OTAzNywzMjEuODQyMjU1IDE1Mi4yMTc1NjUsMzA5Ljc0MjQ1MyAxNDguNjA5NDc4LDI5Ni4yODY4MzEgQzE0NS44Nzk5OTksMjg2LjI1MTk3OCAxNDYuMDM2MDk2LDI3NS41MDc5OTYgMTQ5LjQzNDU2NiwyNjUuMjQxMjI2IEwxMjQuMTUxMTk4LDI1MC42NTcyNCBDMTIyLjcwMTcxOSwyNTIuNDM2NzU0IDEyMS4xMzE4MjIsMjU0LjEwOTIzIDExOS41MjYyNDUsMjU1LjcyODE4NiBMMTE5LjQ0NTk2NywyNTUuODA0MDA1IEMxMDkuMzM1Mjk1LDI2NS45NDU4OTYgOTYuMDg0ODI5NSwyNzMuMDAxNTEyIDgxLjM1ODEyNTcsMjc1LjM1MTg5OCBMODEuMzU4MTI1NywzMDQuNTY4OTI5IEM5MS44NTIzNTE2LDMwNi43NjMyMTcgMTAxLjI1ODM1NCwzMTIuMDE3MDIgMTA4LjYzMDYyNSwzMTkuMzg0ODMyIEwxMDguNjY2MzA1LDMxOS40NjUxMSBDMTE4LjU0NTA2LDMyOS4yOTAzNDYgMTI0LjY1OTYzLDM0Mi45ODIzNDUgMTI0LjY1OTYzLDM1OC4wMzQ2MjQgQzEyNC42NTk2MywzNzMuMDM3ODQ0IDExOC41NDUwNiwzODYuNjQ1MTA0IDEwOC42NjYzMDUsMzk2LjUyMzg1OSBMMTA4LjYzMDYyNSwzOTYuNjc5OTU3IEM5OC42ODQ5NzEzLDQwNi41NTg3MTIgODUuMDMzMTExNyw0MTIuNjczMjgyIDY5Ljk4MDgzMjcsNDEyLjY3MzI4MiBDNTUuMDA4ODMyNSw0MTIuNjczMjgyIDQxLjMzOTEzMzIsNDA2LjU1ODcxMiAzMS40MjAyMzg4LDM5Ni42Nzk5NTcgTDMxLjM4NDU1OTMsMzk2LjY3OTk1NyBMMzEuMzg0NTU5MywzOTYuNTIzODU5IEMyMS40OTI0MjQ1LDM4Ni42NDUxMDQgMTUuMzY0NDc0NSwzNzMuMDM3ODQ0IDE1LjM2NDQ3NDUsMzU4LjAzNDYyNCBDMTUuMzY0NDc0NSwzNDIuOTgyMzQ1IDIxLjQ5MjQyNDUsMzI5LjI5MDM0NiAzMS4zODQ1NTkzLDMxOS40NjUxMSBMMzEuMzg0NTU5MywzMTkuMzg0ODMyIEwzMS40MjAyMzg4LDMxOS4zODQ4MzIgQzM4Ljc3OTEzMDcsMzEyLjAxNzAyIDQ4LjE5ODUxMjUsMzA2Ljc2MzIxNyA1OC42NjU5Nzg4LDMwNC41Njg5MjkgTDU4LjY2NTk3ODgsMjc1LjM1MTg5OCBDNDMuOTI1ODk1MiwyNzMuMDAxNTEyIDMwLjcxNTU2OTEsMjY1Ljk0NTg5NiAyMC42MTgyNzczLDI1NS44MDQwMDUgTDIwLjUxMTIzODksMjU1LjcyODE4NiBDNy44ODk2MjQxOCwyNDMuMDUzMDUyIDAsMjI1LjYyMzYyOCAwLDIwNi4yODUzNTIgQzAsMTg3LjAwMDU5NSA3Ljg4OTYyNDE4LDE2OS41NzExNzEgMjAuNTExMjM4OSwxNTYuODk2MDM3IEwyMC42MTgyNzczLDE1Ni44OTYwMzcgQzMwLjcxNTU2OTEsMTQ2LjcwNTA4NiA0My45MjU4OTUyLDEzOS42NDk0NyA1OC42NjU5Nzg4LDEzNy4yMjMyNjYgTDU4LjY2NTk3ODgsMTA4LjEzNTU3MyBDNDguMTk4NTEyNSwxMDUuODYxMDA2IDM4Ljc3OTEzMDcsMTAwLjYxMTY2MyAzMS40MjAyMzg4LDkzLjI5MjkxMDUgTDMxLjM4NDU1OTMsOTMuMjkyOTEwNSBMMzEuMzg0NTU5Myw5My4yMTI2MzE3IEMyMS40OTI0MjQ1LDgzLjI4NDgxNzQgMTUuMzY0NDc0NSw2OS42OTUzOTY5IDE1LjM2NDQ3NDUsNTQuNjQzMTE3OSBDMTUuMzY0NDc0NSwzOS42NjY2NTc3IDIxLjQ5MjQyNDUsMjUuOTQ3ODk5MSAzMS4zODQ1NTkzLDE2LjA2OTE0NDEgTDMxLjQyMDIzODgsMTYuMDIwMDg0OCBDNDEuMzM5MTMzMiw2LjExNDU3MDI0IDU1LjAwODgzMjUsMCA2OS45ODA4MzI3LDAgQzg1LjAzMzExMTcsMCA5OC42ODQ5NzEzLDYuMTE0NTcwMjQgMTA4LjYzMDYyNSwxNi4wMjAwODQ4IEwxMDguNjMwNjI1LDE2LjA2OTE0NDEgTDEwOC42NjYzMDUsMTYuMDY5MTQ0MSBDMTE4LjU0NTA2LDI1Ljk0Nzg5OTEgMTI0LjY1OTYzLDM5LjY2NjY1NzcgMTI0LjY1OTYzLDU0LjY0MzExNzkgQzEyNC42NTk2Myw2OS42OTUzOTY5IDExOC41NDUwNiw4My4yODQ4MTc0IDEwOC42NjYzMDUsOTMuMjEyNjMxNyBMMTA4LjYzMDYyNSw5My4yOTI5MTA1IEMxMDEuMjU4MzU0LDEwMC42MTE2NjMgOTEuODUyMzUxNiwxMDUuODYxMDA2IDgxLjM1ODEyNTcsMTA4LjEzNTU3MyBMODEuMzU4MTI1NywxMzcuMjIzMjY2IFogTTIyMy4zNzU4MjEsMTE3LjgzMTQ3IEwyMjMuMTY2MjA0LDExNy41MTkyNzUgQzIxOS42NzQwNzUsMTExLjYzNjYyMSAyMTQuMTA4MDc3LDEwNy43MTYzMzkgMjA3Ljk1MzM2NywxMDYuMDE3MTA0IEMyMDEuNjA2ODgsMTA0LjM0NDYyOCAxOTQuNzU2NDIxLDEwNS4wNTM3NTggMTg4LjY2ODYxLDEwOC41MjgwNDcgTDE4OC43MDg3NSwxMDguNTI4MDQ3IEMxODIuNjM0MzE5LDExMS45NzU1NzYgMTc4LjU3MTMxOSwxMTcuNjIxODUzIDE3Ni44NzIwODQsMTIzLjk0NjA0MSBDMTc1LjE5OTYwOCwxMzAuMjE2NzA4IDE3NS45MzEwMzcsMTM3LjE0Mjk4NyAxNzkuNDIzMTY2LDE0My4xNzcyNzggTDE3OS41MzkxMjQsMTQzLjMzNzgzNiBDMTgzLjA0MDE3MywxNDkuMjkxODQ4IDE4OC42MDYxNzEsMTUzLjI4Nzk1IDE5NC44MjMzMiwxNTQuOTA2OTA2IEMyMDEuMDcxNjg4LDE1Ni42NTk2NiAyMDguMDMzNjQ2LDE1NS45MjgyMzEgMjE0LjAzMjI1OCwxNTIuNDI3MTgyIEwyMTQuMzU3ODMzLDE1Mi4yNzEwODUgQzIyMC4yNjI3ODcsMTQ4Ljc0MzI3NiAyMjQuMTk2NDQ5LDE0My4xNzcyNzggMjI1Ljg0MjE2NSwxMzcuMDYyNzA4IEMyMjcuNTE0NjQsMTMwLjc2NTI4IDIyNi44NTAxMSwxMjMuODY1NzYyIDIyMy4zNzU4MjEsMTE3LjgzMTQ3IFoiIGZpbGw9IiMxQTE5MTkiPg08L3BhdGg+ICAgIDwvZz48L3N2Zz4K"/></symbol>
+      <style>@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap');
+      #voting-outbox-relay-root { --color-paper:   #ffffff;
+      --color-ink:     #000000;
+      --color-muted:   #000000;
+      --color-accent:  #000000;
+      --font-sans:     'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-serif:    'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-mono:     'Inter', 'Helvetica Neue', Arial, sans-serif; }
       #voting-outbox-relay-root { font-family: var(--font-sans); color: var(--color-ink); }
       #voting-outbox-relay-root .diagram-container { width: 100%; overflow-x: auto; }
       @media print {
 #voting-outbox-relay-root .diagram-container { overflow-x: visible; }
 }</style>
           <marker id="voting-outbox-relay-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
           <marker id="voting-outbox-relay-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
         </defs>
 
         <!-- Clean paper background -->
-        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="#ffffff"/>
 
         <!-- Lifelines: Business txn=140, outbox_event=440, outbox-relay=780, Kafka=1140 -->
-        <line x1="140" y1="96" x2="140" y2="528" stroke="#2d3142" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.22"/>
-        <line x1="440" y1="96" x2="440" y2="528" stroke="#2d3142" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.22"/>
-        <line x1="780" y1="96" x2="780" y2="528" stroke="#2d3142" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.22"/>
-        <line x1="1140" y1="96" x2="1140" y2="528" stroke="#2d3142" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.22"/>
+        <line x1="140" y1="96" x2="140" y2="528" stroke="#000000" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.22"/>
+        <line x1="440" y1="96" x2="440" y2="528" stroke="#000000" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.22"/>
+        <line x1="780" y1="96" x2="780" y2="528" stroke="#000000" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.22"/>
+        <line x1="1140" y1="96" x2="1140" y2="528" stroke="#000000" stroke-width="1" stroke-dasharray="3,3" stroke-opacity="0.22"/>
 
         <!-- LOOP combined fragment (spans outbox_event, outbox-relay, Kafka) -->
-        <rect x="408" y="188" width="764" height="312" rx="4" fill="#2d3142" stroke="#2d3142" stroke-width="1" fill-opacity="0.02" stroke-opacity="0.22"/>
-        <rect x="408" y="188" width="52" height="16" rx="2" fill="#f5f5f5" stroke="#2d3142" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="434" y="199" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.12em">LOOP</text>
-        <text x="420" y="224" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.04em">[per batch]</text>
+        <rect x="408" y="188" width="764" height="312" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="408" y="188" width="52" height="16" rx="2" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
+        <text x="434" y="199" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.07em">LOOP</text>
+        <text x="420" y="224" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.04em">[per batch]</text>
 
         <!-- Activation bars -->
-        <rect x="136" y="132" width="8" height="32" fill="#2d3142" stroke="#4f5d75" stroke-width="0.8" fill-opacity="0.06"/>
-        <rect x="776" y="264" width="8" height="212" fill="#2d3142" stroke="#4f5d75" stroke-width="0.8" fill-opacity="0.06"/>
-        <rect x="1136" y="340" width="8" height="64" fill="#2d3142" stroke="#4f5d75" stroke-width="0.8" fill-opacity="0.06"/>
+        <rect x="136" y="132" width="8" height="32" fill="#ffffff" stroke="#000000" stroke-width="0.8"/>
+        <rect x="776" y="264" width="8" height="212" fill="#ffffff" stroke="#000000" stroke-width="0.8"/>
+        <rect x="1136" y="340" width="8" height="64" fill="#ffffff" stroke="#000000" stroke-width="0.8"/>
 
         <!-- Message arrows (drawn before label masks) -->
         <!-- 1: Business txn -> outbox_event -->
-        <line x1="144" y1="148" x2="440" y2="148" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#voting-outbox-relay-arrow)"/>
+        <line x1="144" y1="148" x2="440" y2="148" stroke="#000000" stroke-width="1.2" marker-end="url(#voting-outbox-relay-arrow)"/>
         <!-- 2: outbox-relay -> outbox_event -->
-        <line x1="776" y1="280" x2="440" y2="280" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#voting-outbox-relay-arrow)"/>
+        <line x1="776" y1="280" x2="440" y2="280" stroke="#000000" stroke-width="1.2" marker-end="url(#voting-outbox-relay-arrow)"/>
         <!-- 3: outbox-relay -> Kafka (coral headline) -->
-        <line x1="784" y1="344" x2="1136" y2="344" stroke="#bf4520" stroke-width="1.4" marker-end="url(#voting-outbox-relay-arrow-accent)"/>
+        <line x1="784" y1="344" x2="1136" y2="344" stroke="#000000" stroke-width="1.4" marker-end="url(#voting-outbox-relay-arrow-accent)"/>
         <!-- 4: Kafka -->> outbox-relay -->
-        <line x1="1136" y1="400" x2="784" y2="400" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#voting-outbox-relay-arrow)"/>
+        <line x1="1136" y1="400" x2="784" y2="400" stroke="#000000" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#voting-outbox-relay-arrow)"/>
         <!-- 5: outbox-relay -> outbox_event -->
-        <line x1="776" y1="464" x2="440" y2="464" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#voting-outbox-relay-arrow)"/>
+        <line x1="776" y1="464" x2="440" y2="464" stroke="#000000" stroke-width="1.2" marker-end="url(#voting-outbox-relay-arrow)"/>
 
         <!-- Message labels (6–10px clear above stroke) -->
         <!-- 1 -->
-        <rect x="160" y="128" width="260" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="290" y="137" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">INSERT EVENT (SAME TXN AS THE VOTE), COMMIT</text>
+        <rect x="160" y="128" width="260" height="12" rx="2" fill="#ffffff"/>
+        <text x="290" y="137" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">INSERT EVENT (SAME TXN AS THE VOTE), COMMIT</text>
 
         <!-- 2 (two lines above y=280) -->
-        <rect x="476" y="248" width="264" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="608" y="258" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">BEGIN, SELECT … WHERE PUBLISHED_AT IS NULL</text>
-        <text x="608" y="269" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">ORDER BY ID LIMIT 500 FOR UPDATE SKIP LOCKED</text>
+        <rect x="476" y="248" width="264" height="24" rx="2" fill="#ffffff"/>
+        <text x="608" y="258" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">BEGIN, SELECT … WHERE PUBLISHED_AT IS NULL</text>
+        <text x="608" y="269" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">ORDER BY ID LIMIT 500 FOR UPDATE SKIP LOCKED</text>
 
         <!-- 3 (coral headline) -->
-        <rect x="836" y="324" width="248" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="960" y="333" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">PRODUCESYNC(RECORDS) IDEMPOTENT, ACKS=ALL</text>
+        <rect x="836" y="324" width="248" height="12" rx="2" fill="#ffffff"/>
+        <text x="960" y="333" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">PRODUCESYNC(RECORDS) IDEMPOTENT, ACKS=ALL</text>
 
         <!-- 4 -->
-        <rect x="928" y="380" width="64" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="960" y="389" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ACK ALL</text>
+        <rect x="928" y="380" width="64" height="12" rx="2" fill="#ffffff"/>
+        <text x="960" y="389" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">ACK ALL</text>
 
         <!-- 5 -->
-        <rect x="500" y="444" width="216" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="608" y="453" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">UPDATE PUBLISHED_AT = NOW(), COMMIT</text>
+        <rect x="500" y="444" width="216" height="12" rx="2" fill="#ffffff"/>
+        <text x="608" y="453" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">UPDATE PUBLISHED_AT = NOW(), COMMIT</text>
 
         <!-- Actor boxes (drawn last) -->
         <!-- Business txn -->
-        <rect x="40" y="40" width="200" height="56" rx="6" fill="#f5f5f5"/>
-        <rect x="40" y="40" width="200" height="56" rx="6" fill="#4f5d75" stroke="#5a6580" stroke-width="1" fill-opacity="0.10"/>
-        <rect x="48" y="48" width="32" height="12" rx="2" fill="none" stroke="#5a6580" stroke-width="0.8" stroke-opacity="0.40"/>
-        <text x="64" y="57" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TXN</text>
-        <text x="140" y="72" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Business txn</text>
-        <text x="140" y="87" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">vote / attempt</text>
+        <rect x="40" y="40" width="200" height="56" rx="6" fill="#ffffff"/>
+        <rect x="40" y="40" width="200" height="56" rx="10" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
+        <rect x="48" y="48" width="32" height="12" rx="6" fill="none" stroke="#262626" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="64" y="57" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">TXN</text>
+        <text x="140" y="72" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Business txn</text>
+        <text x="140" y="87" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">vote / attempt</text>
 
         <!-- outbox_event -->
-        <rect x="340" y="40" width="200" height="56" rx="6" fill="#f5f5f5"/>
-        <rect x="340" y="40" width="200" height="56" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.05"/>
-        <rect x="348" y="48" width="36" height="12" rx="2" fill="none" stroke="#4f5d75" stroke-width="0.8" stroke-opacity="0.40"/>
-        <text x="366" y="57" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TABLE</text>
-        <text x="440" y="72" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">outbox_event</text>
-        <text x="440" y="87" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">voting.outbox_event</text>
+        <rect x="340" y="40" width="200" height="56" rx="6" fill="#ffffff"/>
+        <rect x="340" y="40" width="200" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="348" y="48" width="36" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.40"/>
+        <text x="366" y="57" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">TABLE</text>
+        <text x="440" y="72" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">outbox_event</text>
+        <text x="440" y="87" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting.outbox_event</text>
 
         <!-- outbox-relay (focal) -->
-        <rect x="680" y="40" width="200" height="56" rx="6" fill="#f5f5f5"/>
-        <rect x="680" y="40" width="200" height="56" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.08"/>
-        <rect x="688" y="48" width="44" height="12" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="710" y="57" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">WORKER</text>
-        <text x="780" y="72" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">outbox-relay</text>
-        <text x="780" y="87" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">polling relay</text>
+        <rect x="680" y="40" width="200" height="56" rx="6" fill="#ffffff"/>
+        <rect x="680" y="40" width="200" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="688" y="48" width="51" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="713.5" y="57" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">WORKER</text>
+        <text x="780" y="72" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">outbox-relay</text>
+        <text x="780" y="87" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">polling relay</text>
 
         <!-- Kafka -->
-        <rect x="1040" y="40" width="200" height="56" rx="6" fill="#f5f5f5"/>
-        <rect x="1040" y="40" width="200" height="56" rx="6" fill="#2d3142" stroke="#2d3142" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.03" stroke-opacity="0.30"/>
-        <rect x="1048" y="48" width="32" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.30"/>
-        <text x="1064" y="57" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">BUS</text>
-        <text x="1140" y="72" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Kafka</text>
-        <text x="1140" y="87" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">acks=all · murmur2</text>
+        <rect x="1040" y="40" width="200" height="56" rx="6" fill="#ffffff"/>
+        <rect x="1040" y="40" width="200" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5" stroke-dasharray="4,3"/>
+        <rect x="1048" y="48" width="32" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.30"/>
+        <text x="1064" y="57" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">BUS</text>
+        <use href="#ic-kafka" x="1106" y="56.5" width="20" height="20"/><text x="1152.0" y="72" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Kafka</text>
+        <text x="1140" y="87" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">acks=all · murmur2</text>
 
         <!-- Legend strip -->
-        <line x1="32" y1="556" x2="1248" y2="556" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="32" y="576" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+        <line x1="32" y1="556" x2="1248" y2="556" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
+        <text x="32" y="576" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <rect x="32" y="592" width="14" height="10" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.08"/>
-        <text x="54" y="601" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Relay worker / headline produce</text>
+        <rect x="32" y="592" width="14" height="10" rx="5" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="54" y="601" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Relay worker / headline produce</text>
 
-        <rect x="260" y="590" width="36" height="14" rx="2" fill="#2d3142" stroke="#2d3142" stroke-width="1" fill-opacity="0.02" stroke-opacity="0.22"/>
-        <text x="278" y="600" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle">LOOP</text>
-        <text x="304" y="601" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Batch loop (holds row lock across produce)</text>
+        <rect x="260" y="590" width="36" height="14" rx="7" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
+        <text x="278" y="600" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">LOOP</text>
+        <text x="304" y="601" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Batch loop (holds row lock across produce)</text>
 
-        <line x1="564" y1="597" x2="592" y2="597" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#voting-outbox-relay-arrow)"/>
-        <text x="600" y="601" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">SQL step</text>
+        <line x1="564" y1="597" x2="592" y2="597" stroke="#000000" stroke-width="1.2" marker-end="url(#voting-outbox-relay-arrow)"/>
+        <text x="600" y="601" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">SQL step</text>
 
-        <line x1="680" y1="597" x2="708" y2="597" stroke="#bf4520" stroke-width="1.4" marker-end="url(#voting-outbox-relay-arrow-accent)"/>
-        <text x="716" y="601" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Sync Kafka publish</text>
+        <line x1="680" y1="597" x2="708" y2="597" stroke="#000000" stroke-width="1.4" marker-end="url(#voting-outbox-relay-arrow-accent)"/>
+        <text x="716" y="601" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Sync Kafka publish</text>
 
-        <line x1="848" y1="597" x2="876" y2="597" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#voting-outbox-relay-arrow)"/>
-        <text x="884" y="601" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Broker ack</text>
+        <line x1="848" y1="597" x2="876" y2="597" stroke="#000000" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#voting-outbox-relay-arrow)"/>
+        <text x="884" y="601" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Broker ack</text>
       </svg>

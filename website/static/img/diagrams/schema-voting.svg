@@ -3,294 +3,294 @@
         <title id="schema-voting-title">Voting schema entity-relationship model</title>
         <desc id="schema-voting-desc">Entity-relationship model showing ten tables across authoritative vote, ledger, idempotency, and saga tables, campaign read-model snapshots, and versioned final tally and frozen ranking outputs.</desc>
         <defs>
-      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
-      #schema-voting-root { --color-paper:   #f5f5f5;
-      --color-ink:     #2d3142;
-      --color-muted:   #4f5d75;
-      --color-accent:  #bf4520;
-      --font-sans:     'Geist', system-ui, sans-serif;
-      --font-serif:    'Instrument Serif', serif;
-      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      <style>@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap');
+      #schema-voting-root { --color-paper:   #ffffff;
+      --color-ink:     #000000;
+      --color-muted:   #000000;
+      --color-accent:  #000000;
+      --font-sans:     'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-serif:    'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-mono:     'Inter', 'Helvetica Neue', Arial, sans-serif; }
       #schema-voting-root { font-family: var(--font-sans); color: var(--color-ink); }
       #schema-voting-root .diagram-container { width: 100%; overflow-x: auto; }
       @media print {
 #schema-voting-root .diagram-container { overflow-x: visible; }
 }</style>
           <marker id="schema-voting-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
         </defs>
 
         <!-- Clean paper background -->
-        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="#ffffff"/>
 
         <!-- Zones (drawn first) -->
         <!-- Zone 1: Authoritative vote, ledger & saga -->
-        <rect x="32" y="28" width="928" height="708" rx="8" fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.12"/>
-        <rect x="48" y="32" width="224" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="160" y="41" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">AUTHORITATIVE · VOTE, LEDGER &amp; SAGA</text>
+        <rect x="32" y="28" width="928" height="708" rx="14" fill="#f1ecfb" stroke="#7a56c2" stroke-width="1.2" stroke-dasharray="6,4"/>
+        <rect x="48" y="32" width="224" height="12" rx="2" fill="#f1ecfb"/>
+        <text x="160" y="41" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">AUTHORITATIVE · VOTE, LEDGER &amp; SAGA</text>
 
         <!-- Zone 2: Replica campaign read model -->
-        <rect x="984" y="28" width="264" height="228" rx="8" fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.12"/>
-        <rect x="1000" y="32" width="188" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="1094" y="41" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">REPLICA · CAMPAIGN READ MODEL</text>
+        <rect x="984" y="28" width="264" height="228" rx="14" fill="#e8f1fb" stroke="#2f6fb3" stroke-width="1.2" stroke-dasharray="6,4"/>
+        <rect x="1000" y="32" width="188" height="12" rx="2" fill="#e8f1fb"/>
+        <text x="1094" y="41" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">REPLICA · CAMPAIGN READ MODEL</text>
 
         <!-- Zone 3: Versioned tally & frozen ranking -->
-        <rect x="984" y="276" width="264" height="460" rx="8" fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.12"/>
-        <rect x="1000" y="280" width="176" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="1088" y="289" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">VERSIONED · TALLY &amp; FROZEN</text>
+        <rect x="984" y="276" width="264" height="460" rx="14" fill="#e9f6ec" stroke="#3c8a4f" stroke-width="1.2" stroke-dasharray="6,4"/>
+        <rect x="1000" y="280" width="176" height="12" rx="2" fill="#e9f6ec"/>
+        <text x="1088" y="289" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">VERSIONED · TALLY &amp; FROZEN</text>
 
         <!-- Hairline divider inside Zone 3 between final tally pair and frozen ranking pair -->
-        <line x1="1000" y1="512" x2="1232" y2="512" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.10"/>
+        <line x1="1000" y1="512" x2="1232" y2="512" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
 
         <!-- Relationship lines (drawn before entity boxes) -->
         <!-- 1. vote (380,168) — vote_ledger_entry (536,168) -->
-        <line x1="380" y1="168" x2="536" y2="168" stroke="#4f5d75" stroke-width="1.2"/>
+        <line x1="380" y1="168" x2="536" y2="168" stroke="#000000" stroke-width="1.2"/>
         <!-- 2. vote (380,392) — idempotency_record (536,392) -->
-        <line x1="380" y1="392" x2="536" y2="392" stroke="#4f5d75" stroke-width="1.2"/>
+        <line x1="380" y1="392" x2="536" y2="392" stroke="#000000" stroke-width="1.2"/>
         <!-- 3. vote_attempt (214,532) — vote (214,436) -->
-        <line x1="214" y1="532" x2="214" y2="436" stroke="#4f5d75" stroke-width="1.2"/>
+        <line x1="214" y1="532" x2="214" y2="436" stroke="#000000" stroke-width="1.2"/>
         <!-- 4. campaign_snapshot (1116,128) — candidate_snapshot (1116,176) -->
-        <line x1="1116" y1="128" x2="1116" y2="176" stroke="#4f5d75" stroke-width="1.2"/>
+        <line x1="1116" y1="128" x2="1116" y2="176" stroke="#000000" stroke-width="1.2"/>
         <!-- 5. final_tally_run (1116,376) — final_tally (1116,424) -->
-        <line x1="1116" y1="376" x2="1116" y2="424" stroke="#4f5d75" stroke-width="1.2"/>
+        <line x1="1116" y1="376" x2="1116" y2="424" stroke="#000000" stroke-width="1.2"/>
         <!-- 6. frozen_ranking_run (1116,604) — frozen_ranking (1116,652) -->
-        <line x1="1116" y1="604" x2="1116" y2="652" stroke="#4f5d75" stroke-width="1.2"/>
+        <line x1="1116" y1="604" x2="1116" y2="652" stroke="#000000" stroke-width="1.2"/>
 
         <!-- Cardinality & relationship labels (8px clear of strokes) -->
         <!-- 1. vote to vote_ledger_entry (1 to 1..N) -->
-        <rect x="384" y="176" width="16" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="392" y="185" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle">1</text>
-        <rect x="500" y="176" width="32" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="516" y="185" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle">1..N</text>
-        <rect x="404" y="136" width="108" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="458" y="145" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">ACCEPTED</text>
-        <text x="458" y="156" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">(+ INVALIDATED)</text>
+        <rect x="384" y="176" width="16" height="12" rx="2" fill="#f1ecfb"/>
+        <text x="392" y="185" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">1</text>
+        <rect x="500" y="176" width="32" height="12" rx="2" fill="#f1ecfb"/>
+        <text x="516" y="185" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">1..N</text>
+        <rect x="404" y="136" width="108" height="24" rx="2" fill="#f1ecfb"/>
+        <text x="458" y="145" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">ACCEPTED</text>
+        <text x="458" y="156" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">(+ INVALIDATED)</text>
 
         <!-- 2. vote to idempotency_record (1 to 0..1) -->
-        <rect x="384" y="400" width="16" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="392" y="409" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle">1</text>
-        <rect x="500" y="400" width="32" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="516" y="409" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle">0..1</text>
-        <rect x="400" y="372" width="116" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="458" y="381" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">OUTCOME ACCEPTED</text>
+        <rect x="384" y="400" width="16" height="12" rx="2" fill="#f1ecfb"/>
+        <text x="392" y="409" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">1</text>
+        <rect x="500" y="400" width="32" height="12" rx="2" fill="#f1ecfb"/>
+        <text x="516" y="409" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">0..1</text>
+        <rect x="400" y="372" width="116" height="12" rx="2" fill="#f1ecfb"/>
+        <text x="458" y="381" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">OUTCOME ACCEPTED</text>
 
         <!-- 3. vote_attempt to vote (0..1 to 0..1) -->
-        <rect x="176" y="512" width="32" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="192" y="521" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle">0..1</text>
-        <rect x="176" y="444" width="32" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="192" y="453" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle">0..1</text>
-        <rect x="224" y="476" width="96" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="272" y="485" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">PAID: ACCEPTED</text>
+        <rect x="176" y="512" width="32" height="12" rx="2" fill="#f1ecfb"/>
+        <text x="192" y="521" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">0..1</text>
+        <rect x="176" y="444" width="32" height="12" rx="2" fill="#f1ecfb"/>
+        <text x="192" y="453" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">0..1</text>
+        <rect x="224" y="476" width="96" height="12" rx="2" fill="#f1ecfb"/>
+        <text x="272" y="485" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">PAID: ACCEPTED</text>
 
         <!-- 4. campaign_snapshot to candidate_snapshot (1 to 0..N) -->
-        <rect x="1092" y="132" width="16" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="1100" y="141" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle">1</text>
-        <rect x="1076" y="160" width="32" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="1092" y="169" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle">0..N</text>
-        <rect x="1124" y="144" width="32" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="1140" y="153" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">HAS</text>
+        <rect x="1092" y="132" width="16" height="12" rx="2" fill="#e8f1fb"/>
+        <text x="1100" y="141" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">1</text>
+        <rect x="1076" y="160" width="32" height="12" rx="2" fill="#e8f1fb"/>
+        <text x="1092" y="169" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">0..N</text>
+        <rect x="1124" y="144" width="32" height="12" rx="2" fill="#e8f1fb"/>
+        <text x="1140" y="153" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">HAS</text>
 
         <!-- 5. final_tally_run to final_tally (1 to 1..N) -->
-        <rect x="1092" y="380" width="16" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="1100" y="389" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle">1</text>
-        <rect x="1076" y="408" width="32" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="1092" y="417" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle">1..N</text>
-        <rect x="1124" y="392" width="36" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="1142" y="401" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">ROWS</text>
+        <rect x="1092" y="380" width="16" height="12" rx="2" fill="#e9f6ec"/>
+        <text x="1100" y="389" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">1</text>
+        <rect x="1076" y="408" width="32" height="12" rx="2" fill="#e9f6ec"/>
+        <text x="1092" y="417" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">1..N</text>
+        <rect x="1124" y="392" width="36" height="12" rx="2" fill="#e9f6ec"/>
+        <text x="1142" y="401" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">ROWS</text>
 
         <!-- 6. frozen_ranking_run to frozen_ranking (1 to 1..N) -->
-        <rect x="1092" y="608" width="16" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="1100" y="617" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle">1</text>
-        <rect x="1076" y="636" width="32" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="1092" y="645" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle">1..N</text>
-        <rect x="1124" y="620" width="36" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="1142" y="629" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">ROWS</text>
+        <rect x="1092" y="608" width="16" height="12" rx="2" fill="#e9f6ec"/>
+        <text x="1100" y="617" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">1</text>
+        <rect x="1076" y="636" width="32" height="12" rx="2" fill="#e9f6ec"/>
+        <text x="1092" y="645" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">1..N</text>
+        <rect x="1124" y="620" width="36" height="12" rx="2" fill="#e9f6ec"/>
+        <text x="1142" y="629" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">ROWS</text>
 
         <!-- Zone 1 Entities -->
         <!-- Entity: vote (focal aggregate root, 13 fields) -->
-        <rect x="48" y="80" width="332" height="356" rx="6" fill="#f5f5f5"/>
-        <rect x="48" y="80" width="332" height="356" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.04"/>
-        <rect x="48" y="80" width="332" height="44" rx="6" fill="#bf4520" stroke="none" fill-opacity="0.10"/>
-        <rect x="48" y="116" width="332" height="8" fill="#bf4520" fill-opacity="0.10"/>
-        <line x1="48" y1="124" x2="380" y2="124" stroke="#bf4520" stroke-width="1" stroke-opacity="0.40"/>
-        <text x="64" y="98" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ENTITY · AGGREGATE ROOT</text>
-        <text x="64" y="116" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">vote</text>
+        <rect x="48" y="80" width="332" height="356" rx="6" fill="#f1ecfb"/>
+        <rect x="48" y="80" width="332" height="356" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="48" y="80" width="332" height="44" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+        <rect x="48" y="116" width="332" height="8" fill="#f1ecfb"/>
+        <line x1="48" y1="124" x2="380" y2="124" stroke="#000000" stroke-width="1" stroke-opacity="0.40"/>
+        <text x="64" y="98" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · AGGREGATE ROOT</text>
+        <text x="64" y="116" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">vote</text>
 
-        <text x="64" y="148" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># vote_id</text>
-        <text x="364" y="148" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
-        <text x="64" y="170" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">campaign_id</text>
-        <text x="364" y="170" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
-        <text x="64" y="192" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">candidate_id</text>
-        <text x="364" y="192" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
-        <text x="64" y="214" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">actor_id</text>
-        <text x="364" y="214" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
-        <text x="64" y="236" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">vote_type</text>
-        <text x="364" y="236" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text · FREE or PAID</text>
-        <text x="64" y="258" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">vote_count</text>
-        <text x="364" y="258" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">int</text>
-        <text x="64" y="280" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">points</text>
-        <text x="364" y="280" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">int</text>
-        <text x="64" y="302" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">accepted_at</text>
-        <text x="364" y="302" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">timestamptz</text>
-        <text x="64" y="324" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">idempotency_key</text>
-        <text x="364" y="324" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
-        <text x="64" y="346" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">campaign_snapshot_version</text>
-        <text x="364" y="346" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
-        <text x="64" y="368" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">rule_set_version</text>
-        <text x="364" y="368" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">int</text>
-        <text x="64" y="390" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">attempt_id</text>
-        <text x="364" y="390" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
-        <text x="64" y="412" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">credit_reservation_id</text>
-        <text x="364" y="412" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
+        <text x="64" y="148" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># vote_id</text>
+        <text x="364" y="148" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">uuid</text>
+        <text x="64" y="170" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">campaign_id</text>
+        <text x="364" y="170" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">uuid</text>
+        <text x="64" y="192" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">candidate_id</text>
+        <text x="364" y="192" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">uuid</text>
+        <text x="64" y="214" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">actor_id</text>
+        <text x="364" y="214" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">text</text>
+        <text x="64" y="236" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">vote_type</text>
+        <text x="364" y="236" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">text · FREE or PAID</text>
+        <text x="64" y="258" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">vote_count</text>
+        <text x="364" y="258" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">int</text>
+        <text x="64" y="280" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">points</text>
+        <text x="364" y="280" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">int</text>
+        <text x="64" y="302" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">accepted_at</text>
+        <text x="364" y="302" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">timestamptz</text>
+        <text x="64" y="324" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">idempotency_key</text>
+        <text x="364" y="324" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">text</text>
+        <text x="64" y="346" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">campaign_snapshot_version</text>
+        <text x="364" y="346" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">bigint</text>
+        <text x="64" y="368" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">rule_set_version</text>
+        <text x="364" y="368" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">int</text>
+        <text x="64" y="390" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">attempt_id</text>
+        <text x="364" y="390" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">uuid</text>
+        <text x="64" y="412" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">credit_reservation_id</text>
+        <text x="364" y="412" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">uuid</text>
 
         <!-- Entity: vote_attempt (5 fields) -->
-        <rect x="48" y="532" width="332" height="168" rx="6" fill="#f5f5f5"/>
-        <rect x="48" y="532" width="332" height="168" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="48" y="532" width="332" height="44" rx="6" fill="#2d3142" stroke="none" fill-opacity="0.04"/>
-        <rect x="48" y="568" width="332" height="8" fill="#2d3142" fill-opacity="0.04"/>
-        <line x1="48" y1="576" x2="380" y2="576" stroke="#2d3142" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="64" y="550" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ENTITY · PAID SAGA</text>
-        <text x="64" y="568" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">vote_attempt</text>
+        <rect x="48" y="532" width="332" height="168" rx="6" fill="#f1ecfb"/>
+        <rect x="48" y="532" width="332" height="168" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="48" y="532" width="332" height="44" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+        <rect x="48" y="568" width="332" height="8" fill="#f1ecfb"/>
+        <line x1="48" y1="576" x2="380" y2="576" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
+        <text x="64" y="550" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · PAID SAGA</text>
+        <text x="64" y="568" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">vote_attempt</text>
 
-        <text x="64" y="600" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># attempt_id</text>
-        <text x="364" y="600" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
-        <text x="64" y="622" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">state</text>
-        <text x="364" y="622" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
-        <text x="64" y="644" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">credit_amount</text>
-        <text x="364" y="644" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
-        <text x="64" y="666" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">reservation_id</text>
-        <text x="364" y="666" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
-        <text x="64" y="688" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">→ vote_id</text>
-        <text x="364" y="688" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
+        <text x="64" y="600" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># attempt_id</text>
+        <text x="364" y="600" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">uuid</text>
+        <text x="64" y="622" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">state</text>
+        <text x="364" y="622" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">text</text>
+        <text x="64" y="644" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">credit_amount</text>
+        <text x="364" y="644" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">bigint</text>
+        <text x="64" y="666" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">reservation_id</text>
+        <text x="364" y="666" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">uuid</text>
+        <text x="64" y="688" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">→ vote_id</text>
+        <text x="364" y="688" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">uuid</text>
 
         <!-- Entity: vote_ledger_entry (5 fields) -->
-        <rect x="536" y="80" width="408" height="176" rx="6" fill="#f5f5f5"/>
-        <rect x="536" y="80" width="408" height="176" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="536" y="80" width="408" height="44" rx="6" fill="#2d3142" stroke="none" fill-opacity="0.04"/>
-        <rect x="536" y="116" width="408" height="8" fill="#2d3142" fill-opacity="0.04"/>
-        <line x1="536" y1="124" x2="944" y2="124" stroke="#2d3142" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="552" y="98" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ENTITY · APPEND-ONLY</text>
-        <text x="552" y="116" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">vote_ledger_entry</text>
+        <rect x="536" y="80" width="408" height="176" rx="6" fill="#f1ecfb"/>
+        <rect x="536" y="80" width="408" height="176" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="536" y="80" width="408" height="44" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+        <rect x="536" y="116" width="408" height="8" fill="#f1ecfb"/>
+        <line x1="536" y1="124" x2="944" y2="124" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
+        <text x="552" y="98" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · APPEND-ONLY</text>
+        <text x="552" y="116" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">vote_ledger_entry</text>
 
-        <text x="552" y="148" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># entry_id</text>
-        <text x="928" y="148" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
-        <text x="552" y="170" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">→ vote_id</text>
-        <text x="928" y="170" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
-        <text x="552" y="192" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">entry_type</text>
-        <text x="928" y="192" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text · VOTE_ACCEPTED or VOTE_INVALIDATED</text>
-        <text x="552" y="214" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">points_delta</text>
-        <text x="928" y="214" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">int</text>
-        <text x="552" y="236" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">reason</text>
-        <text x="928" y="236" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+        <text x="552" y="148" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># entry_id</text>
+        <text x="928" y="148" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">bigint</text>
+        <text x="552" y="170" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">→ vote_id</text>
+        <text x="928" y="170" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">uuid</text>
+        <text x="552" y="192" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">entry_type</text>
+        <text x="928" y="192" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">text · VOTE_ACCEPTED or VOTE_INVALIDATED</text>
+        <text x="552" y="214" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">points_delta</text>
+        <text x="928" y="214" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">int</text>
+        <text x="552" y="236" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">reason</text>
+        <text x="928" y="236" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">text</text>
 
         <!-- Entity: idempotency_record (8 fields) -->
-        <rect x="536" y="344" width="408" height="244" rx="6" fill="#f5f5f5"/>
-        <rect x="536" y="344" width="408" height="244" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="536" y="344" width="408" height="44" rx="6" fill="#2d3142" stroke="none" fill-opacity="0.04"/>
-        <rect x="536" y="380" width="408" height="8" fill="#2d3142" fill-opacity="0.04"/>
-        <line x1="536" y1="388" x2="944" y2="388" stroke="#2d3142" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="552" y="362" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ENTITY</text>
-        <text x="552" y="380" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">idempotency_record</text>
+        <rect x="536" y="344" width="408" height="244" rx="6" fill="#f1ecfb"/>
+        <rect x="536" y="344" width="408" height="244" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="536" y="344" width="408" height="44" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+        <rect x="536" y="380" width="408" height="8" fill="#f1ecfb"/>
+        <line x1="536" y1="388" x2="944" y2="388" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
+        <text x="552" y="362" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY</text>
+        <text x="552" y="380" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">idempotency_record</text>
 
-        <text x="552" y="412" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># actor_id</text>
-        <text x="928" y="412" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
-        <text x="552" y="434" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># campaign_id</text>
-        <text x="928" y="434" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
-        <text x="552" y="456" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># operation</text>
-        <text x="928" y="456" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
-        <text x="552" y="478" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># idempotency_key</text>
-        <text x="928" y="478" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
-        <text x="552" y="500" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">request_fingerprint</text>
-        <text x="928" y="500" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">bytea</text>
-        <text x="552" y="522" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">status</text>
-        <text x="928" y="522" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text · IN_PROGRESS, PENDING, COMPLETED</text>
-        <text x="552" y="544" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">outcome</text>
-        <text x="928" y="544" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
-        <text x="552" y="566" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">→ vote_id</text>
-        <text x="928" y="566" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
+        <text x="552" y="412" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># actor_id</text>
+        <text x="928" y="412" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">text</text>
+        <text x="552" y="434" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># campaign_id</text>
+        <text x="928" y="434" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">uuid</text>
+        <text x="552" y="456" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># operation</text>
+        <text x="928" y="456" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">text</text>
+        <text x="552" y="478" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># idempotency_key</text>
+        <text x="928" y="478" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">text</text>
+        <text x="552" y="500" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">request_fingerprint</text>
+        <text x="928" y="500" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">bytea</text>
+        <text x="552" y="522" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">status</text>
+        <text x="928" y="522" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">text · IN_PROGRESS, PENDING, COMPLETED</text>
+        <text x="552" y="544" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">outcome</text>
+        <text x="928" y="544" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">text</text>
+        <text x="552" y="566" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">→ vote_id</text>
+        <text x="928" y="566" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">uuid</text>
 
         <!-- Zone 2 Entities (Replica pair) -->
         <!-- campaign_snapshot -->
-        <rect x="1000" y="64" width="232" height="64" rx="6" fill="#f5f5f5"/>
-        <rect x="1000" y="64" width="232" height="64" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.04"/>
-        <rect x="1000" y="64" width="232" height="36" rx="6" fill="#2d3142" stroke="none" fill-opacity="0.06"/>
-        <rect x="1000" y="92" width="232" height="8" fill="#2d3142" fill-opacity="0.06"/>
-        <line x1="1000" y1="100" x2="1232" y2="100" stroke="#2d3142" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="1012" y="78" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">REPLICA</text>
-        <text x="1012" y="94" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">campaign_snapshot</text>
-        <text x="1012" y="118" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">rules jsonb · snapshot_version</text>
+        <rect x="1000" y="64" width="232" height="64" rx="6" fill="#e8f1fb"/>
+        <rect x="1000" y="64" width="232" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5" stroke-dasharray="4,3"/>
+        <rect x="1000" y="64" width="232" height="36" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+        <rect x="1000" y="92" width="232" height="8" fill="#e8f1fb"/>
+        <line x1="1000" y1="100" x2="1232" y2="100" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
+        <text x="1012" y="78" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">REPLICA</text>
+        <text x="1012" y="94" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">campaign_snapshot</text>
+        <text x="1012" y="118" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">rules jsonb · snapshot_version</text>
 
         <!-- candidate_snapshot -->
-        <rect x="1000" y="176" width="232" height="64" rx="6" fill="#f5f5f5"/>
-        <rect x="1000" y="176" width="232" height="64" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.04"/>
-        <rect x="1000" y="176" width="232" height="36" rx="6" fill="#2d3142" stroke="none" fill-opacity="0.06"/>
-        <rect x="1000" y="204" width="232" height="8" fill="#2d3142" fill-opacity="0.06"/>
-        <line x1="1000" y1="212" x2="1232" y2="212" stroke="#2d3142" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="1012" y="190" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">REPLICA</text>
-        <text x="1012" y="206" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">candidate_snapshot</text>
-        <text x="1012" y="230" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">ON DELETE CASCADE (see §3)</text>
+        <rect x="1000" y="176" width="232" height="64" rx="6" fill="#e8f1fb"/>
+        <rect x="1000" y="176" width="232" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5" stroke-dasharray="4,3"/>
+        <rect x="1000" y="176" width="232" height="36" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+        <rect x="1000" y="204" width="232" height="8" fill="#e8f1fb"/>
+        <line x1="1000" y1="212" x2="1232" y2="212" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
+        <text x="1012" y="190" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">REPLICA</text>
+        <text x="1012" y="206" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">candidate_snapshot</text>
+        <text x="1012" y="230" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">ON DELETE CASCADE (see §3)</text>
 
         <!-- Zone 3 Entities (Versioned tally & frozen ranking pairs) -->
         <!-- final_tally_run -->
-        <rect x="1000" y="312" width="232" height="64" rx="6" fill="#f5f5f5"/>
-        <rect x="1000" y="312" width="232" height="64" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.04"/>
-        <rect x="1000" y="312" width="232" height="36" rx="6" fill="#2d3142" stroke="none" fill-opacity="0.06"/>
-        <rect x="1000" y="340" width="232" height="8" fill="#2d3142" fill-opacity="0.06"/>
-        <line x1="1000" y1="348" x2="1232" y2="348" stroke="#2d3142" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="1012" y="326" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">RUN · APPEND-ONLY</text>
-        <text x="1012" y="342" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">final_tally_run</text>
-        <text x="1012" y="366" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">tally_version · watermark</text>
+        <rect x="1000" y="312" width="232" height="64" rx="6" fill="#e9f6ec"/>
+        <rect x="1000" y="312" width="232" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5" stroke-dasharray="4,3"/>
+        <rect x="1000" y="312" width="232" height="36" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+        <rect x="1000" y="340" width="232" height="8" fill="#e9f6ec"/>
+        <line x1="1000" y1="348" x2="1232" y2="348" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
+        <text x="1012" y="326" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">RUN · APPEND-ONLY</text>
+        <text x="1012" y="342" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">final_tally_run</text>
+        <text x="1012" y="366" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">tally_version · watermark</text>
 
         <!-- final_tally -->
-        <rect x="1000" y="424" width="232" height="64" rx="6" fill="#f5f5f5"/>
-        <rect x="1000" y="424" width="232" height="64" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.04"/>
-        <rect x="1000" y="424" width="232" height="36" rx="6" fill="#2d3142" stroke="none" fill-opacity="0.06"/>
-        <rect x="1000" y="452" width="232" height="8" fill="#2d3142" fill-opacity="0.06"/>
-        <line x1="1000" y1="460" x2="1232" y2="460" stroke="#2d3142" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="1012" y="438" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ROWS · APPEND-ONLY</text>
-        <text x="1012" y="454" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">final_tally</text>
-        <text x="1012" y="478" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">candidate tally rows (see §3)</text>
+        <rect x="1000" y="424" width="232" height="64" rx="6" fill="#e9f6ec"/>
+        <rect x="1000" y="424" width="232" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5" stroke-dasharray="4,3"/>
+        <rect x="1000" y="424" width="232" height="36" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+        <rect x="1000" y="452" width="232" height="8" fill="#e9f6ec"/>
+        <line x1="1000" y1="460" x2="1232" y2="460" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
+        <text x="1012" y="438" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ROWS · APPEND-ONLY</text>
+        <text x="1012" y="454" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">final_tally</text>
+        <text x="1012" y="478" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">candidate tally rows (see §3)</text>
 
         <!-- frozen_ranking_run -->
-        <rect x="1000" y="540" width="232" height="64" rx="6" fill="#f5f5f5"/>
-        <rect x="1000" y="540" width="232" height="64" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.04"/>
-        <rect x="1000" y="540" width="232" height="36" rx="6" fill="#2d3142" stroke="none" fill-opacity="0.06"/>
-        <rect x="1000" y="568" width="232" height="8" fill="#2d3142" fill-opacity="0.06"/>
-        <line x1="1000" y1="576" x2="1232" y2="576" stroke="#2d3142" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="1012" y="554" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">RUN · APPEND-ONLY</text>
-        <text x="1012" y="570" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">frozen_ranking_run</text>
-        <text x="1012" y="594" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">frozen_at · watermark</text>
+        <rect x="1000" y="540" width="232" height="64" rx="6" fill="#e9f6ec"/>
+        <rect x="1000" y="540" width="232" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5" stroke-dasharray="4,3"/>
+        <rect x="1000" y="540" width="232" height="36" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+        <rect x="1000" y="568" width="232" height="8" fill="#e9f6ec"/>
+        <line x1="1000" y1="576" x2="1232" y2="576" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
+        <text x="1012" y="554" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">RUN · APPEND-ONLY</text>
+        <text x="1012" y="570" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">frozen_ranking_run</text>
+        <text x="1012" y="594" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">frozen_at · watermark</text>
 
         <!-- frozen_ranking -->
-        <rect x="1000" y="652" width="232" height="64" rx="6" fill="#f5f5f5"/>
-        <rect x="1000" y="652" width="232" height="64" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" fill-opacity="0.04"/>
-        <rect x="1000" y="652" width="232" height="36" rx="6" fill="#2d3142" stroke="none" fill-opacity="0.06"/>
-        <rect x="1000" y="680" width="232" height="8" fill="#2d3142" fill-opacity="0.06"/>
-        <line x1="1000" y1="688" x2="1232" y2="688" stroke="#2d3142" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="1012" y="666" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ROWS · APPEND-ONLY</text>
-        <text x="1012" y="682" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">frozen_ranking</text>
-        <text x="1012" y="706" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace">frozen rank rows (see §3)</text>
+        <rect x="1000" y="652" width="232" height="64" rx="6" fill="#e9f6ec"/>
+        <rect x="1000" y="652" width="232" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5" stroke-dasharray="4,3"/>
+        <rect x="1000" y="652" width="232" height="36" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+        <rect x="1000" y="680" width="232" height="8" fill="#e9f6ec"/>
+        <line x1="1000" y1="688" x2="1232" y2="688" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
+        <text x="1012" y="666" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ROWS · APPEND-ONLY</text>
+        <text x="1012" y="682" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">frozen_ranking</text>
+        <text x="1012" y="706" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">frozen rank rows (see §3)</text>
 
         <!-- Legend strip -->
-        <line x1="32" y1="756" x2="1248" y2="756" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="32" y="776" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+        <line x1="32" y1="756" x2="1248" y2="756" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
+        <text x="32" y="776" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <rect x="32" y="792" width="16" height="12" rx="2" fill="#bf4520" stroke="#bf4520" stroke-width="1" fill-opacity="0.04"/>
-        <text x="56" y="801" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Vote root</text>
+        <rect x="32" y="792" width="16" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="56" y="801" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Vote root</text>
 
-        <rect x="140" y="792" width="16" height="12" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="164" y="801" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Detailed entity</text>
+        <rect x="140" y="792" width="16" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="164" y="801" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Detailed entity</text>
 
-        <rect x="272" y="792" width="16" height="12" rx="2" fill="#2d3142" stroke="#4f5d75" stroke-width="1" stroke-dasharray="3,2" fill-opacity="0.04"/>
-        <text x="296" y="801" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Replica / run summary (columns in §3)</text>
+        <rect x="272" y="792" width="16" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="3,2"/>
+        <text x="296" y="801" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Replica / run summary (columns in §3)</text>
 
-        <text x="536" y="801" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace" font-weight="600">#</text>
-        <text x="552" y="801" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Primary key</text>
+        <text x="536" y="801" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700">#</text>
+        <text x="552" y="801" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Primary key</text>
 
-        <text x="648" y="801" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace" font-weight="600">→</text>
-        <text x="664" y="801" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Foreign key</text>
+        <text x="648" y="801" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700">→</text>
+        <text x="664" y="801" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Foreign key</text>
 
-        <text x="760" y="801" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" font-weight="600">1 / 0..1 / 1..N / 0..N</text>
-        <text x="900" y="801" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Cardinality (||--o{, ||--|{, ||--o|, |o--o|)</text>
+        <text x="760" y="801" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700">1 / 0..1 / 1..N / 0..N</text>
+        <text x="900" y="801" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Cardinality (||--o{, ||--|{, ||--o|, |o--o|)</text>
       </svg>

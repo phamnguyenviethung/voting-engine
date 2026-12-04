@@ -2,136 +2,136 @@
 <svg viewBox="0 0 1280 568" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-db-isolation-title arch-db-isolation-desc" id="arch-db-isolation-root">
         <title id="arch-db-isolation-title">Five isolated PostgreSQL 17 instances and role caps</title>
         <desc id="arch-db-isolation-desc">Current PostgreSQL isolation topology showing five independent PostgreSQL 17 instances across voting, campaign, credit, identity, and payment services, with voting_worker capped at 40 connections on postgres-voting to protect voting-api.</desc>
-        <defs>
-      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
-      #arch-db-isolation-root { --color-paper:   #f5f5f5;
-      --color-ink:     #2d3142;
-      --color-muted:   #4f5d75;
-      --color-accent:  #bf4520;
-      --font-sans:     'Geist', system-ui, sans-serif;
-      --font-serif:    'Instrument Serif', serif;
-      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+        <defs><symbol id="ic-go" viewBox="0 0 24.00 24"><image width="24.00" height="24" href="data:image/svg+xml;base64,PHN2ZyByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+R288L3RpdGxlPjxwYXRoIGZpbGw9IiMwMEFERDgiIGQ9Ik0xLjgxMSAxMC4yMzFjLS4wNDcgMC0uMDU4LS4wMjMtLjAzNS0uMDU5bC4yNDYtLjMxNWMuMDIzLS4wMzUuMDgxLS4wNTguMTI4LS4wNThoNC4xNzJjLjA0NiAwIC4wNTguMDM1LjAzNS4wN2wtLjE5OS4zMDNjLS4wMjMuMDM2LS4wODIuMDctLjExNy4wN3pNLjA0NyAxMS4zMDZjLS4wNDcgMC0uMDU5LS4wMjMtLjAzNS0uMDU4bC4yNDUtLjMxNmMuMDIzLS4wMzUuMDgyLS4wNTguMTI5LS4wNThoNS4zMjhjLjA0NyAwIC4wNy4wMzUuMDU4LjA3bC0uMDkzLjI4Yy0uMDEyLjA0Ny0uMDU4LjA3LS4xMDUuMDd6bTIuODI4IDEuMDc1Yy0uMDQ3IDAtLjA1OS0uMDM1LS4wMzUtLjA3bC4xNjMtLjI5MmMuMDIzLS4wMzUuMDctLjA3LjExNy0uMDdoMi4zMzdjLjA0NyAwIC4wNy4wMzUuMDcuMDgybC0uMDIzLjI4YzAgLjA0Ny0uMDQ3LjA4Mi0uMDgyLjA4MnptMTIuMTI5LTIuMzZjLS43MzYuMTg3LTEuMjM5LjMyNy0xLjk2My41MTQtLjE3Ni4wNDYtLjE4Ny4wNTgtLjM0LS4xMTctLjE3NC0uMTk5LS4zMDMtLjMyNy0uNTQ4LS40NDQtLjczNy0uMzYyLTEuNDUtLjI1Ny0yLjExNS4xNzUtLjc5NS41MTQtMS4yMDQgMS4yNzQtMS4xOTIgMi4yMi4wMTEuOTM1LjY1NCAxLjcwNiAxLjU3NyAxLjgzNS43OTUuMTA1IDEuNDYtLjE3NSAxLjk4Ny0uNzcuMTA1LS4xMy4xOTgtLjI3LjMxNS0uNDM0SDEwLjQ3Yy0uMjQ1IDAtLjMwNC0uMTUyLS4yMjItLjM1LjE1Mi0uMzYyLjQzMi0uOTcuNTk2LTEuMjc0YS4zMTUuMzE1IDAgMDEuMjkyLS4xODdoNC4yNTNjLS4wMjMuMzE2LS4wMjMuNjMxLS4wNy45NDdhNC45ODMgNC45ODMgMCAwMS0uOTU4IDIuMjljLS44NDEgMS4xMS0xLjk0IDEuOC0zLjMzIDEuOTg2LTEuMTQ1LjE1Mi0yLjIwOS0uMDctMy4xNDMtLjc3LS44NjUtLjY1NS0xLjM1Ni0xLjUyLTEuNDg0LTIuNTk1LS4xNTItMS4yNzQuMjIyLTIuNDE5Ljk5My0zLjQyNC44My0xLjA4NiAxLjkyOC0xLjc3NiAzLjI3Mi0yLjAyIDEuMDk4LS4yIDIuMTUtLjA3IDMuMDk2LjU3MS42Mi40MSAxLjA2My45NyAxLjM1NiAxLjY0OC4wNy4xMDUuMDIzLjE2NC0uMTE3LjJtMy44NjggNi40NjFjLTEuMDY0LS4wMjQtMi4wMzQtLjMyOC0yLjg1Mi0xLjAyOWEzLjY2NSAzLjY2NSAwIDAxLTEuMjYyLTIuMjU1Yy0uMjEtMS4zMi4xNTItMi40ODkuOTQ3LTMuNTI5Ljg1My0xLjEyMiAxLjg4MS0xLjcwNiAzLjI3Mi0xLjk1IDEuMTkyLS4yMSAyLjMxNC0uMDk1IDMuMzMuNTk1LjkyMy42MyAxLjQ5NiAxLjQ4NCAxLjY0OCAyLjYwNS4xOTggMS41NzgtLjI1NyAyLjg2My0xLjM0NCAzLjk2Mi0uNzcxLjc4My0xLjcxOCAxLjI3My0yLjgwNSAxLjQ5NS0uMzE1LjA2LS42My4wNy0uOTM0LjEwNnptMi43OC00LjcyYy0uMDExLS4xNTMtLjAxMS0uMjctLjAzNC0uMzg3LS4yMS0xLjE1Ny0xLjI3NC0xLjgxLTIuMzg0LTEuNTU0LTEuMDg3LjI0NS0xLjc4OC45MzUtMi4wNDUgMi4wMzMtLjIxLjkxMi4yMzQgMS44MzUgMS4wNzUgMi4yMS42NDMuMjggMS4yODUuMjQ0IDEuOTA1LS4wNy45MjMtLjQ4IDEuNDI1LTEuMjI4IDEuNDg0LTIuMjMzeiIvPjwvc3ZnPg=="/></symbol><symbol id="ic-spring-boot" viewBox="0 0 24.00 24"><image width="24.00" height="24" href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjNkRCMzNGIiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+U3ByaW5nIEJvb3Q8L3RpdGxlPjxwYXRoIGQ9Im0yMy42OTMgMTAuNzA1OC00LjczLTguMTg0NGMtLjQwOTQtLjcxMDYtMS40MTY2LTEuMjk0Mi0yLjI0MDItMS4yOTQySDcuMjcyNWMtLjgxOSAwLTEuODMwOC41ODM2LTIuMjQwMiAxLjI5NDJMLjMwNyAxMC43MDU4Yy0uNDA5NS43MTA2LS40MDk1IDEuODczIDAgMi41ODM3bDQuNzI1MiA4LjE4OWMuNDA5NC43MTA3IDEuNDE2NiAxLjI5NDMgMi4yNDAyIDEuMjk0M2g5LjQ1NWMuODE5IDAgMS44MjYtLjU4MzYgMi4yNDAyLTEuMjk0Mmw0LjcyNTItOC4xODljLjQwOTUtLjcxMDcuNDA5NS0xLjg3MzIgMC0yLjU4Mzh6TTEwLjk3NjMgNS43NTQ3YzAtLjUzNjUuNDM3Ny0uOTc0Mi45NzQyLS45NzQycy45NzQyLjQzNzcuOTc0Mi45NzQydjUuODIxN2MwIC41MzY2LS40Mzc3Ljk3NDItLjk3NDIuOTc0MnMtLjk3NDItLjQzNzYtLjk3NDItLjk3NDJ6bS45NzQyIDEyLjQyOTRjLTMuNjQyNyAwLTYuNjA3Ny0yLjk2NS02LjYwNzctNi42MDc3LjAwNDctMi4wODk2Ljk5My00LjA1MjEgMi42Njg1LTUuMzA0YS44NjU3Ljg2NTcgMCAwIDEgMS4yMTQyLjE3ODguODY1Ny44NjU3IDAgMCAxLS4xNzg4IDEuMjE0M2MtMi4xNjAyIDEuNjA0OC0yLjYxMiA0LjY1OTItMS4wMDcyIDYuODE5NCAxLjYwNDkgMi4xNjAzIDQuNjU5MyAyLjYxMiA2LjgxOTUgMS4wMDcyIDEuMjM3OC0uOTE3NyAxLjk2NzMtMi4zNzIgMS45NjczLTMuOTE1N2E0Ljg5NzIgNC44OTcyIDAgMCAwLTEuOTg2MS0zLjkyNWMtLjM4Ni0uMjgyNC0uNDY2LS44Mjg0LS4xODM2LTEuMjE0My4yODI0LS4zODYuODI4My0uNDY2IDEuMjE0My0uMTgzNSAxLjY4OTUgMS4yNDcxIDIuNjgyNiAzLjIyMzggMi42ODczIDUuMzIyOCAwIDMuNjQ3NC0yLjk2NSA2LjYwNzctNi42MDc3IDYuNjA3N3oiLz48L3N2Zz4="/></symbol><symbol id="ic-postgresql" viewBox="0 0 23.28 24"><image width="23.28" height="24" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbDpzcGFjZT0icHJlc2VydmUiIHZpZXdCb3g9IjAgMCA0MzIuMDcxIDQ0NS4zODMiPjxnIHN0eWxlPSJmaWxsLXJ1bGU6bm9uemVybztjbGlwLXJ1bGU6bm9uemVybztmaWxsOm5vbmU7c3Ryb2tlOiNmZmY7c3Ryb2tlLXdpZHRoOjEyLjQ2NTE7c3Ryb2tlLWxpbmVjYXA6cm91bmQ7c3Ryb2tlLWxpbmVqb2luOnJvdW5kO3N0cm9rZS1taXRlcmxpbWl0OjQiPjxwYXRoIGQ9Ik0zMjMuMjA1IDMyNC4yMjdjMi44MzMtMjMuNjAxIDEuOTg0LTI3LjA2MiAxOS41NjMtMjMuMjM5bDQuNDYzLjM5MmMxMy41MTcuNjE1IDMxLjE5OS0yLjE3NCA0MS41ODctNyAyMi4zNjItMTAuMzc2IDM1LjYyMi0yNy43IDEzLjU3Mi0yMy4xNDgtNTAuMjk3IDEwLjM3Ni01My43NTUtNi42NTUtNTMuNzU1LTYuNjU1IDUzLjExMS03OC44MDMgNzUuMzEzLTE3OC44MzYgNTYuMTQ5LTIwMy4zMjItNTIuMjctNjYuNzg5LTE0Mi43NDgtMzUuMjA2LTE0NC4yNjItMzQuMzg2bC0uNDgyLjA4OWMtOS45MzgtMi4wNjItMjEuMDYtMy4yOTQtMzMuNTU0LTMuNDk2LTIyLjc2MS0uMzc0LTQwLjAzMiA1Ljk2Ny01My4xMzMgMTUuOTA0IDAgMC0xNjEuNDA4LTY2LjQ5OC0xNTMuODk5IDgzLjYyOCAxLjU5NyAzMS45MzYgNDUuNzc3IDI0MS42NTUgOTguNDcgMTc4LjMxIDE5LjI1OS0yMy4xNjMgMzcuODcxLTQyLjc0OCAzNy44NzEtNDIuNzQ4IDkuMjQyIDYuMTQgMjAuMzA3IDkuMjcyIDMxLjkxMiA4LjE0N2wuODk3LS43NjVjLS4yODEgMi44NzYtLjE1NyA1LjY4OS4zNTkgOS4wMTktMTMuNTcyIDE1LjE2Ny05LjU4NCAxNy44My0zNi43MjMgMjMuNDE2LTI3LjQ1NyA1LjY1OS0xMS4zMjYgMTUuNzM0LS43OTcgMTguMzY3IDEyLjc2OCAzLjE5MyA0Mi4zMDUgNy43MTYgNjIuMjY4LTIwLjIyNGwtLjc5NSAzLjE4OGM1LjMyNSA0LjI2IDQuOTY1IDMwLjYxOSA1LjcyIDQ5LjQ1Mi43NTYgMTguODM0IDIuMDE3IDM2LjQwOSA1Ljg1NiA0Ni43NzEgMy44MzkgMTAuMzYgOC4zNjkgMzcuMDUgNDQuMDM2IDI5LjQwNiAyOS44MDktNi4zODggNTIuNi0xNS41ODIgNTQuNjc3LTEwMS4xMDciIHN0eWxlPSJmaWxsOiMwMDA7c3Ryb2tlOiMwMDA7c3Ryb2tlLXdpZHRoOjM3LjM5NTM7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXIiLz48cGF0aCBzdHJva2U9Im5vbmUiIGQ9Ik00MDIuMzk1IDI3MS4yM2MtNTAuMzAyIDEwLjM3Ni01My43Ni02LjY1NS01My43Ni02LjY1NSA1My4xMTEtNzguODA4IDc1LjMxMy0xNzguODQzIDU2LjE1My0yMDMuMzI2LTUyLjI3LTY2Ljc4NS0xNDIuNzUyLTM1LjItMTQ0LjI2Mi0zNC4zOGwtLjQ4Ni4wODdjLTkuOTM4LTIuMDYzLTIxLjA2LTMuMjkyLTMzLjU2LTMuNDk2LTIyLjc2MS0uMzczLTQwLjAyNiA1Ljk2Ny01My4xMjcgMTUuOTAyIDAgMC0xNjEuNDExLTY2LjQ5NS0xNTMuOTA0IDgzLjYzIDEuNTk3IDMxLjkzOCA0NS43NzYgMjQxLjY1NyA5OC40NzEgMTc4LjMxMiAxOS4yNi0yMy4xNjMgMzcuODY5LTQyLjc0OCAzNy44NjktNDIuNzQ4IDkuMjQzIDYuMTQgMjAuMzA4IDkuMjcyIDMxLjkwOCA4LjE0N2wuOTAxLS43NjVjLS4yOCAyLjg3Ni0uMTUyIDUuNjg5LjM2MSA5LjAxOS0xMy41NzUgMTUuMTY3LTkuNTg2IDE3LjgzLTM2LjcyMyAyMy40MTYtMjcuNDU5IDUuNjU5LTExLjMyOCAxNS43MzQtLjc5NiAxOC4zNjcgMTIuNzY4IDMuMTkzIDQyLjMwNyA3LjcxNiA2Mi4yNjYtMjAuMjI0bC0uNzk2IDMuMTg4YzUuMzE5IDQuMjYgOS4wNTQgMjcuNzExIDguNDI4IDQ4Ljk2OS0uNjI2IDIxLjI1OS0xLjA0NCAzNS44NTQgMy4xNDcgNDcuMjU0IDQuMTkxIDExLjQgOC4zNjggMzcuMDUgNDQuMDQyIDI5LjQwNiAyOS44MDktNi4zODggNDUuMjU2LTIyLjk0MiA0Ny40MDUtNTAuNTU1IDEuNTI1LTE5LjYzMSA0Ljk3Ni0xNi43MjkgNS4xOTQtMzQuMjhsMi43NjgtOC4zMDljMy4xOTItMjYuNjExLjUwNy0zNS4xOTYgMTguODcyLTMxLjIwM2w0LjQ2My4zOTJjMTMuNTE3LjYxNSAzMS4yMDgtMi4xNzQgNDEuNTkxLTcgMjIuMzU4LTEwLjM3NiAzNS42MTgtMjcuNyAxMy41NzMtMjMuMTQ4eiIgc3R5bGU9ImZpbGw6IzMzNjc5MTtzdHJva2U6bm9uZSIvPjxwYXRoIGQ9Ik0yMTUuODY2IDI4Ni40ODRjLTEuMzg1IDQ5LjUxNi4zNDggOTkuMzc3IDUuMTkzIDExMS40OTUgNC44NDggMTIuMTE4IDE1LjIyMyAzNS42ODggNTAuOSAyOC4wNDUgMjkuODA2LTYuMzkgNDAuNjUxLTE4Ljc1NiA0NS4zNTctNDYuMDUxIDMuNDY2LTIwLjA4MiAxMC4xNDgtNzUuODU0IDExLjAwNS04Ny4yODFNMTczLjEwNCAzOC4yNTZTMTEuNTgzLTI3Ljc2IDE5LjA5MiAxMjIuMzY1YzEuNTk3IDMxLjkzOCA0NS43NzkgMjQxLjY2NCA5OC40NzMgMTc4LjMxNiAxOS4yNTYtMjMuMTY2IDM2LjY3MS00MS4zMzUgMzYuNjcxLTQxLjMzNU0yNjAuMzQ5IDI2LjIwN2MtNS41OTEgMS43NTMgODkuODQ4LTM0Ljg4OSAxNDQuMDg3IDM0LjQxNyAxOS4xNTkgMjQuNDg0LTMuMDQzIDEyNC41MTktNTYuMTUzIDIwMy4zMjkiLz48cGF0aCBkPSJNMzQ4LjI4MiAyNjMuOTUzczMuNDYxIDE3LjAzNiA1My43NjQgNi42NTNjMjIuMDQtNC41NTIgOC43NzYgMTIuNzc0LTEzLjU3NyAyMy4xNTUtMTguMzQ1IDguNTE0LTU5LjQ3NCAxMC42OTYtNjAuMTQ2LTEuMDY5LTEuNzI5LTMwLjM1NSAyMS42NDctMjEuMTMzIDE5Ljk2LTI4LjczOS0xLjUyNS02Ljg1LTExLjk3OS0xMy41NzMtMTguODk0LTMwLjMzOC02LjAzNy0xNC42MzMtODIuNzk2LTEyNi44NDkgMjEuMjg3LTExMC4xODMgMy44MTMtLjc4OS0yNy4xNDYtOTkuMDAyLTEyNC41NTMtMTAwLjU5OS05Ny4zODUtMS41OTctOTQuMTkgMTE5Ljc2Mi05NC4xOSAxMTkuNzYyIiBzdHlsZT0ic3Ryb2tlLWxpbmVqb2luOmJldmVsIi8+PHBhdGggZD0iTTE4OC42MDQgMjc0LjMzNGMtMTMuNTc3IDE1LjE2Ni05LjU4NCAxNy44MjktMzYuNzIzIDIzLjQxNy0yNy40NTkgNS42Ni0xMS4zMjYgMTUuNzMzLS43OTcgMTguMzY1IDEyLjc2OCAzLjE5NSA0Mi4zMDcgNy43MTggNjIuMjY2LTIwLjIyOSA2LjA3OC04LjUwOS0uMDM2LTIyLjA4Ni04LjM4NS0yNS41NDctNC4wMzQtMS42NzEtOS40MjgtMy43NjUtMTYuMzYxIDMuOTk0eiIvPjxwYXRoIGQ9Ik0xODcuNzE1IDI3NC4wNjljLTEuMzY4LTguOTE3IDIuOTMtMTkuNTI4IDcuNTM2LTMxLjk0MiA2LjkyMi0xOC42MjYgMjIuODkzLTM3LjI1NSAxMC4xMTctOTYuMzM5LTkuNTIzLTQ0LjAyOS03My4zOTYtOS4xNjMtNzMuNDM2LTMuMTkzLS4wMzkgNS45NjggMi44ODkgMzAuMjYtMS4wNjcgNTguNTQ4LTUuMTYyIDM2LjkxMyAyMy40ODggNjguMTMyIDU2LjQ3OSA2NC45MzgiLz48cGF0aCBkPSJNMTcyLjUxNyAxNDEuN2MtLjI4OCAyLjAzOSAzLjczMyA3LjQ4IDguOTc2IDguMjA3IDUuMjM0LjczIDkuNzE0LTMuNTIyIDkuOTk4LTUuNTU5LjI4NC0yLjAzOS0zLjczMi00LjI4NS04Ljk3Ny01LjAxNS01LjIzNy0uNzMxLTkuNzE5LjMzMy05Ljk5NiAyLjM2N3oiIHN0eWxlPSJmaWxsOiNmZmY7c3Ryb2tlLXdpZHRoOjQuMTU1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyIi8+PHBhdGggZD0iTTMzMS45NDEgMTM3LjU0M2MuMjg0IDIuMDM5LTMuNzMyIDcuNDgtOC45NzYgOC4yMDctNS4yMzguNzMtOS43MTgtMy41MjItMTAuMDA1LTUuNTU5LS4yNzctMi4wMzkgMy43NC00LjI4NSA4Ljk3OS01LjAxNSA1LjIzOS0uNzMgOS43MTguMzMzIDEwLjAwMiAyLjM2OHoiIHN0eWxlPSJmaWxsOiNmZmY7c3Ryb2tlLXdpZHRoOjIuMDc3NTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjptaXRlciIvPjxwYXRoIGQ9Ik0zNTAuNjc2IDEyMy40MzJjLjg2MyAxNS45OTQtMy40NDUgMjYuODg4LTMuOTg4IDQzLjkxNC0uODA0IDI0Ljc0OCAxMS43OTkgNTMuMDc0LTcuMTkxIDgxLjQzNSIvPjwvZz48L3N2Zz4="/></symbol>
+      <style>@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap');
+      #arch-db-isolation-root { --color-paper:   #ffffff;
+      --color-ink:     #000000;
+      --color-muted:   #000000;
+      --color-accent:  #000000;
+      --font-sans:     'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-serif:    'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-mono:     'Inter', 'Helvetica Neue', Arial, sans-serif; }
       #arch-db-isolation-root { font-family: var(--font-sans); color: var(--color-ink); }
       #arch-db-isolation-root .diagram-container { width: 100%; overflow-x: auto; }
       @media print {
 #arch-db-isolation-root .diagram-container { overflow-x: visible; }
 }</style>
           <marker id="arch-db-isolation-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
           <marker id="arch-db-isolation-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
         </defs>
 
-        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="#ffffff"/>
 
-        <rect x="48" y="36" width="1184" height="458" rx="8" fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.14"/>
-        <rect x="68" y="30" width="286" height="14" rx="2" fill="#f5f5f5"/>
-        <text x="211" y="40" fill="#bf4520" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">FIVE ISOLATED POSTGRESQL 17 INSTANCES</text>
+        <rect x="48" y="36" width="1184" height="458" rx="14" fill="#fff4e0" stroke="#b8740f" stroke-width="1.2" stroke-dasharray="6,4"/>
+        <rect x="68" y="30" width="286" height="14" rx="2" fill="#fff4e0"/>
+        <text x="211" y="40" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">FIVE ISOLATED POSTGRESQL 17 INSTANCES</text>
 
         <!-- Connectors -->
-        <line x1="320" y1="101" x2="620" y2="101" stroke="#bf4520" stroke-width="1.5" marker-end="url(#arch-db-isolation-arrow-accent)"/>
-        <line x1="320" y1="181" x2="620" y2="181" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
-        <line x1="320" y1="273" x2="620" y2="273" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
-        <line x1="320" y1="333" x2="620" y2="333" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
-        <line x1="320" y1="393" x2="620" y2="393" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
-        <line x1="320" y1="453" x2="620" y2="453" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
+        <line x1="320" y1="101" x2="620" y2="101" stroke="#000000" stroke-width="1.5" marker-end="url(#arch-db-isolation-arrow-accent)"/>
+        <line x1="320" y1="181" x2="620" y2="181" stroke="#000000" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
+        <line x1="320" y1="273" x2="620" y2="273" stroke="#000000" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
+        <line x1="320" y1="333" x2="620" y2="333" stroke="#000000" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
+        <line x1="320" y1="393" x2="620" y2="393" stroke="#000000" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
+        <line x1="320" y1="453" x2="620" y2="453" stroke="#000000" stroke-width="1.2" marker-end="url(#arch-db-isolation-arrow)"/>
 
         <!-- Connector labels -->
-        <rect x="358" y="83" width="224" height="14" rx="2" fill="#f5f5f5"/>
-        <text x="470" y="93" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">transaction_timeout = 5s · pool max 20</text>
+        <rect x="358" y="83" width="224" height="14" rx="2" fill="#fff4e0"/>
+        <text x="470" y="93" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">transaction_timeout = 5s · pool max 20</text>
 
-        <rect x="352" y="163" width="236" height="14" rx="2" fill="#f5f5f5"/>
-        <text x="470" y="173" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">CONNECTION LIMIT 40 · pool 2-4 / worker</text>
+        <rect x="352" y="163" width="236" height="14" rx="2" fill="#fff4e0"/>
+        <text x="470" y="173" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">CONNECTION LIMIT 40 · pool 2-4 / worker</text>
 
-        <rect x="364" y="255" width="212" height="14" rx="2" fill="#f5f5f5"/>
-        <text x="470" y="265" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
+        <rect x="364" y="255" width="212" height="14" rx="2" fill="#fff4e0"/>
+        <text x="470" y="265" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
 
-        <rect x="364" y="315" width="212" height="14" rx="2" fill="#f5f5f5"/>
-        <text x="470" y="325" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
+        <rect x="364" y="315" width="212" height="14" rx="2" fill="#fff4e0"/>
+        <text x="470" y="325" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
 
-        <rect x="364" y="375" width="212" height="14" rx="2" fill="#f5f5f5"/>
-        <text x="470" y="385" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
+        <rect x="364" y="375" width="212" height="14" rx="2" fill="#fff4e0"/>
+        <text x="470" y="385" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
 
-        <rect x="364" y="435" width="212" height="14" rx="2" fill="#f5f5f5"/>
-        <text x="470" y="445" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
+        <rect x="364" y="435" width="212" height="14" rx="2" fill="#fff4e0"/>
+        <text x="470" y="445" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1:1 isolated WAL · buffers · pool</text>
 
         <!-- Service Nodes (Left) -->
-        <rect x="80" y="72" width="240" height="58" rx="6" fill="#f5f5f5"/>
-        <rect x="80" y="72" width="240" height="58" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
-        <text x="200" y="97" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">voting-api</text>
-        <text x="200" y="114" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">role: voting_service</text>
+        <rect x="80" y="72" width="240" height="58" rx="6" fill="#fff4e0"/>
+        <rect x="80" y="72" width="240" height="58" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <use href="#ic-go" x="150.8" y="81.9" width="20" height="20"/><text x="212.0" y="97" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api</text>
+        <text x="200" y="114" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role: voting_service</text>
 
-        <rect x="80" y="152" width="240" height="58" rx="6" fill="#f5f5f5"/>
-        <rect x="80" y="152" width="240" height="58" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="200" y="177" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">voting-worker (9)</text>
-        <text x="200" y="194" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">role: voting_worker</text>
+        <rect x="80" y="152" width="240" height="58" rx="6" fill="#fff4e0"/>
+        <rect x="80" y="152" width="240" height="58" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <use href="#ic-go" x="125.7" y="161.9" width="20" height="20"/><text x="212.0" y="177" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-worker (9)</text>
+        <text x="200" y="194" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role: voting_worker</text>
 
-        <rect x="80" y="248" width="240" height="50" rx="6" fill="#f5f5f5"/>
-        <rect x="80" y="248" width="240" height="50" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="200" y="270" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">campaign-service</text>
-        <text x="200" y="286" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">role: campaign_service</text>
+        <rect x="80" y="248" width="240" height="50" rx="6" fill="#fff4e0"/>
+        <rect x="80" y="248" width="240" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <use href="#ic-spring-boot" x="125.2" y="254.9" width="20" height="20"/><text x="211.5" y="270" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign-service</text>
+        <text x="200" y="286" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role: campaign_service</text>
 
-        <rect x="80" y="308" width="240" height="50" rx="6" fill="#f5f5f5"/>
-        <rect x="80" y="308" width="240" height="50" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="200" y="330" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">credit-service</text>
-        <text x="200" y="346" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">role: credit_service</text>
+        <rect x="80" y="308" width="240" height="50" rx="6" fill="#fff4e0"/>
+        <rect x="80" y="308" width="240" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <use href="#ic-spring-boot" x="138.8" y="314.9" width="20" height="20"/><text x="211.5" y="330" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">credit-service</text>
+        <text x="200" y="346" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role: credit_service</text>
 
-        <rect x="80" y="368" width="240" height="50" rx="6" fill="#f5f5f5"/>
-        <rect x="80" y="368" width="240" height="50" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="200" y="390" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">identity-service</text>
-        <text x="200" y="406" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">role: identity_service</text>
+        <rect x="80" y="368" width="240" height="50" rx="6" fill="#fff4e0"/>
+        <rect x="80" y="368" width="240" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <use href="#ic-spring-boot" x="132.8" y="374.9" width="20" height="20"/><text x="211.5" y="390" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">identity-service</text>
+        <text x="200" y="406" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role: identity_service</text>
 
-        <rect x="80" y="428" width="240" height="50" rx="6" fill="#f5f5f5"/>
-        <rect x="80" y="428" width="240" height="50" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="200" y="450" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">payment-service</text>
-        <text x="200" y="466" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">role: payment_service</text>
+        <rect x="80" y="428" width="240" height="50" rx="6" fill="#fff4e0"/>
+        <rect x="80" y="428" width="240" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <use href="#ic-spring-boot" x="128.9" y="434.9" width="20" height="20"/><text x="211.5" y="450" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">payment-service</text>
+        <text x="200" y="466" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">role: payment_service</text>
 
         <!-- Database Nodes (Right) -->
-        <rect x="620" y="66" width="580" height="158" rx="6" fill="#f5f5f5"/>
-        <rect x="620" y="66" width="580" height="158" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
-        <rect x="634" y="75" width="84" height="13" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="676" y="84" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">HOT-PATH DB</text>
-        <text x="910" y="92" fill="#2d3142" font-size="12.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">postgres-voting :15432</text>
+        <rect x="620" y="66" width="580" height="158" rx="6" fill="#fff4e0"/>
+        <rect x="620" y="66" width="580" height="158" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="634" y="75" width="84" height="13" rx="7" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="676" y="84" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">HOT-PATH DB</text>
+        <use href="#ic-postgresql" x="808.6" y="75.1" width="22" height="22"/><text x="922.5" y="92" fill="#000000" font-size="15" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-voting :15432</text>
 
         <!-- 3 internal schema boxes -->
-        <rect x="640" y="108" width="172" height="74" rx="4" fill="#ffffff" stroke="#bf4520" stroke-width="0.9"/>
-        <text x="726" y="132" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist Mono', monospace" text-anchor="middle">voting</text>
-        <text x="726" y="150" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle">authoritative ledger</text>
-        <text x="726" y="165" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle">+ campaign replica</text>
+        <rect x="640" y="108" width="172" height="74" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="726" y="132" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting</text>
+        <text x="726" y="150" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">authoritative ledger</text>
+        <text x="726" y="165" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">+ campaign replica</text>
 
-        <rect x="824" y="108" width="172" height="74" rx="4" fill="#ffffff" stroke="#2d3142" stroke-width="0.9" stroke-opacity="0.30"/>
-        <text x="910" y="132" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist Mono', monospace" text-anchor="middle">ranking</text>
-        <text x="910" y="150" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle">derived projection</text>
-        <text x="910" y="165" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle">rebuilt from ledger</text>
+        <rect x="824" y="108" width="172" height="74" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="910" y="132" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ranking</text>
+        <text x="910" y="150" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">derived projection</text>
+        <text x="910" y="165" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">rebuilt from ledger</text>
 
-        <rect x="1008" y="108" width="172" height="74" rx="4" fill="#ffffff" stroke="#2d3142" stroke-width="0.9" stroke-opacity="0.30"/>
-        <text x="1094" y="132" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist Mono', monospace" text-anchor="middle">integrity</text>
-        <text x="1094" y="150" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle">90d anonymous signals</text>
-        <text x="1094" y="165" fill="#4f5d75" font-size="8.5" font-family="'Geist', sans-serif" text-anchor="middle">+ review cases</text>
+        <rect x="1008" y="108" width="172" height="74" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="1094" y="132" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">integrity</text>
+        <text x="1094" y="150" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">90d anonymous signals</text>
+        <text x="1094" y="165" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">+ review cases</text>
 
-        <text x="910" y="206" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">Shared instance enables single-snapshot writable CTE rebuild &amp; pg_advisory_xact_lock</text>
+        <text x="910" y="206" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Shared instance enables single-snapshot writable CTE rebuild &amp; pg_advisory_xact_lock</text>
 
         <!-- 4 Spring DB instances -->
-        <rect x="620" y="248" width="580" height="50" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="910" y="270" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">postgres-campaign :15433</text>
-        <text x="910" y="286" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">schema: campaign · authoritative</text>
+        <rect x="620" y="248" width="580" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <use href="#ic-postgresql" x="803.5" y="254.9" width="20" height="20"/><text x="922.0" y="270" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-campaign :15433</text>
+        <text x="910" y="286" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">schema: campaign · authoritative</text>
 
-        <rect x="620" y="308" width="580" height="50" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="910" y="330" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">postgres-credit :15434</text>
-        <text x="910" y="346" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">schema: credit · authoritative balances &amp; reservations</text>
+        <rect x="620" y="308" width="580" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <use href="#ic-postgresql" x="817.3" y="314.9" width="20" height="20"/><text x="922.0" y="330" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-credit :15434</text>
+        <text x="910" y="346" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">schema: credit · authoritative balances &amp; reservations</text>
 
-        <rect x="620" y="368" width="580" height="50" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="910" y="390" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">postgres-identity :15435</text>
-        <text x="910" y="406" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">schema: identity · PII isolated</text>
+        <rect x="620" y="368" width="580" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <use href="#ic-postgresql" x="811.3" y="374.9" width="20" height="20"/><text x="922.0" y="390" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-identity :15435</text>
+        <text x="910" y="406" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">schema: identity · PII isolated</text>
 
-        <rect x="620" y="428" width="580" height="50" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="910" y="450" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">postgres-payment :15436</text>
-        <text x="910" y="466" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">schema: payment · authoritative orders &amp; debts</text>
+        <rect x="620" y="428" width="580" height="50" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <use href="#ic-postgresql" x="807.2" y="434.9" width="20" height="20"/><text x="922.0" y="450" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-payment :15436</text>
+        <text x="910" y="466" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">schema: payment · authoritative orders &amp; debts</text>
 
         <!-- Summary strip -->
-        <line x1="48" y1="516" x2="1232" y2="516" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="48" y="538" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ISOLATION</text>
-        <text x="148" y="538" fill="#4f5d75" font-size="9.5" font-family="'Geist', sans-serif">Five independent PostgreSQL 17 instances eliminate cross-service noisy neighbors; voting_worker is capped at 40 connections on postgres-voting to protect voting-api.</text>
+        <line x1="48" y1="516" x2="1232" y2="516" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
+        <text x="48" y="538" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ISOLATION</text>
+        <text x="148" y="538" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Five independent PostgreSQL 17 instances eliminate cross-service noisy neighbors; voting_worker is capped at 40 connections on postgres-voting to protect voting-api.</text>
       </svg>

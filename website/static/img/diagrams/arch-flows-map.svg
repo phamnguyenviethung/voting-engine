@@ -3,131 +3,131 @@
         <title id="arch-flows-map-title">End-to-end flows lifecycle connection map</title>
         <desc id="arch-flows-map-desc">Diagram connecting six Votee end-to-end flows across four lifecycle stages: Campaign Change feeds snapshots to Voting Core; Credit Purchase funds paid votes alongside Free Vote; Finalization closes the ledger after ends_at plus grace; Vote Invalidation appends negative ledger entries and new tally versions.</desc>
         <defs>
-      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
-      #arch-flows-map-root { --color-paper:   #f5f5f5;
-      --color-ink:     #2d3142;
-      --color-muted:   #4f5d75;
-      --color-accent:  #bf4520;
-      --font-sans:     'Geist', system-ui, sans-serif;
-      --font-serif:    'Instrument Serif', serif;
-      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      <style>@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap');
+      #arch-flows-map-root { --color-paper:   #ffffff;
+      --color-ink:     #000000;
+      --color-muted:   #000000;
+      --color-accent:  #000000;
+      --font-sans:     'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-serif:    'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-mono:     'Inter', 'Helvetica Neue', Arial, sans-serif; }
       #arch-flows-map-root { font-family: var(--font-sans); color: var(--color-ink); }
       #arch-flows-map-root .diagram-container { width: 100%; overflow-x: auto; }
       @media print {
 #arch-flows-map-root .diagram-container { overflow-x: visible; }
 }</style>
           <marker id="arch-flows-map-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
           <marker id="arch-flows-map-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
           <marker id="arch-flows-map-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
         </defs>
 
         <!-- Clean paper background -->
-        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="#ffffff"/>
 
         <!-- Stage column headers -->
-        <text x="156" y="52" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">STAGE 1 · PREPARE &amp; FUND</text>
-        <text x="516" y="52" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">STAGE 2 · VOTE INTAKE (CORE)</text>
-        <text x="844" y="52" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">STAGE 3 · CLOSE &amp; TALLY</text>
-        <text x="1132" y="52" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">STAGE 4 · AUDIT</text>
-        <line x1="40" y1="64" x2="1240" y2="64" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.12"/>
+        <text x="156" y="52" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">STAGE 1 · PREPARE &amp; FUND</text>
+        <text x="516" y="52" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">STAGE 2 · VOTE INTAKE (CORE)</text>
+        <text x="844" y="52" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">STAGE 3 · CLOSE &amp; TALLY</text>
+        <text x="1132" y="52" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">STAGE 4 · AUDIT</text>
+        <line x1="40" y1="64" x2="1240" y2="64" stroke="#000000" stroke-width="0.8" stroke-opacity="0.12"/>
 
         <!-- Connectors (drawn before nodes) -->
         <!-- Campaign Change -> Free Vote (snapshot) -->
-        <line x1="272" y1="156" x2="396" y2="156" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,3" marker-end="url(#arch-flows-map-arrow)"/>
+        <line x1="272" y1="156" x2="396" y2="156" stroke="#000000" stroke-width="1.2" stroke-dasharray="5,3" marker-end="url(#arch-flows-map-arrow)"/>
         <!-- Campaign Change -> Paid Vote (snapshot) -->
-        <path d="M 272,188 H 324 Q 332,188 332,196 V 296 Q 332,304 340,304 H 396" fill="none" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,3" marker-end="url(#arch-flows-map-arrow)"/>
+        <path d="M 272,188 H 324 Q 332,188 332,196 V 296 Q 332,304 340,304 H 396" fill="none" stroke="#000000" stroke-width="1.2" stroke-dasharray="5,3" marker-end="url(#arch-flows-map-arrow)"/>
         <!-- Credit Purchase -> Paid Vote (PaymentConfirmed -> available balance) -->
-        <line x1="272" y1="352" x2="396" y2="352" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arch-flows-map-arrow-link)"/>
+        <line x1="272" y1="352" x2="396" y2="352" stroke="#000000" stroke-width="1.2" marker-end="url(#arch-flows-map-arrow-link)"/>
 
         <!-- Free Vote -> Finalization (vote_ledger_entry) -->
-        <path d="M 636,156 H 684 Q 692,156 692,164 V 232 Q 692,240 700,240 H 732" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arch-flows-map-arrow-accent)"/>
+        <path d="M 636,156 H 684 Q 692,156 692,164 V 232 Q 692,240 700,240 H 732" fill="none" stroke="#000000" stroke-width="1.4" marker-end="url(#arch-flows-map-arrow-accent)"/>
         <!-- Paid Vote -> Finalization (vote_ledger_entry) -->
-        <path d="M 636,336 H 684 Q 692,336 692,328 V 280 Q 692,272 700,272 H 732" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arch-flows-map-arrow-accent)"/>
+        <path d="M 636,336 H 684 Q 692,336 692,328 V 280 Q 692,272 700,272 H 732" fill="none" stroke="#000000" stroke-width="1.4" marker-end="url(#arch-flows-map-arrow-accent)"/>
 
         <!-- Finalization -> Vote Invalidation (post-finalization correction) -->
-        <line x1="956" y1="256" x2="1024" y2="256" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arch-flows-map-arrow)"/>
+        <line x1="956" y1="256" x2="1024" y2="256" stroke="#000000" stroke-width="1.2" marker-end="url(#arch-flows-map-arrow)"/>
 
         <!-- Campaign Change -> Finalization (top arc: FinalizationRequested) -->
-        <path d="M 156,108 V 88 Q 156,80 164,80 H 836 Q 844,80 844,88 V 196" fill="none" stroke="#4f5d75" stroke-width="1.1" stroke-dasharray="5,3" marker-end="url(#arch-flows-map-arrow)"/>
+        <path d="M 156,108 V 88 Q 156,80 164,80 H 836 Q 844,80 844,88 V 196" fill="none" stroke="#000000" stroke-width="1.1" stroke-dasharray="5,3" marker-end="url(#arch-flows-map-arrow)"/>
 
         <!-- Arrow Labels -->
-        <rect x="444" y="70" width="160" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="524" y="79" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">FINALIZATIONREQUESTED</text>
+        <rect x="444" y="70" width="160" height="12" rx="2" fill="#ffffff"/>
+        <text x="524" y="79" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">FINALIZATIONREQUESTED</text>
 
-        <rect x="284" y="136" width="100" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="334" y="145" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">SNAPSHOT vN</text>
+        <rect x="284" y="136" width="100" height="12" rx="2" fill="#ffffff"/>
+        <text x="334" y="145" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">SNAPSHOT vN</text>
 
-        <rect x="284" y="332" width="100" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="334" y="341" fill="#2e5aa8" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">CREDIT GRANT</text>
+        <rect x="284" y="332" width="100" height="12" rx="2" fill="#ffffff"/>
+        <text x="334" y="341" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">CREDIT GRANT</text>
 
-        <rect x="646" y="212" width="76" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="684" y="221" fill="#bf4520" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">VOTE LEDGER</text>
+        <rect x="646" y="212" width="76" height="12" rx="2" fill="#ffffff"/>
+        <text x="684" y="221" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">VOTE LEDGER</text>
 
-        <rect x="962" y="236" width="56" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="990" y="245" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">TALLY vN</text>
+        <rect x="962" y="236" width="56" height="12" rx="2" fill="#ffffff"/>
+        <text x="990" y="245" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">TALLY vN</text>
 
         <!-- NODES (6 Flows) -->
         <!-- Flow 4: Campaign Change -->
-        <rect x="40" y="108" width="232" height="108" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="48" y="116" width="88" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="92" y="125" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle">FLOW 4 · C6 C7 C9</text>
-        <text x="156" y="154" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Campaign change</text>
-        <text x="156" y="172" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">Chi edits / pauses / schedules</text>
-        <text x="156" y="190" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">@Version · versioned snapshot</text>
+        <rect x="40" y="108" width="232" height="108" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="48" y="116" width="88" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="92" y="125" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">FLOW 4 · C6 C7 C9</text>
+        <text x="156" y="154" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Campaign change</text>
+        <text x="156" y="172" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Chi edits / pauses / schedules</text>
+        <text x="156" y="190" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">@Version · versioned snapshot</text>
 
         <!-- Flow 3: Credit Purchase -->
-        <rect x="40" y="292" width="232" height="120" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="48" y="300" width="96" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="96" y="309" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle">FLOW 3 · C11 C13-15</text>
-        <text x="156" y="338" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Credit purchase</text>
-        <text x="156" y="356" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">An buys 20-vote package</text>
-        <text x="156" y="374" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">price snapshot · OrderPlan</text>
-        <text x="156" y="390" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">idempotent grant · debt</text>
+        <rect x="40" y="292" width="232" height="120" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="48" y="300" width="96" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="96" y="309" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">FLOW 3 · C11 C13-15</text>
+        <text x="156" y="338" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Credit purchase</text>
+        <text x="156" y="356" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">An buys 20-vote package</text>
+        <text x="156" y="374" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">price snapshot · OrderPlan</text>
+        <text x="156" y="390" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">idempotent grant · debt</text>
 
         <!-- Flow 1: Free Vote (focal coral #1) -->
-        <rect x="396" y="108" width="240" height="116" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
-        <rect x="404" y="116" width="84" height="12" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="446" y="125" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle">FLOW 1 · C1-C8 C16</text>
-        <text x="516" y="156" fill="#2d3142" font-size="12.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Free vote (foundation)</text>
-        <text x="516" y="174" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">1 PG tx (5s) -&gt; async ranking</text>
-        <text x="516" y="192" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">idempotency · SAVEPOINT quota</text>
-        <text x="516" y="208" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">PoW · signals · live projection</text>
+        <rect x="396" y="108" width="240" height="116" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="404" y="116" width="90" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="449" y="125" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">FLOW 1 · C1-C8 C16</text>
+        <text x="516" y="156" fill="#000000" font-size="15" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Free vote (foundation)</text>
+        <text x="516" y="174" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1 PG tx (5s) -&gt; async ranking</text>
+        <text x="516" y="192" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">idempotency · SAVEPOINT quota</text>
+        <text x="516" y="208" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PoW · signals · live projection</text>
 
         <!-- Flow 2: Paid Vote (focal coral #2) -->
-        <rect x="396" y="276" width="240" height="124" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
-        <rect x="404" y="284" width="76" height="12" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="442" y="293" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle">FLOW 2 · C10-C12</text>
-        <text x="516" y="324" fill="#2d3142" font-size="12.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Paid vote (saga)</text>
-        <text x="516" y="342" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">Txn A -&gt; HTTP reserve -&gt; Txn B</text>
-        <text x="516" y="360" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">capture / release via Kafka</text>
-        <text x="516" y="376" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">sweeper 2m · /resolution poll</text>
+        <rect x="396" y="276" width="240" height="124" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="404" y="284" width="84" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="446" y="293" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">FLOW 2 · C10-C12</text>
+        <text x="516" y="324" fill="#000000" font-size="15" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Paid vote (saga)</text>
+        <text x="516" y="342" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Txn A -&gt; HTTP reserve -&gt; Txn B</text>
+        <text x="516" y="360" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">capture / release via Kafka</text>
+        <text x="516" y="376" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">sweeper 2m · /resolution poll</text>
 
         <!-- Flow 5: Finalization -->
-        <rect x="732" y="196" width="224" height="120" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="740" y="204" width="60" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="770" y="213" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle">FLOW 5 · C17</text>
-        <text x="844" y="242" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Finalization</text>
-        <text x="844" y="260" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">ends_at + 10s barrier</text>
-        <text x="844" y="278" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">3 preconditions · single CTE</text>
-        <text x="844" y="294" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">watermark · MD5 · CERTIFIED</text>
+        <rect x="732" y="196" width="224" height="120" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="740" y="204" width="60" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="770" y="213" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">FLOW 5 · C17</text>
+        <text x="844" y="242" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Finalization</text>
+        <text x="844" y="260" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ends_at + 10s barrier</text>
+        <text x="844" y="278" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">3 preconditions · single CTE</text>
+        <text x="844" y="294" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">watermark · MD5 · CERTIFIED</text>
 
         <!-- Flow 6: Vote Invalidation -->
-        <rect x="1024" y="196" width="216" height="120" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="1032" y="204" width="60" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="1062" y="213" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle">FLOW 6 · C18</text>
-        <text x="1132" y="242" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Vote invalidation</text>
-        <text x="1132" y="260" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">Dung confirms fraud batch</text>
-        <text x="1132" y="278" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">negative ledger · batch &lt;= 500</text>
-        <text x="1132" y="294" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">shared lock · new tally vN+1</text>
+        <rect x="1024" y="196" width="216" height="120" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="1032" y="204" width="65" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="1064.5" y="213" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">FLOW 6 · C18</text>
+        <text x="1132" y="242" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Vote invalidation</text>
+        <text x="1132" y="260" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Dung confirms fraud batch</text>
+        <text x="1132" y="278" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">negative ledger · batch &lt;= 500</text>
+        <text x="1132" y="294" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">shared lock · new tally vN+1</text>
 
         <!-- Reading order strip at bottom -->
-        <line x1="40" y1="468" x2="1240" y2="468" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="40" y="490" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">READING ORDER (COMPLEXITY LADDER)</text>
-        <text x="40" y="514" fill="#4f5d75" font-size="9.5" font-family="'Geist', sans-serif">1. Free vote (1 service) -&gt; 2. Paid vote (2-service saga) -&gt; 3. Credit purchase (external webhooks) -&gt; 4. Campaign change (versioned replica) -&gt; 5. Finalization (time barrier) -&gt; 6. Vote invalidation (append-only audit).</text>
+        <line x1="40" y1="468" x2="1240" y2="468" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
+        <text x="40" y="490" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">READING ORDER (COMPLEXITY LADDER)</text>
+        <text x="40" y="514" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">1. Free vote (1 service) -&gt; 2. Paid vote (2-service saga) -&gt; 3. Credit purchase (external webhooks) -&gt; 4. Campaign change (versioned replica) -&gt; 5. Finalization (time barrier) -&gt; 6. Vote invalidation (append-only audit).</text>
       </svg>

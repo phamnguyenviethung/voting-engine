@@ -3,131 +3,131 @@
         <title id="arch-consistency-boundary-title">Strong vs. eventual consistency boundary</title>
         <desc id="arch-consistency-boundary-desc">Architecture map showing five single-service READ COMMITTED PostgreSQL transaction boundaries on the left bridged via transactional outbox and Kafka to eventually consistent projections, snapshots, captures, and JWT claims on the right.</desc>
         <defs>
-      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
-      #arch-consistency-boundary-root { --color-paper:   #f5f5f5;
-      --color-ink:     #2d3142;
-      --color-muted:   #4f5d75;
-      --color-accent:  #bf4520;
-      --font-sans:     'Geist', system-ui, sans-serif;
-      --font-serif:    'Instrument Serif', serif;
-      --font-mono:     'Geist Mono', ui-monospace, monospace; }
+      <style>@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap');
+      #arch-consistency-boundary-root { --color-paper:   #ffffff;
+      --color-ink:     #000000;
+      --color-muted:   #000000;
+      --color-accent:  #000000;
+      --font-sans:     'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-serif:    'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-mono:     'Inter', 'Helvetica Neue', Arial, sans-serif; }
       #arch-consistency-boundary-root { font-family: var(--font-sans); color: var(--color-ink); }
       #arch-consistency-boundary-root .diagram-container { width: 100%; overflow-x: auto; }
       @media print {
 #arch-consistency-boundary-root .diagram-container { overflow-x: visible; }
 }</style>
           <marker id="arch-consistency-boundary-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
           <marker id="arch-consistency-boundary-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
         </defs>
 
         <!-- Clean paper background -->
-        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="#ffffff"/>
 
         <!-- Left Zone: Strong consistency (single PG tx) -->
-        <rect x="40" y="40" width="440" height="512" rx="8" fill="#2d3142" stroke="#2d3142" stroke-width="0.8" fill-opacity="0.02" stroke-opacity="0.14"/>
-        <rect x="56" y="44" width="248" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="180" y="53" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">STRONG · ONE POSTGRESQL TX (READ COMMITTED)</text>
+        <rect x="40" y="40" width="440" height="512" rx="14" fill="#fff4e0" stroke="#b8740f" stroke-width="1.2" stroke-dasharray="6,4"/>
+        <rect x="56" y="44" width="248" height="12" rx="2" fill="#fff4e0"/>
+        <text x="180" y="53" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">STRONG · ONE POSTGRESQL TX (READ COMMITTED)</text>
 
         <!-- Right Zone: Eventual consistency -->
-        <rect x="784" y="40" width="456" height="512" rx="8" fill="#2d3142" stroke="#2d3142" stroke-width="0.8" stroke-dasharray="4,3" fill-opacity="0.02" stroke-opacity="0.14"/>
-        <rect x="800" y="44" width="248" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="924" y="53" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">EVENTUAL · BOUNDED LAG &amp; SAFE FALLBACKS</text>
+        <rect x="784" y="40" width="456" height="512" rx="14" fill="#e3f5f4" stroke="#2a8f8a" stroke-width="1.2" stroke-dasharray="6,4"/>
+        <rect x="800" y="44" width="248" height="12" rx="2" fill="#e3f5f4"/>
+        <text x="924" y="53" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">EVENTUAL · BOUNDED LAG &amp; SAFE FALLBACKS</text>
 
         <!-- Connectors (drawn before nodes) -->
         <!-- Strong zone -> Outbox/Kafka bridge -> Eventual zone -->
-        <line x1="480" y1="248" x2="544" y2="248" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arch-consistency-boundary-arrow-accent)"/>
-        <line x1="720" y1="248" x2="784" y2="248" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,3" marker-end="url(#arch-consistency-boundary-arrow)"/>
+        <line x1="480" y1="248" x2="544" y2="248" stroke="#000000" stroke-width="1.4" marker-end="url(#arch-consistency-boundary-arrow-accent)"/>
+        <line x1="720" y1="248" x2="784" y2="248" stroke="#000000" stroke-width="1.2" stroke-dasharray="5,3" marker-end="url(#arch-consistency-boundary-arrow)"/>
 
         <!-- Identity refresh -> JWT claims TTL (dashed direct JWKS/token path along bottom) -->
-        <line x1="464" y1="496" x2="800" y2="496" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arch-consistency-boundary-arrow)"/>
-        <rect x="556" y="476" width="152" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="632" y="485" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">JWT TTL &amp; JWKS CACHE</text>
+        <line x1="464" y1="496" x2="800" y2="496" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arch-consistency-boundary-arrow)"/>
+        <rect x="556" y="476" width="152" height="12" rx="2" fill="#ffffff"/>
+        <text x="632" y="485" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">JWT TTL &amp; JWKS CACHE</text>
 
         <!-- Center Bridge Node: Transactional Outbox + Kafka -->
-        <rect x="544" y="192" width="176" height="112" rx="6" fill="#f5f5f5"/>
-        <rect x="544" y="192" width="176" height="112" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="552" y="200" width="52" height="12" rx="2" fill="none" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.35"/>
-        <text x="578" y="209" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">BRIDGE</text>
-        <text x="632" y="236" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Outbox + Kafka</text>
-        <text x="632" y="254" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">200ms poll · acks=all</text>
-        <text x="632" y="270" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">at-least-once delivery</text>
-        <text x="632" y="286" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">no distributed 2PC</text>
+        <rect x="544" y="192" width="176" height="112" rx="6" fill="#ffffff"/>
+        <rect x="544" y="192" width="176" height="112" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="552" y="200" width="52" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.35"/>
+        <text x="578" y="209" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">BRIDGE</text>
+        <text x="632" y="236" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Outbox + Kafka</text>
+        <text x="632" y="254" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">200ms poll · acks=all</text>
+        <text x="632" y="270" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">at-least-once delivery</text>
+        <text x="632" y="286" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">no distributed 2PC</text>
 
         <!-- LEFT NODES (5 atomic strong transaction scopes) -->
         <!-- 1. Voting Core (focal coral) -->
-        <rect x="56" y="76" width="408" height="84" rx="6" fill="#f5f5f5"/>
-        <rect x="56" y="76" width="408" height="84" rx="6" fill="#bf4520" stroke="#bf4520" stroke-width="1.2" fill-opacity="0.08"/>
-        <rect x="64" y="84" width="52" height="12" rx="2" fill="none" stroke="#bf4520" stroke-width="0.8" stroke-opacity="0.50"/>
-        <text x="90" y="93" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">ATOMIC</text>
-        <text x="260" y="114" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Voting Core: free vote &amp; paid Txn B</text>
-        <text x="260" y="132" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">idempotency + quota + vote + ledger + outbox</text>
-        <text x="260" y="148" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">5s transaction_timeout · single LEFT JOIN snapshot</text>
+        <rect x="56" y="76" width="408" height="84" rx="6" fill="#fff4e0"/>
+        <rect x="56" y="76" width="408" height="84" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="64" y="84" width="52" height="12" rx="6" fill="none" stroke="#000000" stroke-width="0.8" stroke-opacity="0.50"/>
+        <text x="90" y="93" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">ATOMIC</text>
+        <text x="260" y="114" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Voting Core: free vote &amp; paid Txn B</text>
+        <text x="260" y="132" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">idempotency + quota + vote + ledger + outbox</text>
+        <text x="260" y="148" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">5s transaction_timeout · single LEFT JOIN snapshot</text>
 
         <!-- 2. Campaign -->
-        <rect x="56" y="176" width="408" height="72" rx="6" fill="#f5f5f5"/>
-        <rect x="56" y="176" width="408" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="260" y="204" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Campaign command / scheduler</text>
-        <text x="260" y="222" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">campaign (@Version) + transition + rules + outbox</text>
-        <text x="260" y="236" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">DbClock now() · SKIP LOCKED batch 50</text>
+        <rect x="56" y="176" width="408" height="72" rx="6" fill="#fff4e0"/>
+        <rect x="56" y="176" width="408" height="72" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="260" y="204" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Campaign command / scheduler</text>
+        <text x="260" y="222" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign (@Version) + transition + rules + outbox</text>
+        <text x="260" y="236" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">DbClock now() · SKIP LOCKED batch 50</text>
 
         <!-- 3. Credit -->
-        <rect x="56" y="264" width="408" height="72" rx="6" fill="#f5f5f5"/>
-        <rect x="56" y="264" width="408" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="260" y="292" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Credit reserve / capture / refund</text>
-        <text x="260" y="310" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">reservation + conditional balance + credit ledger</text>
-        <text x="260" y="324" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">WHERE available &gt;= :amt · LEAST(granted, available)</text>
+        <rect x="56" y="264" width="408" height="72" rx="6" fill="#fff4e0"/>
+        <rect x="56" y="264" width="408" height="72" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="260" y="292" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Credit reserve / capture / refund</text>
+        <text x="260" y="310" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">reservation + conditional balance + credit ledger</text>
+        <text x="260" y="324" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">WHERE available &gt;= :amt · LEAST(granted, available)</text>
 
         <!-- 4. Payment -->
-        <rect x="56" y="352" width="408" height="72" rx="6" fill="#f5f5f5"/>
-        <rect x="56" y="352" width="408" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="260" y="380" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Payment webhook</text>
-        <text x="260" y="398" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">webhook_event dedup + order lock + debt + outbox</text>
-        <text x="260" y="412" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">pure OrderPlan converges out-of-order events</text>
+        <rect x="56" y="352" width="408" height="72" rx="6" fill="#fff4e0"/>
+        <rect x="56" y="352" width="408" height="72" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="260" y="380" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Payment webhook</text>
+        <text x="260" y="398" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">webhook_event dedup + order lock + debt + outbox</text>
+        <text x="260" y="412" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">pure OrderPlan converges out-of-order events</text>
 
         <!-- 5. Identity -->
-        <rect x="56" y="440" width="408" height="92" rx="6" fill="#f5f5f5"/>
-        <rect x="56" y="440" width="408" height="92" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="260" y="472" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Identity refresh &amp; lockout</text>
-        <text x="260" y="492" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">UPDATE refresh_token WHERE used_at IS NULL</text>
-        <text x="260" y="510" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">replay revokes entire token family atomically</text>
+        <rect x="56" y="440" width="408" height="92" rx="6" fill="#fff4e0"/>
+        <rect x="56" y="440" width="408" height="92" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="260" y="472" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Identity refresh &amp; lockout</text>
+        <text x="260" y="492" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">UPDATE refresh_token WHERE used_at IS NULL</text>
+        <text x="260" y="510" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">replay revokes entire token family atomically</text>
 
         <!-- RIGHT NODES (5 eventual consistency windows) -->
-        <rect x="800" y="76" width="424" height="76" rx="6" fill="#f5f5f5"/>
-        <rect x="800" y="76" width="424" height="76" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.03"/>
-        <text x="1012" y="102" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Live ranking (PG projection + Redis)</text>
-        <text x="1012" y="120" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">lag: ~hundreds of ms · never blocks vote intake</text>
-        <text x="1012" y="136" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">rebuildable from voting.vote_ledger_entry</text>
+        <rect x="800" y="76" width="424" height="76" rx="6" fill="#e3f5f4"/>
+        <rect x="800" y="76" width="424" height="76" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="1012" y="102" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Live ranking (PG projection + Redis)</text>
+        <text x="1012" y="120" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">lag: ~hundreds of ms · never blocks vote intake</text>
+        <text x="1012" y="136" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">rebuildable from voting.vote_ledger_entry</text>
 
-        <rect x="800" y="168" width="424" height="76" rx="6" fill="#f5f5f5"/>
-        <rect x="800" y="168" width="424" height="76" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.03"/>
-        <text x="1012" y="194" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Credit grant &amp; reservation capture</text>
-        <text x="1012" y="212" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">lag: ~hundreds of ms · available already reserved</text>
-        <text x="1012" y="228" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">refund returns GRANT_PENDING while grant lags</text>
+        <rect x="800" y="168" width="424" height="76" rx="6" fill="#e3f5f4"/>
+        <rect x="800" y="168" width="424" height="76" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="1012" y="194" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Credit grant &amp; reservation capture</text>
+        <text x="1012" y="212" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">lag: ~hundreds of ms · available already reserved</text>
+        <text x="1012" y="228" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">refund returns GRANT_PENDING while grant lags</text>
 
-        <rect x="800" y="260" width="424" height="76" rx="6" fill="#f5f5f5"/>
-        <rect x="800" y="260" width="424" height="76" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.03"/>
-        <text x="1012" y="286" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Campaign snapshot in Voting Core</text>
-        <text x="1012" y="304" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">lag: ~hundreds of ms for manual PAUSE / END</text>
-        <text x="1012" y="320" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">scheduled [starts_at, ends_at) exact via DB clock</text>
+        <rect x="800" y="260" width="424" height="76" rx="6" fill="#e3f5f4"/>
+        <rect x="800" y="260" width="424" height="76" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="1012" y="286" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Campaign snapshot in Voting Core</text>
+        <text x="1012" y="304" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">lag: ~hundreds of ms for manual PAUSE / END</text>
+        <text x="1012" y="320" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">scheduled [starts_at, ends_at) exact via DB clock</text>
 
-        <rect x="800" y="352" width="424" height="76" rx="6" fill="#f5f5f5"/>
-        <rect x="800" y="352" width="424" height="76" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.03"/>
-        <text x="1012" y="378" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Campaign FINALIZED status</text>
-        <text x="1012" y="396" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">lag: seconds after closing barrier (ends_at + 10s)</text>
-        <text x="1012" y="412" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">final tally itself is served directly by Voting Core</text>
+        <rect x="800" y="352" width="424" height="76" rx="6" fill="#e3f5f4"/>
+        <rect x="800" y="352" width="424" height="76" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="1012" y="378" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Campaign FINALIZED status</text>
+        <text x="1012" y="396" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">lag: seconds after closing barrier (ends_at + 10s)</text>
+        <text x="1012" y="412" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">final tally itself is served directly by Voting Core</text>
 
-        <rect x="800" y="444" width="424" height="88" rx="6" fill="#f5f5f5"/>
-        <rect x="800" y="444" width="424" height="88" rx="6" fill="#2d3142" stroke="#4f5d75" stroke-width="1" fill-opacity="0.03"/>
-        <text x="1012" y="472" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">JWT claims (identity_level, roles)</text>
-        <text x="1012" y="492" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">lag: up to 15 min (access token TTL)</text>
-        <text x="1012" y="510" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">JWKS overlap 25m keeps key rotation zero-downtime</text>
+        <rect x="800" y="444" width="424" height="88" rx="6" fill="#e3f5f4"/>
+        <rect x="800" y="444" width="424" height="88" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="1012" y="472" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">JWT claims (identity_level, roles)</text>
+        <text x="1012" y="492" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">lag: up to 15 min (access token TTL)</text>
+        <text x="1012" y="510" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">JWKS overlap 25m keeps key rotation zero-downtime</text>
 
         <!-- Legend strip -->
-        <line x1="40" y1="588" x2="1240" y2="588" stroke="#2d3142" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="40" y="610" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">PRINCIPLE</text>
-        <text x="132" y="610" fill="#4f5d75" font-size="9.5" font-family="'Geist', sans-serif">Strong invariants never span two databases. Every eventual window has an explicit ceiling and never breaks vote acceptance.</text>
+        <line x1="40" y1="588" x2="1240" y2="588" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
+        <text x="40" y="610" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">PRINCIPLE</text>
+        <text x="132" y="610" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Strong invariants never span two databases. Every eventual window has an explicit ceiling and never breaks vote acceptance.</text>
       </svg>

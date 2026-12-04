@@ -4,17 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Credit Reservation · State machine</title>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
-      --color-paper:   #f5f5f5;
-      --color-ink:     #2d3142;
-      --color-muted:   #4f5d75;
-      --color-accent:  #bf4520;
-      --font-sans:     'Geist', system-ui, sans-serif;
-      --font-serif:    'Instrument Serif', serif;
-      --font-mono:     'Geist Mono', ui-monospace, monospace;
+      --color-paper:   #ffffff;
+      --color-ink:     #000000;
+      --color-muted:   #000000;
+      --color-accent:  #000000;
+      --font-sans:     'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-serif:    'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-mono:     'Inter', 'Helvetica Neue', Arial, sans-serif;
     }
 
     body {
@@ -69,99 +69,99 @@
         <desc id="credit-reservation-states-desc">State machine showing credit_reservation entering RESERVED on reserve (available -= amt, reserved += amt), then transitioning exclusively to CAPTURED on capture (reserved -= amt) or RELEASED on release (reserved -= amt, available += amt) before terminating.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
         </defs>
 
         <!-- Clean paper background -->
-        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="#ffffff"/>
 
         <!-- Transitions (drawn first, behind state nodes) -->
         <!-- [start] -> RESERVED -->
-        <line x1="62" y1="236" x2="320" y2="236" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="62" y1="236" x2="320" y2="236" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
 
         <!-- RESERVED -> CAPTURED (focal happy completion) -->
-        <path d="M 420,196 V 132 Q 420,124 428,124 H 772" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <path d="M 420,196 V 132 Q 420,124 428,124 H 772" fill="none" stroke="#000000" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
 
         <!-- RESERVED -> RELEASED -->
-        <path d="M 420,276 V 340 Q 420,348 428,348 H 772" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 420,276 V 340 Q 420,348 428,348 H 772" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
 
         <!-- CAPTURED -> [end] -->
-        <path d="M 972,124 H 1160 Q 1168,124 1168,132 V 228" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 972,124 H 1160 Q 1168,124 1168,132 V 228" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
 
         <!-- RELEASED -> [end] -->
-        <path d="M 972,348 H 1160 Q 1168,348 1168,340 V 244" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 972,348 H 1160 Q 1168,348 1168,340 V 244" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
 
         <!-- Transition labels (6–10px clear of stroke) -->
         <!-- reserve -->
-        <rect x="88" y="204" width="200" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="188" y="214" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">RESERVE</text>
-        <text x="188" y="225" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">(available -= amt, reserved += amt)</text>
+        <rect x="88" y="204" width="200" height="24" rx="2" fill="#ffffff"/>
+        <text x="188" y="214" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">RESERVE</text>
+        <text x="188" y="225" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">(available -= amt, reserved += amt)</text>
 
         <!-- capture -->
-        <rect x="532" y="92" width="128" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="596" y="102" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">CAPTURE</text>
-        <text x="596" y="113" fill="#bf4520" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">(reserved -= amt)</text>
+        <rect x="532" y="92" width="128" height="24" rx="2" fill="#ffffff"/>
+        <text x="596" y="102" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">CAPTURE</text>
+        <text x="596" y="113" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">(reserved -= amt)</text>
 
         <!-- release -->
-        <rect x="496" y="316" width="200" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="596" y="326" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">RELEASE</text>
-        <text x="596" y="337" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">(reserved -= amt, available += amt)</text>
+        <rect x="496" y="316" width="200" height="24" rx="2" fill="#ffffff"/>
+        <text x="596" y="326" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.06em">RELEASE</text>
+        <text x="596" y="337" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">(reserved -= amt, available += amt)</text>
 
         <!-- Start dot -->
-        <circle cx="56" cy="236" r="6" fill="#2d3142"/>
+        <circle cx="56" cy="236" r="6" fill="#000000"/>
 
         <!-- State boxes (drawn last) -->
         <!-- RESERVED -->
-        <rect x="320" y="196" width="200" height="80" rx="8" fill="#f5f5f5"/>
-        <rect x="320" y="196" width="200" height="80" rx="8" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="328" y="204" width="40" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.35)" stroke-width="0.8"/>
-        <text x="348" y="213" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">STATE</text>
-        <text x="420" y="242" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">RESERVED</text>
-        <text x="420" y="258" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">funds held</text>
+        <rect x="320" y="196" width="200" height="80" rx="8" fill="#ffffff"/>
+        <rect x="320" y="196" width="200" height="80" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="328" y="204" width="40" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="348" y="213" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">STATE</text>
+        <text x="420" y="242" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">RESERVED</text>
+        <text x="420" y="258" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">funds held</text>
 
         <!-- CAPTURED (focal coral) -->
-        <rect x="772" y="84" width="200" height="80" rx="8" fill="#f5f5f5"/>
-        <rect x="772" y="84" width="200" height="80" rx="8" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
-        <rect x="780" y="92" width="40" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
-        <text x="800" y="101" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">FINAL</text>
-        <text x="872" y="130" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">CAPTURED</text>
-        <text x="872" y="146" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">vote accepted</text>
+        <rect x="772" y="84" width="200" height="80" rx="8" fill="#ffffff"/>
+        <rect x="772" y="84" width="200" height="80" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="780" y="92" width="40" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="800" y="101" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">FINAL</text>
+        <text x="872" y="130" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">CAPTURED</text>
+        <text x="872" y="146" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">vote accepted</text>
 
         <!-- RELEASED (store/terminal) -->
-        <rect x="772" y="308" width="200" height="80" rx="8" fill="#f5f5f5"/>
-        <rect x="772" y="308" width="200" height="80" rx="8" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
-        <rect x="780" y="316" width="36" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.40)" stroke-width="0.8"/>
-        <text x="798" y="325" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">TERM</text>
-        <text x="872" y="354" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">RELEASED</text>
-        <text x="872" y="370" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">funds returned</text>
+        <rect x="772" y="308" width="200" height="80" rx="8" fill="#ffffff"/>
+        <rect x="772" y="308" width="200" height="80" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <rect x="780" y="316" width="36" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="798" y="325" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">TERM</text>
+        <text x="872" y="354" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">RELEASED</text>
+        <text x="872" y="370" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">funds returned</text>
 
         <!-- End ringed dot -->
-        <circle cx="1168" cy="236" r="8" fill="none" stroke="#2d3142" stroke-width="1"/>
-        <circle cx="1168" cy="236" r="5" fill="#2d3142"/>
+        <circle cx="1168" cy="236" r="8" fill="none" stroke="#000000" stroke-width="1"/>
+        <circle cx="1168" cy="236" r="5" fill="#000000"/>
 
         <!-- Legend strip -->
-        <line x1="44" y1="432" x2="1236" y2="432" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
-        <text x="44" y="448" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+        <line x1="44" y1="432" x2="1236" y2="432" stroke="#d9d9d9" stroke-width="0.8"/>
+        <text x="44" y="448" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <circle cx="52" cy="472" r="5" fill="#2d3142"/>
-        <text x="66" y="476" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Start</text>
+        <circle cx="52" cy="472" r="5" fill="#000000"/>
+        <text x="66" y="476" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Start</text>
 
-        <rect x="124" y="466" width="20" height="12" rx="3" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="152" y="476" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Active hold state</text>
+        <rect x="124" y="466" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="152" y="476" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Active hold state</text>
 
-        <rect x="276" y="466" width="20" height="12" rx="3" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
-        <text x="304" y="476" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Captured completion</text>
+        <rect x="276" y="466" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="304" y="476" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Captured completion</text>
 
-        <rect x="448" y="466" width="20" height="12" rx="3" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
-        <text x="476" y="476" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Released terminal state</text>
+        <rect x="448" y="466" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="476" y="476" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Released terminal state</text>
 
-        <circle cx="636" cy="472" r="6" fill="none" stroke="#2d3142" stroke-width="1"/>
-        <circle cx="636" cy="472" r="3.5" fill="#2d3142"/>
-        <text x="650" y="476" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Terminal end</text>
+        <circle cx="636" cy="472" r="6" fill="none" stroke="#000000" stroke-width="1"/>
+        <circle cx="636" cy="472" r="3.5" fill="#000000"/>
+        <text x="650" y="476" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Terminal end</text>
       </svg>
     </div>
   </div>

@@ -48,6 +48,9 @@ flowchart LR
   SVC --> K
   ESO -->|"IRSA"| SM[Secrets Manager]
   SVC -->|"SMTP"| SES[SES]
+  classDef data fill:#fff4e0,stroke:#b8740f,color:#000
+  class PG,R,K,SM data
+  style EKS fill:#e8f1fb,stroke:#2f6fb3,stroke-dasharray:6 4,color:#000
 ```
 
 *Hình 1. Đường đi của một request và các kho dữ liệu của Votee trên AWS.*

@@ -4,17 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Container topology · Process level</title>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
-      --color-paper:   #f5f5f5;
-      --color-ink:     #2d3142;
-      --color-muted:   #4f5d75;
-      --color-accent:  #bf4520;
-      --font-sans:     'Geist', system-ui, sans-serif;
-      --font-serif:    'Instrument Serif', serif;
-      --font-mono:     'Geist Mono', ui-monospace, monospace;
+      --color-paper:   #ffffff;
+      --color-ink:     #000000;
+      --color-muted:   #000000;
+      --color-accent:  #000000;
+      --font-sans:     'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-serif:    'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-mono:     'Inter', 'Helvetica Neue', Arial, sans-serif;
     }
 
     body {
@@ -67,214 +67,214 @@
       <svg viewBox="0 0 1280 780" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-container-topology-title arch-container-topology-desc">
         <title id="arch-container-topology-title">Process-level container topology</title>
         <desc id="arch-container-topology-desc">Process-level topology showing Clients and Payment provider entering Envoy gateway, Operator calling voting-api internal port 8090, Voting Core API and nine workers grouped into event/ranking, saga/cleanup, and integrity units, four Spring Boot services with exact internal HTTP links, five isolated PostgreSQL 17 instances, Kafka KRaft, and Redis 7.</desc>
-        <defs>
+        <defs><symbol id="ic-envoy" viewBox="0 0 32.17 24"><image width="32.17" height="24" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNTYgMTkxIj48cGF0aCBmaWxsPSIjYjMxYWFiIiBkPSJtNjMuODM0IDkyLjE3NGwuMzQgMTUuNDE4bDE2LjIxMiAxMC4wOWwtLjM0LTE1LjQxOHptMzkuNTY2IDY0LjA1NGwtLjM0LTE1LjA3OWwtMTQuMTcyLTguODQyYy0uMjI2LS4xMTQtLjQ1My0uMzQtLjU2Ny0uNDU0bC4zNCAxNS4xOTJ6TTUyLjcyMyAxNzYuNTJsLTM3LjA3MS0yMi45bC0uOTA3LTM4LjU0NmwxOC4xMzktNy44MjJsLS4zNC0xNS40MThsLTI5LjAyMyAxMi40N2MtMi4yNjcgMS4wMi0zLjYyOCAzLjA2MS0zLjUxNCA1LjQ0MmwxLjEzMyA0Ni4yNTVjMCAyLjM4IDEuNDc0IDQuNzYxIDMuODU1IDYuMTIybDQ0LjU1NCAyNy41NDljMi4wNCAxLjI0NyA0LjUzNSAxLjU4NyA2LjY4OSAxLjAyYy4yMjctLjExNC40NTMtLjExNC42OC0uMjI3bDI3LjMyMi0xMS43OWwtMTQuODUxLTkuMTgzeiIvPjxwYXRoIGZpbGw9IiNkMTYzY2UiIGQ9Ik0xNzIuNjY4IDkxLjI2N2MtLjExMy0yLjcyMS0xLjctNS41NTUtNC40MjEtNy4xNDNMMTE0LjE3IDUwLjY4bC0xLjcuNjhsLjM0IDE2LjIxM0wxNTUuNTUgOTQuMWwxLjAyIDQzLjMwN2wxNi4zMjUgMTAuMDlsLjkwNy0uMzR6bS02NC43MzQgNzYuMTg0bC01MC4xMDktMzEuMTc3bC0xLjI0Ny01Mi4xNWwyMi45LTkuODYzbC0uNDUzLTE4LjAyNUw0My40MjcgNzEuNTRjLTIuNjA3IDEuMTM0LTQuMTk1IDMuNTE1LTQuMDgxIDYuMzVsMS40NzQgNjEuMjE5YzAgMi44MzQgMS43IDUuNTU1IDQuNDIxIDcuMTQybDU4LjgzOSAzNi41MDVjMi4zOCAxLjQ3NCA1LjMyOCAxLjkyNyA3LjgyMiAxLjEzNGMuMjI3LS4xMTQuNDU0LS4yMjcuNjgtLjIyN2wzNC44MDUtMTQuOTY1bC0xNy4yMzItMTAuNjU3eiIvPjxwYXRoIGZpbGw9IiNlMTNlYWYiIGQ9Ik0yNDkuMTkzIDQ4LjQxM0wxNzMuNjg5IDEuNzA1Yy0yLjgzNS0xLjctNi4xMjItMi4xNTQtOC45NTYtMS4yNDdjLS4yMjcuMTEzLS41NjcuMjI3LS43OTQuMzRMOTAuMzYyIDMyLjU0Yy0yLjk0OCAxLjI0Ny00Ljc2MSAzLjk2OC00LjY0OCA3LjI1NmwxLjgxNCA3OC40NTJjLjExMyAzLjE3NCAyLjA0IDYuMzQ4IDUuMTAxIDguMTYybDc1LjM5MSA0Ni43MDljMi43MjEgMS43IDYuMTIyIDIuMTU0IDguOTU2IDEuMjQ3Yy4yMjctLjExNC41NjctLjIyNy43OTQtLjM0bDczLjU3Ny0zMS43NDRjMi45NDctMS4yNDcgNC43NjEtNC4wODEgNC42NDgtNy4yNTZsLTEuODE0LTc4LjQ1MWMwLTMuMTc1LTEuOTI3LTYuMjM2LTQuOTg4LTguMTYzbS03Ni42MzggMTA3LjEzNGwtNjUuNTI4LTQwLjU4NmwtMS43LTY4LjI0OGw2My45NC0yNy41NWw2NS41MjggNDAuNTg3bDEuNTg3IDY4LjEzNXoiLz48L3N2Zz4="/></symbol><symbol id="ic-go" viewBox="0 0 24.00 24"><image width="24.00" height="24" href="data:image/svg+xml;base64,PHN2ZyByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+R288L3RpdGxlPjxwYXRoIGZpbGw9IiMwMEFERDgiIGQ9Ik0xLjgxMSAxMC4yMzFjLS4wNDcgMC0uMDU4LS4wMjMtLjAzNS0uMDU5bC4yNDYtLjMxNWMuMDIzLS4wMzUuMDgxLS4wNTguMTI4LS4wNThoNC4xNzJjLjA0NiAwIC4wNTguMDM1LjAzNS4wN2wtLjE5OS4zMDNjLS4wMjMuMDM2LS4wODIuMDctLjExNy4wN3pNLjA0NyAxMS4zMDZjLS4wNDcgMC0uMDU5LS4wMjMtLjAzNS0uMDU4bC4yNDUtLjMxNmMuMDIzLS4wMzUuMDgyLS4wNTguMTI5LS4wNThoNS4zMjhjLjA0NyAwIC4wNy4wMzUuMDU4LjA3bC0uMDkzLjI4Yy0uMDEyLjA0Ny0uMDU4LjA3LS4xMDUuMDd6bTIuODI4IDEuMDc1Yy0uMDQ3IDAtLjA1OS0uMDM1LS4wMzUtLjA3bC4xNjMtLjI5MmMuMDIzLS4wMzUuMDctLjA3LjExNy0uMDdoMi4zMzdjLjA0NyAwIC4wNy4wMzUuMDcuMDgybC0uMDIzLjI4YzAgLjA0Ny0uMDQ3LjA4Mi0uMDgyLjA4MnptMTIuMTI5LTIuMzZjLS43MzYuMTg3LTEuMjM5LjMyNy0xLjk2My41MTQtLjE3Ni4wNDYtLjE4Ny4wNTgtLjM0LS4xMTctLjE3NC0uMTk5LS4zMDMtLjMyNy0uNTQ4LS40NDQtLjczNy0uMzYyLTEuNDUtLjI1Ny0yLjExNS4xNzUtLjc5NS41MTQtMS4yMDQgMS4yNzQtMS4xOTIgMi4yMi4wMTEuOTM1LjY1NCAxLjcwNiAxLjU3NyAxLjgzNS43OTUuMTA1IDEuNDYtLjE3NSAxLjk4Ny0uNzcuMTA1LS4xMy4xOTgtLjI3LjMxNS0uNDM0SDEwLjQ3Yy0uMjQ1IDAtLjMwNC0uMTUyLS4yMjItLjM1LjE1Mi0uMzYyLjQzMi0uOTcuNTk2LTEuMjc0YS4zMTUuMzE1IDAgMDEuMjkyLS4xODdoNC4yNTNjLS4wMjMuMzE2LS4wMjMuNjMxLS4wNy45NDdhNC45ODMgNC45ODMgMCAwMS0uOTU4IDIuMjljLS44NDEgMS4xMS0xLjk0IDEuOC0zLjMzIDEuOTg2LTEuMTQ1LjE1Mi0yLjIwOS0uMDctMy4xNDMtLjc3LS44NjUtLjY1NS0xLjM1Ni0xLjUyLTEuNDg0LTIuNTk1LS4xNTItMS4yNzQuMjIyLTIuNDE5Ljk5My0zLjQyNC44My0xLjA4NiAxLjkyOC0xLjc3NiAzLjI3Mi0yLjAyIDEuMDk4LS4yIDIuMTUtLjA3IDMuMDk2LjU3MS42Mi40MSAxLjA2My45NyAxLjM1NiAxLjY0OC4wNy4xMDUuMDIzLjE2NC0uMTE3LjJtMy44NjggNi40NjFjLTEuMDY0LS4wMjQtMi4wMzQtLjMyOC0yLjg1Mi0xLjAyOWEzLjY2NSAzLjY2NSAwIDAxLTEuMjYyLTIuMjU1Yy0uMjEtMS4zMi4xNTItMi40ODkuOTQ3LTMuNTI5Ljg1My0xLjEyMiAxLjg4MS0xLjcwNiAzLjI3Mi0xLjk1IDEuMTkyLS4yMSAyLjMxNC0uMDk1IDMuMzMuNTk1LjkyMy42MyAxLjQ5NiAxLjQ4NCAxLjY0OCAyLjYwNS4xOTggMS41NzgtLjI1NyAyLjg2My0xLjM0NCAzLjk2Mi0uNzcxLjc4My0xLjcxOCAxLjI3My0yLjgwNSAxLjQ5NS0uMzE1LjA2LS42My4wNy0uOTM0LjEwNnptMi43OC00LjcyYy0uMDExLS4xNTMtLjAxMS0uMjctLjAzNC0uMzg3LS4yMS0xLjE1Ny0xLjI3NC0xLjgxLTIuMzg0LTEuNTU0LTEuMDg3LjI0NS0xLjc4OC45MzUtMi4wNDUgMi4wMzMtLjIxLjkxMi4yMzQgMS44MzUgMS4wNzUgMi4yMS42NDMuMjggMS4yODUuMjQ0IDEuOTA1LS4wNy45MjMtLjQ4IDEuNDI1LTEuMjI4IDEuNDg0LTIuMjMzeiIvPjwvc3ZnPg=="/></symbol><symbol id="ic-spring-boot" viewBox="0 0 24.00 24"><image width="24.00" height="24" href="data:image/svg+xml;base64,PHN2ZyBmaWxsPSIjNkRCMzNGIiByb2xlPSJpbWciIHZpZXdCb3g9IjAgMCAyNCAyNCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48dGl0bGU+U3ByaW5nIEJvb3Q8L3RpdGxlPjxwYXRoIGQ9Im0yMy42OTMgMTAuNzA1OC00LjczLTguMTg0NGMtLjQwOTQtLjcxMDYtMS40MTY2LTEuMjk0Mi0yLjI0MDItMS4yOTQySDcuMjcyNWMtLjgxOSAwLTEuODMwOC41ODM2LTIuMjQwMiAxLjI5NDJMLjMwNyAxMC43MDU4Yy0uNDA5NS43MTA2LS40MDk1IDEuODczIDAgMi41ODM3bDQuNzI1MiA4LjE4OWMuNDA5NC43MTA3IDEuNDE2NiAxLjI5NDMgMi4yNDAyIDEuMjk0M2g5LjQ1NWMuODE5IDAgMS44MjYtLjU4MzYgMi4yNDAyLTEuMjk0Mmw0LjcyNTItOC4xODljLjQwOTUtLjcxMDcuNDA5NS0xLjg3MzIgMC0yLjU4Mzh6TTEwLjk3NjMgNS43NTQ3YzAtLjUzNjUuNDM3Ny0uOTc0Mi45NzQyLS45NzQycy45NzQyLjQzNzcuOTc0Mi45NzQydjUuODIxN2MwIC41MzY2LS40Mzc3Ljk3NDItLjk3NDIuOTc0MnMtLjk3NDItLjQzNzYtLjk3NDItLjk3NDJ6bS45NzQyIDEyLjQyOTRjLTMuNjQyNyAwLTYuNjA3Ny0yLjk2NS02LjYwNzctNi42MDc3LjAwNDctMi4wODk2Ljk5My00LjA1MjEgMi42Njg1LTUuMzA0YS44NjU3Ljg2NTcgMCAwIDEgMS4yMTQyLjE3ODguODY1Ny44NjU3IDAgMCAxLS4xNzg4IDEuMjE0M2MtMi4xNjAyIDEuNjA0OC0yLjYxMiA0LjY1OTItMS4wMDcyIDYuODE5NCAxLjYwNDkgMi4xNjAzIDQuNjU5MyAyLjYxMiA2LjgxOTUgMS4wMDcyIDEuMjM3OC0uOTE3NyAxLjk2NzMtMi4zNzIgMS45NjczLTMuOTE1N2E0Ljg5NzIgNC44OTcyIDAgMCAwLTEuOTg2MS0zLjkyNWMtLjM4Ni0uMjgyNC0uNDY2LS44Mjg0LS4xODM2LTEuMjE0My4yODI0LS4zODYuODI4My0uNDY2IDEuMjE0My0uMTgzNSAxLjY4OTUgMS4yNDcxIDIuNjgyNiAzLjIyMzggMi42ODczIDUuMzIyOCAwIDMuNjQ3NC0yLjk2NSA2LjYwNzctNi42MDc3IDYuNjA3N3oiLz48L3N2Zz4="/></symbol><symbol id="ic-postgresql" viewBox="0 0 23.28 24"><image width="23.28" height="24" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbDpzcGFjZT0icHJlc2VydmUiIHZpZXdCb3g9IjAgMCA0MzIuMDcxIDQ0NS4zODMiPjxnIHN0eWxlPSJmaWxsLXJ1bGU6bm9uemVybztjbGlwLXJ1bGU6bm9uemVybztmaWxsOm5vbmU7c3Ryb2tlOiNmZmY7c3Ryb2tlLXdpZHRoOjEyLjQ2NTE7c3Ryb2tlLWxpbmVjYXA6cm91bmQ7c3Ryb2tlLWxpbmVqb2luOnJvdW5kO3N0cm9rZS1taXRlcmxpbWl0OjQiPjxwYXRoIGQ9Ik0zMjMuMjA1IDMyNC4yMjdjMi44MzMtMjMuNjAxIDEuOTg0LTI3LjA2MiAxOS41NjMtMjMuMjM5bDQuNDYzLjM5MmMxMy41MTcuNjE1IDMxLjE5OS0yLjE3NCA0MS41ODctNyAyMi4zNjItMTAuMzc2IDM1LjYyMi0yNy43IDEzLjU3Mi0yMy4xNDgtNTAuMjk3IDEwLjM3Ni01My43NTUtNi42NTUtNTMuNzU1LTYuNjU1IDUzLjExMS03OC44MDMgNzUuMzEzLTE3OC44MzYgNTYuMTQ5LTIwMy4zMjItNTIuMjctNjYuNzg5LTE0Mi43NDgtMzUuMjA2LTE0NC4yNjItMzQuMzg2bC0uNDgyLjA4OWMtOS45MzgtMi4wNjItMjEuMDYtMy4yOTQtMzMuNTU0LTMuNDk2LTIyLjc2MS0uMzc0LTQwLjAzMiA1Ljk2Ny01My4xMzMgMTUuOTA0IDAgMC0xNjEuNDA4LTY2LjQ5OC0xNTMuODk5IDgzLjYyOCAxLjU5NyAzMS45MzYgNDUuNzc3IDI0MS42NTUgOTguNDcgMTc4LjMxIDE5LjI1OS0yMy4xNjMgMzcuODcxLTQyLjc0OCAzNy44NzEtNDIuNzQ4IDkuMjQyIDYuMTQgMjAuMzA3IDkuMjcyIDMxLjkxMiA4LjE0N2wuODk3LS43NjVjLS4yODEgMi44NzYtLjE1NyA1LjY4OS4zNTkgOS4wMTktMTMuNTcyIDE1LjE2Ny05LjU4NCAxNy44My0zNi43MjMgMjMuNDE2LTI3LjQ1NyA1LjY1OS0xMS4zMjYgMTUuNzM0LS43OTcgMTguMzY3IDEyLjc2OCAzLjE5MyA0Mi4zMDUgNy43MTYgNjIuMjY4LTIwLjIyNGwtLjc5NSAzLjE4OGM1LjMyNSA0LjI2IDQuOTY1IDMwLjYxOSA1LjcyIDQ5LjQ1Mi43NTYgMTguODM0IDIuMDE3IDM2LjQwOSA1Ljg1NiA0Ni43NzEgMy44MzkgMTAuMzYgOC4zNjkgMzcuMDUgNDQuMDM2IDI5LjQwNiAyOS44MDktNi4zODggNTIuNi0xNS41ODIgNTQuNjc3LTEwMS4xMDciIHN0eWxlPSJmaWxsOiMwMDA7c3Ryb2tlOiMwMDA7c3Ryb2tlLXdpZHRoOjM3LjM5NTM7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXIiLz48cGF0aCBzdHJva2U9Im5vbmUiIGQ9Ik00MDIuMzk1IDI3MS4yM2MtNTAuMzAyIDEwLjM3Ni01My43Ni02LjY1NS01My43Ni02LjY1NSA1My4xMTEtNzguODA4IDc1LjMxMy0xNzguODQzIDU2LjE1My0yMDMuMzI2LTUyLjI3LTY2Ljc4NS0xNDIuNzUyLTM1LjItMTQ0LjI2Mi0zNC4zOGwtLjQ4Ni4wODdjLTkuOTM4LTIuMDYzLTIxLjA2LTMuMjkyLTMzLjU2LTMuNDk2LTIyLjc2MS0uMzczLTQwLjAyNiA1Ljk2Ny01My4xMjcgMTUuOTAyIDAgMC0xNjEuNDExLTY2LjQ5NS0xNTMuOTA0IDgzLjYzIDEuNTk3IDMxLjkzOCA0NS43NzYgMjQxLjY1NyA5OC40NzEgMTc4LjMxMiAxOS4yNi0yMy4xNjMgMzcuODY5LTQyLjc0OCAzNy44NjktNDIuNzQ4IDkuMjQzIDYuMTQgMjAuMzA4IDkuMjcyIDMxLjkwOCA4LjE0N2wuOTAxLS43NjVjLS4yOCAyLjg3Ni0uMTUyIDUuNjg5LjM2MSA5LjAxOS0xMy41NzUgMTUuMTY3LTkuNTg2IDE3LjgzLTM2LjcyMyAyMy40MTYtMjcuNDU5IDUuNjU5LTExLjMyOCAxNS43MzQtLjc5NiAxOC4zNjcgMTIuNzY4IDMuMTkzIDQyLjMwNyA3LjcxNiA2Mi4yNjYtMjAuMjI0bC0uNzk2IDMuMTg4YzUuMzE5IDQuMjYgOS4wNTQgMjcuNzExIDguNDI4IDQ4Ljk2OS0uNjI2IDIxLjI1OS0xLjA0NCAzNS44NTQgMy4xNDcgNDcuMjU0IDQuMTkxIDExLjQgOC4zNjggMzcuMDUgNDQuMDQyIDI5LjQwNiAyOS44MDktNi4zODggNDUuMjU2LTIyLjk0MiA0Ny40MDUtNTAuNTU1IDEuNTI1LTE5LjYzMSA0Ljk3Ni0xNi43MjkgNS4xOTQtMzQuMjhsMi43NjgtOC4zMDljMy4xOTItMjYuNjExLjUwNy0zNS4xOTYgMTguODcyLTMxLjIwM2w0LjQ2My4zOTJjMTMuNTE3LjYxNSAzMS4yMDgtMi4xNzQgNDEuNTkxLTcgMjIuMzU4LTEwLjM3NiAzNS42MTgtMjcuNyAxMy41NzMtMjMuMTQ4eiIgc3R5bGU9ImZpbGw6IzMzNjc5MTtzdHJva2U6bm9uZSIvPjxwYXRoIGQ9Ik0yMTUuODY2IDI4Ni40ODRjLTEuMzg1IDQ5LjUxNi4zNDggOTkuMzc3IDUuMTkzIDExMS40OTUgNC44NDggMTIuMTE4IDE1LjIyMyAzNS42ODggNTAuOSAyOC4wNDUgMjkuODA2LTYuMzkgNDAuNjUxLTE4Ljc1NiA0NS4zNTctNDYuMDUxIDMuNDY2LTIwLjA4MiAxMC4xNDgtNzUuODU0IDExLjAwNS04Ny4yODFNMTczLjEwNCAzOC4yNTZTMTEuNTgzLTI3Ljc2IDE5LjA5MiAxMjIuMzY1YzEuNTk3IDMxLjkzOCA0NS43NzkgMjQxLjY2NCA5OC40NzMgMTc4LjMxNiAxOS4yNTYtMjMuMTY2IDM2LjY3MS00MS4zMzUgMzYuNjcxLTQxLjMzNU0yNjAuMzQ5IDI2LjIwN2MtNS41OTEgMS43NTMgODkuODQ4LTM0Ljg4OSAxNDQuMDg3IDM0LjQxNyAxOS4xNTkgMjQuNDg0LTMuMDQzIDEyNC41MTktNTYuMTUzIDIwMy4zMjkiLz48cGF0aCBkPSJNMzQ4LjI4MiAyNjMuOTUzczMuNDYxIDE3LjAzNiA1My43NjQgNi42NTNjMjIuMDQtNC41NTIgOC43NzYgMTIuNzc0LTEzLjU3NyAyMy4xNTUtMTguMzQ1IDguNTE0LTU5LjQ3NCAxMC42OTYtNjAuMTQ2LTEuMDY5LTEuNzI5LTMwLjM1NSAyMS42NDctMjEuMTMzIDE5Ljk2LTI4LjczOS0xLjUyNS02Ljg1LTExLjk3OS0xMy41NzMtMTguODk0LTMwLjMzOC02LjAzNy0xNC42MzMtODIuNzk2LTEyNi44NDkgMjEuMjg3LTExMC4xODMgMy44MTMtLjc4OS0yNy4xNDYtOTkuMDAyLTEyNC41NTMtMTAwLjU5OS05Ny4zODUtMS41OTctOTQuMTkgMTE5Ljc2Mi05NC4xOSAxMTkuNzYyIiBzdHlsZT0ic3Ryb2tlLWxpbmVqb2luOmJldmVsIi8+PHBhdGggZD0iTTE4OC42MDQgMjc0LjMzNGMtMTMuNTc3IDE1LjE2Ni05LjU4NCAxNy44MjktMzYuNzIzIDIzLjQxNy0yNy40NTkgNS42Ni0xMS4zMjYgMTUuNzMzLS43OTcgMTguMzY1IDEyLjc2OCAzLjE5NSA0Mi4zMDcgNy43MTggNjIuMjY2LTIwLjIyOSA2LjA3OC04LjUwOS0uMDM2LTIyLjA4Ni04LjM4NS0yNS41NDctNC4wMzQtMS42NzEtOS40MjgtMy43NjUtMTYuMzYxIDMuOTk0eiIvPjxwYXRoIGQ9Ik0xODcuNzE1IDI3NC4wNjljLTEuMzY4LTguOTE3IDIuOTMtMTkuNTI4IDcuNTM2LTMxLjk0MiA2LjkyMi0xOC42MjYgMjIuODkzLTM3LjI1NSAxMC4xMTctOTYuMzM5LTkuNTIzLTQ0LjAyOS03My4zOTYtOS4xNjMtNzMuNDM2LTMuMTkzLS4wMzkgNS45NjggMi44ODkgMzAuMjYtMS4wNjcgNTguNTQ4LTUuMTYyIDM2LjkxMyAyMy40ODggNjguMTMyIDU2LjQ3OSA2NC45MzgiLz48cGF0aCBkPSJNMTcyLjUxNyAxNDEuN2MtLjI4OCAyLjAzOSAzLjczMyA3LjQ4IDguOTc2IDguMjA3IDUuMjM0LjczIDkuNzE0LTMuNTIyIDkuOTk4LTUuNTU5LjI4NC0yLjAzOS0zLjczMi00LjI4NS04Ljk3Ny01LjAxNS01LjIzNy0uNzMxLTkuNzE5LjMzMy05Ljk5NiAyLjM2N3oiIHN0eWxlPSJmaWxsOiNmZmY7c3Ryb2tlLXdpZHRoOjQuMTU1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyIi8+PHBhdGggZD0iTTMzMS45NDEgMTM3LjU0M2MuMjg0IDIuMDM5LTMuNzMyIDcuNDgtOC45NzYgOC4yMDctNS4yMzguNzMtOS43MTgtMy41MjItMTAuMDA1LTUuNTU5LS4yNzctMi4wMzkgMy43NC00LjI4NSA4Ljk3OS01LjAxNSA1LjIzOS0uNzMgOS43MTguMzMzIDEwLjAwMiAyLjM2OHoiIHN0eWxlPSJmaWxsOiNmZmY7c3Ryb2tlLXdpZHRoOjIuMDc3NTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjptaXRlciIvPjxwYXRoIGQ9Ik0zNTAuNjc2IDEyMy40MzJjLjg2MyAxNS45OTQtMy40NDUgMjYuODg4LTMuOTg4IDQzLjkxNC0uODA0IDI0Ljc0OCAxMS43OTkgNTMuMDc0LTcuMTkxIDgxLjQzNSIvPjwvZz48L3N2Zz4="/></symbol><symbol id="ic-redis" viewBox="0 0 27.93 24"><image width="27.93" height="24" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHByZXNlcnZlQXNwZWN0UmF0aW89InhNaWRZTWlkIiB2aWV3Qm94PSIwIDAgMjU2IDIyMCI+CiAgPHBhdGggZD0iTTI0NiAxNjljLTEzLjcgNy04NC41IDM2LjItOTkuNSA0NC0xNS4xIDcuOS0yMy41IDcuOC0zNS40IDIuMUM5OS4yIDIwOS40IDI0IDE3OSAxMC4zIDE3Mi41IDMuNiAxNjkuMyAwIDE2Ni41IDAgMTY0di0yNnM5OC0yMS4zIDExMy45LTI3YzE1LjgtNS42IDIxLjMtNS44IDM0LjgtLjkgMTMuNCA1IDk0IDE5LjUgMTA3LjMgMjQuM1YxNjBjMCAyLjUtMyA1LjMtMTAgOSIgZmlsbD0iIzkxMjYyNiIvPgogIDxwYXRoIGQ9Ik0yNDYgMTQzLjJjLTEzLjcgNy4xLTg0LjUgMzYuMi05OS41IDQ0LTE1LjEgOC0yMy41IDcuOS0zNS40IDIuMi0xMS45LTUuNy04Ny4yLTM2LjEtMTAwLjgtNDIuNi0xMy41LTYuNS0xMy44LTExLS41LTE2LjIgMTMuNC01LjIgODguMi0zNC42IDEwNC00MC4zIDE2LTUuNiAyMS40LTUuOCAzNC45LTEgMTMuNCA1IDgzLjggMzMgOTcuMSAzNy45IDEzLjMgNC45IDEzLjggOC45LjIgMTYiIGZpbGw9IiNDNjMwMkIiLz4KICA8cGF0aCBkPSJNMjQ2IDEyN2MtMTMuNyA3LjItODQuNSAzNi4zLTk5LjUgNDQuMi0xNS4xIDcuOC0yMy41IDcuNy0zNS40IDItMTEuOS01LjYtODcuMi0zNi0xMDAuOC00Mi42LTYuNy0zLjItMTAuMy02LTEwLjMtOC41Vjk2LjJzOTgtMjEuMyAxMTMuOS0yN2MxNS44LTUuNyAyMS4zLTUuOSAzNC44LTEgMTMuNCA1IDk0IDE5LjUgMTA3LjMgMjQuNFYxMThjMCAyLjUtMyA1LjQtMTAgOSIgZmlsbD0iIzkxMjYyNiIvPgogIDxwYXRoIGQ9Ik0yNDYgMTAxLjRjLTEzLjcgNy04NC41IDM2LjItOTkuNSA0NC0xNS4xIDcuOS0yMy41IDcuOC0zNS40IDIuMUM5OS4yIDE0MS44IDI0IDExMS40IDEwLjMgMTA1Yy0xMy41LTYuNS0xMy44LTExLS41LTE2LjFDMjMuMiA4My41IDk4IDU0IDExMy44IDQ4LjVjMTYtNS43IDIxLjQtNiAzNC45LTEgMTMuNCA1IDgzLjggMzMgOTcuMSAzNy44IDEzLjMgNSAxMy44IDkgLjIgMTYiIGZpbGw9IiNDNjMwMkIiLz4KICA8cGF0aCBkPSJNMjQ2IDgzLjdjLTEzLjcgNy04NC41IDM2LjItOTkuNSA0NC0xNS4xIDcuOS0yMy41IDcuOC0zNS40IDIuMUM5OS4yIDEyNC4xIDI0IDkzLjcgMTAuMyA4Ny4yIDMuNiA4NCAwIDgxLjIgMCA3OC43di0yNnM5OC0yMS4zIDExMy45LTI3YzE1LjgtNS42IDIxLjMtNS44IDM0LjgtLjkgMTMuNCA1IDk0IDE5LjUgMTA3LjMgMjQuNHYyNS41YzAgMi41LTMgNS4zLTEwIDkiIGZpbGw9IiM5MTI2MjYiLz4KICA8cGF0aCBkPSJNMjQ2IDU4Yy0xMy43IDctODQuNSAzNi4xLTk5LjUgNDQtMTUuMSA3LjktMjMuNSA3LjgtMzUuNCAyQzk5LjIgOTguNSAyNCA2OCAxMC4zIDYxLjZjLTEzLjUtNi41LTEzLjgtMTEtLjUtMTYuMkMyMy4yIDQwLjEgOTggMTAuNyAxMTMuOCA1YzE2LTUuNiAyMS40LTUuOCAzNC45LS45IDEzLjQgNSA4My44IDMzIDk3LjEgMzcuOCAxMy4zIDQuOSAxMy44IDkgLjIgMTYiIGZpbGw9IiNDNjMwMkIiLz4KICA8cGF0aCBkPSJtMTU5LjMgMzIuOC0yMiAyLjItNSAxMS45LTgtMTMuMkw5OSAzMS40bDE5LTYuOS01LjgtMTAuNSAxNy44IDcgMTYuNy01LjUtNC41IDEwLjkgMTcgNi40TTEzMSA5MC4zbC00MS0xNyA1OC44LTkuMS0xNy44IDI2TTc0IDM5LjNjMTcuNSAwIDMxLjUgNS41IDMxLjUgMTIuMiAwIDYuOC0xNCAxMi4yLTMxLjQgMTIuMnMtMzEuNS01LjQtMzEuNS0xMi4yYzAtNi43IDE0LjEtMTIuMiAzMS41LTEyLjIiIGZpbGw9IiNGRkYiLz4KICA8cGF0aCBkPSJNMTg1LjMgMzYgMjIwIDQ5LjhsLTM0LjggMTMuN1YzNiIgZmlsbD0iIzYyMUIxQyIvPgogIDxwYXRoIGQ9Ik0xNDYuOCA1MS4yIDE4NS4zIDM2djI3LjVsLTMuOCAxLjUtMzQuNy0xMy44IiBmaWxsPSIjOUEyOTI4Ii8+Cjwvc3ZnPgo="/></symbol><symbol id="ic-kafka" viewBox="0 0 24.00 24"><image width="24.00" height="24" href="data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz48c3ZnIHdpZHRoPSI4MDBweCIgaGVpZ2h0PSI4MDBweCIgdmlld0JveD0iLTc4LjUgMCA0MTMgNDEzIiB2ZXJzaW9uPSIxLjEiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgeG1sbnM6eGxpbms9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkveGxpbmsiIHByZXNlcnZlQXNwZWN0UmF0aW89InhNaWRZTWlkIj4gICAgPGc+ICAgICAgICA8cGF0aCBkPSJNODcuOTMyMDY5MiwzNi43MTQxODEgQzgzLjM4MjkzNiwzMi4xNDI3NDgyIDc3LjAzNjQ0OTEsMjkuMzE5NjA5NiA2OS45ODA4MzI3LDI5LjMxOTYwOTYgQzYyLjk1MTk3NTksMjkuMzE5NjA5NiA1Ni42NTQ1NDgzLDMyLjE0Mjc0ODIgNTIuMTU4OTM0MywzNi43MTQxODEgTDUyLjAyOTU5NjIsMzYuNzE0MTgxIEM0Ny40OTM4NDI4LDQxLjI2MzMxNDMgNDQuNjcwNzA0Miw0Ny42MTQyNjEgNDQuNjcwNzA0Miw1NC42NDMxMTc5IEM0NC42NzA3MDQyLDYxLjY5ODczNDMgNDcuNDkzODQyOCw2Ny45OTYxNjE4IDUyLjAyOTU5NjIsNzIuNTE4NTM1NSBMNTIuMTU4OTM0Myw3Mi42MjExMTM5IEM1Ni42NTQ1NDgzLDc3LjE3MDI0NzIgNjIuOTUxOTc1OSw3OS45NjY2MjYxIDY5Ljk4MDgzMjcsNzkuOTY2NjI2MSBDNzcuMDM2NDQ5MSw3OS45NjY2MjYxIDgzLjM4MjkzNiw3Ny4xNzAyNDcyIDg3LjkzMjA2OTIsNzIuNjIxMTEzOSBMODcuOTk4OTY4Miw3Mi41MTg1MzU1IEM5Mi41NTcwMjEzLDY3Ljk5NjE2MTggOTUuMzUzNDAwMiw2MS42OTg3MzQzIDk1LjM1MzQwMDIsNTQuNjQzMTE3OSBDOTUuMzUzNDAwMiw0Ny42MTQyNjEgOTIuNTU3MDIxMyw0MS4yNjMzMTQzIDg3Ljk5ODk2ODIsMzYuNzE0MTgxIEw4Ny45MzIwNjkyLDM2LjcxNDE4MSBaIE02OS45ODA4MzI3LDM4My4zNTM2NzIgQzc3LjAzNjQ0OTEsMzgzLjM1MzY3MiA4My4zODI5MzYsMzgwLjQ4MTQ3NSA4Ny45MzIwNjkyLDM3NS45ODU4NjEgTDg3Ljk5ODk2ODIsMzc1Ljg1MjA2MyBDOTIuNTU3MDIxMywzNzEuMzY1MzY4IDk1LjM1MzQwMDIsMzY1LjAxNDQyMiA5NS4zNTM0MDAyLDM1OC4wMzQ2MjQgQzk1LjM1MzQwMDIsMzUwLjk3OTAwOCA5Mi41NTcwMjEzLDM0NC42NTQ4MjEgODcuOTk4OTY4MiwzNDAuMDgzMzg4IEw4Ny45MzIwNjkyLDM0MC4wODMzODggQzgzLjM4MjkzNiwzMzUuNDU4NDM2IDc3LjAzNjQ0OTEsMzMyLjY2MjA1NyA2OS45ODA4MzI3LDMzMi42NjIwNTcgQzYyLjk1MTk3NTksMzMyLjY2MjA1NyA1Ni42NTQ1NDgzLDMzNS40NTg0MzYgNTIuMTU4OTM0MywzNDAuMDgzMzg4IEw1Mi4wMjk1OTYyLDM0MC4wODMzODggQzQ3LjQ5Mzg0MjgsMzQ0LjY1NDgyMSA0NC42NzA3MDQyLDM1MC45NzkwMDggNDQuNjcwNzA0MiwzNTguMDM0NjI0IEM0NC42NzA3MDQyLDM2NS4wMTQ0MjIgNDcuNDkzODQyOCwzNzEuMzY1MzY4IDUyLjAyOTU5NjIsMzc1Ljg1MjA2MyBMNTIuMTU4OTM0MywzNzUuOTg1ODYxIEM1Ni42NTQ1NDgzLDM4MC40ODE0NzUgNjIuOTUxOTc1OSwzODMuMzUzNjcyIDY5Ljk4MDgzMjcsMzgzLjM1MzY3MiBaIE0yMDcuOTUzMzY3LDMwNi42MzM4NzkgQzIxNC4yMjg0OTUsMzA0Ljk4ODE2MyAyMTkuOTEwNDUyLDMwMC45NjA4NDIgMjIzLjM3NTgyMSwyOTQuODczMDMxIEwyMjMuODQ0MTE0LDI5My45ODU1MDQgQzIyNi45MjU5MjksMjg4LjIwOTg4OSAyMjcuNDg3ODgxLDI4MS41NDY3NDcgMjI1Ljg0MjE2NSwyNzUuNjQxNzk0IEMyMjQuMTgzMDY5LDI2OS4zMTc2MDcgMjIwLjEwNjY4OSwyNjMuNzI0ODQ5IDIxNC4wMzIyNTgsMjYwLjIyMzggTDIxMy42Nzk5MjMsMjU5Ljk4NzQyMyBDMjA3Ljc2MTU5LDI1Ni43NDUwNTEgMjAxLjAxODE2OSwyNTYuMDQwMzgxIDE5NC44MjMzMiwyNTcuNzEyODU3IEMxODguNTI1ODkzLDI1OS4yODI3NTQgMTgyLjg3MDY5NiwyNjMuNDg4NDcyIDE3OS40MjMxNjYsMjY5LjUyNzIyMyBDMTc1LjkzMTAzNywyNzUuNTA3OTk2IDE3NS4xOTk2MDgsMjgyLjQwNzUxNCAxNzYuODcyMDg0LDI4OC43NTg0NjEgQzE3OC41OTgwNzgsMjk1LjAwMjM2OSAxODIuNjM0MzE5LDMwMC42NDg2NDcgMTg4LjY2ODYxLDMwNC4xNzY0NTUgTDE4OC43MDg3NSwzMDQuMTc2NDU1IEMxOTQuNzU2NDIxLDMwNy42NTA3NDQgMjAxLjYwNjg4LDMwOC4yNzk1OTUgMjA3Ljk1MzM2NywzMDYuNjMzODc5IFogTTk1Ljk2ODg3MTIsMTgwLjM4NjUxMiBDODkuMzE0NjQ4OSwxNzMuNzUwMTI5IDgwLjE0NTAyMzUsMTY5LjU5MzQ3IDY5Ljk4MDgzMjcsMTY5LjU5MzQ3IEM1OS44NTY3ODEzLDE2OS41OTM0NyA1MC43MDk0NTU2LDE3My43NTAxMjkgNDQuMDY4NjEzMSwxODAuMzg2NTEyIEMzNy40NTg5OTAxLDE4Ny4wMDA1OTUgMzMuMzgyNjEsMTk2LjE0NzkyMSAzMy4zODI2MSwyMDYuMjg1MzUyIEMzMy4zODI2MSwyMTYuNDQ5NTQzIDM3LjQ1ODk5MDEsMjI1LjYyMzYyOCA0NC4wNjg2MTMxLDIzMi4zMTM1MyBDNTAuNzA5NDU1NiwyMzguODk2MzkzIDU5Ljg1Njc4MTMsMjQzLjAyNjI5MiA2OS45ODA4MzI3LDI0My4wMjYyOTIgQzgwLjE0NTAyMzUsMjQzLjAyNjI5MiA4OS4zMTQ2NDg5LDIzOC44OTYzOTMgOTUuOTY4ODcxMiwyMzIuMzEzNTMgQzEwMi41OTE4NzQsMjI1LjYyMzYyOCAxMDYuNjY4MjU0LDIxNi40NDk1NDMgMTA2LjY2ODI1NCwyMDYuMjg1MzUyIEMxMDYuNjY4MjU0LDE5Ni4xNDc5MjEgMTAyLjU5MTg3NCwxODcuMDAwNTk1IDk1Ljk2ODg3MTIsMTgwLjM4NjUxMiBaIE04MS4zNTgxMjU3LDEzNy4yMjMyNjYgQzk2LjA4NDgyOTUsMTM5LjY0OTQ3IDEwOS4zMzUyOTUsMTQ2LjcwNTA4NiAxMTkuNDQ1OTY3LDE1Ni44OTYwMzcgTDExOS41MjYyNDUsMTU2Ljg5NjAzNyBDMTIxLjEzMTgyMiwxNTguNTE0OTkzIDEyMi43MDE3MTksMTYwLjI2Nzc0NyAxMjQuMTUxMTk4LDE2Mi4wNDI4MDEgTDE0OS40MzQ1NjYsMTQ3LjQxNDIxNiBDMTQ2LjAzNjA5NiwxMzcuMTQyOTg3IDE0NS44Nzk5OTksMTI2LjQwMzQ2NCAxNDguNjA5NDc4LDExNi4zNDE4NTIgQzE1Mi4yMTc1NjUsMTAyLjg1NTAxIDE2MC45NTkwMzcsOTAuNzgxOTY3NCAxNzQuMDYyMzI1LDgzLjIwNDUzODYgTDE3NC40OTQ5MzgsODIuOTQ1ODYyNCBDMTg3LjQ1NTUwOCw3NS42MDAzNTAyIDIwMi4xOTExMzIsNzQuMDgzOTcyNSAyMTUuNDk1MTE3LDc3LjY5MjA1OTUgQzIyOC45NjQxMTksODEuMjk1Njg2NiAyNDEuMTE3NDQsOTAuMDc3Mjk3NyAyNDguNjgxNDg5LDEwMy4xNzE2NjUgTDI0OC42ODE0ODksMTAzLjE5ODQyNSBDMjU2LjIwOTg1OSwxMTYuMjEyNTE0IDI1Ny43Mzk2MTYsMTMxLjE1Nzc1NSAyNTQuMTQ0OTA5LDE0NC41OTEwNzcgQzI1MC41NjM1ODIsMTU4LjA2OSAyNDEuNzgxOTcxLDE3MC4yMjIzMjEgMjI4LjY5MjA2MywxNzcuNzQ2MjMxIEwyMjUuMjQwMDc0LDE3OS43ODg4ODEgTDIyNC44ODc3MzksMTc5Ljc4ODg4MSBDMjEyLjc3OTAxNiwxODUuNTYwMDM2IDE5OS40NjE2NTIsMTg2LjQ1MjAyMyAxODcuMjMyNTExLDE4My4yMzY0MSBDMTc3LjE4ODczOSwxODAuNTY5MzY5IDE2Ny45NzQ1MTQsMTc0Ljk3NjYxMSAxNjAuNzYyOCwxNjcuMDA2NzA4IEwxMzUuNTE5NTcxLDE4MS41OTA2OTQgQzEzOC40MTg1MjgsMTg5LjI3MDcwMiAxNDAuMDI4NTY0LDE5Ny41NTcyNiAxNDAuMDI4NTY0LDIwNi4yODUzNTIgQzE0MC4wMjg1NjQsMjE0Ljk4NjY4NCAxMzguNDE4NTI4LDIyMy4zNzU4MjEgMTM1LjUxOTU3MSwyMzEuMTA5MzQ3IEwxNjAuNzYyOCwyNDUuNjM5ODE0IEMxNjcuOTc0NTE0LDIzNy41NjczMzMgMTc3LjE4ODczOSwyMzIuMDc3MTUzIDE4Ny4yMzI1MTEsMjI5LjQxMDExMiBDMjAwLjcwMTUxNCwyMjUuNzI2MjA2IDIxNS42Mzc4MzUsMjI3LjI5NjEwMyAyMjguNjkyMDYzLDIzNC45MDAyOTIgTDIyOS41MjYwNzEsMjM1LjI5Mjc2NiBMMjI5LjUyNjA3MSwyMzUuMzQ2Mjg1IEMyNDIuMTM4NzY1LDI0Mi45NzI3NzMgMjUwLjYwMzcyMSwyNTQuNzg3MTQgMjU0LjE0NDkwOSwyNjguMTEzNDI0IEMyNTcuNzM5NjE2LDI4MS40NjY0NjggMjU2LjIwOTg1OSwyOTYuNDE2MTY5IDI0OC42ODE0ODksMzA5LjQ1NzAxNyBMMjQ4LjIyNjU3NiwzMTAuMzcxMzA0IEwyNDguMTczMDU3LDMxMC4yOTEwMjUgQzI0MC42MDkwMDgsMzIyLjg2MzU4IDIyOC42OTIwNjMsMzMxLjM4MjA1NSAyMTUuNTM1MjU2LDMzNC45ODU2ODMgQzIwMi4wMzUwMzQsMzM4LjU0MDI1IDE4Ny4xMDMxNzMsMzM3LjAyMzg3MyAxNzQuMDYyMzI1LDMyOS41MjY3MjMgTDE3NC4wNjIzMjUsMzI5LjQxOTY4NCBDMTYwLjk1OTAzNywzMjEuODQyMjU1IDE1Mi4yMTc1NjUsMzA5Ljc0MjQ1MyAxNDguNjA5NDc4LDI5Ni4yODY4MzEgQzE0NS44Nzk5OTksMjg2LjI1MTk3OCAxNDYuMDM2MDk2LDI3NS41MDc5OTYgMTQ5LjQzNDU2NiwyNjUuMjQxMjI2IEwxMjQuMTUxMTk4LDI1MC42NTcyNCBDMTIyLjcwMTcxOSwyNTIuNDM2NzU0IDEyMS4xMzE4MjIsMjU0LjEwOTIzIDExOS41MjYyNDUsMjU1LjcyODE4NiBMMTE5LjQ0NTk2NywyNTUuODA0MDA1IEMxMDkuMzM1Mjk1LDI2NS45NDU4OTYgOTYuMDg0ODI5NSwyNzMuMDAxNTEyIDgxLjM1ODEyNTcsMjc1LjM1MTg5OCBMODEuMzU4MTI1NywzMDQuNTY4OTI5IEM5MS44NTIzNTE2LDMwNi43NjMyMTcgMTAxLjI1ODM1NCwzMTIuMDE3MDIgMTA4LjYzMDYyNSwzMTkuMzg0ODMyIEwxMDguNjY2MzA1LDMxOS40NjUxMSBDMTE4LjU0NTA2LDMyOS4yOTAzNDYgMTI0LjY1OTYzLDM0Mi45ODIzNDUgMTI0LjY1OTYzLDM1OC4wMzQ2MjQgQzEyNC42NTk2MywzNzMuMDM3ODQ0IDExOC41NDUwNiwzODYuNjQ1MTA0IDEwOC42NjYzMDUsMzk2LjUyMzg1OSBMMTA4LjYzMDYyNSwzOTYuNjc5OTU3IEM5OC42ODQ5NzEzLDQwNi41NTg3MTIgODUuMDMzMTExNyw0MTIuNjczMjgyIDY5Ljk4MDgzMjcsNDEyLjY3MzI4MiBDNTUuMDA4ODMyNSw0MTIuNjczMjgyIDQxLjMzOTEzMzIsNDA2LjU1ODcxMiAzMS40MjAyMzg4LDM5Ni42Nzk5NTcgTDMxLjM4NDU1OTMsMzk2LjY3OTk1NyBMMzEuMzg0NTU5MywzOTYuNTIzODU5IEMyMS40OTI0MjQ1LDM4Ni42NDUxMDQgMTUuMzY0NDc0NSwzNzMuMDM3ODQ0IDE1LjM2NDQ3NDUsMzU4LjAzNDYyNCBDMTUuMzY0NDc0NSwzNDIuOTgyMzQ1IDIxLjQ5MjQyNDUsMzI5LjI5MDM0NiAzMS4zODQ1NTkzLDMxOS40NjUxMSBMMzEuMzg0NTU5MywzMTkuMzg0ODMyIEwzMS40MjAyMzg4LDMxOS4zODQ4MzIgQzM4Ljc3OTEzMDcsMzEyLjAxNzAyIDQ4LjE5ODUxMjUsMzA2Ljc2MzIxNyA1OC42NjU5Nzg4LDMwNC41Njg5MjkgTDU4LjY2NTk3ODgsMjc1LjM1MTg5OCBDNDMuOTI1ODk1MiwyNzMuMDAxNTEyIDMwLjcxNTU2OTEsMjY1Ljk0NTg5NiAyMC42MTgyNzczLDI1NS44MDQwMDUgTDIwLjUxMTIzODksMjU1LjcyODE4NiBDNy44ODk2MjQxOCwyNDMuMDUzMDUyIDAsMjI1LjYyMzYyOCAwLDIwNi4yODUzNTIgQzAsMTg3LjAwMDU5NSA3Ljg4OTYyNDE4LDE2OS41NzExNzEgMjAuNTExMjM4OSwxNTYuODk2MDM3IEwyMC42MTgyNzczLDE1Ni44OTYwMzcgQzMwLjcxNTU2OTEsMTQ2LjcwNTA4NiA0My45MjU4OTUyLDEzOS42NDk0NyA1OC42NjU5Nzg4LDEzNy4yMjMyNjYgTDU4LjY2NTk3ODgsMTA4LjEzNTU3MyBDNDguMTk4NTEyNSwxMDUuODYxMDA2IDM4Ljc3OTEzMDcsMTAwLjYxMTY2MyAzMS40MjAyMzg4LDkzLjI5MjkxMDUgTDMxLjM4NDU1OTMsOTMuMjkyOTEwNSBMMzEuMzg0NTU5Myw5My4yMTI2MzE3IEMyMS40OTI0MjQ1LDgzLjI4NDgxNzQgMTUuMzY0NDc0NSw2OS42OTUzOTY5IDE1LjM2NDQ3NDUsNTQuNjQzMTE3OSBDMTUuMzY0NDc0NSwzOS42NjY2NTc3IDIxLjQ5MjQyNDUsMjUuOTQ3ODk5MSAzMS4zODQ1NTkzLDE2LjA2OTE0NDEgTDMxLjQyMDIzODgsMTYuMDIwMDg0OCBDNDEuMzM5MTMzMiw2LjExNDU3MDI0IDU1LjAwODgzMjUsMCA2OS45ODA4MzI3LDAgQzg1LjAzMzExMTcsMCA5OC42ODQ5NzEzLDYuMTE0NTcwMjQgMTA4LjYzMDYyNSwxNi4wMjAwODQ4IEwxMDguNjMwNjI1LDE2LjA2OTE0NDEgTDEwOC42NjYzMDUsMTYuMDY5MTQ0MSBDMTE4LjU0NTA2LDI1Ljk0Nzg5OTEgMTI0LjY1OTYzLDM5LjY2NjY1NzcgMTI0LjY1OTYzLDU0LjY0MzExNzkgQzEyNC42NTk2Myw2OS42OTUzOTY5IDExOC41NDUwNiw4My4yODQ4MTc0IDEwOC42NjYzMDUsOTMuMjEyNjMxNyBMMTA4LjYzMDYyNSw5My4yOTI5MTA1IEMxMDEuMjU4MzU0LDEwMC42MTE2NjMgOTEuODUyMzUxNiwxMDUuODYxMDA2IDgxLjM1ODEyNTcsMTA4LjEzNTU3MyBMODEuMzU4MTI1NywxMzcuMjIzMjY2IFogTTIyMy4zNzU4MjEsMTE3LjgzMTQ3IEwyMjMuMTY2MjA0LDExNy41MTkyNzUgQzIxOS42NzQwNzUsMTExLjYzNjYyMSAyMTQuMTA4MDc3LDEwNy43MTYzMzkgMjA3Ljk1MzM2NywxMDYuMDE3MTA0IEMyMDEuNjA2ODgsMTA0LjM0NDYyOCAxOTQuNzU2NDIxLDEwNS4wNTM3NTggMTg4LjY2ODYxLDEwOC41MjgwNDcgTDE4OC43MDg3NSwxMDguNTI4MDQ3IEMxODIuNjM0MzE5LDExMS45NzU1NzYgMTc4LjU3MTMxOSwxMTcuNjIxODUzIDE3Ni44NzIwODQsMTIzLjk0NjA0MSBDMTc1LjE5OTYwOCwxMzAuMjE2NzA4IDE3NS45MzEwMzcsMTM3LjE0Mjk4NyAxNzkuNDIzMTY2LDE0My4xNzcyNzggTDE3OS41MzkxMjQsMTQzLjMzNzgzNiBDMTgzLjA0MDE3MywxNDkuMjkxODQ4IDE4OC42MDYxNzEsMTUzLjI4Nzk1IDE5NC44MjMzMiwxNTQuOTA2OTA2IEMyMDEuMDcxNjg4LDE1Ni42NTk2NiAyMDguMDMzNjQ2LDE1NS45MjgyMzEgMjE0LjAzMjI1OCwxNTIuNDI3MTgyIEwyMTQuMzU3ODMzLDE1Mi4yNzEwODUgQzIyMC4yNjI3ODcsMTQ4Ljc0MzI3NiAyMjQuMTk2NDQ5LDE0My4xNzcyNzggMjI1Ljg0MjE2NSwxMzcuMDYyNzA4IEMyMjcuNTE0NjQsMTMwLjc2NTI4IDIyNi44NTAxMSwxMjMuODY1NzYyIDIyMy4zNzU4MjEsMTE3LjgzMTQ3IFoiIGZpbGw9IiMxQTE5MTkiPg08L3BhdGg+ICAgIDwvZz48L3N2Zz4K"/></symbol><symbol id="ic-mailpit" viewBox="0 0 26.09 24"><image width="26.09" height="24" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMzIuMjkyIDEyMS43MDgiPjxwYXRoIGZpbGw9IiMyZDRhNWYiIGZpbGwtb3BhY2l0eT0iLjk0MSIgZD0ibTEyLjMyMSAwIDUzLjg2MSA1My45MThMMTIwLjM2NSAwek01LjE1NSA5LjAyNWw2MC44NDIgNTkuNjczIDYxLjIxMS01OS40ODktLjE4NSAzNi44MzVMNjYuOTIxIDcwLjU0bDE1LjE2NCAxMi42MTYtOC4xMzcgNS45ODYtNDEuNjA5LjE4NGMtNC44MzgtLjAyMi0yNS44NzctMTguMzQtMjcuMTg1LTQxLjI1NXoiIHN0eWxlPSJmaWxsOiNmZmY7ZmlsbC1vcGFjaXR5OjEiLz48cGF0aCBmaWxsPSIjMDBiNzg2IiBkPSJtNzguMzg1IDcyLjA0OSA1My45MDctMjEuNjc5LTguMDMxIDU3LjMxOC0xMS44NDUtOS4xMzJjLTIxLjcyNyAyMy4xNzEtNDUuMjU1IDI2LjI4OS02Ny45OTcgMjAuODM3UzEyLjI4MSA5OC4zOSA1LjE1NSA4My44LS42NyA1My4xMTYgMi44NDMgMzguNzY5YzEuMTMgMTAuNTExLTEuMzEzIDE2LjMxNiA2LjM4IDMzLjYxMiA2LjMxIDExLjM5OSAxNC40MTMgMjAuNDE3IDI1Ljg5IDI0Ljk1NiAxMy45IDYuMTk1IDMyLjI0NyAzLjM1NyA0MS43MDEtMy4wMzlsMTQuMjQtMTIuMTU2eiIvPjwvc3ZnPg=="/></symbol>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
           <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
         </defs>
 
         <!-- Clean paper background -->
-        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="#ffffff"/>
 
         <!-- Zones (max 3 flat zones) -->
         <!-- Zone 1: Voting Core (Go) -->
-        <rect x="404" y="36" width="440" height="296" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
-        <rect x="420" y="40" width="160" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="500" y="49" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">VOTING CORE · GO (1 API + 9 WORKERS)</text>
+        <rect x="404" y="36" width="440" height="296" rx="14" fill="#e8f1fb" stroke="#2f6fb3" stroke-width="1.2" stroke-dasharray="6,4"/>
+        <rect x="420" y="40" width="160" height="12" rx="2" fill="#e8f1fb"/>
+        <text x="500" y="49" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">VOTING CORE · GO (1 API + 9 WORKERS)</text>
 
         <!-- Zone 2: Spring Boot Services -->
-        <rect x="404" y="368" width="440" height="316" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
-        <rect x="420" y="372" width="164" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="502" y="381" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">SPRING BOOT SERVICES · JAVA 25</text>
+        <rect x="404" y="368" width="440" height="316" rx="14" fill="#e9f6ec" stroke="#3c8a4f" stroke-width="1.2" stroke-dasharray="6,4"/>
+        <rect x="420" y="372" width="164" height="12" rx="2" fill="#e9f6ec"/>
+        <text x="502" y="381" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">SPRING BOOT SERVICES · JAVA 25</text>
 
         <!-- Zone 3: Data & Messaging -->
-        <rect x="928" y="36" width="320" height="648" rx="8" fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
-        <rect x="944" y="40" width="128" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="1008" y="49" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.14em">STORAGE &amp; MESSAGING</text>
+        <rect x="928" y="36" width="320" height="648" rx="14" fill="#fff4e0" stroke="#b8740f" stroke-width="1.2" stroke-dasharray="6,4"/>
+        <rect x="944" y="40" width="128" height="12" rx="2" fill="#fff4e0"/>
+        <text x="1008" y="49" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">STORAGE &amp; MESSAGING</text>
 
         <!-- Connectors (drawn before nodes) -->
         <!-- Operator -> voting-api :8090 -->
-        <line x1="176" y1="112" x2="420" y2="112" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <line x1="176" y1="112" x2="420" y2="112" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
 
         <!-- Voter / Admin -> Envoy -->
-        <path d="M 176,304 H 196 Q 204,304 204,312 V 348 Q 204,356 212,356 H 228" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <path d="M 176,304 H 196 Q 204,304 204,312 V 348 Q 204,356 212,356 H 228" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
         <!-- Payment provider -> Envoy -->
-        <path d="M 176,436 H 196 Q 204,436 204,428 V 404 Q 204,396 212,396 H 228" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <path d="M 176,436 H 196 Q 204,436 204,428 V 404 Q 204,396 212,396 H 228" fill="none" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
 
         <!-- Envoy -> voting-api (:8080) -->
-        <path d="M 352,352 H 368 Q 376,352 376,344 V 148 Q 376,140 384,140 H 420" fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <path d="M 352,352 H 368 Q 376,352 376,344 V 148 Q 376,140 384,140 H 420" fill="none" stroke="#000000" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
         <!-- Envoy -> Spring Services zone -->
-        <line x1="352" y1="400" x2="404" y2="400" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <line x1="352" y1="400" x2="404" y2="400" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
 
         <!-- Inter-service sync HTTP inside Services column -->
         <!-- voting-api -> credit-service (POST /internal/v1/reservations) -->
-        <line x1="484" y1="212" x2="484" y2="400" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <line x1="484" y1="212" x2="484" y2="400" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
         <!-- credit-service -> voting-api (GET /internal/v1/vote-attempts/{id}/resolution) -->
-        <line x1="564" y1="400" x2="564" y2="212" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <line x1="564" y1="400" x2="564" y2="212" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
 
         <!-- payment-service -> credit-service (POST /internal/v1/refunds) -->
-        <line x1="516" y1="496" x2="516" y2="464" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <line x1="516" y1="496" x2="516" y2="464" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
         <!-- payment-service -> campaign-service (GET /internal/v1/campaigns/{c}/packages) -->
-        <line x1="516" y1="556" x2="516" y2="592" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <line x1="516" y1="556" x2="516" y2="592" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
 
         <!-- identity-service -> JWKS dashed links to campaign, payment, and voting-api -->
-        <line x1="652" y1="626" x2="624" y2="626" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
-        <path d="M 740,592 V 534 Q 740,526 732,526 H 624" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
-        <path d="M 740,660 V 666 Q 740,674 732,674 H 396 Q 388,674 388,666 V 408 a 8,8 0 0,0 0,-16 V 184 Q 388,176 396,176 H 420" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <line x1="652" y1="626" x2="624" y2="626" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <path d="M 740,592 V 534 Q 740,526 732,526 H 624" fill="none" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <path d="M 740,660 V 666 Q 740,674 732,674 H 396 Q 388,674 388,666 V 408 a 8,8 0 0,0 0,-16 V 184 Q 388,176 396,176 H 420" fill="none" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
 
         <!-- Voting Core -> postgres-voting & Redis & Kafka -->
         <!-- voting-api & workers -> postgres-voting -->
-        <line x1="844" y1="108" x2="944" y2="108" stroke="#4f5d75" stroke-width="1.3" marker-end="url(#arrow)"/>
+        <line x1="844" y1="108" x2="944" y2="108" stroke="#000000" stroke-width="1.3" marker-end="url(#arrow)"/>
         <!-- Voting Core -> Redis -->
-        <line x1="844" y1="196" x2="944" y2="196" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="844" y1="196" x2="944" y2="196" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
         <!-- Voting Core workers <-> Kafka -->
-        <path d="M 844,284 H 880 Q 888,284 888,292 V 324 Q 888,332 896,332 H 944" fill="none" stroke="#bf4520" stroke-width="1.3" stroke-dasharray="5,3" marker-end="url(#arrow-accent)"/>
+        <path d="M 844,284 H 880 Q 888,284 888,292 V 324 Q 888,332 896,332 H 944" fill="none" stroke="#000000" stroke-width="1.3" stroke-dasharray="5,3" marker-end="url(#arrow-accent)"/>
 
         <!-- Spring Services <-> Kafka -->
-        <path d="M 844,444 H 880 Q 888,444 888,436 V 372 Q 888,364 896,364 H 944" fill="none" stroke="#bf4520" stroke-width="1.2" stroke-dasharray="5,3" marker-end="url(#arrow-accent)"/>
+        <path d="M 844,444 H 880 Q 888,444 888,436 V 372 Q 888,364 896,364 H 944" fill="none" stroke="#000000" stroke-width="1.2" stroke-dasharray="5,3" marker-end="url(#arrow-accent)"/>
 
         <!-- Spring Services -> 4x PostgreSQL 17 -->
-        <line x1="844" y1="532" x2="944" y2="532" stroke="#4f5d75" stroke-width="1.3" marker-end="url(#arrow)"/>
+        <line x1="844" y1="532" x2="944" y2="532" stroke="#000000" stroke-width="1.3" marker-end="url(#arrow)"/>
 
         <!-- identity-service -> Mailpit -->
-        <line x1="844" y1="636" x2="944" y2="636" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <line x1="844" y1="636" x2="944" y2="636" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
 
         <!-- Arrow Labels (opaque paper mask, >= 8px clear) -->
-        <rect x="220" y="92" width="144" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="292" y="101" fill="#2e5aa8" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">:8090 + INTERNAL TOKEN</text>
+        <rect x="220" y="92" width="144" height="12" rx="2" fill="#ffffff"/>
+        <text x="292" y="101" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:8090 + INTERNAL TOKEN</text>
 
-        <rect x="412" y="290" width="66" height="22" rx="2" fill="#f5f5f5"/>
-        <text x="445" y="299" fill="#2e5aa8" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">RESERVE</text>
-        <text x="445" y="309" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle">2x3s · BH 128</text>
+        <rect x="412" y="290" width="66" height="22" rx="2" fill="#e8f1fb"/>
+        <text x="445" y="299" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">RESERVE</text>
+        <text x="445" y="309" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">2x3s · BH 128</text>
 
-        <rect x="572" y="290" width="76" height="22" rx="2" fill="#f5f5f5"/>
-        <text x="610" y="299" fill="#2e5aa8" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">RESOLUTION?</text>
-        <text x="610" y="309" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle">2s/3s · 30s poll</text>
+        <rect x="572" y="290" width="76" height="22" rx="2" fill="#e8f1fb"/>
+        <text x="610" y="299" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">RESOLUTION?</text>
+        <text x="610" y="309" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">2s/3s · 30s poll</text>
 
-        <rect x="524" y="472" width="72" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="560" y="481" fill="#2e5aa8" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle">REFUNDS 2s/5s</text>
+        <rect x="524" y="472" width="72" height="12" rx="2" fill="#e9f6ec"/>
+        <text x="560" y="481" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">REFUNDS 2s/5s</text>
 
-        <rect x="524" y="566" width="80" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="564" y="575" fill="#2e5aa8" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle">PACKAGES 2s/3s</text>
+        <rect x="524" y="566" width="80" height="12" rx="2" fill="#e9f6ec"/>
+        <text x="564" y="575" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PACKAGES 2s/3s</text>
 
-        <rect x="854" y="88" width="80" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="894" y="97" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">PGX · CAP 40</text>
+        <rect x="854" y="88" width="80" height="12" rx="2" fill="#ffffff"/>
+        <text x="894" y="97" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PGX · CAP 40</text>
 
-        <rect x="854" y="512" width="80" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="894" y="521" fill="#4f5d75" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle">1 DB / SERVICE</text>
+        <rect x="854" y="512" width="80" height="12" rx="2" fill="#ffffff"/>
+        <text x="894" y="521" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">1 DB / SERVICE</text>
 
         <!-- NODES -->
         <!-- Clients -->
-        <rect x="32" y="80" width="144" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="104" y="108" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Operator</text>
-        <text x="104" y="124" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">internal network</text>
+        <rect x="32" y="80" width="144" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="104" y="108" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Operator</text>
+        <text x="104" y="124" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">internal network</text>
 
-        <rect x="32" y="272" width="144" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="104" y="300" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Voter / Admin</text>
-        <text x="104" y="316" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">public origin</text>
+        <rect x="32" y="272" width="144" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="104" y="300" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Voter / Admin</text>
+        <text x="104" y="316" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">public origin</text>
 
-        <rect x="32" y="404" width="144" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="104" y="432" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Provider</text>
-        <text x="104" y="448" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">fake / SePay IPN</text>
+        <rect x="32" y="404" width="144" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="104" y="432" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Provider</text>
+        <text x="104" y="448" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">fake / SePay IPN</text>
 
         <!-- Envoy -->
-        <rect x="228" y="328" width="124" height="96" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1.2"/>
-        <text x="290" y="366" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Envoy</text>
-        <text x="290" y="384" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">:8000 public</text>
-        <text x="290" y="400" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">GET retry only</text>
+        <rect x="228" y="328" width="124" height="96" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <use href="#ic-envoy" x="251.1" y="350.8" width="27" height="20"/><text x="305.0" y="366" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Envoy</text>
+        <text x="290" y="384" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:8000 public</text>
+        <text x="290" y="400" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">GET retry only</text>
 
         <!-- Voting Core: voting-api (focal coral) -->
-        <rect x="420" y="72" width="184" height="140" rx="6" fill="#f5f5f5"/>
-        <rect x="420" y="72" width="184" height="140" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
-        <rect x="428" y="80" width="44" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
-        <text x="450" y="89" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle">API</text>
-        <text x="512" y="122" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">voting-api</text>
-        <text x="512" y="140" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">:8080 public</text>
-        <text x="512" y="156" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">:8090 internal</text>
-        <text x="512" y="176" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">JWKS · PoW · 5s tx</text>
-        <text x="512" y="192" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">bulkhead + breaker</text>
+        <rect x="420" y="72" width="184" height="140" rx="6" fill="#e8f1fb"/>
+        <rect x="420" y="72" width="184" height="140" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="428" y="80" width="44" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="450" y="89" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">API</text>
+        <use href="#ic-go" x="462.8" y="106.8" width="20" height="20"/><text x="524.0" y="122" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting-api</text>
+        <text x="512" y="140" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:8080 public</text>
+        <text x="512" y="156" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">:8090 internal</text>
+        <text x="512" y="176" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">JWKS · PoW · 5s tx</text>
+        <text x="512" y="192" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">bulkhead + breaker</text>
 
         <!-- Voting Core: 3 worker groups (9 workers total) -->
-        <rect x="628" y="72" width="200" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="728" y="96" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Event &amp; Sync workers (3)</text>
-        <text x="728" y="114" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">outbox-relay (30s) · campaign-sync</text>
-        <text x="728" y="128" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">ranking-projector (5s)</text>
+        <rect x="628" y="72" width="200" height="72" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="728" y="96" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Event &amp; Sync workers (3)</text>
+        <text x="728" y="114" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">outbox-relay (30s) · campaign-sync</text>
+        <text x="728" y="128" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ranking-projector (5s)</text>
 
-        <rect x="628" y="156" width="200" height="76" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="728" y="180" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Saga &amp; Lifecycle workers (4)</text>
-        <text x="728" y="198" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">finalizer (1m) · attempt-sweeper</text>
-        <text x="728" y="212" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">outbox-cleanup · idemp-cleanup</text>
+        <rect x="628" y="156" width="200" height="76" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="728" y="180" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Saga &amp; Lifecycle workers (4)</text>
+        <text x="728" y="198" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">finalizer (1m) · attempt-sweeper</text>
+        <text x="728" y="212" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">outbox-cleanup · idemp-cleanup</text>
 
-        <rect x="628" y="244" width="200" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="728" y="268" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Integrity workers (2)</text>
-        <text x="728" y="286" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">integrity-ingest (5s)</text>
-        <text x="728" y="300" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">integrity-scan (1m tx, 90d TTL)</text>
+        <rect x="628" y="244" width="200" height="72" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="728" y="268" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Integrity workers (2)</text>
+        <text x="728" y="286" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">integrity-ingest (5s)</text>
+        <text x="728" y="300" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">integrity-scan (1m tx, 90d TTL)</text>
 
         <!-- Spring Boot Services (4) -->
-        <rect x="420" y="400" width="204" height="64" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="522" y="426" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">credit-service :8082</text>
-        <text x="522" y="444" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">no JWT · internal token · expiry 5s</text>
+        <rect x="420" y="400" width="204" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <use href="#ic-spring-boot" x="439.4" y="410.8" width="20" height="20"/><text x="533.5" y="426" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">credit-service :8082</text>
+        <text x="522" y="444" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">no JWT · internal token · expiry 5s</text>
 
-        <rect x="420" y="496" width="204" height="60" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="522" y="520" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">payment-service :8084</text>
-        <text x="522" y="538" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">JWKS · webhooks · reconcile 60s</text>
+        <rect x="420" y="496" width="204" height="60" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <use href="#ic-spring-boot" x="429.2" y="504.8" width="20" height="20"/><text x="533.5" y="520" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">payment-service :8084</text>
+        <text x="522" y="538" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">JWKS · webhooks · reconcile 60s</text>
 
-        <rect x="420" y="592" width="204" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="522" y="618" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">campaign-service :8081</text>
-        <text x="522" y="636" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">JWKS · scheduler 1s · outbox</text>
+        <rect x="420" y="592" width="204" height="68" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <use href="#ic-spring-boot" x="431.1" y="604.2" width="19" height="19"/><text x="533.5" y="618" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">campaign-service :8081</text>
+        <text x="522" y="636" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">JWKS · scheduler 1s · outbox</text>
 
-        <rect x="652" y="592" width="176" height="68" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="740" y="618" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">identity-service :8083</text>
-        <text x="740" y="636" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">RS256 JWKS · OTP · OIDC</text>
+        <rect x="652" y="592" width="176" height="68" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <use href="#ic-spring-boot" x="662.5" y="605.2" width="17" height="17"/><text x="751.5" y="618" fill="#000000" font-size="12" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">identity-service :8083</text>
+        <text x="740" y="636" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">RS256 JWKS · OTP · OIDC</text>
 
         <!-- Right-hand Infrastructure nodes -->
-        <rect x="944" y="72" width="288" height="72" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1.2"/>
-        <text x="1088" y="100" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">postgres-voting :15432</text>
-        <text x="1088" y="118" fill="#bf4520" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">voting · ranking · integrity</text>
-        <text x="1088" y="132" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">voting_service + voting_worker (cap 40)</text>
+        <rect x="944" y="72" width="288" height="72" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <use href="#ic-postgresql" x="993.8" y="84.8" width="20" height="20"/><text x="1100.0" y="100" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-voting :15432</text>
+        <text x="1088" y="118" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting · ranking · integrity</text>
+        <text x="1088" y="132" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">voting_service + voting_worker (cap 40)</text>
 
-        <rect x="944" y="164" width="288" height="64" rx="6" fill="rgba(45,49,66,0.04)" stroke="#4f5d75" stroke-width="1"/>
-        <text x="1088" y="192" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Redis 7 :16379</text>
-        <text x="1088" y="210" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">ranking ZSET · actor limit 20/s · PoW</text>
+        <rect x="944" y="164" width="288" height="64" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <use href="#ic-redis" x="1023.5" y="176.8" width="24" height="20"/><text x="1101.0" y="192" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Redis 7 :16379</text>
+        <text x="1088" y="210" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">ranking ZSET · actor limit 20/s · PoW</text>
 
-        <rect x="944" y="296" width="288" height="96" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="1088" y="326" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Kafka 4.1 (KRaft) :29092</text>
-        <text x="1088" y="346" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">5 topics + 5 .dlq · 6 partitions each</text>
-        <text x="1088" y="362" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">vote-events · campaign-events · tally</text>
-        <text x="1088" y="376" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">payment-events · vote-signals</text>
+        <rect x="944" y="296" width="288" height="96" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <use href="#ic-kafka" x="990.9" y="310.8" width="20" height="20"/><text x="1100.0" y="326" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Kafka 4.1 (KRaft) :29092</text>
+        <text x="1088" y="346" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">5 topics + 5 .dlq · 6 partitions each</text>
+        <text x="1088" y="362" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">vote-events · campaign-events · tally</text>
+        <text x="1088" y="376" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">payment-events · vote-signals</text>
 
-        <rect x="944" y="468" width="288" height="120" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="1088" y="496" fill="#2d3142" font-size="11.5" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">4x PostgreSQL 17 (isolated)</text>
-        <text x="1088" y="518" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">postgres-campaign :15433</text>
-        <text x="1088" y="536" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">postgres-credit   :15434</text>
-        <text x="1088" y="554" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">postgres-identity :15435</text>
-        <text x="1088" y="572" fill="#4f5d75" font-size="8.5" font-family="'Geist Mono', monospace" text-anchor="middle">postgres-payment  :15436</text>
+        <rect x="944" y="468" width="288" height="120" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="1088" y="496" fill="#000000" font-size="13.5" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">4x PostgreSQL 17 (isolated)</text>
+        <text x="1088" y="518" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-campaign :15433</text>
+        <text x="1088" y="536" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-credit   :15434</text>
+        <text x="1088" y="554" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-identity :15435</text>
+        <text x="1088" y="572" fill="#000000" font-size="10" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">postgres-payment  :15436</text>
 
-        <rect x="944" y="612" width="288" height="52" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1" stroke-dasharray="4,3"/>
-        <text x="1088" y="636" fill="#2d3142" font-size="11" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Mailpit (dev) :1025 / :18025</text>
-        <text x="1088" y="652" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">SMTP sink for verification &amp; OTP codes</text>
+        <rect x="944" y="612" width="288" height="52" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="4,3"/>
+        <use href="#ic-mailpit" x="988" y="622.2" width="20" height="19"/><text x="1100.0" y="636" fill="#000000" font-size="13" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Mailpit (dev) :1025 / :18025</text>
+        <text x="1088" y="652" fill="#262626" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">SMTP sink for verification &amp; OTP codes</text>
 
         <!-- Legend strip -->
-        <line x1="32" y1="712" x2="1248" y2="712" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
-        <text x="32" y="732" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+        <line x1="32" y1="712" x2="1248" y2="712" stroke="#d9d9d9" stroke-width="0.8"/>
+        <text x="32" y="732" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <line x1="32" y1="754" x2="60" y2="754" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
-        <text x="68" y="758" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Sync HTTP (public or /internal + token)</text>
+        <line x1="32" y1="754" x2="60" y2="754" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="68" y="758" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Sync HTTP (public or /internal + token)</text>
 
-        <line x1="316" y1="754" x2="344" y2="754" stroke="#bf4520" stroke-width="1.3" stroke-dasharray="5,3" marker-end="url(#arrow-accent)"/>
-        <text x="352" y="758" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Kafka events (at-least-once)</text>
+        <line x1="316" y1="754" x2="344" y2="754" stroke="#000000" stroke-width="1.3" stroke-dasharray="5,3" marker-end="url(#arrow-accent)"/>
+        <text x="352" y="758" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Kafka events (at-least-once)</text>
 
-        <line x1="548" y1="754" x2="576" y2="754" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
-        <text x="584" y="758" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">SQL / Redis I/O</text>
+        <line x1="548" y1="754" x2="576" y2="754" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="584" y="758" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">SQL / Redis I/O</text>
 
-        <line x1="716" y1="754" x2="744" y2="754" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
-        <text x="752" y="758" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">JWKS cache / dev SMTP</text>
+        <line x1="716" y1="754" x2="744" y2="754" stroke="#000000" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <text x="752" y="758" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">JWKS cache / dev SMTP</text>
       </svg>
     </div>
   </div>

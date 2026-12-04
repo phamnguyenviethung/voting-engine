@@ -4,17 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Schema integrity · ER model</title>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
-      --color-paper:   #f5f5f5;
-      --color-ink:     #2d3142;
-      --color-muted:   #4f5d75;
-      --color-accent:  #bf4520;
-      --font-sans:     'Geist', system-ui, sans-serif;
-      --font-serif:    'Instrument Serif', serif;
-      --font-mono:     'Geist Mono', ui-monospace, monospace;
+      --color-paper:   #ffffff;
+      --color-ink:     #000000;
+      --color-muted:   #000000;
+      --color-accent:  #000000;
+      --font-sans:     'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-serif:    'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-mono:     'Inter', 'Helvetica Neue', Arial, sans-serif;
     }
 
     body {
@@ -69,110 +69,110 @@
         <desc id="schema-integrity-desc">Entity-relationship model showing standalone vote_signal records alongside review_case as the aggregate root covering review_case_member actors.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
         </defs>
 
         <!-- Clean paper background -->
-        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="#ffffff"/>
 
         <!-- Relationship line (drawn first) -->
         <!-- review_case (908,196) — review_case_member (1024,196) -->
-        <line x1="908" y1="196" x2="1024" y2="196" stroke="#4f5d75" stroke-width="1.2"/>
+        <line x1="908" y1="196" x2="1024" y2="196" stroke="#000000" stroke-width="1.2"/>
 
         <!-- Cardinality labels (placed 8px below line) -->
-        <rect x="916" y="204" width="16" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="924" y="213" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle">1</text>
-        <rect x="984" y="204" width="32" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="1000" y="213" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" font-weight="600" text-anchor="middle">0..N</text>
+        <rect x="916" y="204" width="16" height="12" rx="2" fill="#ffffff"/>
+        <text x="924" y="213" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">1</text>
+        <rect x="984" y="204" width="32" height="12" rx="2" fill="#ffffff"/>
+        <text x="1000" y="213" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">0..N</text>
 
         <!-- Relationship verb label (placed 8px above line) -->
-        <rect x="940" y="176" width="52" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="966" y="185" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">COVERS</text>
+        <rect x="940" y="176" width="52" height="12" rx="2" fill="#ffffff"/>
+        <text x="966" y="185" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">COVERS</text>
 
         <!-- Entity: vote_signal (standalone, 8 fields) -->
-        <rect x="40" y="64" width="420" height="244" rx="6" fill="#f5f5f5"/>
-        <rect x="40" y="64" width="420" height="244" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="40" y="64" width="420" height="44" rx="6" fill="rgba(45,49,66,0.04)" stroke="none"/>
-        <rect x="40" y="100" width="420" height="8" fill="rgba(45,49,66,0.04)"/>
-        <line x1="40" y1="108" x2="460" y2="108" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
-        <text x="56" y="82" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ENTITY · 90D RETENTION</text>
-        <text x="56" y="100" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">vote_signal</text>
+        <rect x="40" y="64" width="420" height="244" rx="6" fill="#ffffff"/>
+        <rect x="40" y="64" width="420" height="244" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="40" y="64" width="420" height="44" rx="10" fill="#ffffff" stroke="none"/>
+        <rect x="40" y="100" width="420" height="8" fill="#ffffff"/>
+        <line x1="40" y1="108" x2="460" y2="108" stroke="#000000" stroke-width="1"/>
+        <text x="56" y="82" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · 90D RETENTION</text>
+        <text x="56" y="100" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">vote_signal</text>
 
-        <text x="56" y="132" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># vote_id</text>
-        <text x="444" y="132" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
-        <text x="56" y="154" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">campaign_id</text>
-        <text x="444" y="154" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
-        <text x="56" y="176" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">actor_id</text>
-        <text x="444" y="176" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
-        <text x="56" y="198" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">network_key</text>
-        <text x="444" y="198" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text · keyed hash, never the address</text>
-        <text x="56" y="220" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">user_agent_family</text>
-        <text x="444" y="220" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
-        <text x="56" y="242" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">asn</text>
-        <text x="444" y="242" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">bigint</text>
-        <text x="56" y="264" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">hosting_network</text>
-        <text x="444" y="264" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">boolean</text>
-        <text x="56" y="286" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">recorded_at</text>
-        <text x="444" y="286" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">timestamptz</text>
+        <text x="56" y="132" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># vote_id</text>
+        <text x="444" y="132" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">uuid</text>
+        <text x="56" y="154" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">campaign_id</text>
+        <text x="444" y="154" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">uuid</text>
+        <text x="56" y="176" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">actor_id</text>
+        <text x="444" y="176" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">text</text>
+        <text x="56" y="198" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">network_key</text>
+        <text x="444" y="198" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">text · keyed hash, never the address</text>
+        <text x="56" y="220" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">user_agent_family</text>
+        <text x="444" y="220" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">text</text>
+        <text x="56" y="242" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">asn</text>
+        <text x="444" y="242" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">bigint</text>
+        <text x="56" y="264" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">hosting_network</text>
+        <text x="444" y="264" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">boolean</text>
+        <text x="56" y="286" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">recorded_at</text>
+        <text x="444" y="286" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">timestamptz</text>
 
         <!-- Entity: review_case (focal aggregate root, 9 fields) -->
-        <rect x="520" y="64" width="388" height="264" rx="6" fill="#f5f5f5"/>
-        <rect x="520" y="64" width="388" height="264" rx="6" fill="rgba(191,69,32,0.04)" stroke="#bf4520" stroke-width="1"/>
-        <rect x="520" y="64" width="388" height="44" rx="6" fill="rgba(191,69,32,0.10)" stroke="none"/>
-        <rect x="520" y="100" width="388" height="8" fill="rgba(191,69,32,0.10)"/>
-        <line x1="520" y1="108" x2="908" y2="108" stroke="rgba(191,69,32,0.40)" stroke-width="1"/>
-        <text x="536" y="82" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ENTITY · AGGREGATE ROOT</text>
-        <text x="536" y="100" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">review_case</text>
+        <rect x="520" y="64" width="388" height="264" rx="6" fill="#ffffff"/>
+        <rect x="520" y="64" width="388" height="264" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="520" y="64" width="388" height="44" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+        <rect x="520" y="100" width="388" height="8" fill="#ffffff"/>
+        <line x1="520" y1="108" x2="908" y2="108" stroke="#000000" stroke-width="1"/>
+        <text x="536" y="82" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · AGGREGATE ROOT</text>
+        <text x="536" y="100" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">review_case</text>
 
-        <text x="536" y="132" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># case_id</text>
-        <text x="892" y="132" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
-        <text x="536" y="154" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">campaign_id</text>
-        <text x="892" y="154" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
-        <text x="536" y="176" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">rule</text>
-        <text x="892" y="176" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
-        <text x="536" y="198" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">subject_key</text>
-        <text x="892" y="198" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
-        <text x="536" y="220" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">score</text>
-        <text x="892" y="220" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">int · 0 to 100</text>
-        <text x="536" y="242" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">evidence</text>
-        <text x="892" y="242" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">jsonb</text>
-        <text x="536" y="264" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">status</text>
-        <text x="892" y="264" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text · OPEN, CONFIRMED, DISMISSED</text>
-        <text x="536" y="286" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">decided_at</text>
-        <text x="892" y="286" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">timestamptz</text>
-        <text x="536" y="308" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace">invalidated_votes</text>
-        <text x="892" y="308" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">int</text>
+        <text x="536" y="132" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># case_id</text>
+        <text x="892" y="132" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">uuid</text>
+        <text x="536" y="154" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">campaign_id</text>
+        <text x="892" y="154" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">uuid</text>
+        <text x="536" y="176" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">rule</text>
+        <text x="892" y="176" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">text</text>
+        <text x="536" y="198" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">subject_key</text>
+        <text x="892" y="198" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">text</text>
+        <text x="536" y="220" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">score</text>
+        <text x="892" y="220" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">int · 0 to 100</text>
+        <text x="536" y="242" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">evidence</text>
+        <text x="892" y="242" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">jsonb</text>
+        <text x="536" y="264" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">status</text>
+        <text x="892" y="264" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">text · OPEN, CONFIRMED, DISMISSED</text>
+        <text x="536" y="286" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">decided_at</text>
+        <text x="892" y="286" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">timestamptz</text>
+        <text x="536" y="308" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">invalidated_votes</text>
+        <text x="892" y="308" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">int</text>
 
         <!-- Entity: review_case_member (2 fields) -->
-        <rect x="1024" y="144" width="216" height="104" rx="6" fill="#f5f5f5"/>
-        <rect x="1024" y="144" width="216" height="104" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <rect x="1024" y="144" width="216" height="44" rx="6" fill="rgba(45,49,66,0.04)" stroke="none"/>
-        <rect x="1024" y="180" width="216" height="8" fill="rgba(45,49,66,0.04)"/>
-        <line x1="1024" y1="188" x2="1240" y2="188" stroke="rgba(45,49,66,0.22)" stroke-width="1"/>
-        <text x="1040" y="162" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ENTITY · MEMBERS</text>
-        <text x="1040" y="180" fill="#2d3142" font-size="14" font-weight="600" font-family="'Geist', sans-serif">review_case_member</text>
+        <rect x="1024" y="144" width="216" height="104" rx="6" fill="#ffffff"/>
+        <rect x="1024" y="144" width="216" height="104" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <rect x="1024" y="144" width="216" height="44" rx="10" fill="#ffffff" stroke="none"/>
+        <rect x="1024" y="180" width="216" height="8" fill="#ffffff"/>
+        <line x1="1024" y1="188" x2="1240" y2="188" stroke="#000000" stroke-width="1"/>
+        <text x="1040" y="162" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">ENTITY · MEMBERS</text>
+        <text x="1040" y="180" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">review_case_member</text>
 
-        <text x="1040" y="212" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># case_id</text>
-        <text x="1224" y="212" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">uuid</text>
-        <text x="1040" y="234" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace"># actor_id</text>
-        <text x="1224" y="234" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+        <text x="1040" y="212" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># case_id</text>
+        <text x="1224" y="212" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">uuid</text>
+        <text x="1040" y="234" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif"># actor_id</text>
+        <text x="1224" y="234" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="end">text</text>
 
         <!-- Legend strip -->
-        <line x1="40" y1="404" x2="1240" y2="404" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
-        <text x="40" y="424" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+        <line x1="40" y1="404" x2="1240" y2="404" stroke="#d9d9d9" stroke-width="0.8"/>
+        <text x="40" y="424" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <rect x="40" y="440" width="16" height="12" rx="2" fill="rgba(191,69,32,0.04)" stroke="#bf4520" stroke-width="1"/>
-        <text x="64" y="449" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Review case root</text>
+        <rect x="40" y="440" width="16" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="64" y="449" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Review case root</text>
 
-        <rect x="192" y="440" width="16" height="12" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
-        <text x="216" y="449" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Signal input / member entity</text>
+        <rect x="192" y="440" width="16" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="216" y="449" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Signal input / member entity</text>
 
-        <text x="396" y="449" fill="#2d3142" font-size="10" font-family="'Geist Mono', monospace" font-weight="600">#</text>
-        <text x="412" y="449" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Primary key</text>
+        <text x="396" y="449" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700">#</text>
+        <text x="412" y="449" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Primary key</text>
 
-        <text x="508" y="449" fill="#4f5d75" font-size="10" font-family="'Geist Mono', monospace" font-weight="600">1 / 0..N</text>
-        <text x="564" y="449" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Cardinality (||--o&#123;)</text>
+        <text x="508" y="449" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700">1 / 0..N</text>
+        <text x="564" y="449" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Cardinality (||--o&#123;)</text>
       </svg>
     </div>
   </div>

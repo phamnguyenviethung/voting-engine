@@ -847,3 +847,10 @@ div[class*='codeBlockTitle'] {
     scroll-behavior: auto !important;
   }
 }
+
+/* Diagrams are drawn on a white canvas with black ink; keep them that way in dark mode. */
+.docusaurus-mermaid-container {
+  background: #ffffff;
+  border-radius: 8px;
+  padding: 0.75rem;
+}

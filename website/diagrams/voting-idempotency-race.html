@@ -4,17 +4,17 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Voting Service · Idempotency race</title>
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
     :root {
-      --color-paper:   #f5f5f5;
-      --color-ink:     #2d3142;
-      --color-muted:   #4f5d75;
-      --color-accent:  #bf4520;
-      --font-sans:     'Geist', system-ui, sans-serif;
-      --font-serif:    'Instrument Serif', serif;
-      --font-mono:     'Geist Mono', ui-monospace, monospace;
+      --color-paper:   #ffffff;
+      --color-ink:     #000000;
+      --color-muted:   #000000;
+      --color-accent:  #000000;
+      --font-sans:     'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-serif:    'Inter', 'Helvetica Neue', Arial, sans-serif;
+      --font-mono:     'Inter', 'Helvetica Neue', Arial, sans-serif;
     }
 
     body {
@@ -67,113 +67,113 @@
       <svg viewBox="0 0 1280 640" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="voting-idempotency-race-title voting-idempotency-race-desc">
         <title id="voting-idempotency-race-title">Concurrent idempotency key race sequence diagram</title>
         <desc id="voting-idempotency-race-desc">Sequence showing Request A and Request B racing on the same idempotency key k where Request B blocks on the PostgreSQL unique index until Request A commits and Request B replays A's vote.</desc>
-        <defs>
+        <defs><symbol id="ic-postgresql" viewBox="0 0 23.28 24"><image width="23.28" height="24" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbDpzcGFjZT0icHJlc2VydmUiIHZpZXdCb3g9IjAgMCA0MzIuMDcxIDQ0NS4zODMiPjxnIHN0eWxlPSJmaWxsLXJ1bGU6bm9uemVybztjbGlwLXJ1bGU6bm9uemVybztmaWxsOm5vbmU7c3Ryb2tlOiNmZmY7c3Ryb2tlLXdpZHRoOjEyLjQ2NTE7c3Ryb2tlLWxpbmVjYXA6cm91bmQ7c3Ryb2tlLWxpbmVqb2luOnJvdW5kO3N0cm9rZS1taXRlcmxpbWl0OjQiPjxwYXRoIGQ9Ik0zMjMuMjA1IDMyNC4yMjdjMi44MzMtMjMuNjAxIDEuOTg0LTI3LjA2MiAxOS41NjMtMjMuMjM5bDQuNDYzLjM5MmMxMy41MTcuNjE1IDMxLjE5OS0yLjE3NCA0MS41ODctNyAyMi4zNjItMTAuMzc2IDM1LjYyMi0yNy43IDEzLjU3Mi0yMy4xNDgtNTAuMjk3IDEwLjM3Ni01My43NTUtNi42NTUtNTMuNzU1LTYuNjU1IDUzLjExMS03OC44MDMgNzUuMzEzLTE3OC44MzYgNTYuMTQ5LTIwMy4zMjItNTIuMjctNjYuNzg5LTE0Mi43NDgtMzUuMjA2LTE0NC4yNjItMzQuMzg2bC0uNDgyLjA4OWMtOS45MzgtMi4wNjItMjEuMDYtMy4yOTQtMzMuNTU0LTMuNDk2LTIyLjc2MS0uMzc0LTQwLjAzMiA1Ljk2Ny01My4xMzMgMTUuOTA0IDAgMC0xNjEuNDA4LTY2LjQ5OC0xNTMuODk5IDgzLjYyOCAxLjU5NyAzMS45MzYgNDUuNzc3IDI0MS42NTUgOTguNDcgMTc4LjMxIDE5LjI1OS0yMy4xNjMgMzcuODcxLTQyLjc0OCAzNy44NzEtNDIuNzQ4IDkuMjQyIDYuMTQgMjAuMzA3IDkuMjcyIDMxLjkxMiA4LjE0N2wuODk3LS43NjVjLS4yODEgMi44NzYtLjE1NyA1LjY4OS4zNTkgOS4wMTktMTMuNTcyIDE1LjE2Ny05LjU4NCAxNy44My0zNi43MjMgMjMuNDE2LTI3LjQ1NyA1LjY1OS0xMS4zMjYgMTUuNzM0LS43OTcgMTguMzY3IDEyLjc2OCAzLjE5MyA0Mi4zMDUgNy43MTYgNjIuMjY4LTIwLjIyNGwtLjc5NSAzLjE4OGM1LjMyNSA0LjI2IDQuOTY1IDMwLjYxOSA1LjcyIDQ5LjQ1Mi43NTYgMTguODM0IDIuMDE3IDM2LjQwOSA1Ljg1NiA0Ni43NzEgMy44MzkgMTAuMzYgOC4zNjkgMzcuMDUgNDQuMDM2IDI5LjQwNiAyOS44MDktNi4zODggNTIuNi0xNS41ODIgNTQuNjc3LTEwMS4xMDciIHN0eWxlPSJmaWxsOiMwMDA7c3Ryb2tlOiMwMDA7c3Ryb2tlLXdpZHRoOjM3LjM5NTM7c3Ryb2tlLWxpbmVjYXA6YnV0dDtzdHJva2UtbGluZWpvaW46bWl0ZXIiLz48cGF0aCBzdHJva2U9Im5vbmUiIGQ9Ik00MDIuMzk1IDI3MS4yM2MtNTAuMzAyIDEwLjM3Ni01My43Ni02LjY1NS01My43Ni02LjY1NSA1My4xMTEtNzguODA4IDc1LjMxMy0xNzguODQzIDU2LjE1My0yMDMuMzI2LTUyLjI3LTY2Ljc4NS0xNDIuNzUyLTM1LjItMTQ0LjI2Mi0zNC4zOGwtLjQ4Ni4wODdjLTkuOTM4LTIuMDYzLTIxLjA2LTMuMjkyLTMzLjU2LTMuNDk2LTIyLjc2MS0uMzczLTQwLjAyNiA1Ljk2Ny01My4xMjcgMTUuOTAyIDAgMC0xNjEuNDExLTY2LjQ5NS0xNTMuOTA0IDgzLjYzIDEuNTk3IDMxLjkzOCA0NS43NzYgMjQxLjY1NyA5OC40NzEgMTc4LjMxMiAxOS4yNi0yMy4xNjMgMzcuODY5LTQyLjc0OCAzNy44NjktNDIuNzQ4IDkuMjQzIDYuMTQgMjAuMzA4IDkuMjcyIDMxLjkwOCA4LjE0N2wuOTAxLS43NjVjLS4yOCAyLjg3Ni0uMTUyIDUuNjg5LjM2MSA5LjAxOS0xMy41NzUgMTUuMTY3LTkuNTg2IDE3LjgzLTM2LjcyMyAyMy40MTYtMjcuNDU5IDUuNjU5LTExLjMyOCAxNS43MzQtLjc5NiAxOC4zNjcgMTIuNzY4IDMuMTkzIDQyLjMwNyA3LjcxNiA2Mi4yNjYtMjAuMjI0bC0uNzk2IDMuMTg4YzUuMzE5IDQuMjYgOS4wNTQgMjcuNzExIDguNDI4IDQ4Ljk2OS0uNjI2IDIxLjI1OS0xLjA0NCAzNS44NTQgMy4xNDcgNDcuMjU0IDQuMTkxIDExLjQgOC4zNjggMzcuMDUgNDQuMDQyIDI5LjQwNiAyOS44MDktNi4zODggNDUuMjU2LTIyLjk0MiA0Ny40MDUtNTAuNTU1IDEuNTI1LTE5LjYzMSA0Ljk3Ni0xNi43MjkgNS4xOTQtMzQuMjhsMi43NjgtOC4zMDljMy4xOTItMjYuNjExLjUwNy0zNS4xOTYgMTguODcyLTMxLjIwM2w0LjQ2My4zOTJjMTMuNTE3LjYxNSAzMS4yMDgtMi4xNzQgNDEuNTkxLTcgMjIuMzU4LTEwLjM3NiAzNS42MTgtMjcuNyAxMy41NzMtMjMuMTQ4eiIgc3R5bGU9ImZpbGw6IzMzNjc5MTtzdHJva2U6bm9uZSIvPjxwYXRoIGQ9Ik0yMTUuODY2IDI4Ni40ODRjLTEuMzg1IDQ5LjUxNi4zNDggOTkuMzc3IDUuMTkzIDExMS40OTUgNC44NDggMTIuMTE4IDE1LjIyMyAzNS42ODggNTAuOSAyOC4wNDUgMjkuODA2LTYuMzkgNDAuNjUxLTE4Ljc1NiA0NS4zNTctNDYuMDUxIDMuNDY2LTIwLjA4MiAxMC4xNDgtNzUuODU0IDExLjAwNS04Ny4yODFNMTczLjEwNCAzOC4yNTZTMTEuNTgzLTI3Ljc2IDE5LjA5MiAxMjIuMzY1YzEuNTk3IDMxLjkzOCA0NS43NzkgMjQxLjY2NCA5OC40NzMgMTc4LjMxNiAxOS4yNTYtMjMuMTY2IDM2LjY3MS00MS4zMzUgMzYuNjcxLTQxLjMzNU0yNjAuMzQ5IDI2LjIwN2MtNS41OTEgMS43NTMgODkuODQ4LTM0Ljg4OSAxNDQuMDg3IDM0LjQxNyAxOS4xNTkgMjQuNDg0LTMuMDQzIDEyNC41MTktNTYuMTUzIDIwMy4zMjkiLz48cGF0aCBkPSJNMzQ4LjI4MiAyNjMuOTUzczMuNDYxIDE3LjAzNiA1My43NjQgNi42NTNjMjIuMDQtNC41NTIgOC43NzYgMTIuNzc0LTEzLjU3NyAyMy4xNTUtMTguMzQ1IDguNTE0LTU5LjQ3NCAxMC42OTYtNjAuMTQ2LTEuMDY5LTEuNzI5LTMwLjM1NSAyMS42NDctMjEuMTMzIDE5Ljk2LTI4LjczOS0xLjUyNS02Ljg1LTExLjk3OS0xMy41NzMtMTguODk0LTMwLjMzOC02LjAzNy0xNC42MzMtODIuNzk2LTEyNi44NDkgMjEuMjg3LTExMC4xODMgMy44MTMtLjc4OS0yNy4xNDYtOTkuMDAyLTEyNC41NTMtMTAwLjU5OS05Ny4zODUtMS41OTctOTQuMTkgMTE5Ljc2Mi05NC4xOSAxMTkuNzYyIiBzdHlsZT0ic3Ryb2tlLWxpbmVqb2luOmJldmVsIi8+PHBhdGggZD0iTTE4OC42MDQgMjc0LjMzNGMtMTMuNTc3IDE1LjE2Ni05LjU4NCAxNy44MjktMzYuNzIzIDIzLjQxNy0yNy40NTkgNS42Ni0xMS4zMjYgMTUuNzMzLS43OTcgMTguMzY1IDEyLjc2OCAzLjE5NSA0Mi4zMDcgNy43MTggNjIuMjY2LTIwLjIyOSA2LjA3OC04LjUwOS0uMDM2LTIyLjA4Ni04LjM4NS0yNS41NDctNC4wMzQtMS42NzEtOS40MjgtMy43NjUtMTYuMzYxIDMuOTk0eiIvPjxwYXRoIGQ9Ik0xODcuNzE1IDI3NC4wNjljLTEuMzY4LTguOTE3IDIuOTMtMTkuNTI4IDcuNTM2LTMxLjk0MiA2LjkyMi0xOC42MjYgMjIuODkzLTM3LjI1NSAxMC4xMTctOTYuMzM5LTkuNTIzLTQ0LjAyOS03My4zOTYtOS4xNjMtNzMuNDM2LTMuMTkzLS4wMzkgNS45NjggMi44ODkgMzAuMjYtMS4wNjcgNTguNTQ4LTUuMTYyIDM2LjkxMyAyMy40ODggNjguMTMyIDU2LjQ3OSA2NC45MzgiLz48cGF0aCBkPSJNMTcyLjUxNyAxNDEuN2MtLjI4OCAyLjAzOSAzLjczMyA3LjQ4IDguOTc2IDguMjA3IDUuMjM0LjczIDkuNzE0LTMuNTIyIDkuOTk4LTUuNTU5LjI4NC0yLjAzOS0zLjczMi00LjI4NS04Ljk3Ny01LjAxNS01LjIzNy0uNzMxLTkuNzE5LjMzMy05Ljk5NiAyLjM2N3oiIHN0eWxlPSJmaWxsOiNmZmY7c3Ryb2tlLXdpZHRoOjQuMTU1O3N0cm9rZS1saW5lY2FwOmJ1dHQ7c3Ryb2tlLWxpbmVqb2luOm1pdGVyIi8+PHBhdGggZD0iTTMzMS45NDEgMTM3LjU0M2MuMjg0IDIuMDM5LTMuNzMyIDcuNDgtOC45NzYgOC4yMDctNS4yMzguNzMtOS43MTgtMy41MjItMTAuMDA1LTUuNTU5LS4yNzctMi4wMzkgMy43NC00LjI4NSA4Ljk3OS01LjAxNSA1LjIzOS0uNzMgOS43MTguMzMzIDEwLjAwMiAyLjM2OHoiIHN0eWxlPSJmaWxsOiNmZmY7c3Ryb2tlLXdpZHRoOjIuMDc3NTtzdHJva2UtbGluZWNhcDpidXR0O3N0cm9rZS1saW5lam9pbjptaXRlciIvPjxwYXRoIGQ9Ik0zNTAuNjc2IDEyMy40MzJjLjg2MyAxNS45OTQtMy40NDUgMjYuODg4LTMuOTg4IDQzLjkxNC0uODA0IDI0Ljc0OCAxMS43OTkgNTMuMDc0LTcuMTkxIDgxLjQzNSIvPjwvZz48L3N2Zz4="/></symbol>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
           <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
-            <polygon points="0 0, 8 3, 0 6" fill="#bf4520"/>
+            <polygon points="0 0, 8 3, 0 6" fill="#000000"/>
           </marker>
         </defs>
 
         <!-- Clean paper background -->
-        <rect width="100%" height="100%" fill="#f5f5f5"/>
+        <rect width="100%" height="100%" fill="#ffffff"/>
 
         <!-- Lifelines: Request A=200, Request B=640, PostgreSQL=1080 -->
-        <line x1="200" y1="80" x2="200" y2="540" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
-        <line x1="640" y1="80" x2="640" y2="540" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
-        <line x1="1080" y1="80" x2="1080" y2="540" stroke="rgba(45,49,66,0.22)" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="200" y1="80" x2="200" y2="540" stroke="#000000" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="640" y1="80" x2="640" y2="540" stroke="#000000" stroke-width="1" stroke-dasharray="3,3"/>
+        <line x1="1080" y1="80" x2="1080" y2="540" stroke="#000000" stroke-width="1" stroke-dasharray="3,3"/>
 
         <!-- Activation bars -->
-        <rect x="196" y="140" width="8" height="228" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
-        <rect x="636" y="208" width="8" height="296" fill="rgba(45,49,66,0.06)" stroke="#4f5d75" stroke-width="0.8"/>
+        <rect x="196" y="140" width="8" height="228" fill="#ffffff" stroke="#000000" stroke-width="0.8"/>
+        <rect x="636" y="208" width="8" height="296" fill="#ffffff" stroke="#000000" stroke-width="0.8"/>
 
         <!-- Message arrows (drawn before label masks) -->
         <!-- 1: A -> PG: INSERT idempotency (IN_PROGRESS) -> 1 row -->
-        <line x1="204" y1="140" x2="1080" y2="140" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="204" y1="140" x2="1080" y2="140" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
         <!-- 2: B -> PG: INSERT idempotency ... ON CONFLICT DO NOTHING -->
-        <line x1="644" y1="208" x2="1080" y2="208" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="644" y1="208" x2="1080" y2="208" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
         <!-- 3: A -> PG: ... vote ... UPDATE -> COMPLETED/ACCEPTED, COMMIT (coral headline) -->
-        <line x1="204" y1="368" x2="1080" y2="368" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <line x1="204" y1="368" x2="1080" y2="368" stroke="#000000" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
         <!-- 4: PG -->> B: 0 row (conflict) -->
-        <line x1="1080" y1="432" x2="644" y2="432" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <line x1="1080" y1="432" x2="644" y2="432" stroke="#000000" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
         <!-- 5: B -> PG: SELECT record, fingerprint matches, replay A's vote -->
-        <line x1="644" y1="504" x2="1080" y2="504" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <line x1="644" y1="504" x2="1080" y2="504" stroke="#000000" stroke-width="1.2" marker-end="url(#arrow)"/>
 
         <!-- Message labels (placed in clear gaps between lifelines, >=6px above stroke) -->
         <!-- 1 (centered at x=420 between A=200 and B=640) -->
-        <rect x="320" y="108" width="200" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="420" y="118" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">INSERT IDEMPOTENCY (IN_PROGRESS)</text>
-        <text x="420" y="129" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">→ 1 ROW</text>
+        <rect x="320" y="108" width="200" height="24" rx="2" fill="#ffffff"/>
+        <text x="420" y="118" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">INSERT IDEMPOTENCY (IN_PROGRESS)</text>
+        <text x="420" y="129" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">→ 1 ROW</text>
 
         <!-- 2 (centered at x=860 between B=640 and PG=1080) -->
-        <rect x="768" y="176" width="184" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="860" y="186" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">INSERT IDEMPOTENCY …</text>
-        <text x="860" y="197" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">ON CONFLICT DO NOTHING</text>
+        <rect x="768" y="176" width="184" height="24" rx="2" fill="#ffffff"/>
+        <text x="860" y="186" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">INSERT IDEMPOTENCY …</text>
+        <text x="860" y="197" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">ON CONFLICT DO NOTHING</text>
 
         <!-- 3 (centered at x=420 between A=200 and B=640, coral) -->
-        <rect x="336" y="336" width="168" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="420" y="346" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">… VOTE … UPDATE →</text>
-        <text x="420" y="357" fill="#bf4520" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">COMPLETED/ACCEPTED, COMMIT</text>
+        <rect x="336" y="336" width="168" height="24" rx="2" fill="#ffffff"/>
+        <text x="420" y="346" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">… VOTE … UPDATE →</text>
+        <text x="420" y="357" fill="#000000" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">COMPLETED/ACCEPTED, COMMIT</text>
 
         <!-- 4 (centered at x=860 between B=640 and PG=1080) -->
-        <rect x="804" y="412" width="112" height="12" rx="2" fill="#f5f5f5"/>
-        <text x="860" y="421" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">0 ROW (CONFLICT)</text>
+        <rect x="804" y="412" width="112" height="12" rx="2" fill="#ffffff"/>
+        <text x="860" y="421" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">0 ROW (CONFLICT)</text>
 
         <!-- 5 (centered at x=860 between B=640 and PG=1080) -->
-        <rect x="760" y="472" width="200" height="24" rx="2" fill="#f5f5f5"/>
-        <text x="860" y="482" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.04em">SELECT RECORD, FINGERPRINT MATCHES</text>
-        <text x="860" y="493" fill="#5a6580" font-size="7.5" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.05em">REPLAY A'S VOTE</text>
+        <rect x="760" y="472" width="200" height="24" rx="2" fill="#ffffff"/>
+        <text x="860" y="482" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.04em">SELECT RECORD, FINGERPRINT MATCHES</text>
+        <text x="860" y="493" fill="#262626" font-size="9" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.05em">REPLAY A'S VOTE</text>
 
         <!-- Note over B, PG (focal lock wait) -->
-        <rect x="616" y="244" width="488" height="60" rx="6" fill="#f5f5f5"/>
-        <rect x="616" y="244" width="488" height="60" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
-        <text x="860" y="270" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">B WAITS on the unique index</text>
-        <text x="860" y="288" fill="#bf4520" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">until A commits or aborts</text>
+        <rect x="616" y="244" width="488" height="60" rx="6" fill="#ffffff"/>
+        <rect x="616" y="244" width="488" height="60" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5"/>
+        <text x="860" y="270" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">B WAITS on the unique index</text>
+        <text x="860" y="288" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">until A commits or aborts</text>
 
         <!-- Actor boxes (drawn last) -->
         <!-- Request A (key k) -->
-        <rect x="100" y="24" width="200" height="56" rx="6" fill="#f5f5f5"/>
-        <rect x="100" y="24" width="200" height="56" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
-        <rect x="108" y="30" width="36" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
-        <text x="126" y="39" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">REQ A</text>
-        <text x="200" y="56" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Request A (key k)</text>
-        <text x="200" y="70" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">first writer</text>
+        <rect x="100" y="24" width="200" height="56" rx="6" fill="#ffffff"/>
+        <rect x="100" y="24" width="200" height="56" rx="10" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
+        <rect x="108" y="30" width="36" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="126" y="39" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">REQ A</text>
+        <text x="200" y="56" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Request A (key k)</text>
+        <text x="200" y="70" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">first writer</text>
 
         <!-- Request B (key k) -->
-        <rect x="540" y="24" width="200" height="56" rx="6" fill="#f5f5f5"/>
-        <rect x="540" y="24" width="200" height="56" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
-        <rect x="548" y="30" width="36" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
-        <text x="566" y="39" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">REQ B</text>
-        <text x="640" y="56" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Request B (key k)</text>
-        <text x="640" y="70" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">concurrent retry</text>
+        <rect x="540" y="24" width="200" height="56" rx="6" fill="#ffffff"/>
+        <rect x="540" y="24" width="200" height="56" rx="10" fill="#ffffff" stroke="#262626" stroke-width="1.5"/>
+        <rect x="548" y="30" width="36" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="566" y="39" fill="#262626" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">REQ B</text>
+        <text x="640" y="56" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">Request B (key k)</text>
+        <text x="640" y="70" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">concurrent retry</text>
 
         <!-- PostgreSQL -->
-        <rect x="980" y="24" width="200" height="56" rx="6" fill="#f5f5f5"/>
-        <rect x="980" y="24" width="200" height="56" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
-        <rect x="988" y="30" width="28" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.40)" stroke-width="0.8"/>
-        <text x="1002" y="39" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DB</text>
-        <text x="1080" y="56" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PostgreSQL</text>
-        <text x="1080" y="70" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">idempotency_record PK</text>
+        <rect x="980" y="24" width="200" height="56" rx="6" fill="#ffffff"/>
+        <rect x="980" y="24" width="200" height="56" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <rect x="988" y="30" width="28" height="12" rx="6" fill="transparent" stroke="#000000" stroke-width="0.8"/>
+        <text x="1002" y="39" fill="#000000" font-size="8.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">DB</text>
+        <use href="#ic-postgresql" x="1025.6" y="40.5" width="20" height="20"/><text x="1092.0" y="56" fill="#000000" font-size="14" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">PostgreSQL</text>
+        <text x="1080" y="70" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle">idempotency_record PK</text>
 
         <!-- Legend strip -->
-        <line x1="32" y1="564" x2="1248" y2="564" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
-        <text x="32" y="584" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">LEGEND</text>
+        <line x1="32" y1="564" x2="1248" y2="564" stroke="#d9d9d9" stroke-width="0.8"/>
+        <text x="32" y="584" fill="#000000" font-size="9.5" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <rect x="32" y="600" width="20" height="12" rx="2" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
-        <text x="60" y="610" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Concurrent HTTP request</text>
+        <rect x="32" y="600" width="20" height="12" rx="6" fill="#ffffff" stroke="#262626" stroke-width="1"/>
+        <text x="60" y="610" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Concurrent HTTP request</text>
 
-        <rect x="232" y="600" width="20" height="12" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
-        <text x="260" y="610" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Database store</text>
+        <rect x="232" y="600" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="260" y="610" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Database store</text>
 
-        <rect x="388" y="600" width="20" height="12" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
-        <text x="416" y="610" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Unique-index lock wait</text>
+        <rect x="388" y="600" width="20" height="12" rx="6" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="416" y="610" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Unique-index lock wait</text>
 
-        <line x1="588" y1="606" x2="616" y2="606" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
-        <text x="624" y="610" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Winning commit (releases waiter)</text>
+        <line x1="588" y1="606" x2="616" y2="606" stroke="#000000" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <text x="624" y="610" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Winning commit (releases waiter)</text>
 
-        <line x1="840" y1="606" x2="868" y2="606" stroke="#4f5d75" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
-        <text x="876" y="610" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Conflict return</text>
+        <line x1="840" y1="606" x2="868" y2="606" stroke="#000000" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#arrow)"/>
+        <text x="876" y="610" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Conflict return</text>
       </svg>
     </div>
   </div>
