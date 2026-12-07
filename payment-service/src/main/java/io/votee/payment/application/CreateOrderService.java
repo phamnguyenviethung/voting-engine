@@ -51,7 +51,7 @@ public class CreateOrderService {
         });
         PackageOffer offer = catalog.find(campaignId, packageId)
                 .orElseThrow(() -> new PackageNotFoundException("vote package " + packageId + " does not exist in campaign " + campaignId));
-        if (!offer.campaignOpen()) throw new CampaignClosedException("the campaign no longer sells packages");
+        if (!offer.campaignOpen()) throw new CampaignClosedException("the campaign does not sell packages in its current state");
         if (!offer.active()) throw new PackageUnavailableException("this vote package is not on sale");
 
         var choice = campaignProviders.choose(campaignId, offer.currency(), providerName, method);

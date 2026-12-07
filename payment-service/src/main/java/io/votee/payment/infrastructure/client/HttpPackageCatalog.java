@@ -17,10 +17,11 @@ import io.votee.payment.infrastructure.config.PaymentProperties;
 import io.votee.platform.internal.InternalAuthFilter;
 import io.votee.platform.internal.InternalAuthProperties;
 
-/** campaign-service's internal package API. A campaign still sells packages until it ends or is cancelled. */
+/** campaign-service's internal package API. A campaign sells packages from the moment it is scheduled until it ends. */
 @Component
 class HttpPackageCatalog implements PackageCatalog {
-    private static final List<String> CLOSED = List.of("ENDED", "FINALIZING", "FINALIZED", "CANCELLED");
+    /** An allowlist, so that a status added to campaign-service does not sell until it is listed here. */
+    private static final List<String> SELLING = List.of("SCHEDULED", "ACTIVE", "PAUSED");
 
     /** Snake_case fields, mapped by the naming strategy of the application's own mapper (via the injected builder). */
     record Entry(UUID packageId, UUID campaignId, String name, long price, String currency, long credits, boolean active,
@@ -28,7 +29,7 @@ class HttpPackageCatalog implements PackageCatalog {
 
     private static PackageOffer offer(Entry e) {
         return new PackageOffer(e.packageId(), e.campaignId(), e.name(), e.price(), e.currency(), e.credits(), e.active(),
-                e.campaignStatus() == null || !CLOSED.contains(e.campaignStatus()));
+                e.campaignStatus() == null || SELLING.contains(e.campaignStatus())); // the package list carries no status
     }
 
     private final RestClient http;

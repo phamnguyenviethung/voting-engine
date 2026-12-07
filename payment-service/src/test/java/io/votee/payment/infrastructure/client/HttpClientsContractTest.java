@@ -121,11 +121,11 @@ class HttpClientsContractTest {
         assertThat(catalog.find(CAMPAIGN, UUID.randomUUID())).isEmpty(); // 404 is "no such package", not an error
         assertThat(catalog.listActive(CAMPAIGN)).hasSize(1); // the inactive package is not on sale
 
-        for (String closed : new String[] {"ENDED", "FINALIZING", "FINALIZED", "CANCELLED"}) {
+        for (String closed : new String[] {"DRAFT", "ENDED", "FINALIZING", "FINALIZED", "CERTIFIED", "CANCELLED"}) {
             CAMPAIGN_STATUS.set(closed);
             assertThat(catalog.find(CAMPAIGN, PACKAGE).orElseThrow().campaignOpen()).as(closed).isFalse();
         }
-        for (String open : new String[] {"DRAFT", "SCHEDULED", "ACTIVE", "PAUSED"}) {
+        for (String open : new String[] {"SCHEDULED", "ACTIVE", "PAUSED"}) {
             CAMPAIGN_STATUS.set(open);
             assertThat(catalog.find(CAMPAIGN, PACKAGE).orElseThrow().campaignOpen()).as(open).isTrue();
         }
