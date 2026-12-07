@@ -7,6 +7,8 @@ description: "Luồng mua credit: Price Snapshot, OrderPlan webhook convergence,
 
 Luồng mua credit xử lý giao dịch với cổng thanh toán bên ngoài (`fake` HMAC hoặc `sepay` IPN), bảo đảm bất biến cộng credit đúng một lần theo order và không bao giờ làm âm số dư ([C11](../../business/credit#c11), [C13](../../business/payment#c13), [C14](../../business/credit#c14), [C15](../../business/payment#c15)).
 
+Diễn giải: [Bài 8](/blog/thanh-toan-nhieu-provider).
+
 ## Sequence
 
 ![Luồng tuần tự 10 bước mua credit: bước 1 đến 4 Buyer tạo order ở payment-service, service hỏi giá từ campaign-service, chụp giá vào order PENDING và trả checkout_url; bước 5 đến 7 Provider gửi webhook ký HMAC, payment-service chống trùng theo (provider, event_id), khoá order, tính OrderPlan và chuyển order sang PAID cùng outbox PaymentConfirmed trong một transaction; bước 8 đến 10 relay đẩy qua Kafka để credit-service thực hiện GRANT idempotent theo payment:order_id.](/img/diagrams/flow-credit-purchase.svg)
@@ -22,7 +24,7 @@ Luồng mua credit xử lý giao dịch với cổng thanh toán bên ngoài (`f
 1. **Price Snapshot:** khi tạo order, `payment-service` kiểm tra không có nợ mở trên `(account_id, campaign_id)`, đọc `vote package` từ `campaign-service` (`GET /internal/v1/campaigns/{c}/packages`) và chụp cứng `(amount, currency, credits)` vào `payment_order` (`PENDING`).
 2. **Webhook Ingestion (`ProviderEventService`):** verify raw body (`X-Fake-Signature` / `X-Secret-Key` bằng `MessageDigest.isEqual`, giữ nguyên body và trần `1 MiB` qua Envoy), chèn `(provider, event_id)` vào `webhook_event` (`ON CONFLICT DO NOTHING`) rồi khoá order `FOR UPDATE`. Nếu chưa thấy order (`OrderNotFoundException`), rollback cả `webhook_event` để retry khi order commit; nếu `AMOUNT_MISMATCH`, giữ `webhook_event` và không cấp credit để chặn lặp.
 3. **Order Convergence (`OrderPlan.java`):** hội tụ mọi thứ tự `PENDING`, `FAILED`, `PAID`, `DISPUTED` (`FAILED` vẫn lên `PAID` nếu `SUCCEEDED` đến muộn; `DISPUTED` trước `SUCCEEDED` đặt đồng thời `confirmsPayment = true` và `opensDebt = true`).
-4. **Chargeback Debt (`payment_debt`):** thay vì huỷ ngược vote hoặc trừ âm `credit_account.available`, tranh chấp mở `payment_debt` (`UNIQUE(order_id)`, `OPEN`) chặn mua gói mới trong campaign đó cho tới khi voter thanh toán một `DEBT_SETTLEMENT` order (`credits = 0` ép bằng PostgreSQL `CHECK`, không phát `PaymentConfirmed`).
+4. **Chargeback Debt (`payment_debt`):** chargeback không huỷ vote và không trừ `credit_account.available`; nó mở `payment_debt` (`UNIQUE(order_id)`, `OPEN`) chặn mua gói mới trong campaign đó cho tới khi voter thanh toán một `DEBT_SETTLEMENT` order (`credits = 0` ép bằng PostgreSQL `CHECK`, không phát `PaymentConfirmed`).
 5. **Reconciliation & Refund:** `ReconciliationJob` quét mỗi `60s` (lô `100`) các đơn `PENDING` quá `15m` và đẩy qua `ProviderEventService` với mã `reconcile:<orderId>:<type>` (`> 24h` không tồn tại đóng sang `FAILED`). `RefundOrderService` gọi `POST /internal/v1/refunds` ngoài DB tx để trừ `LEAST(granted, available)` (trả `GRANT_PENDING` nếu nhận `404` khi `PaymentConfirmed` chưa kịp cộng). Chi tiết ở [Payment Service](../../payment-service/overview).
 
 ## Failure Behavior

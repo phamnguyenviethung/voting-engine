@@ -5,26 +5,18 @@ sidebar_position: 6
 description: Ghi event cùng transaction nghiệp vụ, relay publish lên Kafka với at-least-once.
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** event được INSERT vào `voting.outbox_event` trong cùng transaction với thay đổi nghiệp vụ; `outbox-relay` khoá batch bằng `FOR UPDATE SKIP LOCKED`, produce (`acks=all`), chờ ack, đánh dấu `published_at`, commit.
+:::tip[Tóm tắt]
+- **Trách nhiệm:** event được INSERT vào `voting.outbox_event` trong cùng transaction với thay đổi nghiệp vụ; `outbox-relay` khoá batch bằng `FOR UPDATE SKIP LOCKED`, produce (`acks=all`), chờ ack, đánh dấu `published_at`, commit.
 - **Invariant chính:** mọi outbox row đã commit được publish **ít nhất một lần**; không có event cho thay đổi bị rollback.
 - **Code:** `voting-service/internal/outbox/relay.go`, `insertOutbox` trong `voting-service/internal/voting/pgstore/store.go` (sự kiện do use case trong `voting-service/internal/voting/app` dựng, ghi qua port `Tx.AppendOutbox`).
-- **Cần biết trước:** [Service communication](../architecture/communication), [Vote acceptance](./vote-acceptance).
-- **Từ khoá:** `dual-write problem`, `transactional outbox`, `polling relay`, `FOR UPDATE SKIP LOCKED`, `at-least-once`
+- **Diễn giải:** [Bài 6](/blog/su-kien-khong-that-lac)
 :::
 
-## 1. Bối cảnh & yêu cầu
+## Phạm vi
 
-*Tình huống:* Vote của An đã commit, nhưng ranking và credit chỉ biết nhờ sự kiện. Sự kiện không được mất nếu service chết ngay sau commit.
+Publish event của Voting Core (`VoteAccepted`, `VoteInvalidated`, `CreditReleaseRequested`, `FinalTallyComputed`, `ReviewCleared`, `VoteSignalsRecorded`) lên Kafka khi và chỉ khi transaction nghiệp vụ commit.
 
-**Dual-write problem:** ghi DB và publish Kafka là hai hệ thống. Mọi thứ tự đều có cửa sổ lỗi:
-
-| Thứ tự | Crash ở giữa ⇒ |
-|---|---|
-| Commit DB rồi produce | Vote có, event mất ⇒ ranking/credit không bao giờ thấy |
-| Produce rồi commit DB | Event có, vote không (rollback) ⇒ ranking đếm vote ma |
-
-## 2. Thiết kế
+## Luồng & hành vi
 
 ![Pipeline event: outbox-relay đọc outbox trong PostgreSQL và publish lên Kafka; ranking-projector tiêu thụ vote event để cập nhật bảng ranking và Redis; campaign-service publish snapshot qua Kafka và campaign-sync áp dụng snapshot mới hơn vào PostgreSQL của Voting Core.](/img/diagrams/event-pipeline.svg)
 
@@ -34,41 +26,21 @@ description: Ghi event cùng transaction nghiệp vụ, relay publish lên Kafka
 
 *Hình 2. Cơ chế ghi `outbox_event` trong business transaction và vòng lặp polling của `outbox-relay`. Nguồn: `website/diagrams/voting-outbox-relay.html`.*
 
-| Quyết định | Vì sao |
+| Hành vi | Chi tiết |
 |---|---|
-| Polling relay | Đơn giản, chỉ cần Postgres; Debezium/CDC thêm Kafka Connect (nặng so với quy mô hệ thống hiện tại) |
-| `FOR UPDATE SKIP LOCKED` | Nhiều relay chạy song song không publish cùng row cùng lúc, không chờ nhau |
-| Giữ lock trong lúc produce | Row chỉ được mark sau khi Kafka ack; relay khác không lấy được row đang bay |
-| Pool riêng `transaction_timeout = 30s` | Relay giữ lock qua network; vote txn vẫn giữ 5 s |
-| Idempotent producer + `acks=all` | Không trùng do retry nội bộ của producer; không mất khi leader đổi |
-| Event type không có topic ⇒ **fail loudly** | Bỏ qua âm thầm là mất event |
-| Partition key theo **nhu cầu thứ tự**: `candidate_id` cho vote | Tally chỉ cần thứ tự theo candidate; tránh dồn một campaign lớn vào một partition |
+| Polling relay | `outbox-relay` đọc `voting.outbox_event` theo chu kỳ; không dùng CDC |
+| `FOR UPDATE SKIP LOCKED` | Nhiều relay chạy song song không lấy cùng row |
+| Giữ lock trong lúc produce | Row chỉ được mark `published_at` sau khi Kafka ack |
+| Pool riêng `transaction_timeout = 30s` | Pool của relay tách khỏi pool `5s` của `voting-api` |
+| Idempotent producer + `acks=all` | Retry nội bộ của producer không tạo bản trùng |
+| Event type không có topic | Relay trả lỗi, batch không được mark |
+| Partition key | `candidate_id` cho vote event; xem [Partitioning & Ordering](../architecture/event-catalog/partitioning-and-ordering) |
 
-**Thứ tự:** row publish theo `id` trong một batch, nhưng `id` cấp **trước** commit và nhiều relay có thể xen kẽ batch ⇒ consumer **không được** dựa vào thứ tự giữa các batch. Tally là phép cộng giao hoán nên không cần.
+**Thứ tự:** row publish theo `id` trong một batch; `id` cấp trước commit và nhiều relay có thể xen kẽ batch, nên thứ tự giữa các batch không được đảm bảo. Consumer không dựa vào thứ tự đó.
 
-### Quyết định thiết kế chính
+## Invariants
 
-#### Quyết định: outbox với polling relay thay cho gửi trực tiếp hoặc CDC
-
-**Vấn đề.** Ghi cơ sở dữ liệu và gửi Kafka là hai hệ thống; thứ tự nào cũng có khoảng hở: commit rồi gửi thì crash làm mất sự kiện, gửi rồi commit thì crash tạo sự kiện cho vote không tồn tại.
-
-**Phương án khác.** CDC (Debezium) đọc log của PostgreSQL: không cần polling nhưng thêm Kafka Connect, nặng so với quy mô hiện tại.
-
-**Lựa chọn.** Sự kiện được INSERT vào `outbox_event` trong cùng transaction với vote. `outbox-relay` khoá một batch bằng `FOR UPDATE SKIP LOCKED`, gửi Kafka với `acks=all` và idempotent producer, chờ ack rồi mới đánh dấu `published_at` và commit.
-
-**Đánh đổi.** Độ trễ của polling và sự kiện có thể đến trùng. Relay chạy trên pool riêng với `transaction_timeout` 30 giây vì nó giữ khoá qua lời gọi mạng, khác với transaction vote (5 giây).
-
-#### Quyết định: không dựa vào thứ tự giữa các batch
-
-**Vấn đề.** `id` của outbox được cấp trước commit, và nhiều relay có thể xen kẽ các batch.
-
-**Lựa chọn.** Consumer không được dựa vào thứ tự giữa các batch. Tally là phép cộng giao hoán nên không cần thứ tự; khoá chia partition (`candidate_id`) chỉ giữ thứ tự theo thí sinh.
-
-**Đánh đổi.** Consumer nào cần thứ tự phải tự bảo đảm. Đổi lại relay chạy song song được.
-
-## 3. Invariants
-
-| Invariant | Ai đảm bảo |
+| Invariant | Đảm bảo bởi |
 |---|---|
 | Event tồn tại ⇔ thay đổi nghiệp vụ commit | Cùng transaction |
 | Row chỉ được mark sau khi Kafka ack | Thứ tự trong `PublishBatch` |
@@ -76,7 +48,7 @@ description: Ghi event cùng transaction nghiệp vụ, relay publish lên Kafka
 | Crash sau ack, trước commit ⇒ publish lại (trùng), không mất | Rollback giữ `published_at IS NULL` |
 | `event_id` duy nhất | `UNIQUE (event_id)`, UUIDv7 |
 
-## 4. Data model / DB
+## Data model
 
 ```sql title="voting-service/migrations/00001_voting_core.sql"
 CREATE TABLE voting.outbox_event (
@@ -96,7 +68,7 @@ CREATE INDEX outbox_event_unpublished_idx ON voting.outbox_event (id) WHERE publ
 
 Partial index chỉ chứa row chưa publish ⇒ nhỏ, query relay luôn nhanh dù bảng lớn. Chưa có job xoá row đã publish (ghi trong "Not implemented" của architecture).
 
-## 5. Code walkthrough
+## Code
 
 | File | Vai trò |
 |---|---|
@@ -128,7 +100,7 @@ if err := tx.Commit(ctx); err != nil {
 
 `Run` publish liên tục các batch đầy, ngủ `poll` (200 ms) khi outbox trống; lỗi ⇒ backoff gấp đôi tới 30 s. Java dùng cùng thuật toán: [Platform Common: outbox](../platform-common/outbox).
 
-## 6. Failure modes
+## Failure modes
 
 | Tình huống | Hệ thống làm gì | Phục hồi |
 |---|---|---|
@@ -137,7 +109,7 @@ if err := tx.Commit(ctx); err != nil {
 | Event type chưa cấu hình topic | Batch fail, log lỗi, không publish gì | Sửa config; không mất event |
 | Nhiều relay | Mỗi relay lấy batch khác nhau | Scale ngang |
 
-## 7. Testing
+## Testing
 
 | Test (`voting-service/internal/outbox/relay_test.go`) | Chứng minh |
 |---|---|
@@ -147,48 +119,11 @@ if err := tx.Commit(ctx); err != nil {
 | `TestUnknownEventTypeFailsLoudly` | Không bỏ qua âm thầm |
 | `TestPipelineSurvivesDuplicatesPoisonAndReplay` (`e2e/pipeline_test.go`) | Relay → Kafka → projector chịu duplicate, poison, replay |
 
-## 8. Observability
+## Observability
 
 - `votee_outbox_lag_seconds`: tuổi event cũ nhất chưa publish (alert > 30 s).
 - `votee_outbox_published_total`.
 
-## 9. Câu hỏi thường gặp
-
-<details>
-<summary>Relay chết sau khi Kafka ack nhưng trước khi <code>COMMIT</code>. Điều gì xảy ra?</summary>
-
-Transaction rollback, row vẫn chưa publish, lock được nhả. Relay (cùng hoặc khác) lấy lại batch và publish lần nữa, cùng `event_id`. Consumer phải idempotent; projector dedup theo `ledger_entry_id`.
-
-</details>
-
-<details>
-<summary>Vì sao consumer không được dựa vào thứ tự giữa các batch?</summary>
-
-`id` identity được cấp lúc INSERT, trước commit. Transaction có `id` nhỏ có thể commit sau transaction có `id` lớn, và nhiều relay có thể publish batch xen kẽ. Thứ tự trong partition chỉ phản ánh thứ tự publish, không phải thứ tự commit.
-
-</details>
-
-<details>
-<summary>Vì sao relay dùng pool với <code>transaction_timeout</code> 30 s thay vì 5 s như voting-api?</summary>
-
-Relay giữ row lock trong lúc chờ Kafka ack (network). 5 s có thể quá ngắn khi Kafka chậm, gây rollback và publish lặp. Vote txn không gọi network nên giữ 5 s, vốn là điều kiện của closing barrier.
-
-</details>
-
-## 10. Rút ra & từ khoá
-
-Điều đáng nhớ: không thể ghi hai hệ thống nguyên tử, nên ghi sự kiện cùng transaction nghiệp vụ và để một tác vụ gửi đi cho tới khi thành công; đổi lại bên nhận phải chịu được trùng.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `dual-write problem` | Ghi hai hệ thống thì luôn có khoảng hở lỗi giữa hai lần ghi | [Platform Common: outbox](../platform-common/outbox) |
-| `transactional outbox` | Ghi sự kiện vào bảng cùng transaction, gửi đi sau | [Platform Common: outbox](../platform-common/outbox) |
-| `polling relay` | Tác vụ nền đọc outbox định kỳ rồi gửi Kafka | [Platform Common: outbox](../platform-common/outbox) |
-| `FOR UPDATE SKIP LOCKED` | Khoá các dòng chưa ai khoá, bỏ qua dòng đã bị khoá | [Campaign: scheduler](../campaign-service/scheduler-snapshot) |
-| `at-least-once` | Mỗi sự kiện đến một lần hoặc hơn | [Event catalog](../architecture/event-catalog) |
-
-## 11. Tham chiếu & đọc tiếp
+## Liên quan
 
 - [Event catalog](../architecture/event-catalog) · [Platform: BatchConsumer](./platform)
-
-**Đọc tiếp:** [Ranking](./ranking), consumer chính của các sự kiện này.

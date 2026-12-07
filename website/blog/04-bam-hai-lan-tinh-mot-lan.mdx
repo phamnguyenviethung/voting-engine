@@ -75,7 +75,7 @@ Giả sử An đã dùng hết 10 vote hôm nay. Yêu cầu bị từ chối `QU
 
 Câu trả lời của Votee là **không**: replay lại `QUOTA_EXCEEDED`. Muốn vote hôm nay thì phải bấm lại, tức một key mới. `docs/architecture.md` ghi quy tắc này: một key định danh một lần thử, và mọi lời từ chối nghiệp vụ là kết quả cuối cùng của key đó, kể cả những lời từ chối phụ thuộc thời gian như hết quota hay campaign đang tạm dừng.
 
-Lý do docs đưa ra ([Idempotency](/docs/voting-service/idempotency)): một lần bấm không được có hai kết quả khác nhau tuỳ thời điểm gửi lại. Nếu kết quả phụ thuộc lúc nào bản gửi lại đến nơi, thì một lỗi mạng có thể biến một lời từ chối thành một vote, và lịch sử của An không còn giải thích được.
+Lý do ([Idempotency](/docs/voting-service/idempotency)): một lần bấm không được có hai kết quả khác nhau tuỳ thời điểm gửi lại. Nếu kết quả phụ thuộc lúc nào bản gửi lại đến nơi, thì một lỗi mạng có thể biến một lời từ chối thành một vote, và lịch sử của An không còn giải thích được.
 
 Ngược lại, ba loại lỗi **không** được lưu, nên gửi lại cùng key vẫn có cơ hội thành công:
 
@@ -125,7 +125,7 @@ Với free vote, mọi thứ gói gọn trong một transaction. Paid vote thì 
 
 - **Một dòng ghi thêm cho mỗi vote**, cộng một câu `UPDATE` để hoàn tất. Số đo ở `docs/performance.md` cho thấy chiếm key trung bình khoảng 0,1 ms và hoàn tất khoảng 0,11 ms mỗi vote; trong kịch bản 1, đúng 6.147 yêu cầu gửi lại được replay, khớp chính xác số yêu cầu đã cố ý gửi lại.
 - **Client phải hiểu "key là một lần thử".** Ứng dụng phải sinh key mới cho mỗi lần người dùng bấm, và giữ nguyên key khi tự động gửi lại.
-- **`applied_ledger_entry` chỉ lớn lên.** Docs ghi rõ đây là phần chưa làm: xoá các dòng cũ thì một lần phát lại các event Kafka cũ có thể đếm lại chúng.
+- **`applied_ledger_entry` chỉ lớn lên.** Đây là phần chưa làm: xoá các dòng cũ thì một lần phát lại các event Kafka cũ có thể đếm lại chúng.
 
 ## Nếu bỏ cơ chế này thì
 

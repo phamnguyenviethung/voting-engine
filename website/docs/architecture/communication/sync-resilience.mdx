@@ -5,13 +5,15 @@ sidebar_position: 1
 description: "Cơ chế cô lập lỗi cho giao tiếp HTTP đồng bộ: Local JWKS validation, reserve ngoài DB transaction, Bulkhead 128, Circuit Breaker và cấm Envoy retry POST."
 ---
 
-Các kết nối HTTP đồng bộ sử dụng local JWKS verification, thực thi ngoài transaction database, Bulkhead, Circuit Breaker và chính sách retry nghiêm ngặt để không kéo sập hot path nhận free vote.
+Giao tiếp HTTP đồng bộ dùng local JWKS verification, gọi ngoài transaction database, Bulkhead, Circuit Breaker và retry có giới hạn. Free vote không đi qua lời gọi HTTP nào.
+
+Diễn giải: [Bài 7](/blog/cong-vao-va-danh-tinh), [Bài 9](/blog/saga-hai-database).
 
 ## Local JWT Verification (JWKS)
 
 - `voting-api`, `campaign-service` và `payment-service` kiểm tra chữ ký RS256 cục bộ bằng tập khoá từ `GET /.well-known/jwks.json` (`Cache-Control: max-age=60`), không gọi `identity-service` theo từng request ([C19](../../business/identity#c19)).
 - Cache bộ nhớ lưu khoảng `5m`, chỉ làm mới khi gặp `kid` lạ (tối thiểu `10s` giữa hai lần fetch trong `RemoteJwkSetSource`).
-- Khi key rotation, `identity-service` giữ khoá cũ thêm `25m` (`15m` access token TTL + `10m` dự phòng) để không làm gián đoạn các phiên đang hoạt động.
+- Khi key rotation, `identity-service` giữ khoá cũ trong JWKS thêm `25m` (`15m` access token TTL + `10m`); token đã ký bằng khoá cũ vẫn verify được tới khi hết hạn.
 
 ## Paid Vote Fault Isolation
 
@@ -19,7 +21,7 @@ Các kết nối HTTP đồng bộ sử dụng local JWKS verification, thực t
 
 *Hình 1. Hai làn xử lý độc lập cho free vote và paid vote trong `voting-api` với ba lớp bảo vệ trên `creditclient`.*
 
-- **`reserve` nằm ngoài DB transaction:** `POST /internal/v1/reservations` chạy kẹp giữa `Txn A` và `Txn B` (`Flow: Paid Vote`), không giữ bất kỳ connection nào trong pool `20` kết nối của `postgres-voting` khi `credit-service` chậm.
+- **`reserve` nằm ngoài DB transaction:** `POST /internal/v1/reservations` chạy kẹp giữa `Txn A` và `Txn B` (`Flow: Paid Vote`), không giữ connection nào của pool `20` kết nối `postgres-voting` trong lúc chờ `credit-service`.
 - **Bulkhead (`128`):** `VOTEE_CREDIT_MAX_IN_FLIGHT` trong `voting-service/internal/creditclient/guard.go` dùng buffered channel Go; yêu cầu thứ `129` trả ngay `503 CREDIT_UNAVAILABLE` + `Retry-After: 5`.
 - **Circuit Breaker (`5` lỗi / `10s`):** chỉ lỗi `5xx`, timeout hoặc JSON hỏng mới tăng bộ đếm (lỗi nghiệp vụ như `409 INSUFFICIENT_CREDIT` reset bộ đếm về `0`). Khi mở đủ `10s`, breaker cho đúng `1` request half-open thăm dò.
 - **Timeout & Retry idempotent:** `3s` mỗi lần gọi, tối đa `2` lần thử (nghỉ `100ms`), dùng chung `reservation_key = attempt_id` (`voting-service/internal/creditclient/client.go`). Nếu gặp `503`, `vote_attempt` giữ trạng thái `PENDING_RESERVATION` để client gửi lại với cùng `Idempotency-Key`. Chi tiết nằm ở [Paid vote saga](../../voting-service/paid-vote-saga) và [Platform](../../voting-service/platform).
@@ -27,4 +29,4 @@ Các kết nối HTTP đồng bộ sử dụng local JWKS verification, thực t
 ## Gateway Retry Policy
 
 - Trong `deploy/gateway/envoy.yaml`, Envoy chỉ retry tuyến `GET` tối đa `1` lần khi gặp `connect-failure` hoặc `reset`, và **cấm retry toàn bộ tuyến `POST`, `PUT`**.
-- Cơ chế này tránh **Timeout Ambiguity** (gửi trùng endpoint không có `Idempotency-Key` khi kết nối đứt ngay sau server `COMMIT`) và chặn **Retry Storm** khi upstream chậm; phía client chủ động retry với `Idempotency-Key`.
+- Retry `POST` là trách nhiệm của client, gửi lại với cùng `Idempotency-Key`.

@@ -2,7 +2,9 @@
 // Keeps the Vietnamese documentation and blog free of conversational wording. Fails when a page, a
 // blog post, the landing page or the site configuration contains wording that addresses the reader
 // directly, refers to the project brief or to a learning exercise, or records decisions in
-// conversational form.
+// conversational form. Docs pages are a technical reference, so they are also checked for the
+// narrative devices that belong to the blog: concept boxes, the first-person plural, naive-approach
+// walkthroughs and design-rationale sections.
 import {readFileSync, readdirSync, statSync} from 'node:fs';
 import {join, dirname, relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -19,6 +21,15 @@ const banned = [
   {re: /\b(nhé|nha|hãy)\b/i, why: 'conversational tone'},
 ];
 
+const docsOnly = [
+  {re: /:::info\[Khái niệm/, why: 'concept boxes belong to the blog; link the glossary instead'},
+  {re: /\bchúng ta\b/i, why: 'narrative voice belongs to the blog'},
+  {re: /ngây thơ/i, why: 'naive-approach walkthroughs belong to the blog'},
+  {re: /Suy luận từ code/, why: 'design rationale belongs to the blog'},
+  {re: /^#{2,4} .*(Quyết định:|Đánh đổi|Rút ra|Câu hỏi thường gặp|Phương án)/, why: 'design-rationale section; docs describe the system only'},
+  {re: /\*\*(Đánh đổi|Phương án khác|Phương án đã xét|Vì sao)[.:]?\*\*/, why: 'design-rationale paragraph; docs describe the system only'},
+];
+
 function walk(dir) {
   return readdirSync(dir).flatMap((name) => {
     const p = join(dir, name);
@@ -27,8 +38,9 @@ function walk(dir) {
   });
 }
 
+const docsDir = join(websiteDir, 'docs');
 const files = [
-  ...walk(join(websiteDir, 'docs')),
+  ...walk(docsDir),
   ...walk(join(websiteDir, 'blog')),
   ...walk(join(websiteDir, 'src')),
   join(websiteDir, 'docusaurus.config.ts'),
@@ -40,7 +52,8 @@ for (const file of files) {
   readFileSync(file, 'utf8')
     .split('\n')
     .forEach((line, i) => {
-      for (const {re, why} of banned) {
+      const rules = file.startsWith(docsDir) && !relative(docsDir, file).startsWith('_') ? [...banned, ...docsOnly] : banned;
+      for (const {re, why} of rules) {
         const m = line.match(re);
         if (m) problems.push(`${relative(websiteDir, file)}:${i + 1}: "${m[0]}" (${why})`);
       }

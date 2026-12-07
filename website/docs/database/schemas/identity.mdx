@@ -5,22 +5,19 @@ sidebar_position: 5
 description: "Schema của identity-service: account, refresh token, khoá ký, mã xác minh, và bộ đếm gửi mã."
 ---
 
-:::tip[TL;DR]
+:::tip[Tóm tắt]
 - **Schema này giữ gì:** tài khoản (nơi duy nhất lưu thông tin cá nhân), refresh token (chỉ băm), khoá ký token, mã xác minh (chỉ băm), và bộ đếm số mã gửi.
 - **Ai ghi:** identity-service, role `identity_service`, migration bằng Flyway (một bước là migration Java).
 - **Ràng buộc quan trọng nhất:** `email_canonical UNIQUE` (một hộp thư một account), `phone UNIQUE`, và chỉ một khoá ký `ACTIVE`.
-- **Giải case:** [C8](../../business/identity#c8), [C19](../../business/identity#c19), [C20](../../business/identity#c20).
-- **Cần biết trước:** [Nguyên tắc thiết kế schema](../principles), [Identity Service](../../identity-service/overview).
-- **Từ khoá:** `email canonicalization`, `token hash`, `single active key`, `conditional upsert`.
+- **Case:** [C8](../../business/identity#c8), [C19](../../business/identity#c19), [C20](../../business/identity#c20).
+- **Diễn giải:** [Bài 7](/blog/cong-vao-va-danh-tinh)
 :::
 
-## 1. Vai trò của schema
+## Vai trò
 
-identity-service là nơi duy nhất giữ thông tin cá nhân (email, số điện thoại). Schema được thiết kế để lộ dữ liệu cũng không lộ bí mật, và để các giới hạn chống lạm dụng (đoán mật khẩu, gửi mã, tạo account hàng loạt) được ép bằng ràng buộc chứ không chỉ bằng code.
+identity-service là nơi duy nhất giữ thông tin cá nhân (email, số điện thoại). Bí mật chỉ lưu dạng băm; các giới hạn chống lạm dụng (đoán mật khẩu, gửi mã, tạo account hàng loạt) được ép bằng ràng buộc của database.
 
-*Tình huống:* An đăng ký bằng `an.nguyen+1@gmail.com`. Cùng hộp thư đó với cách viết khác (`ann.guyen@gmail.com`) phải bị coi là cùng một account, và mã xác minh gửi cho An chỉ được đoán một số lần giới hạn.
-
-## 2. Sơ đồ tổng quan
+## Sơ đồ
 
 ![Mô hình thực thể quan hệ của schema identity: bảng gốc account (id PK, email, email_canonical UNIQUE, password_hash nullable, identity_level, roles, email_otp_required, email_verified_at, login_attempts, locked_until, phone UNIQUE) có quan hệ 1 đến nhiều với refresh_token, external_identity, auth_challenge và verification_challenge; cùng nhóm bảng đứng riêng không có khoá ngoại account gồm signing_key, oidc_auth_state và verification_send_usage.](/img/diagrams/schema-identity.svg)
 
@@ -30,35 +27,32 @@ identity-service là nơi duy nhất giữ thông tin cá nhân (email, số đi
 
 **Sơ đồ không cho thấy:** các index và cách `email_canonical` được tính.
 
-## 3. Từng bảng
+## Bảng
 
 ### `account`
 
-| Cột | Kiểu | Vì sao chọn | Ràng buộc |
-|---|---|---|---|
-| `id` | `uuid` | Là `sub` của token | khoá chính |
-| `email` | `text` | Địa chỉ gõ vào, giữ chữ thường | không null |
-| `email_canonical` | `text` | Hộp thư thật sau khi chuẩn hoá theo quy tắc từng nhà cung cấp (alias Gmail `+1`, dấu chấm) | `NOT NULL UNIQUE`; thay cho `UNIQUE (email)` |
-| `password_hash` | `text` | Chỉ lưu băm (bcrypt); null với tài khoản tạo qua OIDC chưa đặt mật khẩu | nullable |
-| `identity_level` | `text` | `ACCOUNT` hoặc `VERIFIED_ACCOUNT` | `CHECK` |
-| `roles` | `text` | Danh sách vai trò cách nhau bằng dấu phẩy (`ADMIN`, `AUDITOR`) | mặc định rỗng |
-| `email_verified_at` | `timestamptz` | Null nghĩa là chưa đăng nhập được; chưa xác minh thì không dùng được | nullable |
-| `email_otp_required` | `boolean` | Bật yêu cầu xác thực Email OTP khi đăng nhập cho tài khoản | `NOT NULL DEFAULT false` |
-| `login_attempts`, `locked_until` | `integer`, `timestamptz` | Đếm lần đăng nhập sai và thời hạn khoá | `login_attempts >= 0` |
-| `phone` | `text` | Số E.164, chỉ ghi sau khi xác minh | `UNIQUE` |
+| Cột | Kiểu | Ràng buộc |
+|---|---|---|
+| `id` | `uuid` | khoá chính |
+| `email` | `text` | không null |
+| `email_canonical` | `text` | `NOT NULL UNIQUE`; thay cho `UNIQUE (email)` |
+| `password_hash` | `text` | nullable |
+| `identity_level` | `text` | `CHECK` |
+| `roles` | `text` | mặc định rỗng |
+| `email_verified_at` | `timestamptz` | nullable |
+| `email_otp_required` | `boolean` | `NOT NULL DEFAULT false` |
+| `login_attempts`, `locked_until` | `integer`, `timestamptz` | `login_attempts >= 0` |
+| `phone` | `text` | `UNIQUE` |
 
-- **Phương án thiết kế đã xét:** `UNIQUE (email)` cho phép mỗi bí danh Gmail là một account mới với quota mới. Cột `email_canonical` được tính bằng cùng hàm `Email.canonical()` cho cả dữ liệu cũ (một migration Java tính lại) rồi mới đặt `NOT NULL UNIQUE` và bỏ ràng buộc cũ, nên quy tắc chuẩn hoá có đúng một nơi.
 - **Concurrency:** lượt đăng nhập được giành bằng một `UPDATE … WHERE locked_until IS NULL OR locked_until <= now()` trước khi so mật khẩu, và số điện thoại được gắn bằng một câu `UPDATE … WHERE phone IS NULL` kèm `phone UNIQUE`, nên song song không vượt giới hạn.
 
 ### `refresh_token`
 
 - **Vai trò:** chỉ lưu băm (`token_hash` là khoá chính), mỗi token dùng một lần (`used_at`), thu hồi cả họ (`family_id`, `revoked_at`) khi một token đã dùng bị trình lại.
-- **Lựa chọn:** đánh dấu dùng một lần là một `UPDATE … WHERE used_at IS NULL … RETURNING`, nên hai lần làm mới đồng thời chỉ một lần thắng. Index `(family_id)` phục vụ thu hồi cả họ.
 
 ### `signing_key`
 
 - **Vai trò:** khoá ký access token. `status` là `ACTIVE` hoặc `RETIRED`, `valid_until` đặt khi nghỉ hưu: hết thời gian chồng lấn trong JWKS. Khoá riêng lưu trong cơ sở dữ liệu chỉ để phát triển; môi trường thật dùng KMS hoặc HSM.
-- **Lựa chọn đáng chú ý:** `signing_key_one_active ON ((true)) WHERE status = 'ACTIVE'` là index unique **một phần trên hằng số**: đúng một dòng được `ACTIVE`. Khi nhiều instance cùng khởi động và cùng sinh khoá, một bên thắng ở ràng buộc này.
 
 ### `verification_challenge`, `verification_send_usage`, `auth_challenge`
 
@@ -71,22 +65,10 @@ identity-service là nơi duy nhất giữ thông tin cá nhân (email, số đi
 - `external_identity`: liên kết định danh OIDC bên ngoài `(provider, provider_subject)` (khoá chính) với `account_id` (`UNIQUE (account_id, provider)`, `ON DELETE CASCADE`), lưu lần đăng nhập gần nhất `last_login_at`.
 - `oidc_auth_state`: lưu `state_hash` (SHA-256 của OIDC `state`), `nonce`, PKCE `code_verifier`, và `redirect_uri` trong thời hạn ngắn (10 phút), tiêu thụ nguyên tử một lần khi hoàn tất callback. Job `AuthStateCleanup` dọn định kỳ các dòng quá hạn trên cả `auth_challenge` và `oidc_auth_state`.
 
-## 4. Quyết định xuyên các bảng
+## Quy ước
 
 Mọi bí mật và mã chỉ lưu băm; thông tin cá nhân chỉ ở schema này; các giới hạn chống lạm dụng được giành bằng một câu lệnh có điều kiện **trước** khi làm việc tốn kém hoặc nhạy cảm. Quy ước chung theo [Nguyên tắc](../principles).
 
-## 5. Rút ra & từ khoá
-
-Điều đáng nhớ: chuẩn hoá dữ liệu về dạng canonical rồi đặt unique trên dạng đó mới chặn được bí danh; và dùng unique có điều kiện để một invariant kiểu "đúng một khoá `ACTIVE`" do cơ sở dữ liệu giữ.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `email canonicalization` | Đưa các cách viết của cùng một hộp thư về một dạng | [Identity & access](../../business/identity) |
-| `single active key` | Unique một phần đảm bảo đúng một khoá `ACTIVE` | [Identity Service](../../identity-service/overview) |
-| `token hash` | Chỉ lưu băm của token | [Identity Service](../../identity-service/overview) |
-
-## 6. Tham chiếu & đọc tiếp
+## Liên quan
 
 - [Identity Service](../../identity-service/overview)
-
-**Đọc tiếp:** [Payment schema](./payment), nơi order của account được lưu.

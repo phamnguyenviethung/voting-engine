@@ -5,34 +5,31 @@ sidebar_position: 10
 description: "Ba luật chống lạm dụng ở cấp campaign: tuổi account tối thiểu, đóng băng live ranking trước giờ đóng, và các lần đọc audit chỉ đọc cho auditor."
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** `min_account_age_seconds` chặn account tạo sát giờ đóng; `ranking_freeze_seconds` giữ nguyên live ranking công khai trong khoảng cuối của campaign; vai trò `AUDITOR` đọc được final tally và các lần huỷ vote mà không sửa được gì.
+:::tip[Tóm tắt]
+- **Trách nhiệm:** `min_account_age_seconds` chặn account tạo sát giờ đóng; `ranking_freeze_seconds` giữ nguyên live ranking công khai trong khoảng cuối của campaign; vai trò `AUDITOR` đọc được final tally và các lần huỷ vote mà không sửa được gì.
 - **Điều luôn đúng:** không có lời gọi sang identity-service cho mỗi vote; vote vẫn được nhận và tính trong lúc ranking bị đóng băng; ranking đóng băng chỉ tính một lần và không bao giờ sửa.
-- **Giải case:** [C16](../business/results#c16), [C20](../business/identity#c20).
+- **Case:** [C16](../business/results#c16), [C20](../business/identity#c20).
 - **Code:** `voting-service/internal/voting/vote.go`, `voting-service/internal/voting/audit.go`, `voting-service/internal/voting/pgstore/audit.go`, `voting-service/internal/httpapi/ranking.go`.
-- **Cần biết trước:** [Ranking](./ranking), [Finalization](./finalization), [Identity Service](../identity-service/overview).
-- **Từ khoá:** `fail closed`, `account age claim`, `frozen ranking`, `closing barrier`, `read-only role`.
+- **Diễn giải:** [Bài 12](/blog/fan-club-hay-vote-farm)
 :::
 
-## 1. Bối cảnh & case cần giải
+## Phạm vi & case
 
-*Tình huống:* ba mươi account được tạo trong mười phút cuối của **Giọng ca của năm** để dồn vote cho Mai, và cuộc đua sát nút ở giờ chót khiến mọi người cùng canh ranking. Ba luật dưới đây tách ra khỏi nhau nhưng cùng một mục tiêu: làm gian lận sát giờ đóng khó hơn mà không thêm gánh nặng cho đường vote.
+| Case | Tình huống | Xử lý bởi |
+|---|---|---|
+| [C20](../business/identity#c20) | Account tạo hàng loạt ngay trước giờ đóng, mỗi account có quota riêng | Claim `acct_created_at` trong token, so với đồng hồ cơ sở dữ liệu |
+| [C16](../business/results#c16) | Campaign đóng băng bảng công khai trong `ranking_freeze_seconds` cuối | Tính một lần, lưu append-only |
+| [C18](../business/results#c18) | Auditor cần xem mọi phiên bản final tally và lý do huỷ vote | Endpoint audit nằm ở `voting-api` |
 
-| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
-|---|---|---|---|
-| [C20](../business/identity#c20) | Account tạo hàng loạt ngay trước giờ đóng, mỗi account có quota riêng | Tra tuổi account ở identity-service cho mỗi vote: đưa identity trở lại đường nóng | Claim `acct_created_at` trong token, so với đồng hồ cơ sở dữ liệu |
-| [C16](../business/results#c16) | Bảng xếp hạng thay đổi từng giây ở phút cuối, khiến cả gian lận lẫn lo lắng tăng | Tính ranking từ ledger ở mỗi lần đọc: quét cả ledger đúng lúc bận nhất | Tính một lần, lưu append-only |
-| [C18](../business/results#c18) | Auditor cần xem mọi phiên bản final tally và lý do huỷ vote | Đặt các endpoint audit ở campaign-service: sao chép dữ liệu của Voting Core thành nguồn thứ hai | Endpoint audit nằm ở `voting-api` |
+## Luồng & hành vi
 
-## 2. Thiết kế
-
-### 2.1 Tuổi account tối thiểu và Step-Up Email OTP (`otp_max_age_seconds`)
+### Tuổi account tối thiểu và Step-Up Email OTP (`otp_max_age_seconds`)
 
 Campaign đặt `min_account_age_seconds` (0 là không giới hạn, tối đa một năm). identity-service thêm claim `acct_created_at` (giây từ epoch) vào token của account; `voting-api` so claim đó với đồng hồ cơ sở dữ liệu ngay trong quyết định vote. Token thiếu claim bị coi là quá mới và bị từ chối. Câu trả lời là `403 ACCOUNT_TOO_NEW`, và như các câu trả lời chính sách truy cập khác, nó **không** được lưu dưới idempotency key.
 
 Với campaign nhạy cảm hơn, `otp_max_age_seconds` (0 là tắt, tối đa 30 ngày) yêu cầu voter phải hoàn tất xác thực Email OTP trong vòng chừng đó giây trước khi bỏ phiếu. `voting-api` đọc claim `otp_verified_at` ngay từ access token (do `identity-service` chỉ gắn khi vừa xác thực OTP đăng nhập hoặc `/v1/accounts/me/email-otp/verify`, không bao giờ gia hạn qua refresh); nếu thiếu hoặc quá hạn, hệ thống trả `428 EMAIL_OTP_REQUIRED` kèm `challenge: { channel: "EMAIL", action: "STEP_UP", max_age_seconds }` trước khi chạm tới quota, credit hay bảng idempotency. Trường hợp campaign bật hoặc siết chặt `otp_max_age_seconds` ngay khi một paid vote đang giữ credit, transaction thứ hai ghi nhận từ chối cuối (`ACCESS_DENIED`) và phát sự kiện trả lại credit ngay lập tức. Endpoint `GET /v1/campaigns/{id}/me/quota` cũng phản ánh kiểm tra này vào cờ `identity_allowed`.
 
-### 2.2 Đóng băng ranking
+### Đóng băng ranking
 
 ![Biểu đồ tuần tự đọc live ranking trong khoảng đóng băng: Public reader gửi GET ranking kind=live tới voting-api; nếu trước mốc frozen_at + 10 s thì trả 503 RANKING_FREEZING kèm Retry-After; ở lần đọc đầu tiên sau closing barrier, voting-api tính ranking từ ledger tại thời điểm frozen_at, lưu append-only vào PostgreSQL rồi trả 200 kind FROZEN; các lần đọc sau đọc thẳng bản đã lưu và trả 200 kind FROZEN.](/img/diagrams/voting-ranking-freeze.svg)
 
@@ -42,48 +39,20 @@ Với campaign nhạy cảm hơn, `otp_max_age_seconds` (0 là tắt, tối đa 
 
 **Sơ đồ không cho thấy:** campaign kéo dài `ends_at` khi đang `ACTIVE` (thời điểm đóng băng dời đi và có một ranking đóng băng mới), và việc final tally chính thức kết thúc đợt đóng băng (với campaign có thời gian xem xét, kết thúc ở `CERTIFIED`).
 
-### 2.3 Đọc audit cho auditor
+### Đọc audit cho auditor
 
 Vai trò `AUDITOR` được cấp như `ADMIN`. Ở các service Spring, `platform-common` hỗ trợ `votee.auth.read-roles`: người có vai trò đó được gọi các `GET` mà thường cần `required-role` (campaign-service đặt nó là `AUDITOR`). Ở `voting-api`, `GET /v1/audit/campaigns/{id}/tallies` trả mọi phiên bản final tally kèm watermark, checksum và lý do; `GET /v1/audit/campaigns/{id}/invalidations` trả các lần huỷ vote theo thứ tự ledger, có phân trang; cho `AUDITOR` hoặc `ADMIN`. Lý do huỷ giờ được lưu trên ledger entry của lần huỷ, không chỉ trong sự kiện.
 
-### Quyết định thiết kế chính
+## Invariants
 
-#### Quyết định: tuổi account nằm trong token, kiểm tra fail closed
-
-**Vấn đề.** Cần biết account đã tồn tại bao lâu để chặn account tạo hàng loạt, mà không gọi identity mỗi vote.
-
-**Phương án khác.** Tra tuổi account ở identity-service cho mỗi vote: chính xác tuyệt đối nhưng đưa identity trở lại đường nóng, đúng điều mà kiểm tra token tại chỗ cố tránh.
-
-**Lựa chọn.** Claim `acct_created_at` trong access token, so với đồng hồ cơ sở dữ liệu. Token cũ không có claim bị coi là quá mới (fail closed) và được làm mới trong tối đa một thời hạn token (15 phút). Luật này luôn áp dụng được vì mọi vote đều thuộc về một tài khoản (`ACCOUNT` hoặc `VERIFIED_ACCOUNT`).
-
-**Đánh đổi.** Trong campaign có tuổi tối thiểu, token cũ bị từ chối cho tới khi làm mới. Đổi lại không có lời gọi nào sang identity trên đường vote.
-
-#### Quyết định: lưu ranking đóng băng, tính một lần sau closing barrier
-
-**Vấn đề.** Giữ nguyên live ranking trong khoảng cuối mà không làm sai điểm và không tốn kém.
-
-**Phương án khác.** Tính từ ledger ở mỗi lần đọc: không lưu trạng thái nhưng quét cả ledger ở mỗi yêu cầu đúng lúc bận nhất. Dừng projection: projection còn phục vụ operator và việc phục hồi, dừng nó làm hỏng live view của auditor. Ẩn hẳn ranking: đơn giản hơn nhưng người xem mất trạng thái cuối cùng họ thấy được, trong khi ranking đóng băng giữ hồi hộp mà không bịa số.
-
-**Lựa chọn.** Dùng cùng closing barrier với việc chốt final tally, để chắc chắn mọi vote nhận trước thời điểm đóng băng đã commit, rồi tính một lần từ ledger (`created_at` trước thời điểm đóng băng) và lưu append-only. Lần đọc bình thường chỉ thêm một truy vấn nhỏ để kiểm tra campaign có đang đóng băng không.
-
-**Đánh đổi.** Có một khoảng ngắn (barrier) mà ranking trả `503 RANKING_FREEZING`. Đổi lại ranking đóng băng chính xác và tính đúng một lần.
-
-#### Quyết định: endpoint audit ở voting-api
-
-**Lựa chọn.** Final tally và các lần huỷ vote là dữ liệu của Voting Core; đặt endpoint ở campaign-service nghĩa là sao chép chúng thành nguồn thứ hai. Endpoint audit nằm ở `voting-api` và chỉ đọc.
-
-**Đánh đổi.** Auditor gọi hai service (campaign-service cho campaign, `voting-api` cho kết quả). Đổi lại mỗi loại dữ liệu chỉ có một nguồn.
-
-## 3. Invariants
-
-| Invariant | Ai đảm bảo | Case |
+| Invariant | Đảm bảo bởi | Case |
 |---|---|---|
 | Token không có `acct_created_at` bị từ chối ở campaign có tuổi tối thiểu | Quyết định vote (`Decide`), fail closed | [C20](../business/identity#c20) |
 | Ranking đóng băng chứa mọi vote nhận trước thời điểm đóng băng | Chỉ tính sau closing barrier | [C16](../business/results#c16) |
 | Ranking đóng băng tính đúng một lần và không bị sửa | Khoá chính của lần tính, trigger append-only | [C16](../business/results#c16) |
 | Auditor không sửa được dữ liệu | Chỉ có endpoint `GET` và vai trò chỉ đọc | [C18](../business/results#c18) |
 
-## 4. Failure modes
+## Failure modes
 
 | Tình huống | Hệ thống làm gì | Phục hồi |
 |---|---|---|
@@ -92,7 +61,7 @@ Vai trò `AUDITOR` được cấp như `ADMIN`. Ở các service Spring, `platfo
 | Hai người đọc lần đầu cùng lúc | Xếp hàng ở khoá chính, chỉ một lần tính | Không cần thao tác |
 | Kéo dài `ends_at` khi đang đóng băng | Thời điểm đóng băng dời, có ranking đóng băng mới | Không cần thao tác |
 
-## 5. Testing
+## Testing
 
 | Test | Chứng minh điều gì |
 |---|---|
@@ -101,20 +70,6 @@ Vai trò `AUDITOR` được cấp như `ADMIN`. Ở các service Spring, `platfo
 | `TestAccountAgeAndFreezeRulesAreValidated` | Rule set sai (ví dụ `min_identity = GUEST` hoặc freeze quá giới hạn) bị chặn |
 | `TestAccountAgeFreezeAndAuditOverHTTP` | Luồng tuổi account, `otp_max_age_seconds`, đóng băng và audit qua HTTP |
 
-## 6. Rút ra & từ khoá
-
-Điều đáng nhớ: đặt dữ kiện cần cho quyết định vào token để đường nóng không gọi dịch vụ khác, và dùng lại một mốc an toàn đã có (closing barrier) thay vì phát minh mốc mới.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `fail closed` | Thiếu thông tin thì từ chối thay vì cho qua | [Identity Service](../identity-service/overview) |
-| `account age claim` | Claim thời điểm tạo account trong token | [Identity & access](../business/identity) |
-| `frozen ranking` | Live ranking giữ nguyên tại một thời điểm, tính một lần | [Ranking & final tally](../business/results) |
-| `closing barrier` | Khoảng chờ để mọi transaction vote kịp kết thúc | [Consistency](../architecture/consistency) |
-| `read-only role` | Vai trò chỉ gọi được các thao tác đọc | [Campaign Service](../campaign-service/overview) |
-
-## 7. Tham chiếu & đọc tiếp
+## Liên quan
 
 - [Integrity review](./integrity-review), [Finalization](./finalization)
-
-**Đọc tiếp:** [Integrity review](./integrity-review) để xem lớp hậu kiểm bổ sung cho các luật này.

@@ -15,7 +15,7 @@ Nếu trừ credit rồi ghi vote, sập ở giữa thì An mất tiền. Nếu 
 
 ## Vì sao không dùng transaction phân tán
 
-Lời giải giáo khoa cho "một transaction trên hai database" là **two-phase commit (2PC)**: một bộ điều phối hỏi cả hai bên "sẵn sàng commit chưa?", cả hai khoá tài nguyên và trả lời, rồi bộ điều phối ra lệnh commit đồng loạt. Docs nêu lý do Votee không dùng: nó buộc mọi bên giữ khoá chờ bên chậm nhất ([Tổng quan](/docs/getting-started/overview)). Một `credit-service` chậm sẽ giữ khoá trên dòng quota của An trong Voting Core, đúng thứ [bài 3](/blog/trong-tai-duy-nhat) cấm.
+Lời giải giáo khoa cho "một transaction trên hai database" là **two-phase commit (2PC)**: một bộ điều phối hỏi cả hai bên "sẵn sàng commit chưa?", cả hai khoá tài nguyên và trả lời, rồi bộ điều phối ra lệnh commit đồng loạt. Votee không dùng nó vì nó buộc mọi bên giữ khoá chờ bên chậm nhất. Một `credit-service` chậm sẽ giữ khoá trên dòng quota của An trong Voting Core, đúng thứ [bài 3](/blog/trong-tai-duy-nhat) cấm.
 
 Docs cũng ghi thẳng một phương án **đơn giản hơn và đúng hơn**: đặt credit trong cùng database với vote, rồi trừ credit ngay trong transaction nhận vote. Không cần saga. Votee không chọn phương án này vì yêu cầu ban đầu là credit do một service Spring Boot riêng sở hữu và vận hành theo quy trình reservation (`docs/architecture.md`). Đây là một ví dụ trung thực về việc kiến trúc phục vụ ràng buộc tổ chức: cái giá của ranh giới service được trả bằng toàn bộ phần còn lại của bài này.
 
@@ -119,7 +119,7 @@ Khi một reservation quá hạn, `credit-service` gọi `GET /internal/v1/vote-
 
 Chi tiết làm câu trả lời `RELEASE` an toàn: với attempt quá 2 phút, Voting Core khoá nó và chuyển sang `ABANDONED` **trước**, rồi mới trả `RELEASE`. Vì `ABANDONED` là trạng thái kết thúc, một Txn B đến muộn sẽ thấy attempt đã kết thúc và không thể chấp nhận vote nữa. Câu trả lời `RELEASE` vì thế là **cuối cùng**: không có cuộc đua nào giữa một lần release và một lần chấp nhận muộn.
 
-Docs ghi cái giá: một reservation mồ côi có thể giữ credit của An vài phút. Đổi lại, không bao giờ trả nhầm.
+Cái giá: một reservation mồ côi có thể giữ credit của An vài phút. Đổi lại, không bao giờ trả nhầm.
 
 ### Event đến sai thứ tự giữa hai partition
 

@@ -5,31 +5,28 @@ sidebar_position: 8
 description: Final tally tính từ ledger sau closing barrier, version append-only, correction bằng ledger entry âm.
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** khi nhận `FinalizationRequested{snapshot_version}`, finalizer chỉ tính tally nếu snapshot **của chính Voting Core** ≥ version đó, campaign đã đóng và `now ≥ ends_at + grace`. Tally tính từ **ledger** trong một statement, lưu thành version append-only có checksum.
+:::tip[Tóm tắt]
+- **Trách nhiệm:** khi nhận `FinalizationRequested{snapshot_version}`, finalizer chỉ tính tally nếu snapshot **của chính Voting Core** ≥ version đó, campaign đã đóng và `now ≥ ends_at + grace`. Tally tính từ **ledger** trong một statement, lưu thành version append-only có checksum.
 - **Invariant chính:** final tally không bỏ sót vote nào được accept; không version nào bị sửa; correction tạo version mới có lý do.
 - **Code:** `voting-service/internal/voting/pgstore/final.go`, `voting-service/internal/finalizer/finalizer.go`.
-- **Giải case:** [C17](../business/results#c17), [C18](../business/results#c18).
-- **Cần biết trước:** [Flow: finalization](../architecture/flows/finalization), [Ranking & final tally](../business/results).
-- **Từ khoá:** `closing barrier`, `final tally`, `tally version`, `watermark`, `advisory lock`, `certification`
+- **Case:** [C17](../business/results#c17), [C18](../business/results#c18).
+- **Diễn giải:** [Bài 11](/blog/thoi-gian-la-dependency)
 :::
 
-## 1. Bối cảnh & case cần giải
+## Phạm vi & case
 
-*Tình huống:* 20:00:00, vote cuối của An vừa kịp commit. Final tally không được bỏ sót vote đó.
+Tính final tally sau khi campaign đóng, ghi các phiên bản tally insert-only, huỷ vote bằng ledger entry âm.
 
-Final tally phải đúng, chứng minh được và vẫn sửa được khi phát hiện gian lận, mà không làm mất lịch sử.
+| Case | Tình huống | Xử lý bởi |
+|---|---|---|
+| [C17](../business/results#c17) | Một vote transaction bắt đầu trước `ends_at` nhưng commit sau | `grace` lớn hơn `transaction_timeout` trước khi tính |
+| [C17](../business/results#c17) | Kết thúc thủ công là eventual: campaign-service đã `ENDED` nhưng Voting Core có thể vẫn đang nhận vote | Chờ snapshot của chính Voting Core |
+| [C17](../business/results#c17) | Phải chứng minh tally khớp dữ liệu | Tính từ ledger trong một statement, kèm watermark và checksum |
+| [C18](../business/results#c18) | Vote gian lận được phát hiện sau khi campaign `FINALIZED` | Correction là ledger entry âm và tally version mới |
+| [C18](../business/results#c18) | Huỷ hàng trăm vote của một vụ gian lận | `InvalidateVotes`: mỗi lô 500 vote một transaction, một tally version |
+| [C18](../business/results#c18) | Gian lận lộ ra ngay sau khi chốt kết quả | `review_period_seconds`: kết quả tạm thời (`409 RESULT_UNDER_REVIEW` với công chúng) cho tới `CERTIFIED` |
 
-| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
-|---|---|---|---|
-| [C17](../business/results#c17) | Một vote transaction bắt đầu trước `ends_at` nhưng commit sau | Tính tally ngay khi qua `ends_at`: vote cuối bị bỏ khỏi kết quả | `grace` lớn hơn `transaction_timeout` trước khi tính |
-| [C17](../business/results#c17) | Kết thúc thủ công là eventual: campaign-service đã `ENDED` nhưng Voting Core có thể vẫn đang nhận vote | Tin trạng thái từ campaign-service | Chờ snapshot của chính Voting Core |
-| [C17](../business/results#c17) | Phải chứng minh tally khớp dữ liệu | Tính từ projection: lag hoặc drift làm kết quả sai mà không phát hiện được | Tính từ ledger trong một statement, kèm watermark và checksum |
-| [C18](../business/results#c18) | Vote gian lận được phát hiện sau khi campaign `FINALIZED` | `UPDATE`/`DELETE` vote: mất lịch sử, kết quả đã công bố bị đổi âm thầm | Correction là ledger entry âm và tally version mới |
-| [C18](../business/results#c18) | Huỷ hàng trăm vote của một vụ gian lận | Gọi invalidate từng vote: mỗi vote một tally version, auditor phải đọc hàng trăm phiên bản | `InvalidateVotes`: mỗi lô 500 vote một transaction, một tally version |
-| [C18](../business/results#c18) | Gian lận lộ ra ngay sau khi chốt kết quả | Công bố ngay khi `FINALIZED`: mọi phát hiện sau đó thành đính chính công khai | `review_period_seconds`: kết quả tạm thời (`409 RESULT_UNDER_REVIEW` với công chúng) cho tới `CERTIFIED` |
-
-## 2. Thiết kế
+## Luồng & hành vi
 
 Ba điều kiện, kiểm tra trong cùng transaction có advisory lock theo campaign:
 
@@ -62,76 +59,20 @@ WITH totals AS (
 SELECT checksum, computed_at FROM run, (SELECT count(*) FROM rows) r
 ```
 
-| Quyết định | Vì sao | Case |
-|---|---|---|
-| Chờ snapshot **của Voting Core** chứ không tin campaign-service | Chỉ khi Voting Core đã thấy trạng thái đóng thì nó mới ngừng nhận vote | [C17](../business/results#c17) |
-| `grace` (10 s) > `transaction_timeout` (5 s) | Mọi vote txn bắt đầu trước `ends_at` đã commit hoặc bị huỷ | [C17](../business/results#c17) |
-| Tính từ **ledger**, không từ projection | Ledger là authoritative; projection có thể lag/drift | [C17](../business/results#c17) |
-| `ledger_watermark` = `max(entry_id)` | Xác định chính xác tập entry đã tính; dùng để idempotent | [C17](../business/results#c17) |
-| Một statement (CTE) | Run, rows, checksum mô tả cùng một trạng thái ledger | [C17](../business/results#c17) |
-| Version append-only + trigger | Không bao giờ ghi đè kết quả đã công bố | [C17](../business/results#c17), [C18](../business/results#c18) |
-| Correction = ledger entry **âm** + tally version mới | Vote row bất biến; lịch sử đầy đủ | [C18](../business/results#c18) |
-| Advisory lock dùng chung cho finalize và invalidate | Correction và tính tally không xen kẽ | [C18](../business/results#c18) |
+| Hành vi | Case |
+|---|---|
+| Điều kiện dựa trên snapshot **của Voting Core**, không dựa trên trạng thái ở campaign-service | [C17](../business/results#c17) |
+| `grace` (10 s) > `transaction_timeout` (5 s) | [C17](../business/results#c17) |
+| Tính từ **ledger**, không từ projection | [C17](../business/results#c17) |
+| `ledger_watermark` = `max(entry_id)` | [C17](../business/results#c17) |
+| Một statement (CTE) | [C17](../business/results#c17) |
+| Version append-only + trigger | [C17](../business/results#c17), [C18](../business/results#c18) |
+| Correction = ledger entry **âm** + tally version mới | [C18](../business/results#c18) |
+| Advisory lock dùng chung cho finalize và invalidate | [C18](../business/results#c18) |
 
-### Quyết định thiết kế chính
+## Invariants
 
-#### Quyết định: tính final tally từ ledger trong một câu lệnh, kèm watermark và checksum
-
-**Vấn đề.** Final tally phải đúng, chứng minh được và không bỏ sót vote nào.
-
-**Phương án khác.** Tính từ projection ranking: nhanh nhưng lag hoặc drift lọt thẳng vào kết quả mà không phát hiện được.
-
-**Lựa chọn.** Một câu lệnh tổng hợp từ ledger, lưu thành một phiên bản append-only kèm `ledger_watermark` và `checksum`. Chỉ tính khi snapshot của chính Voting Core đã bắt kịp, campaign đã đóng và đã qua `ends_at + grace`.
-
-**Đánh đổi.** Phải chờ `grace` sau giờ đóng. Đổi lại final tally khớp dữ liệu gốc và đối chiếu được giữa hai service.
-
-#### Quyết định: certification cần clearance của Voting Core
-
-**Vấn đề.** Thời gian xem xét chỉ có ý nghĩa nếu việc xem xét đã diễn ra. Certify chỉ theo đồng hồ làm kết quả thành chính thức trong khi review case vẫn `OPEN`.
-
-**Phương án khác.** campaign-service gọi `voting-api` hỏi số case ngay lúc certify: thêm một lời gọi mạng bên trong transaction đang giữ lock. campaign-service tự đếm case từ event mở và đóng case: fail open, vì event chưa đến trông giống như không có case. Để consumer retry cho tới khi hết case: việc chờ người quyết định có thể kéo dài nhiều ngày và chặn cả partition.
-
-**Lựa chọn.** Bên có dữ liệu phát biên nhận, giống finalization handshake. Khi thời gian xem xét đã qua, `integrity-scan` quét lần cuối; nếu không còn case `OPEN` nào có actor thì ghi `voting.review_clearance` và outbox `voting.ReviewCleared{campaign_id, tally_version}` trong cùng transaction, dưới advisory lock dùng chung với finalize và invalidate. campaign-service chỉ certify khi version được clear trùng với `final_tally_version`.
-
-```mermaid
-sequenceDiagram
-    participant S as integrity-scan
-    participant DB as voting database
-    participant K as tally-events topic
-    participant C as campaign-service
-    S->>DB: campaigns past review period, latest version not cleared
-    S->>DB: final detector scan
-    alt open case with actors
-        S->>S: wait for a decision, retry next pass
-    else nothing blocks
-        S->>DB: review_clearance + outbox ReviewCleared
-        DB-->>K: ReviewCleared (via outbox-relay)
-        K-->>C: ReviewCleared
-        C->>C: FINALIZED to CERTIFIED if version matches
-    end
-```
-
-*Hình 1. Certification clearance giữa Voting Core và campaign-service.*
-
-**Cách đọc.** `integrity-scan` đọc lại trạng thái từ cơ sở dữ liệu ở mỗi vòng, nên việc chờ không giữ tài nguyên nào. Còn case chặn thì không có gì được phát. Hết case thì clearance và event commit cùng nhau, và campaign-service quyết định bước cuối bằng đồng hồ của chính nó cộng với version.
-
-**Sơ đồ không cho thấy:** correction tạo tally version mới làm clearance cũ mất hiệu lực và `integrity-scan` phải clear lại; mốc thời gian phía Voting Core tính từ lúc snapshot `FINALIZED` đầu tiên đến (`finalized_seen_at`), không sớm hơn mốc của campaign-service.
-
-**Đánh đổi.** Fail closed: không ai quyết định case, hoặc `integrity-scan` dừng, thì kết quả không bao giờ thành chính thức; cần theo dõi `votee_certification_blocked_campaigns`. `integrity-scan` không kiểm tra `integrity-ingest` đã bắt kịp hay chưa, nên signal còn kẹt trong Kafka hoặc `.dlq` không được lần quét cuối nhìn thấy.
-
-#### Quyết định: huỷ theo lô và thời gian xem xét
-
-**Vấn đề.** Một vụ gian lận gồm hàng trăm vote, và gian lận có thể lộ ngay sau khi chốt.
-
-**Phương án khác.** Huỷ từng vote một: mỗi vote một tally version và auditor phải đọc hàng trăm phiên bản. Công bố ngay khi `FINALIZED`: mọi phát hiện sau đó thành đính chính công khai.
-
-**Lựa chọn.** `InvalidateVotes` huỷ theo lô (mỗi lô tối đa 500 vote một transaction, một tally version). Campaign có thể đặt `review_period_seconds`: final tally chỉ tạm thời (`409 RESULT_UNDER_REVIEW` với công chúng) cho tới `CERTIFIED`, tức là hết thời gian đó và đã có clearance.
-
-**Đánh đổi.** Kết quả chính thức đến muộn hơn. Đổi lại gian lận lộ ra trong thời gian xem xét không thành đính chính công khai.
-
-## 3. Invariants
-
-| Invariant | Ai đảm bảo | Case |
+| Invariant | Đảm bảo bởi | Case |
 |---|---|---|
 | Không finalize trước barrier hoặc khi snapshot local cũ | Ba điều kiện trên | [C17](../business/results#c17) |
 | Request trùng không tạo version mới | So `latest.LedgerWatermark == watermark` | [C17](../business/results#c17) |
@@ -140,15 +81,14 @@ sequenceDiagram
 | Campaign đã có tally ⇒ correction tự tạo version mới | `InvalidateVote` gọi `computeTallyVersion` trong cùng txn | [C18](../business/results#c18) |
 | Không certify khi còn review case `OPEN` có actor | `Certifier.Clear` + `review_cleared_tally_version` ở campaign-service | [C18](../business/results#c18) |
 
-## 4. Data model / DB
+## Data model
 
 | Bảng | Khoá | Nội dung |
 |---|---|---|
 | `voting.final_tally_run` | `(campaign_id, tally_version)` | `ledger_watermark`, `entry_count`, `checksum`, `reason`, `computed_at` |
 | `voting.final_tally` | `(campaign_id, tally_version, candidate_id)` | `rank`, `points`, `vote_count`; FK tới run |
 
-
-## 5. Code walkthrough
+## Code
 
 | Hàm | Vai trò |
 |---|---|
@@ -173,7 +113,7 @@ case !barrierPassed:
 out, created, err = computeTallyVersion(ctx, tx, req.CampaignID, "finalization")
 ```
 
-## 6. Failure modes
+## Failure modes
 
 | Tình huống | Hệ thống làm gì | Phục hồi |
 |---|---|---|
@@ -183,7 +123,7 @@ out, created, err = computeTallyVersion(ctx, tx, req.CampaignID, "finalization")
 | Invalidate vote 2 lần | Lần 2 `already_invalidated: true`, không tạo entry mới | — |
 | Invalidate trước khi finalize | Chỉ ghi entry âm + event; tally tính sau sẽ bao gồm | — |
 
-## 7. Testing
+## Testing
 
 | Test (`voting-service/internal/voting/pgstore/final_test.go`) | Chứng minh |
 |---|---|
@@ -193,49 +133,11 @@ out, created, err = computeTallyVersion(ctx, tx, req.CampaignID, "finalization")
 | `TestDecode` (`finalizer_test.go`) | Decode request |
 | `TestRankingKinds` (`httpapi/router_test.go`) | `kind=final` / `404 NOT_FINALIZED` |
 
-## 8. Observability
+## Observability
 
 - Log `final tally` với `version`, `created`, `checksum`.
 - Consumer lag của `votee-voting-finalizer`; campaign kẹt `FINALIZING` ⇒ xem [Runbook](../operations/runbook).
 
-## 9. Câu hỏi thường gặp
-
-<details>
-<summary>Vì sao finalizer không tin luôn <code>FinalizationRequested</code> và tính ngay?</summary>
-
-Với END thủ công, campaign-service đã đóng nhưng Voting Core chưa nhận snapshot ENDED, nên vẫn có thể accept vote. Tính tally lúc đó sẽ bỏ sót các vote đó. Điều kiện `snapshot local ≥ request.snapshot_version` đảm bảo Voting Core đã ngừng nhận vote.
-
-</details>
-
-<details>
-<summary><code>grace</code> = 3 s thì sai thế nào?</summary>
-
-Vote txn bắt đầu lúc `ends_at - 1ms` có thể commit tới `ends_at + 5s`. Nếu finalize ở `ends_at + 3s`, vote đó chưa nằm trong ledger ⇒ bị bỏ sót. Config Go từ chối `grace ≤ 5s`.
-
-</details>
-
-<details>
-<summary>Vì sao correction không sửa trực tiếp tally cũ?</summary>
-
-Kết quả đã công bố là dữ kiện lịch sử; sửa nó làm mất khả năng giải thích. Version mới với `reason` cho biết điều gì thay đổi, khi nào, vì sao; checksum và watermark của mỗi version vẫn kiểm chứng được.
-
-</details>
-
-## 10. Rút ra & từ khoá
-
-Điều đáng nhớ: final tally được tính từ dữ liệu gốc (ledger), chỉ sau khi chắc không còn vote nào đang commit, và mọi điều chỉnh là phiên bản mới thay vì sửa phiên bản cũ.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `closing barrier` | Khoảng chờ sau giờ đóng để mọi transaction vote kịp kết thúc | [Consistency](../architecture/consistency) |
-| `final tally` | Kết quả cuối cùng có phiên bản và checksum | [Campaign: finalization handshake](../campaign-service/finalization-handshake) |
-| `tally version` | Phiên bản của kết quả, mỗi điều chỉnh tạo phiên bản mới | [Flow: vote invalidation](../architecture/flows/correction) |
-| `watermark` | Mốc ledger lớn nhất đã được tính | [Ranking](./ranking) |
-| `advisory lock` | Khoá logic theo khoá số | [Ranking](./ranking) |
-| `certification` | Kết quả chính thức sau thời gian xem xét | [Ranking & final tally](../business/results) |
-
-## 11. Tham chiếu & đọc tiếp
+## Liên quan
 
 - [Finalization handshake (campaign-service)](../campaign-service/finalization-handshake) · [Flow: finalization](../architecture/flows/finalization)
-
-**Đọc tiếp:** [HTTP API](./http-api), cách các kết quả này và các lệnh vote được mở ra cho client.

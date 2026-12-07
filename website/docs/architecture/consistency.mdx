@@ -6,6 +6,8 @@ description: "Đường biên Strong Consistency trong local transaction và Eve
 
 Votee không dùng two-phase commit (2PC) xuyên service: **Strong Consistency** được giữ trong đúng một transaction PostgreSQL cục bộ của từng Bounded Context, còn **Eventual Consistency** áp dụng cho dữ liệu lan truyền qua Kafka hoặc JWT claims với biên độ trễ hữu hạn.
 
+Diễn giải: [Bài 3](/blog/trong-tai-duy-nhat), [Bài 9](/blog/saga-hai-database), [Bài 11](/blog/thoi-gian-la-dependency).
+
 ## Strong vs. Eventual Boundary
 
 ![Ranh giới giữa strong và eventual consistency trong Votee: bên trái gồm năm phạm vi transaction READ COMMITTED cục bộ (Voting Core, Campaign, Credit, Payment, Identity); ở giữa là cầu nối Outbox Relay và Kafka gửi sự kiện at-least-once cùng luồng TTL của JWT; bên phải là năm loại dữ liệu eventual consistency với ngưỡng trễ cụ thể từ vài trăm mili giây đến tối đa 15 phút của token.](/img/diagrams/arch-consistency-boundary.svg)
@@ -41,5 +43,5 @@ Mỗi thao tác ghi chỉ chạm các bảng thuộc cùng một Bounded Context
 
 ## Concurrency & Time Guarantees \{#closing-barrier}
 
-- [READ COMMITTED & Concurrency](./consistency/read-committed-concurrency): cơ chế Conditional Upsert, `EvalPlanQual` và `SAVEPOINT` thay cho `SERIALIZABLE`.
+- [READ COMMITTED & Concurrency](./consistency/read-committed-concurrency): Conditional Upsert, `EvalPlanQual` và `SAVEPOINT` dưới `READ COMMITTED`.
 - [DB Clock & Closing Barrier](./consistency/time-and-closing-barrier): nguồn thời gian duy nhất `SELECT now()` và hàng rào `ends_at + 10s > transaction_timeout 5s`.

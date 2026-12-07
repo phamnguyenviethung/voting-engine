@@ -4,22 +4,25 @@ description: Quy tắc viết cho series "Votee từ bên trong" trong website/b
 ---
 
 <!--
-Dành cho người viết. Đọc cùng website/docs/_style-guide.md: mọi quy tắc ở đó vẫn áp dụng, trừ các điểm
-ghi rõ là khác ở dưới. Nhân vật và bối cảnh dùng chung: website/docs/_running-example.md.
+Dành cho người viết. Thuật ngữ, quy tắc diagram và quy ước kỹ thuật dùng chung với docs:
+website/docs/_style-guide.md (mục 3, 4, 6). Nhân vật và bối cảnh: _running-example.md.
+Rationale chưa có bài nào phủ, chờ viết: _rationale-backlog.md.
 -->
 
 ## 0. Blog khác docs ở đâu
 
-Docs là tài liệu tra cứu: chia theo module, mỗi trang một cơ chế, nhiều bảng. Blog là **đường đọc**: một mạch kể đi qua nhiều module để trả lời một câu hỏi lớn, rồi trỏ sang docs khi người đọc cần tra chi tiết. Một bài blog có giá trị khi nó nối được những thứ mà docs để rời: vì sao cơ chế này tồn tại, nó liên quan gì tới cơ chế ở service khác, nếu bỏ nó thì điều gì vỡ.
+Docs là **technical reference**: chỉ mô tả hệ thống làm gì, contract, invariant, cấu hình, failure mode và vị trí code, không có lý do thiết kế. Blog là **nơi duy nhất giải thích vì sao**: một mạch kể đi qua nhiều module để trả lời một câu hỏi lớn, nêu bài toán, phương án ngây thơ, phương án đã xét, lựa chọn và đánh đổi, rồi trỏ sang docs khi người đọc cần tra chi tiết.
 
-Người đọc giống docs: biết lập trình, web API, SQL cơ bản; chưa biết distributed systems và chưa biết Votee. Series đọc từ bài 0 trở đi; một bài không dùng khái niệm mà bài trước chưa giải thích, trừ khi đặt hộp Khái niệm.
+Người đọc: biết lập trình, web API, SQL cơ bản; chưa biết distributed systems và chưa biết Votee. Series đọc từ bài 0 trở đi; một bài không dùng khái niệm mà bài trước chưa giải thích, trừ khi đặt hộp Khái niệm.
+
+Vì docs không còn rationale, bài blog không viện dẫn docs làm nguồn của một lý do ("docs nêu lý do…"). Lý do được viết thẳng trong bài, với nguồn là code, lịch sử git hoặc chủ hệ thống.
 
 ## 1. Giọng văn
 
 - Kể chuyện, xưng **"chúng ta"** như một nhóm kỹ sư cùng đi qua bài toán: "Chúng ta thử cách đơn giản nhất trước."
 - Không xưng hô trực tiếp với người đọc và không dùng các từ giọng hội thoại mà `npm run check-tone` cấm (danh sách ở `website/scripts/check-tone.mjs`). Script này quét cả `website/blog`.
 - Văn xuôi là chính. Bảng chỉ dùng để tra cứu hoặc so sánh dữ kiện; lý do luôn viết thành câu.
-- Thuật ngữ theo mục 9 của `_style-guide.md` (giữ `vote`, `campaign`, `quota`, `ledger`… bằng tiếng Anh).
+- Thuật ngữ theo mục 6 của `website/docs/_style-guide.md` (giữ `vote`, `campaign`, `quota`, `ledger`… bằng tiếng Anh).
 
 ## 2. Cấu trúc một bài
 
@@ -32,13 +35,15 @@ Người đọc giống docs: biết lập trình, web API, SQL cơ bản; chưa
 
 Độ dài mục tiêu: khoảng 1.500 đến 2.500 từ. Dài hơn thì tách bài.
 
-## 3. Quy tắc giữ nguyên từ docs
+## 3. Quy tắc nội dung
 
-- **Lý do phải có nguồn** (code, git, docs, chủ hệ thống). Lý do tự suy ra ghi "Suy luận từ code:" và liệt kê khi báo cáo. Không bịa lý do để câu chuyện mượt hơn.
-- **Hộp Khái niệm** `:::info[Khái niệm: …]` ở lần đầu khái niệm xuất hiện trong series (theo thứ tự bài), tối đa 6 dòng. Bài sau liên kết về bài đã giải thích.
+- **Lý do phải có nguồn** (code, lịch sử git, `docs/*.md` ở gốc repo, chủ hệ thống). Lý do tự suy ra ghi "Suy luận từ code:" và liệt kê khi báo cáo. Không bịa lý do để câu chuyện mượt hơn.
+- **Hộp Khái niệm** `:::info[Khái niệm: …]` ở lần đầu khái niệm xuất hiện trong series (theo thứ tự bài), tối đa 6 dòng: nó là gì bằng lời thường, một ví dụ đời thường, vì sao cần, dùng ở đâu trong Votee. Bài sau liên kết về bài đã giải thích hoặc [Glossary](/docs/review/glossary).
+- **Mổ xẻ một quyết định:** chọn các góc nhìn hợp với nội dung: vấn đề và cách ngây thơ, phương án đã xét và vì sao không chọn, lựa chọn và vì sao hợp, đánh đổi, nơi pattern được dùng lại, điều rút ra. Bảng chỉ chứa dữ kiện so sánh; lý do viết thành văn xuôi.
 - **Diagram:** ưu tiên dùng lại SVG trong `website/static/img/diagrams/`. Mermaid cho sequence/flow đơn giản viết riêng cho blog. Sơ đồ phức tạp vẽ bằng `archify`, nguồn ở `website/diagrams/`. Chữ trong diagram bằng tiếng Anh; chú thích `Hình N.`, alt text và đoạn **Cách đọc** bằng tiếng Việt.
 - **Code và số liệu:** trích nguyên văn từ code hiện tại, phần lược đánh dấu `// ...`, có `title=` là đường dẫn từ gốc repo. Số đo lấy từ `docs/performance.md` kèm ngữ cảnh đo (laptop, tương đối). Số minh hoạ ghi rõ là ví dụ.
 - **Không nhắc ADR.**
+- **Backlog:** khi viết bài mới hoặc mở rộng bài cũ, xem `_rationale-backlog.md` và xoá các mục đã được phủ.
 
 ## 4. Outline series
 

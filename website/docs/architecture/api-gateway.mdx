@@ -1,10 +1,12 @@
 ---
 title: API Gateway
 sidebar_position: 6
-description: "Cổng Envoy duy nhất trên :8000 và 127.0.0.1:8001, lý do chọn Envoy, ranh giới không verify JWT tại edge và các tuyến định tuyến đặc biệt."
+description: "Cổng Envoy duy nhất trên :8000 và 127.0.0.1:8001, ranh giới xác thực JWT và các tuyến định tuyến đặc biệt."
 ---
 
 Envoy là cổng truy cập công khai duy nhất của Votee trên `:8000` (cộng listener Swagger loopback `127.0.0.1:8001`), thực thi Allowlist routing, CORS một origin, IP Rate Limit và chuẩn hoá đường dẫn theo `deploy/gateway/envoy.yaml` ([C13](../business/payment#c13), [C18](../business/results#c18), [C19](../business/identity#c19), [C20](../business/identity#c20)).
+
+Diễn giải: [Bài 7](/blog/cong-vao-va-danh-tinh).
 
 ## Gateway Topology
 
@@ -14,23 +16,21 @@ Envoy là cổng truy cập công khai duy nhất của Votee trên `:8000` (c�
 
 Trên `127.0.0.1:8001`, Swagger UI phân giải theo `<service>.localhost:8001`, đồng thời nút "Try it out" gọi `/v1/**` qua listener `:8000` (`cluster: public_listener`) nên chịu đúng Allowlist và Rate Limit như client thật.
 
-## Technology Choice & JWT Boundary
+## JWT Boundary
 
-| Lựa chọn | Đặc điểm | Vai trò trong kiến trúc |
-|---|---|---|
-| **Envoy** (`deploy/gateway/envoy.yaml`) | C++ proxy, cấu hình khai báo tĩnh | **Được chọn:** hỗ trợ `REJECT_REQUEST` cho `%2F`, token bucket theo IP prefix, buffer theo route, kiểm chứng bằng `make gateway-validate` |
-| **Spring Cloud Gateway** | Proxy trên JVM | Đặt thêm JVM chắn trước Go hot path `voting-api` |
-| **Traefik** | Cấu hình theo Docker label | Kém linh hoạt hơn khi tinh chỉnh Rate Limit theo IPv4/IPv6 prefix và JSON local reply |
+Envoy không verify JWT. Mỗi service tự verify chữ ký RS256 bằng JWKS ([Sync HTTP Resilience](./communication/sync-resilience)) và `voting-api` áp access policy theo `campaign_snapshot`:
 
-Envoy chủ đích **không** verify JWT tại edge vì ba lý do:
+| Điều kiện | Phản hồi của `voting-api` |
+|---|---|
+| Campaign yêu cầu `VERIFIED_ACCOUNT`, token có `ACCOUNT` | `403` |
+| Tài khoản trẻ hơn `min_account_age_seconds` | `403 ACCOUNT_TOO_NEW` |
+| Thiếu hoặc quá hạn `otp_verified_at` theo `otp_max_age_seconds` | `428 EMAIL_OTP_REQUIRED` |
 
-- **Chính sách truy cập gắn với `campaign_snapshot`:** token đúng chữ ký vẫn bị từ chối ở `voting-api` nếu thiếu `VERIFIED_ACCOUNT` (`403`), chưa đủ `min_account_age_seconds` (`403 ACCOUNT_TOO_NEW`) hoặc thiếu `otp_verified_at` mới (`428 EMAIL_OTP_REQUIRED`).
-- **Edge vô trạng thái:** Envoy không phụ thuộc lịch fetch JWKS từ `identity-service`.
-- **Defense in Depth:** các service vẫn tự verify chữ ký RS256 qua JWKS ([Sync HTTP Resilience](./communication/sync-resilience)).
+Cấu hình Envoy nằm ở `deploy/gateway/envoy.yaml` và được kiểm tra bằng `make gateway-validate`.
 
 ## Special Routing Rules
 
 - **Tách `GET /v1/campaigns/{id}/packages`:** công bố tuyến của `payment-service` (gói đang mở bán cho voter), giữ kín endpoint cùng path bên `campaign-service` (dành cho admin).
 - **Tách `/v1/public/campaigns`:** đứng riêng prefix khỏi `/v1/campaigns/**` để khớp `AntPathMatcher` của `campaign-service` và ngoại lệ `readRoles` cho `AUDITOR`.
 - **Chặn unknown-origin CORS tại edge:** preflight `OPTIONS` từ origin không hợp lệ đi thẳng vào cluster rỗng `cluster: cors_rejected`, trả `503` không CORS header mà không chạm upstream.
-- **Raw Webhook Passthrough:** Envoy giữ nguyên body JSON (không re-serialize) và mở riêng bộ đệm `1 MiB` cho `/v1/webhooks/**` (mặc định `64 KiB`) để bảo toàn chữ ký HMAC ([Bảng route EN](/reference/api)).
+- **Raw Webhook Passthrough:** Envoy chuyển body nguyên văn (không re-serialize), giữ nguyên dữ liệu được ký HMAC; bộ đệm `/v1/webhooks/**` là `1 MiB` (mặc định `64 KiB`) ([Bảng route EN](/reference/api)).

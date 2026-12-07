@@ -23,7 +23,7 @@ Một proxy đứng trước mọi service, là điểm vào duy nhất từ bê
 
 ### Vì sao Envoy
 
-Docs so sánh ba lựa chọn ([API Gateway](/docs/architecture/api-gateway)):
+Ba lựa chọn đã được so sánh:
 
 - **Spring Cloud Gateway**: chạy trên JVM, nghĩa là đặt thêm một JVM chắn trước đường nóng `voting-api` viết bằng Go.
 - **Traefik**: cấu hình theo nhãn Docker, kém linh hoạt khi cần giới hạn tốc độ theo dải IPv4/IPv6 và trả lỗi JSON tuỳ chỉnh.
@@ -49,7 +49,7 @@ Hai chi tiết nhỏ cho thấy mức cẩn thận của từng lớp. Giới h�
 
 ### Gateway cố ý không kiểm tra JWT
 
-Một lựa chọn phổ biến là kiểm tra token ngay tại gateway. Votee không làm vậy, và docs nêu ba lý do ([API Gateway](/docs/architecture/api-gateway)):
+Một lựa chọn phổ biến là kiểm tra token ngay tại gateway. Votee không làm vậy, vì ba lý do:
 
 - **Quyền vote phụ thuộc campaign.** Token hợp lệ vẫn có thể bị từ chối vì campaign đòi tài khoản đã xác minh số điện thoại, tài khoản đủ tuổi, hoặc vừa xác thực OTP. Những luật đó nằm trong snapshot của campaign ở Voting, không ở gateway.
 - **Gateway không trạng thái.** Envoy không phụ thuộc lịch tải khoá từ `identity-service`.
@@ -75,7 +75,7 @@ Kết quả đã được kiểm chứng: khi `identity-service` dừng, các se
 
 ### Cái giá: thu hồi không tức thì
 
-Token tự chứng minh thì không ai "hỏi lại" được. Nếu tài khoản của An bị khoá, access token đang có vẫn hợp lệ cho tới khi hết hạn. Votee chọn cách giải quyết rõ ràng: access token sống ngắn (mặc định 15 phút), và việc thu hồi thực hiện qua refresh token. Docs ghi đánh đổi: không thêm lời gọi nào cho mỗi yêu cầu, đổi lại thu hồi trễ tối đa một vòng đời token ([Identity Service](/docs/identity-service/overview)). Hệ quả tương tự: An vừa xác minh số điện thoại thì `identity_level` mới chỉ xuất hiện trong token ở lần làm mới tiếp theo.
+Token tự chứng minh thì không ai "hỏi lại" được. Nếu tài khoản của An bị khoá, access token đang có vẫn hợp lệ cho tới khi hết hạn. Votee chọn cách giải quyết rõ ràng: access token sống ngắn (mặc định 15 phút), và việc thu hồi thực hiện qua refresh token. Đánh đổi: không thêm lời gọi nào cho mỗi yêu cầu, đổi lại thu hồi trễ tối đa một vòng đời token ([Identity Service](/docs/identity-service/overview)). Hệ quả tương tự: An vừa xác minh số điện thoại thì `identity_level` mới chỉ xuất hiện trong token ở lần làm mới tiếp theo.
 
 ### Xoay khoá ký mà không làm ai đăng xuất
 

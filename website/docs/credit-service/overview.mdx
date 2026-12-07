@@ -5,19 +5,16 @@ sidebar_position: 0
 description: Trách nhiệm, cấu trúc package, process, config và danh sách module của credit-service.
 ---
 
-:::tip[TL;DR]
+:::tip[Tóm tắt]
 - **credit-service** sở hữu số dư credit **theo (account, campaign)**: `available`, `reserved`, reservation, ledger append-only.
 - Là **participant** trong paid vote saga: reserve đồng bộ (HTTP, idempotent), capture/release bất đồng bộ (Kafka, idempotent), expiry **chỉ** settle khi Voting Core trả lời chắc chắn.
 - Credit chỉ được tạo từ event `payment.PaymentConfirmed` (không có endpoint grant); refund chỉ phần chưa dùng.
 - Viết bằng `JdbcClient` + SQL tường minh (conditional update), không JPA: mọi thay đổi số dư là một statement atomic.
-- **Giải case:** [C10](../business/credit#c10), [C11](../business/credit#c11), [C12](../business/credit#c12), [C14](../business/credit#c14).
-- **Cần biết trước:** [Credit & paid vote](../business/credit), [Flow: paid vote](../architecture/flows/paid-vote).
-- **Từ khoá:** `credit balance`, `conditional update`, `participant`, `append-only ledger`, `JdbcClient`
+- **Case:** [C10](../business/credit#c10), [C11](../business/credit#c11), [C12](../business/credit#c12), [C14](../business/credit#c14).
+- **Diễn giải:** [Bài 9](/blog/saga-hai-database)
 :::
 
-## 1. Trách nhiệm & ranh giới
-
-*Tình huống:* An có 20 credit cho **Giọng ca của năm**. Mọi thay đổi số dư phải đúng dù có nhiều thao tác cùng lúc.
+## Trách nhiệm & ranh giới
 
 | Làm | Không làm |
 |---|---|
@@ -27,7 +24,7 @@ description: Trách nhiệm, cấu trúc package, process, config và danh sách
 | Ledger cho mọi thay đổi số dư | Tự release khi reservation hết hạn |
 | Hỏi Voting Core về reservation quá TTL | Publish event (relay tắt: credit chỉ consume) |
 
-## 2. Cấu trúc package
+## Cấu trúc package
 
 ```text
 credit-service/src/main/java/io/votee/credit/
@@ -51,19 +48,7 @@ src/main/resources/
 └── db/migration/    # V1__credit.sql, V2__credit_per_campaign.sql
 ```
 
-### Quyết định thiết kế chính
-
-#### Quyết định: SQL có điều kiện, không dùng JPA cho số dư
-
-**Vấn đề.** Số dư credit có bất biến "không âm" và bị tranh chấp bởi nhiều thao tác đồng thời.
-
-**Phương án khác.** Dùng JPA đọc, sửa trong bộ nhớ rồi ghi lại (load-modify-save): các thao tác đồng thời cùng thấy "đủ credit" và số dư âm.
-
-**Lựa chọn.** Mọi thay đổi số dư là một câu `UPDATE … WHERE available >= :amount` qua `JdbcClient`, đứng sau cổng repository; bất biến nằm trong câu lệnh chứ không trong code ứng dụng, và có `CHECK` ở cơ sở dữ liệu làm lưới an toàn.
-
-**Đánh đổi.** Phải viết SQL tường minh và kiểm thử đồng thời. Đổi lại mỗi đảm bảo nằm trong một câu lệnh đọc được.
-
-## 3. Process & port
+## Process & port
 
 | Thành phần | Giá trị |
 |---|---|
@@ -73,7 +58,7 @@ src/main/resources/
 | Gọi ra | `GET {voting-internal-url}/internal/v1/vote-attempts/{key}/resolution` (connect 2 s, read 3 s) |
 | DB | schema `credit`, role `credit_service`, Flyway |
 
-## 4. Config chính
+## Config chính
 
 | Key | Mặc định | Ý nghĩa |
 |---|---|---|
@@ -86,27 +71,13 @@ src/main/resources/
 | `votee.credit.expiry-enabled` / `expiry-interval` | `true` / `5s` | |
 | `votee.outbox.relay-enabled` | `false` | credit-service chỉ consume, không publish event |
 
-## 5. Dependencies
+## Dependencies
 
 Spring Boot 4.2, `JdbcClient`, Flyway, Spring Kafka, `RestClient` (dựng bằng `RestClient.builder()`), `platform-common` (`EventReader`, `KafkaErrorHandling`, `ApiException`).
 
-## 6. Danh sách module
+## Danh sách module
 
 | Module | Câu hỏi nó trả lời | Case |
 |---|---|---|
 | [Accounts, ledger & reservations](./accounts-ledger-reservations) | Làm sao số dư theo campaign không bao giờ âm, không trừ hai lần, refund đúng phần chưa dùng? | [C11](../business/credit#c11), [C14](../business/credit#c14) |
 | [Saga participant](./saga-participant) | Capture/release theo event và expiry an toàn thế nào? | [C12](../business/credit#c12) |
-
-## 7. Rút ra & từ khoá
-
-Điều đáng nhớ: mọi thay đổi số dư là một câu lệnh có điều kiện nguyên tử, không bao giờ đọc, sửa trong bộ nhớ rồi ghi lại.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `credit balance` | Số dư credit theo (account, campaign) | [Credit & paid vote](../business/credit) |
-| `conditional update` | Một câu UPDATE vừa kiểm tra vừa ghi | [Quota](../voting-service/quota) |
-| `participant` | Bên tham gia saga, làm theo lệnh của orchestrator | [Paid vote saga](../voting-service/paid-vote-saga) |
-| `append-only ledger` | Sổ ghi chỉ thêm, không sửa | [Finalization](../voting-service/finalization) |
-| `JdbcClient` | Truy cập SQL tường minh của Spring, không qua JPA | chỉ dùng ở trang này |
-
-**Đọc tiếp:** [Accounts, ledger & reservations](./accounts-ledger-reservations) để xem các câu lệnh đó.

@@ -5,7 +5,9 @@ sidebar_position: 1
 description: "Chiến lược Partition Key (candidate_id, attempt_id, campaign_id), Murmur2 parity Go/Java và an toàn cross-partition cho Paid Vote."
 ---
 
-Kafka bảo đảm thứ tự cục bộ bên trong từng partition (`6` partition/topic) thông qua **Partition Key** đồng nhất bằng hàm băm **Murmur2** giữa Go và Java.
+Kafka bảo đảm thứ tự cục bộ bên trong từng partition (`6` partition/topic) thông qua **Partition Key**; Go và Java cùng dùng hàm băm **Murmur2**.
+
+Diễn giải: [Bài 5](/blog/kafka-topic-partition).
 
 ## Partition Strategy
 
@@ -13,16 +15,16 @@ Kafka bảo đảm thứ tự cục bộ bên trong từng partition (`6` partit
 
 *Hình 1. Ba chiến lược Partition Key (`candidate_id`, `attempt_id`, `campaign_id`) và cơ chế an toàn khi bản tin nằm khác partition.*
 
-| Sự kiện | Partition Key | Mục tiêu thiết kế |
+| Sự kiện | Partition Key | Thứ tự được giữ |
 |---|---|---|
-| `VoteAccepted`, `VoteInvalidated` | `candidate_id` | Gom batch cập nhật `candidate_tally` theo từng thí sinh |
-| `CreditReleaseRequested` | `attempt_id` (`reservation_key`) | Phân tán tác vụ nhả credit theo từng lượt thử |
-| `CampaignSnapshotPublished`, `FinalizationRequested`, `FinalTallyComputed`, `PaymentConfirmed`, `VoteSignalsRecorded` | `campaign_id` | Giữ thứ tự vòng đời, chốt sổ, thanh toán và signals theo từng campaign |
+| `VoteAccepted`, `VoteInvalidated` | `candidate_id` | Mọi cập nhật `candidate_tally` của một candidate đi qua một partition |
+| `CreditReleaseRequested` | `attempt_id` (`reservation_key`) | Theo từng lượt thử paid vote |
+| `CampaignSnapshotPublished`, `FinalizationRequested`, `FinalTallyComputed`, `PaymentConfirmed`, `VoteSignalsRecorded` | `campaign_id` | Theo từng campaign |
 
-## Key Decisions
+## Ràng buộc
 
-- **Tắt auto-create & Murmur2 parity:** Kafka broker tắt `KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"` ([Lưu trữ độc lập, Kafka & Redis](../../infra/databases-and-messaging)); `franz-go` (`StickyKeyPartitioner`) và Java (`DefaultPartitioner`) cùng dùng Murmur2 để cùng một key luôn rơi vào cùng partition trên cả hai ngôn ngữ.
-- **Chọn `candidate_id` thay cho `campaign_id` hoặc `actor_id`:** chia theo `campaign_id` dồn toàn bộ tải một chiến dịch vào 1/6 partition; chia theo `actor_id` khiến nhiều `ranking-projector` khoá chồng lên cùng dòng `candidate_tally`. Chia theo `candidate_id` giữ một writer mỗi candidate (gom lô tới `1,000` records). Trade-off: candidate chiếm đa số vote vẫn tạo Hot Partition, nhưng phép cộng điểm `+points`/`-points` có tính giao hoán khi consumer rebalance hoặc nhiều `outbox-relay` đẩy xen kẽ.
+- **Auto-create tắt, Murmur2 parity:** broker đặt `KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"` ([Lưu trữ độc lập, Kafka & Redis](../../infra/databases-and-messaging)); `franz-go` (`StickyKeyPartitioner`) và Java (`DefaultPartitioner`) cùng dùng Murmur2, nên một key rơi vào cùng partition ở cả hai ngôn ngữ.
+- **Vote event theo `candidate_id`:** mỗi candidate có một writer cho dòng `candidate_tally` (batch tới `1,000` records). Candidate nhận đa số vote tạo hot partition. Phép cộng `+points`/`-points` giao hoán, nên thứ tự giữa các batch không ảnh hưởng tổng.
 - **Cross-partition safety giữa `VoteAccepted` (`candidate_id`) và `CreditReleaseRequested` (`attempt_id`):** hai sự kiện có thể rơi vào hai partition khác nhau trên `votee.voting.vote-events.v1`. An toàn được giữ từ hai phía:
   - Phía phát (`Voting Core`): `SELECT ... FOR UPDATE` trên `voting.vote_attempt` ép mỗi `attempt_id` chỉ đi vào đúng một kết cục (`ACCEPTED` hoặc `REJECTED`/`ABANDONED`).
   - Phía nhận ([SettleReservationService](../../credit-service/saga-participant)): chạy `UPDATE credit_reservation SET state = :target WHERE ... AND state = 'RESERVED' RETURNING ...`. Trong `credit-service/src/main/java/io/votee/credit/infrastructure/messaging/VoteEventsListener.java`, nếu `VoteAccepted` (`PAID`) thiếu `reservation_id` thì đẩy sang `.dlq` (`PoisonEventException`), còn `CreditReleaseRequested` chưa thấy `reservation_key` được coi là no-op hợp lệ (lệnh `reserve` đến muộn sẽ do `ReservationExpiryJob` xử lý qua `/resolution`).

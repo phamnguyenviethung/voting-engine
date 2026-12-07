@@ -1,125 +1,103 @@
 ---
 title: "Identity & access"
 sidebar_label: Identity & access
-description: Bài toán xác định ai được vote, yêu cầu, luồng đăng nhập và các tình huống bất thường (token, tài khoản giả, dò mật khẩu).
+description: Đặc tả identity và quyền truy cập - yêu cầu, luồng đăng nhập, case C8, C19, C20 (điều kiện vote, token, tài khoản giả, dò mật khẩu).
 ---
 
-:::tip[TL;DR]
-- **Tình huống của nhóm này:** [C8](#c8), [C19](#c19), [C20](#c20).
-- **Bài toán:** mỗi vote cần một người gửi đáng tin, nhưng việc xác minh không được làm chậm vote, và không được để một người tạo vô số danh tính để vote thêm.
-- **Điều luôn đúng:** mọi vote đều phải đến từ một tài khoản đã đăng nhập; danh tính được kiểm tra mà không làm chậm vote; tạo tài khoản giả hay dò mật khẩu phải tốn công, còn người thật không bị chặn oan.
-- **Cần biết trước:** [Nhận vote](./voting), [Campaign](./campaign).
-- **Từ khoá:** `access token`, `JWT`, `JWKS`, `refresh token`, `identity level`, `rate limiting`, `email canonicalization`, `OIDC`, `PKCE`, `OTP anti-spam`, `step-up authentication`.
+:::tip[Tóm tắt]
+- **Case:** [C8](#c8), [C19](#c19), [C20](#c20)
+- **Điều luôn đúng:** mọi vote đến từ tài khoản đã đăng nhập; xác thực một vote không gọi identity-service; tạo tài khoản giả và dò mật khẩu bị giới hạn nhiều lớp.
+- **Diễn giải:** [Bài 7](/blog/cong-vao-va-danh-tinh), [Bài 12](/blog/fan-club-hay-vote-farm)
 :::
 
-## 1. Bài toán
+## Khái niệm nghiệp vụ
 
-Mỗi vote có một người gửi đã đăng ký tài khoản (An). Hệ thống cần biết người gửi là ai vì ba lý do: quota vote tính theo từng người, paid vote cần một chủ sở hữu bền vững cho số dư và hoàn tiền, và mọi bình chọn trực tuyến đều bị tấn công bằng tài khoản giả (cuộc bình chọn Time 100 năm 2009 từng bị tập lệnh vượt qua cả reCAPTCHA).
+| Khái niệm | Định nghĩa |
+|---|---|
+| `identity level` | `ACCOUNT` (đã đăng ký, đã xác minh email) hoặc `VERIFIED_ACCOUNT` (thêm số điện thoại đã xác minh). Mỗi campaign đặt mức tối thiểu |
+| Access token | JWT sống ngắn (mặc định 15 phút) do identity-service ký; service khác kiểm tra chữ ký bằng JWKS |
+| Refresh token | Token dùng một lần để lấy access token mới |
+| Step-up | Yêu cầu Email OTP lại trước thao tác nhạy cảm hoặc theo rule của campaign (`otp_max_age_seconds`) |
 
-Ba mâu thuẫn phải giải: xác minh càng chặt thì vote càng chậm; chặn tài khoản giả quá tay thì chặn nhầm người thật (nhiều người dùng chung một địa chỉ IP qua mạng di động); và đăng nhập tiện lợi lại là cửa cho kẻ dò mật khẩu.
+## Yêu cầu
 
-:::info[Khái niệm: Identity level]
-Có hai mức danh tính cho tài khoản: **tài khoản** (đã đăng ký và xác minh email) và **tài khoản đã xác minh** (có thêm số điện thoại). Mỗi campaign quy định mức tối thiểu để được vote, giống quầy vé yêu cầu xuất trình giấy tờ ở mức khác nhau tuỳ sự kiện.
-:::
-
-:::info[Khái niệm: Access token và JWKS]
-Sau khi đăng nhập, người dùng nhận một **access token** sống ngắn (mặc định 15 phút), giống thẻ ra vào có ngày hết hạn và chữ ký của bên cấp. Mọi service kiểm tra chữ ký bằng **khoá công khai** (JWKS) mà identity-service công bố, nên không phải hỏi lại identity-service cho từng vote. Chi tiết ở [Identity Service](../identity-service/overview).
-:::
-
-## 2. Yêu cầu
-
-| Mã | Yêu cầu | Loại | Tình huống |
+| Mã | Yêu cầu | Loại | Case |
 |---|---|---|---|
-| `IDEN-F1` | Đăng ký, xác minh email, đăng nhập, đặt lại mật khẩu khi quên, đổi hoặc thiết lập mật khẩu khi đang đăng nhập, đăng nhập lại khi phiên hết hạn | Chức năng | [C19](#c19), [C20](#c20) |
-| `IDEN-F2` | Bắt buộc có tài khoản đã xác minh email cho mọi hành động vote | Chức năng | [C8](#c8) |
-| `IDEN-F3` | Gắn số điện thoại để lên mức "tài khoản đã xác minh" | Chức năng | [C8](#c8), [C20](#c20) |
-| `IDEN-F4` | Mỗi campaign quy định identity level tối thiểu, tuổi tài khoản tối thiểu và thời hạn step-up Email OTP (`otp_max_age_seconds`) | Chức năng | [C8](#c8), [C20](#c20) |
-| `IDEN-F5` | Phân vai trò: admin, auditor (chỉ đọc) | Chức năng | [C8](#c8) |
-| `IDEN-F6` | Yêu cầu xác thực Email OTP khi đăng nhập theo cờ tài khoản, vai trò hoặc chính sách rủi ro, và xác thực lại (step-up) trước thao tác nhạy cảm như tắt Email OTP, đổi mật khẩu hoặc bỏ phiếu ở campaign nhạy cảm | Chức năng | [C19](#c19), [C20](#c20) |
-| `IDEN-F7` | Đăng nhập và chủ động liên kết hoặc huỷ liên kết Google (OpenID Connect) mà vẫn giữ nguyên quy tắc một hộp thư một tài khoản, bảo vệ tài khoản đặc quyền và chặn mất phương thức đăng nhập cuối cùng | Chức năng | [C8](#c8), [C20](#c20) |
-| `IDEN-N1` | Kiểm tra danh tính của một vote không gọi sang identity-service | Phi chức năng (độ trễ, độ sẵn sàng) | [C19](#c19) |
-| `IDEN-N2` | Đổi khoá bảo mật không làm người đang đăng nhập bị lỗi | Phi chức năng (vận hành) | [C19](#c19) |
-| `IDEN-N3` | Đoán mật khẩu, đoán mã xác minh và spam gửi OTP bị chặn nhiều lớp, kể cả khi gửi song song | Phi chức năng (bảo mật) | [C20](#c20) |
-| `IDEN-N4` | Thông tin cá nhân (email, số điện thoại) chỉ nằm ở identity-service | Phi chức năng (quyền riêng tư) | [C8](#c8) |
+| `IDEN-F1` | Đăng ký, xác minh email, đăng nhập, đặt lại mật khẩu, đổi hoặc thiết lập mật khẩu, làm mới phiên | Chức năng | [C19](#c19), [C20](#c20) |
+| `IDEN-F2` | Mọi hành động vote yêu cầu tài khoản đã xác minh email | Chức năng | [C8](#c8) |
+| `IDEN-F3` | Gắn số điện thoại để lên `VERIFIED_ACCOUNT` | Chức năng | [C8](#c8), [C20](#c20) |
+| `IDEN-F4` | Campaign quy định identity level tối thiểu, tuổi tài khoản tối thiểu và `otp_max_age_seconds` | Chức năng | [C8](#c8), [C20](#c20) |
+| `IDEN-F5` | Vai trò: admin, auditor (chỉ đọc) | Chức năng | [C8](#c8) |
+| `IDEN-F6` | Email OTP khi đăng nhập theo cờ tài khoản, vai trò hoặc chính sách rủi ro; step-up trước tắt Email OTP, đổi mật khẩu hoặc vote ở campaign có yêu cầu | Chức năng | [C19](#c19), [C20](#c20) |
+| `IDEN-F7` | Đăng nhập, liên kết và huỷ liên kết Google (OIDC); giữ quy tắc một hộp thư một tài khoản; bảo vệ tài khoản đặc quyền; chặn huỷ phương thức đăng nhập cuối cùng | Chức năng | [C8](#c8), [C20](#c20) |
+| `IDEN-N1` | Kiểm tra danh tính của một vote không gọi identity-service | Phi chức năng (độ trễ, độ sẵn sàng) | [C19](#c19) |
+| `IDEN-N2` | Xoay khoá ký không làm phiên đang dùng bị lỗi | Phi chức năng (vận hành) | [C19](#c19) |
+| `IDEN-N3` | Đoán mật khẩu, đoán OTP và spam gửi OTP bị chặn nhiều lớp, kể cả khi gửi song song | Phi chức năng (bảo mật) | [C20](#c20) |
+| `IDEN-N4` | Email và số điện thoại chỉ lưu ở identity-service | Phi chức năng (quyền riêng tư) | [C8](#c8) |
 
-## 3. Phạm vi
+## Phạm vi
 
-### Trong phạm vi
+- **Trong phạm vi:** tài khoản, mật khẩu, đổi và đặt lại mật khẩu qua Email OTP, đăng nhập và liên kết Google (OIDC + PKCE), Email OTP (login MFA, step-up bảo mật, step-up theo campaign), identity level, token, vai trò, xác minh email và số điện thoại, chống spam OTP, giới hạn lạm dụng.
+- **Ngoài phạm vi:** eKYC (mức cao nhất dựa trên số điện thoại); vote ẩn danh không cần tài khoản.
+- **Giả định:** chỉ xác minh số điện thoại đầu `+84`; thời hạn token và các giới hạn đếm là giá trị cấu hình.
 
-- Tài khoản, mật khẩu, đổi và đặt lại mật khẩu qua Email OTP, đăng nhập cùng liên kết/huỷ liên kết Google (OIDC + PKCE), xác thực Email OTP khi được yêu cầu (login MFA, step-up bảo mật và step-up theo rule của campaign), identity level, token, vai trò; xác minh email và số điện thoại; chống spam OTP và giới hạn lạm dụng.
+## Luồng chính
 
-### Ngoài phạm vi
+![Sơ đồ tuần tự giữa voter, identity-service và voting-api: voter đăng ký bằng email và mật khẩu, nhận mã 6 chữ số qua email, nhập mã xác minh, đăng nhập để nhận access token (15 phút) và refresh token, rồi gửi vote kèm access token tới voting-api; voting-api kiểm tra chữ ký bằng khoá công khai đã cache và trả 201, chỉ hỏi identity-service khi gặp khoá chưa biết.](/img/diagrams/biz-identity.svg)
 
-- Xác minh danh tính bằng giấy tờ (eKYC): chưa làm; mức "đã xác minh" dựa trên số điện thoại, không dựa trên giấy tờ.
-- Vote ẩn danh không cần tài khoản: không hỗ trợ; mọi voter đều phải đăng nhập.
+*Hình 1. Đăng ký, đăng nhập và kiểm tra access token cục bộ khi vote. Nguồn: `website/diagrams/biz-identity.html`.*
 
-### Giả định
+1. Voter đăng ký bằng email và mật khẩu; identity-service gửi mã 6 chữ số.
+2. Voter nhập mã; tài khoản đạt `ACCOUNT`.
+3. Đăng nhập trả access token và refresh token.
+4. Mỗi vote mang access token; `voting-api` kiểm tra chữ ký bằng JWKS đã cache, chỉ tải lại JWKS khi gặp `kid` chưa biết.
+5. Access token hết hạn: client dùng refresh token lấy cặp token mới.
 
-- Chỉ số điện thoại đầu `+84` được xác minh.
-- Thời hạn token và các giới hạn đếm là giá trị mặc định có thể cấu hình, không phải quy tắc nghiệp vụ cố định.
-
-## 4. Luồng chính (happy path)
-
-An đăng ký, xác minh email và bắt đầu vote.
-
-![Sơ đồ tuần tự xác thực và bỏ phiếu giữa An, identity-service và voting-api: An đăng ký bằng email và mật khẩu, nhận mã 6 chữ số qua email, nhập mã xác minh, đăng nhập để nhận access token (15 phút) và refresh token, sau đó gửi vote kèm access token tới voting-api; voting-api tự kiểm tra chữ ký bằng khoá công khai đã lưu tạm và trả 201, chỉ hỏi lại identity-service khi gặp khoá chưa biết.](/img/diagrams/biz-identity.svg)
-
-*Hình 1. Luồng đăng ký, đăng nhập và kiểm tra access token cục bộ khi vote. Nguồn: `website/diagrams/biz-identity.html`.*
-
-**Cách đọc.** identity-service chỉ xuất hiện ở bước đăng ký và đăng nhập. Từ lúc có token, mọi vote chỉ cần `voting-api` tự kiểm tra chữ ký. Khi token hết hạn sau 15 phút, ứng dụng dùng refresh token để lấy token mới mà An không phải đăng nhập lại.
-
-**Sơ đồ không cho thấy:** xác minh số điện thoại, đổi khoá bảo mật, và các giới hạn chống lạm dụng.
-
-## 5. Các tình huống bất thường (edge case)
+## Case
 
 ### C8. Ai được phép vote \{#c8}
 
-- **Tình huống:** Mọi cuộc bình chọn cần ngăn tình trạng vote ẩn danh chỉ bằng cookie, và một số campaign nhạy cảm còn đòi hỏi số điện thoại đã xác minh.
-- **Điều cần bảo đảm:** Không cho phép vote khi chưa đăng nhập; identity level tối thiểu của campaign (`ACCOUNT` hoặc `VERIFIED_ACCOUNT`) được kiểm tra trước khi tính quota hay trừ tiền. Một lần bị từ chối vì chưa đủ identity level không bị tính là đã dùng một lượt.
-- **Vì sao cách đơn giản không đủ:** Cho phép định danh ẩn danh bằng cookie thì chỉ cần xoá cookie là có quota mới. Dùng email thô hoặc thẻ thanh toán làm định danh cũng không được: một người có nhiều email, và thẻ không xác định được người.
-- **Cách giải (kỹ thuật):** [Identity Service](../identity-service/overview). Xem thêm: [Vote acceptance](../voting-service/vote-acceptance).
+- **Tình huống:** campaign yêu cầu identity level tối thiểu; một số campaign yêu cầu số điện thoại đã xác minh.
+- **Hành vi bắt buộc:** không vote khi chưa đăng nhập; identity level tối thiểu (`ACCOUNT` hoặc `VERIFIED_ACCOUNT`) được kiểm tra trước quota và trước credit; lần từ chối vì thiếu identity level không trừ quota.
+- **Xử lý tại:** [Identity Service](../identity-service/overview), [Vote acceptance](../voting-service/vote-acceptance).
 
-### C19. Biết ai đang gọi mà không làm chậm việc vote \{#c19}
+### C19. Xác thực mà không làm chậm vote \{#c19}
 
-- **Tình huống:** Mỗi yêu cầu cần biết người dùng là ai, nhưng hỏi dịch vụ danh tính cho từng vote sẽ chậm và biến nó thành điểm nghẽn. Khoá bảo mật cần được đổi định kỳ mà không làm người đang đăng nhập bị lỗi. Mã đăng nhập lại (refresh) có thể bị đánh cắp.
-- **Điều cần bảo đảm:** Mỗi dịch vụ tự xác thực người dùng mà không phải hỏi lại dịch vụ danh tính. Đổi khoá không làm người đang dùng bị văng. Mã đăng nhập lại chỉ dùng được một lần; nếu bị dùng lại thì toàn bộ phiên bị thu hồi.
-- **Vì sao cách đơn giản không đủ:** Hỏi identity-service cho mỗi yêu cầu thêm độ trễ và làm identity-service thành điểm chết của việc vote. Đổi khoá rồi khởi động lại mọi service thì token cũ chết hàng loạt. Cho refresh token dùng nhiều lần thì kẻ trộm và chủ token cùng dùng được mà không ai biết.
-- **Cách giải (kỹ thuật):** [Identity Service](../identity-service/overview). Xem thêm: [Platform Common](../platform-common/overview).
+- **Tình huống:** mỗi yêu cầu cần biết người gọi; khoá ký cần xoay định kỳ; refresh token có thể bị đánh cắp.
+- **Hành vi bắt buộc:** mỗi service tự xác thực token bằng JWKS, không gọi identity-service; xoay khoá không vô hiệu token đang còn hạn; refresh token dùng một lần, dùng lại thì thu hồi cả family.
+- **Xử lý tại:** [Identity Service](../identity-service/overview), [Platform Common](../platform-common/overview).
 
-### C20. Một người tạo nhiều tài khoản, dò mật khẩu, spam OTP hoặc chiếm tài khoản trước \{#c20}
+### C20. Nhiều tài khoản, dò mật khẩu, spam OTP, chiếm tài khoản trước \{#c20}
 
-- **Tình huống:** Mỗi tài khoản có quota free vote riêng, nên tạo thêm tài khoản là cách vote thêm rẻ nhất. Một hộp thư Gmail nhận được thư gửi tới `a.b+1@gmail.com`, `ab+2@gmail.com`… Một số điện thoại có thể được gắn vào tài khoản này, gỡ ra rồi gắn sang tài khoản khác. Kẻ tấn công thử hàng loạt mật khẩu, gọi liên tục API gửi OTP để đánh bom hộp thư (email bombing) hoặc đốt tiền SMS (SMS pumping), dùng mã OTP của luồng đặt lại mật khẩu cho luồng xác minh khác, hoặc đăng ký trước hộp thư của người khác (chưa xác minh) rồi chờ nạn nhân đăng nhập bằng Google (Pre-Account Takeover). Trong khi đó rất nhiều người thật dùng chung một địa chỉ IP qua mạng di động (CGNAT).
-- **Điều cần bảo đảm:** Tài khoản chỉ đăng nhập được sau khi chứng minh đọc được hộp thư (qua OTP hoặc Google `email_verified = true`). Các cách viết khác nhau của cùng một hộp thư là một tài khoản, kể cả khi kết hợp đăng ký bằng mật khẩu và Google. Tài khoản chưa xác minh bị xoá sạch nếu chủ sở hữu thật đăng nhập bằng Google; tài khoản đặc quyền (`ADMIN`, `AUDITOR`) không tự động liên kết ngầm. Đặt lại mật khẩu thu hồi toàn bộ refresh token hiện có và gỡ trạng thái khoá đăng nhập. Một số điện thoại đã xác minh chỉ thuộc một tài khoản và gắn vĩnh viễn: không gỡ, không đổi, nên không chuyển sang tài khoản khác được. Mã OTP tách theo mục đích sử dụng (`purpose`), thời gian chờ gửi lại tăng theo cấp số nhân (progressive backoff), có giới hạn theo giờ cho từng đích nhận, giới hạn theo ngày dùng chung cho toàn bộ email của tài khoản, giới hạn mỗi phiên thách thức và ngân sách toàn hệ thống. Giới hạn ở gateway tính theo client (IPv4, hoặc `/64` với IPv6), tách riêng bucket chặt hơn cho các route gửi OTP.
-- **Vì sao cách đơn giản không đủ:** Chỉ cấm email trùng thì mỗi bí danh Gmail là một tài khoản mới. Đếm lần đoán sai sau khi so mật khẩu thì 100 yêu cầu song song đều qua bước kiểm tra trước khi bộ đếm kịp tăng. Chỉ đặt một khoảng chờ cố định 60 giây hoặc đếm riêng quota cho từng tính năng OTP (xác minh email, đặt lại mật khẩu, đăng nhập OTP) cho phép kẻ tấn công xen kẽ endpoint để nhân ba lượng thư rác. Tự động gắn Google vào tài khoản chưa xác minh để lại mật khẩu của kẻ đăng ký giữ chỗ.
-- **Cách giải (kỹ thuật):** [Identity Service](../identity-service/overview).
+- **Tình huống:** tạo thêm tài khoản để có thêm quota; bí danh Gmail (`a.b+1@gmail.com`); chuyển một số điện thoại qua nhiều tài khoản; dò mật khẩu song song; gọi liên tục API gửi OTP (email bombing, SMS pumping); dùng OTP của luồng này cho luồng khác; đăng ký trước hộp thư của người khác rồi chờ họ đăng nhập Google (pre-account takeover); nhiều người thật dùng chung IP (CGNAT).
+- **Hành vi bắt buộc:**
+  - Chỉ đăng nhập được sau khi chứng minh sở hữu hộp thư (OTP hoặc Google `email_verified = true`).
+  - Các cách viết của cùng một hộp thư là một tài khoản, kể cả khi kết hợp mật khẩu và Google.
+  - Tài khoản chưa xác minh bị xoá khi chủ hộp thư đăng nhập Google; tài khoản `ADMIN`, `AUDITOR` không tự liên kết Google.
+  - Đặt lại mật khẩu thu hồi mọi refresh token và gỡ khoá đăng nhập.
+  - Số điện thoại đã xác minh thuộc một tài khoản và gắn vĩnh viễn.
+  - OTP tách theo `purpose`; thời gian chờ gửi lại tăng dần; giới hạn theo giờ cho từng đích, theo ngày cho toàn bộ email của tài khoản, theo phiên thách thức và ngân sách toàn hệ thống.
+  - Số lần đoán sai được đếm trước khi so mật khẩu, nên yêu cầu song song không vượt giới hạn.
+  - Gateway giới hạn theo client (IPv4, hoặc `/64` với IPv6), có bucket riêng chặt hơn cho route gửi OTP.
+- **Xử lý tại:** [Identity Service](../identity-service/overview).
 
-## 6. Quy tắc nghiệp vụ
+## Quy tắc nghiệp vụ
 
-| Quy tắc | Mô tả |
-|---|---|
-| Hai identity level | Tài khoản và tài khoản đã xác minh; mỗi campaign đặt mức tối thiểu (mặc định là tài khoản) |
-| Bắt buộc đăng nhập | Mọi hành động vote (free hoặc paid) đều yêu cầu tài khoản |
-| Thứ tự kiểm tra | Identity level được kiểm tra trước quota và trước credit |
-| Email và số điện thoại | Đã gắn vào tài khoản thì không gỡ, không đổi |
-| Tuổi tài khoản tối thiểu | Campaign có thể yêu cầu tài khoản đã tồn tại đủ lâu để chặn tài khoản tạo hàng loạt sát giờ đóng |
-| Vai trò | Admin thay đổi campaign; auditor chỉ đọc |
+| Quy tắc | Mô tả | Case |
+|---|---|---|
+| Hai identity level | `ACCOUNT`, `VERIFIED_ACCOUNT`; campaign đặt mức tối thiểu, mặc định `ACCOUNT` | [C8](#c8) |
+| Bắt buộc đăng nhập | Mọi free vote và paid vote yêu cầu tài khoản | [C8](#c8) |
+| Thứ tự kiểm tra | Identity level trước quota và credit | [C8](#c8) |
+| Email và số điện thoại | Đã gắn thì không gỡ, không đổi | [C20](#c20) |
+| Tuổi tài khoản tối thiểu | Campaign có thể yêu cầu tài khoản tồn tại đủ lâu | [C20](#c20) |
+| Vai trò | Admin thay đổi campaign; auditor chỉ đọc | [C8](#c8) |
 
 Chi tiết: [Quy tắc nghiệp vụ](./rules#5-ai-được-vote).
 
-## 7. Giới hạn đã biết
+## Giới hạn đã biết
 
-- Mức "tài khoản đã xác minh" chỉ chứng minh người đó điều khiển một số điện thoại, không chứng minh danh tính thật.
-- Người mất SIM hoặc mất hộp thư không tự đổi được, và chưa có luồng hỗ trợ thay thế.
-- Thu hồi token có độ trễ tối đa bằng thời hạn của token (mặc định 15 phút), vì việc kiểm tra không hỏi lại identity-service.
+- `VERIFIED_ACCOUNT` chỉ chứng minh quyền điều khiển một số điện thoại, không chứng minh danh tính thật.
+- Chưa có luồng hỗ trợ cho người mất SIM hoặc mất hộp thư.
+- Thu hồi access token có độ trễ tối đa bằng thời hạn token (mặc định 15 phút).
 
-## 8. Tham chiếu & đọc tiếp
-
-| Trang kỹ thuật | Giải case |
-|---|---|
-| [Identity Service](../identity-service/overview) | [C8](#c8), [C19](#c19), [C20](#c20) |
-| [Vote acceptance](../voting-service/vote-acceptance) | [C8](#c8) |
-| [Platform Common](../platform-common/overview) | [C19](#c19) |
-
-Tình huống liên quan ở nhóm khác: [C10](./credit#c10) (vote mua bằng tiền đi qua hai hệ thống).
-
-**Đọc tiếp:** [Thanh toán](./payment), nơi An mua vote package để có credit.
+Case liên quan ở module khác: [C10](./credit#c10).

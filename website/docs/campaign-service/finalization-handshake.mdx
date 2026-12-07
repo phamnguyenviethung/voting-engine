@@ -4,29 +4,26 @@ sidebar_position: 3
 description: campaign-service yêu cầu finalize sau closing barrier và ghi nhận FinalTallyComputed, kể cả correction.
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** `ENDED → FINALIZING` (sau `ends_at + grace`) phát `FinalizationRequested`; `TallyListener` nhận `FinalTallyComputed` và gọi `Campaign.recordFinalTally` ⇒ `FINALIZED`, hoặc ghi nhận correction nếu đã `FINALIZED`.
+:::tip[Tóm tắt]
+- **Trách nhiệm:** `ENDED → FINALIZING` (sau `ends_at + grace`) phát `FinalizationRequested`; `TallyListener` nhận `FinalTallyComputed` và gọi `Campaign.recordFinalTally` ⇒ `FINALIZED`, hoặc ghi nhận correction nếu đã `FINALIZED`.
 - **Invariant chính:** ghi nhận tally idempotent: version ≤ version đã có bị bỏ qua; campaign chưa ở `FINALIZING`/`FINALIZED` thì event là poison.
 - **Code:** `campaign-service/src/main/java/io/votee/campaign/infrastructure/messaging/TallyListener.java`, `Campaign.recordFinalTally`, `CampaignCommandService.recordFinalTally`.
-- **Giải case:** [C17](../business/results#c17), [C18](../business/results#c18).
-- **Cần biết trước:** [Scheduler & snapshot](./scheduler-snapshot), [Finalization (Voting)](../voting-service/finalization).
-- **Từ khoá:** `handshake`, `poison event`, `checksum`, `correction`
+- **Case:** [C17](../business/results#c17), [C18](../business/results#c18).
+- **Diễn giải:** [Bài 11](/blog/thoi-gian-la-dependency)
 :::
 
-## 1. Bối cảnh & case cần giải
-
-*Tình huống:* Campaign đóng lúc 20:00 và cần final tally. campaign-service không có dữ liệu vote nên chỉ yêu cầu, rồi chờ Voting Core trả kết quả.
+## Phạm vi & case
 
 campaign-service không tự tính tally (dữ liệu vote nằm ở Voting Core) nhưng phải biết khi nào campaign "xong" và giữ checksum để đối chiếu.
 
-| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
-|---|---|---|---|
-| [C17](../business/results#c17) | Ai quyết định thời điểm an toàn để chốt | campaign-service tự tính khi qua `ends_at`: không biết Voting Core còn vote nào đang commit | Chỉ yêu cầu; Voting Core quyết định khi nào an toàn |
-| [C17](../business/results#c17) | Phải đối chiếu kết quả hai service | Chỉ lưu cờ "hoàn tất": không kiểm chứng được tally khớp | Lưu `final_tally_version` và `checksum` trên campaign |
-| [C17](../business/results#c17) | Event `FinalTallyComputed` đến trùng hoặc sai thứ tự | Ghi mọi event nhận được: version cũ ghi đè version mới | Bỏ qua `tallyVersion <= finalTallyVersion` |
-| [C18](../business/results#c18) | Correction đến sau khi đã `FINALIZED` | Quay lại `FINALIZING` hoặc từ chối: kết quả công bố và dữ liệu thật lệch nhau | Campaign vẫn `FINALIZED`, cập nhật version có audit |
+| Case | Tình huống | Xử lý bởi |
+|---|---|---|
+| [C17](../business/results#c17) | Ai quyết định thời điểm an toàn để chốt | Chỉ yêu cầu; Voting Core quyết định khi nào an toàn |
+| [C17](../business/results#c17) | Phải đối chiếu kết quả hai service | Lưu `final_tally_version` và `checksum` trên campaign |
+| [C17](../business/results#c17) | Event `FinalTallyComputed` đến trùng hoặc sai thứ tự | Bỏ qua `tallyVersion <= finalTallyVersion` |
+| [C18](../business/results#c18) | Correction đến sau khi đã `FINALIZED` | Campaign vẫn `FINALIZED`, cập nhật version có audit |
 
-## 2. Thiết kế
+## Luồng & hành vi
 
 ![Finalization handshake: campaign-service chuyển ENDED sang FINALIZING và gửi FinalizationRequested qua Kafka; finalizer của Voting Core chờ snapshot của chính nó bắt kịp, tính tally từ ledger, rồi gửi FinalTallyComputed; campaign-service chuyển FINALIZING sang FINALIZED.](/img/diagrams/finalization-handshake.svg)
 
@@ -36,57 +33,27 @@ campaign-service không tự tính tally (dữ liệu vote nằm ở Voting Core
 
 *Hình 2. Tuần tự xử lý `FinalizationRequested` và ba nhánh idempotent khi `TallyListener` nhận `FinalTallyComputed`. Nguồn: `website/diagrams/campaign-finalization-sequence.html`.*
 
-| Quyết định | Vì sao | Case |
-|---|---|---|
-| campaign-service chỉ **yêu cầu**, Voting Core quyết định khi nào an toàn | Chỉ Voting Core biết snapshot của nó đã bắt kịp chưa | [C17](../business/results#c17) |
-| Lưu `final_tally_version` + `checksum` trên campaign | Đối chiếu với `GET ranking?kind=final`; smoke test so checksum hai bên | [C17](../business/results#c17) |
-| Correction trên campaign đã FINALIZED vẫn là FINALIZED | Kết quả được cập nhật có audit, không quay lại trạng thái cũ | [C18](../business/results#c18) |
-| `LifecycleException` ⇒ `PoisonEventException` | Event cho campaign ở trạng thái sai sẽ không bao giờ thành công khi retry ⇒ DLQ |  |
+| Hành vi | Case |
+|---|---|
+| campaign-service chỉ **yêu cầu**, Voting Core quyết định khi nào an toàn | [C17](../business/results#c17) |
+| Lưu `final_tally_version` + `checksum` trên campaign | [C17](../business/results#c17) |
+| Correction trên campaign đã FINALIZED vẫn là FINALIZED | [C18](../business/results#c18) |
+| `LifecycleException` ⇒ `PoisonEventException` |  |
 
-### Quyết định thiết kế chính
+## Invariants
 
-#### Quyết định: campaign-service chỉ yêu cầu chốt, Voting Core quyết định khi nào
-
-**Vấn đề.** Ai quyết định thời điểm an toàn để chốt final tally? Chỉ Voting Core biết còn vote nào đang được commit và snapshot của nó đã bắt kịp chưa.
-
-**Phương án khác.** campaign-service tự tính khi qua `ends_at`: nó không có dữ liệu vote và không biết transaction nào còn dang dở.
-
-**Lựa chọn.** `FinalizationRequested` chỉ mang `snapshot_version`; Voting Core quyết định khi nào tính và trả `FinalTallyComputed`. campaign-service lưu `final_tally_version` và `checksum` để đối chiếu.
-
-**Đánh đổi.** Campaign `FINALIZED` chậm hơn final tally một khoảng ngắn (hai sự kiện đi qua Kafka). Đổi lại không bao giờ chốt khi còn vote chưa vào.
-
-#### Quyết định: correction không đưa campaign lùi trạng thái
-
-**Vấn đề.** Final tally có thể được điều chỉnh sau khi campaign đã `FINALIZED`.
-
-**Phương án khác.** Đưa campaign về `FINALIZING` hoặc từ chối event: trạng thái campaign và dữ liệu thật lệch nhau.
-
-**Lựa chọn.** Campaign vẫn `FINALIZED`, cập nhật version và checksum mới kèm audit "final tally corrected to vN". Event có version cũ hoặc trùng bị bỏ qua.
-
-**Đánh đổi.** Người đọc trạng thái campaign phải xem `final_tally_version` để biết đang ở bản nào.
-
-#### Quyết định: certify cần cả thời gian và clearance
-
-**Vấn đề.** Campaign có thời gian xem xét chỉ nên certify khi việc xem xét đã xong, còn dữ liệu về review case nằm ở Voting Core.
-
-**Lựa chọn.** `TallyListener` nhận thêm `voting.ReviewCleared` trên cùng topic và key, nên không đến trước tally mà nó clear. `Campaign.recordReviewClearance` lưu `review_cleared_tally_version` kèm audit; `advance` chỉ chuyển sang `CERTIFIED` khi thời gian xem xét đã qua và version đó bằng `final_tally_version`. Cơ chế phía Voting Core ở [Voting Service: finalization](../voting-service/finalization).
-
-**Đánh đổi.** Thiếu event thì campaign ở lại `FINALIZED` (fail closed). Clearance đến sau khi đã `CERTIFIED` bị bỏ qua.
-
-## 3. Invariants
-
-| Invariant | Ai đảm bảo | Case |
+| Invariant | Đảm bảo bởi | Case |
 |---|---|---|
 | Version tally chỉ tăng | `tallyVersion <= finalTallyVersion` ⇒ không ghi event nào (no-op) | [C17](../business/results#c17) |
 | Chỉ `FINALIZING`/`FINALIZED` nhận tally | Guard trong `recordFinalTally` | [C17](../business/results#c17) |
 | `CERTIFIED` chỉ khi clearance trùng `final_tally_version` | Guard trong `advance` và query chọn campaign đến hạn | [C18](../business/results#c18) |
 | Mỗi ghi nhận ⇒ audit + snapshot mới | `CampaignTransitioned` ⇒ `CampaignCommandService.dispatch` | [C17](../business/results#c17), [C9](../business/campaign#c9) |
 
-## 4. Data model / DB
+## Data model
 
 Cột `final_tally_version`, `final_tally_checksum`, `review_cleared_tally_version` trên bảng `campaign`; audit trong `campaign_transition` (actor `voting-core`).
 
-## 5. Code walkthrough
+## Code
 
 ```java title="campaign-service/src/main/java/io/votee/campaign/domain/model/Campaign.java"
 public void recordFinalTally(int tallyVersion, String checksum, Instant now) {
@@ -110,7 +77,7 @@ public void recordFinalTally(int tallyVersion, String checksum, Instant now) {
 
 `TallyListener` dùng `EventReader` của platform-common: envelope sai hoặc `schema_version` ≠ 1 ⇒ `PoisonEventException` ⇒ DLQ ngay; lỗi khác (DB) ⇒ retry backoff vô hạn.
 
-## 6. Failure modes
+## Failure modes
 
 | Tình huống | Hệ thống làm gì | Phục hồi |
 |---|---|---|
@@ -118,7 +85,7 @@ public void recordFinalTally(int tallyVersion, String checksum, Instant now) {
 | Tally cho campaign đang ACTIVE (bug) | Poison ⇒ `votee.voting.tally-events.v1.dlq` | Điều tra producer |
 | Campaign kẹt `FINALIZING` | Voting Core chưa trả tally (snapshot chưa bắt kịp, finalizer down) | [Runbook](../operations/runbook) |
 
-## 7. Testing
+## Testing
 
 | Test | Chứng minh |
 |---|---|
@@ -126,39 +93,10 @@ public void recordFinalTally(int tallyVersion, String checksum, Instant now) {
 | `CampaignServiceIntegrationTest.finalizationWaitsForTheClosingBarrierThenRecordsTheTally` | Barrier + ghi nhận tally qua Kafka thật |
 | Smoke `TestFullFlow` (`voting-service/internal/smoke/smoke_test.go`) | Checksum khớp giữa hai service; correction ⇒ v2 được campaign-service ghi nhận |
 
-## 8. Observability
+## Observability
 
 Log `final tally recorded campaign=… version=… checksum=…`; DLQ `votee.voting.tally-events.v1.dlq`.
 
-## 9. Câu hỏi thường gặp
-
-<details>
-<summary>Vì sao event tally cho campaign sai trạng thái là poison chứ không retry?</summary>
-
-Trạng thái campaign sẽ không tự chuyển thành FINALIZING chỉ vì retry; retry vô hạn sẽ chặn cả partition. Đưa vào DLQ để operator điều tra.
-
-</details>
-
-<details>
-<summary>Correction đến trước <code>FINALIZED</code> (khi đang FINALIZING) thì sao?</summary>
-
-Voting Core chỉ tạo version mới cho correction khi campaign đã có final tally. Nếu tally v1 chưa được campaign-service ghi nhận mà v2 đến trước, `recordFinalTally(2)` chuyển thẳng sang FINALIZED với v2; v1 đến sau bị bỏ qua vì version nhỏ hơn.
-
-</details>
-
-## 10. Rút ra & từ khoá
-
-Điều đáng nhớ: bên không có dữ liệu chỉ nên yêu cầu và ghi nhận kết quả, còn bên có dữ liệu quyết định khi nào an toàn để chốt.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `handshake` | Hai bên trao đổi yêu cầu và xác nhận để cùng chốt một việc | [Voting Service: Finalization](../voting-service/finalization) |
-| `poison event` | Sự kiện không bao giờ xử lý được dù thử lại bao nhiêu lần | [Kafka errors](../platform-common/kafka-errors) |
-| `checksum` | Mã kiểm tra để đối chiếu kết quả giữa hai service | [Finalization](../voting-service/finalization) |
-| `correction` | Điều chỉnh final tally sau khi đã công bố | [Flow: vote invalidation](../architecture/flows/correction) |
-
-## 11. Tham chiếu & đọc tiếp
+## Liên quan
 
 - [Voting Service: finalization](../voting-service/finalization)
-
-**Đọc tiếp:** [Voting Service: overview](../voting-service/overview), nơi tính final tally mà trang này chỉ ghi nhận.

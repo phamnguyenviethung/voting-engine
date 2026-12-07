@@ -1,115 +1,100 @@
 ---
 title: "Ranking & final tally"
 sidebar_label: Ranking & final tally
-description: Bài toán live ranking và final tally, yêu cầu, luồng từ vote đến kết quả chính thức và các tình huống bất thường (mất cache, vote cuối, gian lận sau công bố).
+description: Đặc tả live ranking và final tally - yêu cầu, luồng dữ liệu, case C16, C17, C18 (mất cache, vote cuối, gian lận sau công bố).
 ---
 
-:::tip[TL;DR]
-- **Tình huống của nhóm này:** [C16](#c16), [C17](#c17), [C18](#c18).
-- **Bài toán:** ranking phải xem được trực tiếp mà không làm chậm việc nhận vote; final tally phải không bỏ sót vote nào và vẫn sửa được khi phát hiện gian lận.
-- **Điều luôn đúng:** ranking dựng lại chính xác được từ dữ liệu gốc; final tally có phiên bản và mã kiểm tra để đối chiếu; mọi điều chỉnh để lại lịch sử, không ghi đè kết quả cũ.
-- **Cần biết trước:** [Nhận vote](./voting), [Campaign](./campaign), [Credit & paid vote](./credit).
-- **Từ khoá:** `live ranking`, `final tally`, `ledger`, `projection`, `append-only`, `invalidation`, `certification`.
+:::tip[Tóm tắt]
+- **Case:** [C16](#c16), [C17](#c17), [C18](#c18)
+- **Điều luôn đúng:** ranking dựng lại được từ ledger; final tally có phiên bản và checksum; mọi điều chỉnh là bản ghi thêm, không ghi đè.
+- **Diễn giải:** [Bài 10](/blog/ranking-khong-lui), [Bài 11](/blog/thoi-gian-la-dependency), [Bài 12](/blog/fan-club-hay-vote-farm)
 :::
 
-## 1. Bài toán
+## Khái niệm nghiệp vụ
 
-Mỗi giây có hàng trăm vote đổ vào, và hàng nghìn người cùng xem Mai đang đứng thứ mấy. Live ranking phải trả lời nhanh mà không tranh tài nguyên với việc nhận vote. Khi campaign đóng, final tally phải tính từ mọi vote đã được chấp nhận, không thừa không thiếu, và phải sửa được nếu Dũng phát hiện một loạt vote gian lận sau khi đã công bố.
+| Khái niệm | Định nghĩa |
+|---|---|
+| `ledger` | Danh sách insert-only các thay đổi điểm; không sửa, không xoá dòng cũ |
+| `projection` | Dữ liệu tổng hợp tính từ ledger (ví dụ ranking); dựng lại được |
+| `live ranking` | Thứ hạng candidate trong lúc campaign mở, trễ vài giây |
+| `final tally` | Kết quả tính từ ledger sau khi campaign đóng, có phiên bản và checksum |
+| Invalidation | Huỷ vote bằng một ledger entry trừ điểm kèm lý do |
+| Thời gian xem xét | `review_period_seconds`: trong khoảng này kết quả là tạm thời và chưa công khai |
+| `CERTIFIED` | Trạng thái kết quả chính thức: hết thời gian xem xét và không còn review case nêu đích danh tài khoản nào chờ quyết định |
 
-Hai thứ này đòi hỏi hai mức chính xác khác nhau. Live ranking được phép chậm vài giây, nhưng mất dữ liệu cache không được làm nó sai mãi mãi. Final tally không được phép sai, và phải chứng minh được.
+## Yêu cầu
 
-:::info[Khái niệm: Ledger và projection]
-**Ledger** là nơi ghi từng thay đổi điểm theo thứ tự, như sổ cái ngân hàng: chỉ thêm dòng mới, không sửa dòng cũ. **Projection**, ví dụ ranking, là bản tổng hợp nhanh được tính từ ledger. Nếu projection hỏng hay mất, dựng lại từ ledger là xong; ngược lại, nếu ledger bị sửa thì không còn gì để đối chiếu.
-:::
-
-## 2. Yêu cầu
-
-| Mã | Yêu cầu | Loại | Tình huống |
+| Mã | Yêu cầu | Loại | Case |
 |---|---|---|---|
-| `RES-F1` | Live ranking theo điểm, candidate cùng điểm cùng hạng | Chức năng | [C16](#c16) |
-| `RES-F2` | Campaign có thể đóng băng bảng công khai trong khoảng thời gian cuối | Chức năng | [C16](#c16) |
-| `RES-F3` | Tính final tally sau khi campaign đóng, có phiên bản và mã kiểm tra | Chức năng | [C17](#c17) |
+| `RES-F1` | Live ranking theo điểm; cùng điểm cùng hạng | Chức năng | [C16](#c16) |
+| `RES-F2` | Campaign có thể đóng băng bảng công khai trong khoảng cuối | Chức năng | [C16](#c16) |
+| `RES-F3` | Tính final tally sau khi campaign đóng, có phiên bản và checksum | Chức năng | [C17](#c17) |
 | `RES-F4` | Huỷ vote gian lận bằng ledger entry trừ điểm kèm lý do, tạo phiên bản kết quả mới | Chức năng | [C18](#c18) |
 | `RES-F5` | Campaign có thể đặt thời gian xem xét trước khi kết quả chính thức | Chức năng | [C18](#c18) |
-| `RES-F6` | Auditor xem được các phiên bản kết quả, vote bị huỷ và hồ sơ nghi vấn | Chức năng | [C18](#c18) |
-| `RES-N1` | Ranking không làm chậm hay ngừng việc nhận vote | Phi chức năng (độ trễ) | [C16](#c16) |
-| `RES-N2` | Ranking dựng lại chính xác được từ dữ liệu gốc | Phi chức năng (độ bền) | [C16](#c16) |
-| `RES-N3` | Final tally không bỏ sót vote nào đã được chấp nhận | Phi chức năng (độ chính xác) | [C17](#c17) |
-| `RES-N4` | Vote và ledger entry điểm không bao giờ bị sửa hay xoá | Phi chức năng (khả năng giải trình) | [C18](#c18) |
+| `RES-F6` | Auditor xem được các phiên bản kết quả, vote bị huỷ và review case | Chức năng | [C18](#c18) |
+| `RES-N1` | Ranking không làm chậm hay dừng việc nhận vote | Phi chức năng (độ trễ) | [C16](#c16) |
+| `RES-N2` | Ranking dựng lại chính xác được từ ledger | Phi chức năng (độ bền) | [C16](#c16) |
+| `RES-N3` | Final tally không bỏ sót vote đã chấp nhận | Phi chức năng (độ chính xác) | [C17](#c17) |
+| `RES-N4` | Vote và ledger entry không bao giờ bị sửa hay xoá | Phi chức năng (khả năng giải trình) | [C18](#c18) |
 
-## 3. Phạm vi
+## Phạm vi
 
-### Trong phạm vi
+- **Trong phạm vi:** live ranking, đóng băng, final tally, điều chỉnh sau công bố, thời gian xem xét, quyền xem của auditor.
+- **Ngoài phạm vi:** quyết định vote hợp lệ lúc nhận ([Nhận vote](./voting)); giao diện hiển thị ranking (dùng API).
+- **Giả định:** live ranking trễ vài giây là chấp nhận được.
 
-- Live ranking, đóng băng, final tally, điều chỉnh sau công bố, thời gian xem xét, quyền xem của auditor.
+## Luồng chính
 
-### Ngoài phạm vi
+![Sơ đồ luồng từ vote được chấp nhận đến kết quả chính thức: vote ghi vào points ledger, từ đó dẫn xuất live ranking và sau khi campaign đóng tính final tally phiên bản 1; có thời gian xem xét thì thành provisional result rồi official result khi hết hạn, không có thì đi thẳng tới official result; phát hiện gian lận tạo phiên bản mới kèm lý do qua nhánh nét đứt.](/img/diagrams/biz-results.svg)
 
-- Quyết định vote hợp lệ lúc nhận: thuộc [Nhận vote](./voting).
-- Giao diện hiển thị ranking: chưa có, người dùng gọi API.
+*Hình 1. Từ vote được chấp nhận qua `points ledger` tới `live ranking` và `final tally`. Nguồn: `website/diagrams/biz-results.html`.*
 
-### Giả định
+1. Mỗi vote được chấp nhận ghi một ledger entry.
+2. Live ranking cập nhật bất đồng bộ từ ledger.
+3. Sau giờ đóng cộng khoảng grace, final tally phiên bản 1 được tính từ ledger.
+4. Có thời gian xem xét: kết quả là tạm thời cho tới `CERTIFIED`. Không có: kết quả chính thức ngay.
+5. Mỗi điều chỉnh tạo phiên bản final tally mới; phiên bản cũ vẫn đọc được.
 
-- Mức độ trễ của live ranking tính bằng giây và được chấp nhận.
+## Case
 
-## 4. Luồng chính (happy path)
+### C16. Live ranking \{#c16}
 
-![Sơ đồ luồng từ vote được chấp nhận đến kết quả chính thức: vote được chấp nhận ghi vào points ledger, từ đó dẫn xuất live ranking và sau khi campaign đóng sẽ tính final tally phiên bản 1; nếu có thời gian xem xét thì thành provisional result rồi mới chuyển official result khi hết hạn, còn không có thời gian xem xét thì đi thẳng tới official result; nếu phát hiện gian lận sẽ tạo phiên bản mới kèm lý do qua nhánh nét đứt.](/img/diagrams/biz-results.svg)
-
-*Hình 1. Luồng dữ liệu từ vote được chấp nhận qua `points ledger` tới `live ranking` và các trạng thái `final tally`. Nguồn: `website/diagrams/biz-results.html`.*
-
-**Cách đọc.** Mỗi vote được chấp nhận ghi một dòng vào ledger. Từ ledger, hai thứ được dẫn xuất: live ranking (cập nhật liên tục, có thể chậm vài giây) và, sau khi campaign đóng, final tally. Nếu campaign đặt thời gian xem xét, final tally chỉ là tạm thời cho tới khi hết thời gian đó. Nếu phát hiện gian lận, mỗi điều chỉnh tạo ra một phiên bản kết quả mới và phiên bản cũ vẫn còn.
-
-**Sơ đồ không cho thấy:** cách hệ thống biết chắc đã hết vote để chốt (C17), cách dựng lại ranking khi mất cache (C16), và hồ sơ nghi vấn của bộ phát hiện gian lận.
-
-## 5. Các tình huống bất thường (edge case)
-
-### C16. Ranking cập nhật trực tiếp \{#c16}
-
-- **Tình huống:** Hàng nghìn người xem ranking cùng lúc; một candidate nhận phần lớn số vote; bộ nhớ tạm của ranking có thể mất dữ liệu.
-- **Điều cần bảo đảm:** Ranking có thể chậm vài giây nhưng không làm chậm hay ngừng việc nhận vote, và luôn dựng lại chính xác được từ dữ liệu gốc. Các candidate cùng điểm có cùng thứ hạng. Nếu campaign đóng băng ranking trước giờ đóng, bảng công khai chỉ chứa vote trước thời điểm đóng băng, không sót vote nào đã được chấp nhận trước thời điểm đó.
-- **Vì sao cách đơn giản không đủ:** Đếm vote trực tiếp trong lúc nhận vote khiến mọi vote tranh nhau cập nhật tổng của candidate đang nổi nhất. Lưu ranking chỉ trong bộ nhớ tạm thì mất cache là sai mãi mãi vì không có nguồn để dựng lại.
-- **Cách giải (kỹ thuật):** [Ranking](../voting-service/ranking).
+- **Tình huống:** nhiều người xem ranking cùng lúc; một candidate nhận phần lớn vote; cache của ranking mất dữ liệu.
+- **Hành vi bắt buộc:** ranking trễ vài giây nhưng không làm chậm việc nhận vote; dựng lại được từ ledger; cùng điểm cùng hạng. Khi đóng băng, bảng công khai chứa đúng mọi vote chấp nhận trước thời điểm đóng băng.
+- **Xử lý tại:** [Ranking](../voting-service/ranking).
 
 ### C17. Chốt final tally \{#c17}
 
-- **Tình huống:** Một vote được gửi trước giờ kết thúc nhưng vừa kịp lưu sau giờ đó; hoặc nơi quản lý campaign đã báo "đã kết thúc" trong khi Voting Core chưa biết.
-- **Điều cần bảo đảm:** Chỉ chốt khi chắc chắn không còn vote hợp lệ nào đang được xử lý. Kết quả có số phiên bản và mã kiểm tra để đối chiếu được. Yêu cầu chốt lặp lại không tạo ra kết quả mới.
-- **Vì sao cách đơn giản không đủ:** Tính kết quả ngay khi qua giờ đóng thì bỏ sót vote đang được ghi dở. Tin trạng thái từ nơi quản lý campaign thì có thể chốt khi Voting Core vẫn đang nhận vote. Tính từ ranking thì sai số của bảng này lọt thẳng vào kết quả mà không phát hiện được.
-- **Cách giải (kỹ thuật):** [Finalization](../voting-service/finalization). Xem thêm: [Finalization handshake](../campaign-service/finalization-handshake).
+- **Tình huống:** vote gửi trước giờ đóng nhưng commit sát sau đó; campaign-service đã báo `ENDED` trong khi Voting Core chưa biết.
+- **Hành vi bắt buộc:** chỉ chốt khi không còn transaction nhận vote nào có thể commit; kết quả có phiên bản và checksum; yêu cầu chốt lặp lại không tạo kết quả mới; final tally tính từ ledger, không từ ranking.
+- **Xử lý tại:** [Finalization](../voting-service/finalization), [Finalization handshake](../campaign-service/finalization-handshake).
 
-### C18. Phát hiện vote gian lận sau khi kết quả được công bố \{#c18}
+### C18. Gian lận phát hiện sau công bố \{#c18}
 
-- **Tình huống:** Dũng phát hiện một vote gian lận khi final tally của campaign đã được công bố.
-- **Điều cần bảo đảm:** Vote gốc không bị sửa hay xoá. Hệ thống ghi thêm một ledger entry trừ điểm kèm lý do, tạo kết quả phiên bản mới; phiên bản cũ vẫn xem lại được. Không bao giờ "shadow ban" (báo thành công nhưng âm thầm không tính vote). Hệ thống chỉ mở hồ sơ để người xem xét, và chỉ huỷ vote khi một operator xác nhận. Campaign có thể đặt thời gian xem xét (`review_period_seconds`): trong thời gian đó kết quả chỉ là tạm thời và công chúng chưa thấy. Campaign chỉ chuyển sang `CERTIFIED` khi thời gian đó đã qua và mọi hồ sơ nêu đích danh tài khoản đã được quyết định; hồ sơ chưa ai xem giữ kết quả ở trạng thái tạm thời, không có hạn chót tự động.
-- **Vì sao cách đơn giản không đủ:** Sửa hoặc xoá dòng vote thì mất lịch sử và kết quả đã công bố bị đổi âm thầm. Huỷ từng vote trong một vụ gian lận hàng trăm vote thì mỗi vote thành một phiên bản kết quả và auditor phải đọc hàng trăm phiên bản. Công bố ngay khi chốt thì mọi phát hiện sau đó thành đính chính công khai.
-- **Cách giải (kỹ thuật):** [Finalization](../voting-service/finalization). Xem thêm: [Finalization handshake](../campaign-service/finalization-handshake).
+- **Tình huống:** vote gian lận được phát hiện khi final tally đã công bố.
+- **Hành vi bắt buộc:**
+  - Vote gốc không bị sửa hay xoá; huỷ vote là ghi thêm ledger entry trừ điểm kèm lý do và tạo phiên bản kết quả mới.
+  - Không shadow ban (báo thành công nhưng âm thầm không tính).
+  - Detector chỉ mở review case; chỉ operator quyết định huỷ.
+  - Một review case được xác nhận huỷ toàn bộ vote liên quan trong một phiên bản kết quả.
+  - Campaign có `review_period_seconds` giữ kết quả tạm thời; chỉ chuyển `CERTIFIED` khi hết thời gian và mọi review case nêu đích danh tài khoản đã được quyết định. Không có hạn chót tự động.
+- **Xử lý tại:** [Finalization](../voting-service/finalization), [Integrity review](../voting-service/integrity-review), [Finalization handshake](../campaign-service/finalization-handshake).
 
-## 6. Quy tắc nghiệp vụ
+## Quy tắc nghiệp vụ
 
-| Quy tắc | Mô tả |
-|---|---|
-| Live ranking | Cập nhật chậm vài giây so với vote mới và không ảnh hưởng việc chấp nhận vote |
-| Final tally | Tính từ vote ledger sau giờ kết thúc cộng một khoảng chờ an toàn; có số phiên bản và mã kiểm tra |
-| Vote không bị sửa | Huỷ một vote là ghi thêm ledger entry trừ điểm; mỗi vote chỉ huỷ được một lần |
-| Thời gian xem xét | Kết quả tạm thời cho tới khi campaign chuyển `CERTIFIED`; công chúng chỉ thấy kết quả chính thức |
+| Quy tắc | Mô tả | Case |
+|---|---|---|
+| Live ranking | Trễ vài giây; không ảnh hưởng việc chấp nhận vote | [C16](#c16) |
+| Final tally | Tính từ ledger sau giờ đóng cộng grace; có phiên bản và checksum | [C17](#c17) |
+| Vote không bị sửa | Huỷ là ghi thêm ledger entry trừ điểm; mỗi vote huỷ tối đa một lần | [C18](#c18) |
+| Thời gian xem xét | Kết quả tạm thời tới `CERTIFIED`; công chúng chỉ thấy kết quả chính thức | [C18](#c18) |
 
 Chi tiết: [Quy tắc nghiệp vụ](./rules#7-ranking-final-tally-và-điều-chỉnh).
 
-## 7. Giới hạn đã biết
+## Giới hạn đã biết
 
-- Live ranking là dữ liệu derived: trong khoảng ngắn nó có thể chưa phản ánh vote mới nhất.
-- Vote đã bị huỷ do gian lận không hoàn lại lượt vote đã dùng, và credit đã dùng không được hoàn.
-- Tài khoản bị xác nhận gian lận không vote tiếp được trong campaign đó, và không có cách gỡ chặn.
+- Live ranking là dữ liệu derived, có thể chưa phản ánh vote mới nhất.
+- Vote bị huỷ vì gian lận không hoàn lượt vote đã dùng; credit đã dùng không được hoàn.
+- Tài khoản bị xác nhận gian lận không vote tiếp được trong campaign đó; không có thao tác gỡ chặn.
 
-## 8. Tham chiếu & đọc tiếp
-
-| Trang kỹ thuật | Giải case |
-|---|---|
-| [Ranking](../voting-service/ranking) | [C16](#c16) |
-| [Finalization](../voting-service/finalization) | [C17](#c17), [C18](#c18) |
-| [Finalization handshake](../campaign-service/finalization-handshake) | [C17](#c17), [C18](#c18) |
-
-Tình huống liên quan ở nhóm khác: [C6](./campaign#c6) (vote đến đúng lúc campaign đóng).
-
-**Đọc tiếp:** [Phạm vi & các bên liên quan](./scope-and-actors) để xem toàn cảnh ai làm gì, rồi [Quy tắc nghiệp vụ](./rules).
+Case liên quan ở module khác: [C6](./campaign#c6).

@@ -123,7 +123,7 @@ Hình này không cho thấy đường mua credit, đường đồng bộ cấu 
 - **`payment-service`**: order, webhook của cổng thanh toán, khiếu nại.
 - **`credit-service`**: số dư credit, reservation, hoàn tiền.
 
-Bốn service sau viết bằng Spring Boot. Chúng nói chuyện với nhau qua HTTP và qua event trên Kafka; Redis chỉ giữ dữ liệu phụ như cache ranking và bộ đếm giới hạn tốc độ. Việc tách thành bốn service Spring Boot riêng là một yêu cầu đặt ra từ đầu dự án. Cái giá của nó, theo [tổng quan trong docs](/docs/getting-started/overview), là nhiều tiến trình phải chạy và mọi giao tiếp xuyên service cần saga, outbox; đổi lại mỗi service sở hữu dữ liệu của mình và triển khai độc lập. Phần lớn độ khó của series đến từ chính ranh giới này, và [bài 1](/blog/chia-he-thong-o-dau) mổ xẻ vì sao ranh giới được vẽ như vậy.
+Bốn service sau viết bằng Spring Boot. Chúng nói chuyện với nhau qua HTTP và qua event trên Kafka; Redis chỉ giữ dữ liệu phụ như cache ranking và bộ đếm giới hạn tốc độ. Việc tách thành bốn service Spring Boot riêng là một yêu cầu đặt ra từ đầu dự án. Cái giá của nó là nhiều tiến trình phải chạy và mọi giao tiếp xuyên service cần saga, outbox; đổi lại mỗi service sở hữu dữ liệu của mình và triển khai độc lập. Phần lớn độ khó của series đến từ chính ranh giới này, và [bài 1](/blog/chia-he-thong-o-dau) mổ xẻ vì sao ranh giới được vẽ như vậy.
 
 ## Ba luận điểm mà series sẽ chứng minh
 

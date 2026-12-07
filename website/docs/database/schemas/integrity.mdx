@@ -5,22 +5,19 @@ sidebar_position: 7
 description: "Schema hậu kiểm gian lận: signal ẩn danh của từng vote, review case và các actor thuộc case."
 ---
 
-:::tip[TL;DR]
+:::tip[Tóm tắt]
 - **Schema này giữ gì:** `vote_signal` (signal ẩn danh của từng vote, tự xoá sau 90 ngày), `review_case` (một phát hiện của một detector) và `review_case_member` (các actor mà `CONFIRM` sẽ huỷ vote).
 - **Ai ghi:** worker `integrity-ingest` và `integrity-scan` của Voting Core, role `voting_service`.
 - **Ràng buộc quan trọng nhất:** `UNIQUE (campaign_id, rule, subject_key)` để quét lại chỉ làm mới case; `CHECK ((status = 'OPEN') = (decided_at IS NULL))` giữ trạng thái và thời điểm quyết định khớp nhau.
-- **Giải case:** [C18](../../business/results#c18), [C20](../../business/identity#c20).
-- **Cần biết trước:** [Nguyên tắc thiết kế schema](../principles), [Integrity review](../../voting-service/integrity-review).
-- **Từ khoá:** `pseudonymous signal`, `upsert by subject`, `retention`, `review queue`.
+- **Case:** [C18](../../business/results#c18), [C20](../../business/identity#c20).
+- **Diễn giải:** [Bài 12](/blog/fan-club-hay-vote-farm)
 :::
 
-## 1. Vai trò của schema
+## Vai trò
 
-Hậu kiểm gian lận cần nhìn xuyên nhiều vote, nên nó có schema riêng chứa signal và kết quả phát hiện thay vì thêm cột vào `vote` (vốn bất biến). Dữ liệu signal là dữ liệu có thời hạn: chỉ giữ đủ lâu cho detector, rồi xoá; case thì giữ bằng chứng của nó để quyết định giải thích được sau khi signal đã mất.
+Schema `integrity` chứa signal của vote và kết quả phát hiện; không cột nào được thêm vào `voting.vote`. Signal bị xoá sau 90 ngày; review case giữ `evidence` của nó sau khi signal đã bị xoá.
 
-*Tình huống:* hơn ba mươi account tạo trong cùng mười phút cùng vote cho Mai. Detector mở một `review_case` có 30 thành viên; operator xem bằng chứng rồi `CONFIRM`.
-
-## 2. Sơ đồ tổng quan
+## Sơ đồ
 
 ![Mô hình thực thể quan hệ của schema integrity: bảng đứng riêng vote_signal (vote_id PK, campaign_id, actor_id, network_key, user_agent_family, asn, hosting_network, recorded_at) và cặp bảng review_case (case_id PK, campaign_id, rule, subject_key, score, evidence, status, decided_at, invalidated_votes) có quan hệ 1 đến nhiều với review_case_member (case_id PK, actor_id PK).](/img/diagrams/schema-integrity.svg)
 
@@ -30,19 +27,19 @@ Hậu kiểm gian lận cần nhìn xuyên nhiều vote, nên nó có schema ri�
 
 **Sơ đồ không cho thấy:** các index và việc `vote_signal` không có khoá ngoại tới `voting.vote` (khác schema).
 
-## 3. Từng bảng
+## Bảng
 
 ### `vote_signal`
 
 - **Vai trò:** signal của từng vote, ghi bởi `integrity-ingest` từ sự kiện `VoteSignalsRecorded`.
 
-| Cột | Kiểu | Vì sao chọn |
-|---|---|---|
-| `vote_id` | `uuid` | Khoá chính: ingest chạy lại không tạo trùng |
-| `network_key` | `text` | Băm có khoá của dải mạng; chuỗi rỗng khi không biết. Không có cột địa chỉ gốc |
-| `user_agent_family` | `text` | Họ trình duyệt đã phân loại, không phải chuỗi gốc |
-| `asn`, `hosting_network` | `bigint`, `boolean` | ASN của client và cờ nhà cung cấp hosting; mặc định `0` và `false` khi không biết |
-| `recorded_at` | `timestamptz` | Mặc định `now()`, dùng để xoá signal cũ hơn 90 ngày |
+| Cột | Kiểu |
+|---|---|
+| `vote_id` | `uuid` |
+| `network_key` | `text` |
+| `user_agent_family` | `text` |
+| `asn`, `hosting_network` | `bigint`, `boolean` |
+| `recorded_at` | `timestamptz` |
 
 - **Index:** `(campaign_id, accepted_at)` và `(campaign_id, actor_id, accepted_at)` cho detector theo campaign và theo actor; một index một phần `(campaign_id, asn) WHERE hosting_network` cho detector hosting.
 - **Retention:** xoá theo batch những dòng cũ hơn 90 ngày; không đụng `review_case`.
@@ -51,13 +48,13 @@ Hậu kiểm gian lận cần nhìn xuyên nhiều vote, nên nó có schema ri�
 
 - **Vai trò:** một phát hiện của một detector về một đối tượng (mạng, actor, cohort, cửa sổ thời gian).
 
-| Cột | Kiểu | Vì sao chọn | Ràng buộc |
-|---|---|---|---|
-| `(campaign_id, rule, subject_key)` | | Một phát hiện cho mỗi đối tượng: quét lại upsert thay vì tạo trùng | `UNIQUE` |
-| `score` | `integer` | Sắp hàng đợi, không phải phán quyết | `BETWEEN 0 AND 100` |
-| `evidence` | `jsonb` | Mỗi rule có bằng chứng khác dạng, chỉ đọc nguyên khối | không null |
-| `status` | `text` | `OPEN`, `CONFIRMED`, `DISMISSED` | `CHECK`; `(status = 'OPEN') = (decided_at IS NULL)` |
-| `invalidated_votes` | `integer` | Số vote đã huỷ khi xác nhận | mặc định 0 |
+| Cột | Kiểu | Ràng buộc |
+|---|---|---|
+| `(campaign_id, rule, subject_key)` | | `UNIQUE` |
+| `score` | `integer` | `BETWEEN 0 AND 100` |
+| `evidence` | `jsonb` | không null |
+| `status` | `text` | `CHECK`; `(status = 'OPEN') = (decided_at IS NULL)` |
+| `invalidated_votes` | `integer` | mặc định 0 |
 
 Index `(campaign_id, status, score DESC)` phục vụ hàng đợi: case đang mở của một campaign, điểm cao trước. Quét lại chỉ làm mới các case `OPEN`; case đã có quyết định không bị đổi.
 
@@ -65,23 +62,10 @@ Index `(campaign_id, status, score DESC)` phục vụ hàng đợi: case đang m
 
 - **Vai trò:** các actor mà việc xác nhận sẽ huỷ vote. Khoá chính `(case_id, actor_id)`; chỉ lớn lên khi case còn `OPEN`. Case kiểu `CANDIDATE_SHARE_SPIKE` không có thành viên vì nó chỉ để thông tin.
 
-## 4. Quyết định xuyên các bảng
+## Quy ước
 
-Tách signal (có thời hạn) khỏi case (giữ bằng chứng) cho phép xoá signal sau thời hạn mà vẫn giải thích được quyết định; và dùng khoá unique theo (campaign, rule, subject) cho phép quét lại không giới hạn mà không sinh case trùng. Quy ước chung theo [Nguyên tắc](../principles).
+Signal (có thời hạn) tách khỏi case (giữ `evidence`): signal bị xoá sau thời hạn, case vẫn còn bằng chứng. Khoá unique `(campaign, rule, subject)`: quét lại không sinh case trùng. Quy ước chung theo [Nguyên tắc](../principles).
 
-## 5. Rút ra & từ khoá
-
-Điều đáng nhớ: dữ liệu nhạy cảm có thời hạn nên nằm riêng và có đường xoá rõ ràng; kết quả phân tích nên mang theo bằng chứng của riêng nó.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `pseudonymous signal` | Dữ liệu đã băm, không trỏ ngược tới địa chỉ gốc | [Integrity review](../../voting-service/integrity-review) |
-| `upsert by subject` | Quét lại cập nhật case thay vì tạo trùng | [Concurrency patterns](../concurrency-patterns) |
-| `retention` | Giữ dữ liệu đủ lâu rồi xoá | [Integrity review](../../voting-service/integrity-review) |
-| `review queue` | Hàng đợi case chờ người xem, sắp theo điểm | [Ranking & final tally](../../business/results) |
-
-## 6. Tham chiếu & đọc tiếp
+## Liên quan
 
 - [Integrity review](../../voting-service/integrity-review)
-
-**Đọc tiếp:** [Concurrency patterns](../concurrency-patterns), các kỹ thuật PostgreSQL mà các schema trên dùng để giữ đúng dưới tải.

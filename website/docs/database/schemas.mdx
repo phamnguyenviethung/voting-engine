@@ -4,17 +4,14 @@ sidebar_position: 1
 description: Bảy schema phân bố trên năm PostgreSQL instance, ai sở hữu schema nào, ba loại dữ liệu và thứ tự đọc các trang database.
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** năm PostgreSQL 17 instance độc lập (mỗi bounded context một instance) chứa **bảy schema**: `voting`, `ranking`, `integrity` (Go trên `postgres-voting`), cùng `campaign`, `credit`, `identity`, `payment` (mỗi Spring service một instance và một schema riêng). Mỗi schema thuộc một role riêng.
+:::tip[Tóm tắt]
+- **Trách nhiệm:** năm PostgreSQL 17 instance độc lập (mỗi bounded context một instance) chứa **bảy schema**: `voting`, `ranking`, `integrity` (Go trên `postgres-voting`), cùng `campaign`, `credit`, `identity`, `payment` (mỗi Spring service một instance và một schema riêng). Mỗi schema thuộc một role riêng.
 - **Điều luôn đúng:** một service chỉ ghi vào schema của mình; bảng lịch sử (vote, ledger, kết quả) chỉ thêm, không sửa, và cơ sở dữ liệu thực thi điều đó bằng trigger.
-- **Giải case:** [C1](../business/voting#c1), [C5](../business/voting#c5), [C7](../business/campaign#c7), [C11](../business/credit#c11), [C13](../business/payment#c13), [C16](../business/results#c16), [C18](../business/results#c18).
-- **Cần biết trước:** [Bounded contexts](../architecture/bounded-contexts).
-- **Từ khoá:** `schema per service`, `authoritative`, `replica`, `derived data`, `role`, `append-only`.
+- **Case:** [C1](../business/voting#c1), [C5](../business/voting#c5), [C7](../business/campaign#c7), [C11](../business/credit#c11), [C13](../business/payment#c13), [C16](../business/results#c16), [C18](../business/results#c18).
+- **Diễn giải:** [Bài 1](/blog/chia-he-thong-o-dau)
 :::
 
-## 1. Bố cục dữ liệu
-
-*Tình huống:* một vote của An chạm nhiều schema: ghi vào `voting`, được ranking cộng vào `ranking`, tiêu credit ở `credit` nếu là paid vote, và có thể thành một `review_case` ở `integrity`. Biết schema nào thuộc ai giúp biết nên đọc ở đâu và không được ghi vào đâu.
+## Bố cục dữ liệu
 
 ![Sơ đồ quyền ghi theo schema trên PostgreSQL 17: Voting Core (Go) sở hữu ba schema voting (authoritative và replica), ranking (projection dẫn xuất) và integrity (signal có thời hạn và review_case); bốn service Spring Boot sở hữu mỗi service một schema gồm campaign-service ghi vào campaign, credit-service ghi vào credit, identity-service ghi vào identity và payment-service ghi vào payment.](/img/diagrams/db-schema-ownership.svg)
 
@@ -34,7 +31,7 @@ description: Bảy schema phân bố trên năm PostgreSQL instance, ai sở h�
 | `identity` | `identity_service` | Flyway | authoritative (có thông tin cá nhân) | [identity](./schemas/identity) |
 | `payment` | `payment_service` | Flyway | authoritative | [payment](./schemas/payment) |
 
-## 2. Ba loại dữ liệu
+## Ba loại dữ liệu
 
 | Loại | Nghĩa | Hệ quả khi sai |
 |---|---|---|
@@ -42,28 +39,15 @@ description: Bảy schema phân bố trên năm PostgreSQL instance, ai sở h�
 | **Replica (read model)** | Bản sao dữ liệu của context khác để đọc tại chỗ | Trễ một khoảng ngắn; chỉ áp dụng bản có phiên bản lớn hơn |
 | **Derived (projection)** | Dữ liệu dẫn xuất, dựng lại được | Dựng lại từ nguồn; không cần bảo vệ như dữ liệu gốc |
 
-Phân loại này quyết định mức cẩn trọng: ví dụ `ranking` không có trigger append-only vì được phép xoá rồi dựng lại, còn `voting.vote` thì bị chặn mọi `UPDATE` và `DELETE`.
+Dữ liệu authoritative có trigger insert-only (ví dụ `voting.vote` chặn mọi `UPDATE` và `DELETE`); dữ liệu derived như `ranking` không có trigger và được xoá rồi dựng lại.
 
-## 3. Thứ tự đọc
+## Thứ tự đọc
 
 1. [Nguyên tắc thiết kế schema](./principles): các lựa chọn lặp lại ở mọi bảng, để các trang sau chỉ nêu ngoại lệ.
 2. Các schema theo luồng nghiệp vụ: [voting](./schemas/voting), [ranking](./schemas/ranking), [campaign](./schemas/campaign), [credit](./schemas/credit), [identity](./schemas/identity), [payment](./schemas/payment), [integrity](./schemas/integrity).
 3. [Concurrency patterns](./concurrency-patterns): các kỹ thuật PostgreSQL giữ đúng dưới tải.
 4. [Migrations](./migrations): cách schema thay đổi an toàn.
 
-## 4. Rút ra & từ khoá
-
-Điều đáng nhớ: quyền ghi theo schema là ranh giới thật (role cơ sở dữ liệu), và phân loại dữ liệu (authoritative, replica, derived) cho biết cần bảo vệ nó đến đâu.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `schema per service` | Mỗi service một schema, không ghi vào schema khác | [Bounded contexts](../architecture/bounded-contexts) |
-| `authoritative` | Nguồn sự thật của dữ liệu | [Consistency](../architecture/consistency) |
-| `replica` | Bản sao để đọc tại chỗ | [Campaign snapshot](../voting-service/campaign-snapshot) |
-| `derived data` | Dữ liệu dẫn xuất, dựng lại được | [Ranking](../voting-service/ranking) |
-
-## 5. Tham chiếu & đọc tiếp
+## Liên quan
 
 - `deploy/postgres/init/{voting,campaign,credit,identity,payment}/01-init.sql`: tạo role và schema trên từng PostgreSQL instance riêng cho mỗi context.
-
-**Đọc tiếp:** [Nguyên tắc thiết kế schema](./principles).

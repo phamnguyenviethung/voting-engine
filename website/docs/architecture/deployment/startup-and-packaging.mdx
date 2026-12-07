@@ -5,7 +5,9 @@ sidebar_position: 1
 description: "Đồ thị depends_on trong stack mode, one-shot jobs (voting-migrate, kafka-topics), 8 workers và tóm tắt Docker build isolation."
 ---
 
-Chế độ `stack` ép thứ tự khởi động qua `depends_on` (`service_healthy` và `service_completed_successfully`) để schema, topic và service healthcheck đều sẵn sàng trước khi Envoy nhận traffic.
+Chế độ `stack` ép thứ tự khởi động qua `depends_on` (`service_healthy` và `service_completed_successfully`) : schema, topic và healthcheck của service đều sẵn sàng trước khi Envoy nhận traffic.
+
+Diễn giải: [Bài 13](/blog/tu-laptop-len-aws).
 
 ## Startup Dependency Graph
 
@@ -14,11 +16,11 @@ Chế độ `stack` ép thứ tự khởi động qua `depends_on` (`service_hea
 *Hình 1. Đồ thị `depends_on` trong `deploy/docker-compose.stack.yml`.*
 
 - **One-shot initialization (`service_completed_successfully`):** bốn service Spring tự chạy Flyway trên database riêng (`identity-service` chờ thêm `mailpit`); nhánh Go chờ `voting-migrate` (Goose trên `postgres-voting`) và `kafka-topics` (tạo tường minh `6` partition + `.dlq`).
-- **Tắt Auto-Create Topic:** `deploy/docker-compose.yml` đặt `KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"` và bắt chờ `kafka-topics` hoàn tất để tránh consumer khởi động sớm tự tạo topic thiếu partition hoặc thiếu `.dlq`.
+- **Tắt Auto-Create Topic:** `deploy/docker-compose.yml` đặt `KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"`; mọi consumer chờ `kafka-topics` hoàn tất, nên topic luôn có đủ `6` partition và `.dlq`.
 - **Envoy Healthcheck Gate:** gateway chỉ mở `:8000` khi cả năm service báo healthy (`/healthz` ở Go, `/actuator/health` ở Spring).
 - **Workers trong `stack`:** chạy liên tục tám worker (`outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `outbox-cleanup`, `integrity-ingest`, `integrity-scan` với `-interval 1m`); worker thứ chín (`idempotency-cleanup`) chạy theo lịch hoặc qua `make cleanup-once`.
 
 ## Docker Build Isolation
 
 - **`deploy/docker/go.Dockerfile`:** dùng một build stage chung rồi tách ba runtime image tối giản (`voting-api`, `voting-worker`, `voting-migrate`), mỗi container chỉ chứa một binary.
-- **`deploy/docker/spring.Dockerfile`:** dùng `--build-arg MODULE=<service>` và chỉ `COPY` `platform-common` cùng đúng module đích để giữ nguyên Docker layer cache cho các service khác ([Đóng gói Docker & CI pipeline](../../infra/docker-and-ci)).
+- **`deploy/docker/spring.Dockerfile`:** dùng `--build-arg MODULE=<service>` và chỉ `COPY` `platform-common` cùng module đích; layer cache của service khác không bị ảnh hưởng ([Đóng gói Docker & CI pipeline](../../infra/docker-and-ci)).

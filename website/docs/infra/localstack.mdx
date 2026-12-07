@@ -3,15 +3,14 @@ title: Chạy trên LocalStack
 description: Trình tự dựng lại toàn bộ hạ tầng AWS trên LocalStack, những chỗ giả lập khác AWS thật và phần chưa thể kiểm chứng.
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** dựng hạ tầng bằng Terraform và chạy cả hệ thống trên LocalStack Student, với EKS chạy trên một node k3d.
+:::tip[Tóm tắt]
+- **Trách nhiệm:** dựng hạ tầng bằng Terraform và chạy cả hệ thống trên LocalStack Student, với EKS chạy trên một node k3d.
 - **Điều luôn đúng:** các kết quả ghi trong tài liệu AWS lấy từ lần chạy thật trên môi trường này; phần LocalStack không giả lập đủ được nêu rõ ở bảng giới hạn.
 - **Code:** `Makefile` (target `aws-*`, `k8s-*`), `deploy/aws/terraform/environments/local.tfvars`, `deploy/k8s/local/coredns-custom.yaml`, `deploy/k8s/values-local.yaml`.
-- **Cần biết trước:** [Triển khai trên AWS](./aws-overview).
-- **Từ khoá:** `LocalStack`, `lstk`, `k3d`, `emulation gap`.
+- **Diễn giải:** [Bài 13](/blog/tu-laptop-len-aws)
 :::
 
-## 1. Trình tự chạy
+## Trình tự chạy
 
 Yêu cầu: Docker, `lstk` (đã đăng nhập LocalStack), `terraform` 1.10 trở lên, `helm`, `kubectl`, `k3d`, `aws` CLI (và `tflint`, `trivy`, `kube-linter`, `kubeconform` cho các lệnh quét), cùng một cụm k3d phía sau endpoint EKS của LocalStack (`MANAGED_K8S_PROVIDER=local`).
 
@@ -29,7 +28,7 @@ make aws-scan k8s-scan  # tflint, trivy, kube-linter, kubeconform
 
 Thời gian tạo đáng chú ý: một RDS khoảng 4 phút và MSK khoảng 8 phút (các instance chạy song song). `make aws-push-images` đẩy image lên ECR của LocalStack, gắn tag bằng git SHA (tag của repository là immutable nên image đã có sẽ được bỏ qua).
 
-## 2. Giới hạn của giả lập
+## Giới hạn của giả lập
 
 | Hạng mục | Quan sát | Cách xử lý trong code |
 |---|---|---|
@@ -45,7 +44,7 @@ Thời gian tạo đáng chú ý: một RDS khoảng 4 phút và MSK khoảng 8 
 | SESv2 `CreateConfigurationSet` | Trả 501 | Dùng các resource SES v1 |
 | Trao đổi token OIDC (IRSA) | Không có | `secretStore.mode: static` ở local |
 
-## 3. Chưa được kiểm chứng
+## Chưa được kiểm chứng
 
 - WAF, CloudFront và ALB được tạo ở mức API; chưa có lưu lượng đi qua nên chưa chứng minh được việc chặn `/internal/`, rate limit hay kiểm tra header.
 - IRSA thật, AWS Load Balancer Controller, SES gửi thư thật và alarm kích hoạt thật cần tài khoản AWS.
@@ -53,7 +52,7 @@ Thời gian tạo đáng chú ý: một RDS khoảng 4 phút và MSK khoảng 8 
 - CI chạy kiểm tra tĩnh (`terraform validate`, tflint, trivy, helm lint, kube-linter, kubeconform). Apply trên LocalStack cần license và một node Kubernetes, nên vẫn là bước chạy cục bộ.
 - Biến thể TLS và SCRAM của môi trường AWS (`values-aws.yaml`, `kafka_authentication = "scram"`) được kiểm bằng `terraform plan` và `helm template`; chưa có broker thật để kết nối thử.
 
-## 4. Từ khoá
+## Từ khoá
 
 | Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
 |---|---|---|

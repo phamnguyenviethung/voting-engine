@@ -4,7 +4,9 @@ sidebar_position: 8
 description: "Hexagonal Architecture ba lớp bên trong mỗi service Go và Java, đối chiếu Pure Domain vs Atomic SQL behind Port và CI ArchUnit / archtest."
 ---
 
-Mỗi service Go và Spring Boot tổ chức theo **Hexagonal Architecture (Ports and Adapters)** với chiều phụ thuộc hướng vào trong, tách logic thuần khỏi hạ tầng trong khi giữ nguyên tử đồng thời trong SQL sau cổng repository ([C5](../business/voting#c5), [C11](../business/credit#c11)).
+Mỗi service Go và Spring Boot tổ chức theo **Hexagonal Architecture (Ports and Adapters)** với chiều phụ thuộc hướng vào trong. Logic nghiệp vụ thuần nằm ở domain; thao tác tranh chấp chạy bằng SQL nguyên tử sau repository port ([C5](../business/voting#c5), [C11](../business/credit#c11)).
+
+Diễn giải: [Bài 2](/blog/hexagonal-architecture).
 
 ## Hexagonal Architecture
 
@@ -18,7 +20,7 @@ Mỗi service Go và Spring Boot tổ chức theo **Hexagonal Architecture (Port
 | **Application** | Use cases (1 method/use case), transaction boundary, outbound ports | `application`, `application/port` | `internal/voting/app` (`Service`, `TxRunner`, `Tx`) |
 | **Infrastructure** | Inbound/outbound adapters (HTTP, Kafka, SQL, outbox, scheduler, config) | `infrastructure/{persistence,messaging,web,client,scheduling,config}` | `pgstore`, `httpapi`, `creditclient`, `campaignsync`, `finalizer`, `outbox`, `ranking`, `integrity/*` |
 
-Vì mỗi service đã là một Bounded Context gọn xoay quanh một nhóm bảng riêng, package bên trong chia theo layer trước (`domain`, `application`, `infrastructure`) để giữ cấu trúc thống nhất giữa năm codebase và thuận tiện viết luật kiểm tra phụ thuộc tự động ([Voting Service](../voting-service/overview), [Campaign Service](../campaign-service/overview)).
+Package trong mỗi service chia theo layer trước (`domain`, `application`, `infrastructure`), giống nhau ở cả năm codebase; các luật ở mục Automated Architecture Tests kiểm tra theo cấu trúc này ([Voting Service](../voting-service/overview), [Campaign Service](../campaign-service/overview)).
 
 ## Pure Domain vs. Atomic SQL
 
@@ -26,9 +28,9 @@ Vì mỗi service đã là một Bounded Context gọn xoay quanh một nhóm b�
 
 *Hình 2. So sánh đường thực thi Pure Domain và Atomic SQL behind Port ở Go và Java.*
 
-- **Pure Domain nhận `now` qua tham số:** `voting.Decide(..., now)` (Go) và `Campaign`, `OrderPlan`, `Reservation` (Java) có zero import hạ tầng và không gọi `time.Now()` / `Instant.now()`, giúp chạy unit test biên thời gian trong vài mili giây.
-- **Atomic SQL behind Port thay `load-modify-save`:** dưới `READ COMMITTED`, mọi phép trừ tranh chấp (`ClaimQuotas`, `tryMoveToReserved`, `transitionFromReserved`, `debitUpTo`) không đọc entity lên RAM để sửa rồi lưu lại, mà khai báo thành method nghiệp vụ cụ thể trên repository port và chạy bằng một câu SQL có điều kiện nguyên tử trong adapter ([Concurrency patterns](../database/concurrency-patterns)).
-- **Lựa chọn persistence:** chỉ `campaign-service` dùng JPA (tách `CampaignJpaEntity` khỏi aggregate `Campaign`) để lấy Optimistic Locking `@Version`; `credit-service`, `identity-service`, `payment-service` dùng `JdbcClient`, còn `voting-service` dùng `pgx` để viết trực tiếp các câu lệnh PostgreSQL đặc thù (`ON CONFLICT`, `RETURNING`, `LEAST`, `FOR UPDATE SKIP LOCKED`, writable CTE).
+- **Pure Domain nhận `now` qua tham số:** `voting.Decide(..., now)` (Go) và `Campaign`, `OrderPlan`, `Reservation` (Java) không import hạ tầng và không gọi `time.Now()` / `Instant.now()`; unit test truyền thời điểm trực tiếp.
+- **Atomic SQL behind Port:** dưới `READ COMMITTED`, mọi phép trừ tranh chấp (`ClaimQuotas`, `tryMoveToReserved`, `transitionFromReserved`, `debitUpTo`) là một method nghiệp vụ trên repository port, chạy bằng một câu SQL có điều kiện trong adapter; không có `load-modify-save` ([Concurrency patterns](../database/concurrency-patterns)).
+- **Lựa chọn persistence:** chỉ `campaign-service` dùng JPA (tách `CampaignJpaEntity` khỏi aggregate `Campaign`, optimistic locking bằng `@Version`); `credit-service`, `identity-service`, `payment-service` dùng `JdbcClient`, còn `voting-service` dùng `pgx` với SQL viết tay cho các câu lệnh PostgreSQL đặc thù (`ON CONFLICT`, `RETURNING`, `LEAST`, `FOR UPDATE SKIP LOCKED`, writable CTE).
 
 ## Automated Architecture Tests
 

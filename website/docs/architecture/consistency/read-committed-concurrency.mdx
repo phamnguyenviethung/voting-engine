@@ -2,10 +2,12 @@
 title: READ COMMITTED & Concurrency
 sidebar_label: READ COMMITTED & Concurrency
 sidebar_position: 1
-description: "Cơ chế Conditional Upsert kết hợp EvalPlanQual, SAVEPOINT và một câu LEFT JOIN dưới mức cô lập READ COMMITTED."
+description: "Conditional Upsert kết hợp EvalPlanQual, SAVEPOINT và một câu LEFT JOIN dưới mức cô lập READ COMMITTED."
 ---
 
-Votee chạy toàn bộ transaction nghiệp vụ ở mức cô lập mặc định `READ COMMITTED`, dùng SQL nguyên tử thay cho `SERIALIZABLE` để giữ đúng quota và số dư không âm dưới tải đồng thời ([C1](../../business/voting#c1), [C3](../../business/voting#c3), [C4](../../business/voting#c4)).
+Votee chạy toàn bộ transaction nghiệp vụ ở mức cô lập mặc định `READ COMMITTED`, và giữ quota cùng số dư không âm dưới tải đồng thời bằng câu SQL có điều kiện ([C1](../../business/voting#c1), [C3](../../business/voting#c3), [C4](../../business/voting#c4)). Không transaction nào dùng `SERIALIZABLE`.
+
+Diễn giải: [Bài 3](/blog/trong-tai-duy-nhat).
 
 ## Conditional Upsert & EvalPlanQual
 
@@ -17,5 +19,5 @@ Votee chạy toàn bộ transaction nghiệp vụ ở mức cô lập mặc đ�
 
 - **Row lock + `EvalPlanQual`:** trong `voting-service/internal/voting/pgstore/tx.go`, câu lệnh `INSERT ... ON CONFLICT DO UPDATE ... WHERE` giữ khoá trên `(scope_key, period_start)`. Transaction đến sau bị chặn trên row lock; khi transaction trước commit, PostgreSQL đánh giá lại mệnh đề `WHERE` trên dữ liệu mới nhất (*EvalPlanQual*) và trả về 0 dòng (`pgx.ErrNoRows`) nếu vượt quota.
 - **`SAVEPOINT` cho đa quota:** vòng lặp trừ nhiều phạm vi quota (`FREE_ACTOR_CAMPAIGN`, `FREE_ACTOR_CANDIDATE`) bọc trong một `SAVEPOINT`. Khi một scope sau thất bại, `ROLLBACK TO SAVEPOINT` hoàn tác các scope đã trừ trước đó nhưng vẫn giữ nguyên transaction ngoài để lưu kết cục `409 QUOTA_EXCEEDED` vào `idempotency_record`.
-- **Tránh `SERIALIZABLE` (`SQLSTATE 40001`):** `SERIALIZABLE` tạo predicate lock (`SIREAD`) và huỷ ngang transaction tranh chấp bằng `40001`, buộc ứng dụng retry lại toàn bộ transaction khi có tải dồn. `READ COMMITTED` + Conditional Upsert kết thúc dứt khoát thành `201` hoặc `409` trong một lượt thực thi.
-- **Single-statement `LEFT JOIN`:** dưới `READ COMMITTED`, mỗi câu SQL thấy một snapshot riêng, nên `tx.go` bắt buộc đọc `campaign_snapshot` và `candidate_snapshot` trong đúng một câu `LEFT JOIN` thay vì hai câu `SELECT` rời rạc. Chi tiết các mẫu truy vấn nằm ở [Concurrency patterns](../../database/concurrency-patterns).
+- **Không retry transaction:** mỗi yêu cầu kết thúc thành `201` hoặc `409` trong một lượt thực thi; không có vòng retry cho `SQLSTATE 40001`.
+- **Single-statement `LEFT JOIN`:** dưới `READ COMMITTED`, mỗi câu SQL thấy một snapshot riêng, nên `tx.go` đọc `campaign_snapshot` và `candidate_snapshot` trong một câu `LEFT JOIN`; hai giá trị luôn thuộc cùng một snapshot. Chi tiết các mẫu truy vấn nằm ở [Concurrency patterns](../../database/concurrency-patterns).

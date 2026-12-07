@@ -4,7 +4,9 @@ sidebar_position: 3
 description: "Ranh giới hạ tầng của platform-common, cô lập PII tại identity-service và 39 test vector giữ Rules Validation Parity giữa Java và Go."
 ---
 
-Votee không chia sẻ domain model giữa các service để giữ khả năng triển khai độc lập; tính nhất quán hợp đồng giữa Java và Go được ép bằng contract schema và shared test vectors.
+Các service không chia sẻ domain model. Hợp đồng giữa Java và Go được kiểm tra bằng contract schema và shared test vectors.
+
+Diễn giải: [Bài 2](/blog/hexagonal-architecture).
 
 ## `platform-common` Scope
 
@@ -19,7 +21,7 @@ Votee không chia sẻ domain model giữa các service để giữ khả năng 
 
 ## Rules Validation Parity (Java / Go)
 
-- `campaign-service` (Java) kiểm tra `rule set` khi tạo/sửa campaign và `Voting Core` (Go) kiểm tra lại khi tiêu thụ `CampaignSnapshotPublished`. Lệch luật giữa hai ngôn ngữ sẽ biến snapshot thành Poison Message rơi `.dlq`.
-- Bộ **39 test vectors** dùng chung tại `contracts/rules/rules-validation.json` bắt buộc hai bên trả lỗi trên đúng cùng tập field trong CI:
+- `campaign-service` (Java) kiểm tra `rule set` khi tạo/sửa campaign và `Voting Core` (Go) kiểm tra lại khi tiêu thụ `CampaignSnapshotPublished`. Snapshot có rule set mà Go từ chối trở thành poison message và rơi vào `.dlq`.
+- Bộ **39 test vectors** dùng chung tại `contracts/rules/rules-validation.json` kiểm tra trong CI rằng hai bên trả lỗi trên cùng tập field:
   - Java: `campaign-service/src/test/java/io/votee/campaign/domain/model/RulesVectorsTest.java`
   - Go: `voting-service/internal/voting/rules_vectors_test.go`

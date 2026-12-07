@@ -1,122 +1,95 @@
 ---
 title: "Credit & paid vote"
 sidebar_label: Credit & paid vote
-description: Bài toán vote bằng credit đi qua hai hệ thống, yêu cầu, luồng reserve và các tình huống bất thường (lỗi giữa chừng, số dư, hoàn tiền).
+description: Đặc tả credit và paid vote - số dư theo campaign, reservation, capture, release, hoàn tiền, case C10, C11, C12, C14.
 ---
 
-:::tip[TL;DR]
-- **Tình huống của nhóm này:** [C10](#c10), [C11](#c11), [C12](#c12), [C14](#c14).
-- **Bài toán:** số dư credit nằm ở một hệ thống, vote bình chọn nằm ở hệ thống khác, và hai nơi không thể cùng commit một lúc.
-- **Điều luôn đúng:** không bao giờ trừ credit mà không có vote, hoặc có vote mà không trừ credit; số dư không âm kể cả khi nhiều thao tác đồng thời; hoàn tiền chỉ lấy phần chưa dùng.
-- **Cần biết trước:** [Nhận vote](./voting), [Thanh toán](./payment).
-- **Từ khoá:** `credit`, `reservation`, `capture`, `release`, `saga`, `ledger`, `conditional update`.
+:::tip[Tóm tắt]
+- **Case:** [C10](#c10), [C11](#c11), [C12](#c12), [C14](#c14)
+- **Điều luôn đúng:** không có credit bị trừ mà thiếu vote, hoặc vote mà credit không bị trừ; số dư không âm dưới tải đồng thời; hoàn tiền chỉ lấy phần chưa dùng.
+- **Diễn giải:** [Bài 9](/blog/saga-hai-database), [Bài 8](/blog/thanh-toan-nhieu-provider)
 :::
 
-## 1. Bài toán
+## Khái niệm nghiệp vụ
 
-An đã mua 20 credit cho campaign **Giọng ca của năm**. Mỗi paid vote tiêu một số credit cố định, bằng giá vote nhân với số vote gửi lên. Khi An bấm paid vote, hai việc phải xảy ra: trừ credit của An, và ghi vote cho Mai. Hai việc này thuộc hai hệ thống khác nhau: credit-service giữ số dư, `voting-api` giữ vote.
+| Khái niệm | Định nghĩa |
+|---|---|
+| Credit | Đơn vị dùng cho paid vote, thuộc một cặp (tài khoản, campaign) |
+| `reservation` | Số credit tách khỏi số dư khả dụng cho một paid vote, chưa bị trừ |
+| `capture` | Trừ hẳn credit đã reserve khi vote được chấp nhận |
+| `release` | Trả credit đã reserve về số dư khả dụng khi chắc chắn vote không được tính |
+| Saga | Quy trình reserve → ghi vote → capture hoặc release, xuyên hai service, dùng bước bù thay cho transaction chung |
 
-Nếu chỉ trừ credit rồi ghi vote, một sự cố ở giữa làm An mất credit mà không có vote. Nếu ghi vote rồi mới trừ credit, một sự cố ở giữa cho An free vote. Hai hệ thống không thể cùng commit trong một transaction, nên cần một quy trình để không bao giờ rơi vào cả hai trạng thái sai đó.
+## Yêu cầu
 
-:::info[Khái niệm: Reservation, capture và release]
-Giống đặt cọc khi thuê xe: trước khi ghi vote, hệ thống **reserve** số credit cần dùng, tức tách chúng khỏi số dư khả dụng nhưng chưa trừ. Khi vote được chấp nhận, credit được **capture** (trừ hẳn). Nếu vote bị từ chối, credit được **release** (trả lại số dư). Chuỗi reserve, ghi vote rồi capture hoặc release gọi là **saga**: quy trình nhiều bước xuyên hệ thống, dùng bước bù thay cho transaction chung.
-:::
-
-## 2. Yêu cầu
-
-| Mã | Yêu cầu | Loại | Tình huống |
+| Mã | Yêu cầu | Loại | Case |
 |---|---|---|---|
-| `CRED-F1` | Giữ số dư credit riêng cho từng cặp (người dùng, campaign) | Chức năng | [C11](#c11) |
-| `CRED-F2` | Paid vote: reserve credit, ghi vote, rồi capture hoặc trả lại | Chức năng | [C10](#c10) |
-| `CRED-F3` | Credit chỉ có từ thanh toán đã xác nhận | Chức năng | [C11](#c11) |
+| `CRED-F1` | Số dư credit riêng cho từng cặp (tài khoản, campaign) | Chức năng | [C11](#c11) |
+| `CRED-F2` | Paid vote: reserve, ghi vote, rồi capture hoặc release | Chức năng | [C10](#c10) |
+| `CRED-F3` | Credit chỉ được tạo từ thanh toán đã xác nhận | Chức năng | [C11](#c11) |
 | `CRED-F4` | Hoàn tiền phần credit chưa dùng của một order | Chức năng | [C14](#c14) |
-| `CRED-N1` | Không bao giờ trừ credit mà không có vote, hoặc có vote mà không trừ credit | Phi chức năng (nhất quán) | [C10](#c10), [C12](#c12) |
-| `CRED-N2` | Số dư không bao giờ âm, kể cả khi nhiều thao tác đồng thời | Phi chức năng (độ chính xác) | [C11](#c11) |
-| `CRED-N3` | Gửi lại một yêu cầu không giữ hoặc trừ credit hai lần | Phi chức năng (độ chính xác) | [C10](#c10), [C11](#c11) |
+| `CRED-N1` | Không trừ credit mà thiếu vote, không có vote mà credit không bị trừ | Phi chức năng (nhất quán) | [C10](#c10), [C12](#c12) |
+| `CRED-N2` | Số dư không âm, kể cả với thao tác đồng thời | Phi chức năng (độ chính xác) | [C11](#c11) |
+| `CRED-N3` | Gửi lại một yêu cầu không reserve hoặc trừ hai lần | Phi chức năng (độ chính xác) | [C10](#c10), [C11](#c11) |
 
-## 3. Phạm vi
+## Phạm vi
 
-### Trong phạm vi
+- **Trong phạm vi:** số dư theo (tài khoản, campaign), reserve, capture, release, hoàn tiền phần chưa dùng, credit ledger.
+- **Ngoài phạm vi:** thu tiền và chargeback ([Thanh toán](./payment)); ví dùng chung giữa campaign; hoàn credit đã dùng hoặc thu hồi vote đã ghi.
+- **Giả định:** `voting-api` điều phối saga; credit-service là participant và không tự quyết định release.
 
-- Số dư theo (người dùng, campaign), reserve, capture, trả lại, hoàn tiền phần chưa dùng, credit ledger.
+## Luồng chính
 
-### Ngoài phạm vi
+![Sơ đồ tuần tự paid vote giữa voter, voting-api và credit-service: voter gửi paid vote (2 votes) tới voting-api; voting-api gọi đồng bộ credit-service để reserve 20 credit và nhận Reserved; voting-api ghi vote, điểm và event rồi trả thành công; sau đó voting-api phát bất đồng bộ event VoteAccepted để credit-service capture 20 credit.](/img/diagrams/biz-credit.svg)
 
-- Thu tiền và xử lý chargeback: thuộc [Thanh toán](./payment).
-- Ví dùng chung giữa các campaign: không có, vì credit chỉ dùng trong campaign đã mua.
-- Hoàn lại credit đã dùng hoặc thu hồi vote đã ghi: không làm, vote đã được chấp nhận giữ nguyên.
+*Hình 1. Paid vote: reserve đồng bộ trước khi ghi vote, capture bất đồng bộ qua `VoteAccepted`. Nguồn: `website/diagrams/biz-credit.html`.*
 
-### Giả định
+1. Voter gửi paid vote; chi phí = giá một vote × số vote.
+2. `voting-api` kiểm tra trước các điều kiện không cần credit, rồi gọi đồng bộ credit-service để reserve. Không đủ credit thì từ chối ngay.
+3. `voting-api` ghi vote, điểm và event; trả thành công.
+4. credit-service nhận `VoteAccepted` và capture reservation.
+5. Vote bị từ chối sau khi đã reserve: reservation được release.
 
-- Hệ thống bình chọn (`voting-api`) là bên điều phối quy trình; credit-service chỉ tham gia và không tự quyết định trả credit.
+## Case
 
-## 4. Luồng chính (happy path)
+### C10. Paid vote đi qua hai hệ thống \{#c10}
 
-An paid vote 2 vote cho Mai; mỗi vote giá 10 credit.
-
-![Sơ đồ tuần tự paid vote giữa An, voting-api và credit-service: An gửi paid vote (Mai, 2 votes) tới voting-api; voting-api gọi đồng bộ credit-service để reserve 20 credit và nhận phản hồi Reserved; voting-api ghi vote, điểm và sự kiện, rồi trả Success cho An; sau đó voting-api phát bất đồng bộ sự kiện VoteAccepted để credit-service capture 20 credit đã giữ.](/img/diagrams/biz-credit.svg)
-
-*Hình 1. Luồng paid vote với bước reserve đồng bộ trước khi ghi vote và capture bất đồng bộ qua sự kiện `VoteAccepted`. Nguồn: `website/diagrams/biz-credit.html`.*
-
-**Cách đọc.** Reserve là lời gọi đồng bộ, diễn ra trước khi ghi vote: nếu không đủ credit, vote bị từ chối ngay mà chưa chạm gì. Sau khi ghi vote, An nhận kết quả thành công; việc capture credit diễn ra ngay sau đó, bất đồng bộ qua sự kiện. Nếu vote bị từ chối sau khi đã reserve, credit được trả lại.
-
-**Sơ đồ không cho thấy:** trường hợp lỗi giữa chừng và cách hệ thống quyết định trả credit (xem C12), kiểm tra trước khi reserve nhằm tránh giữ rồi trả không cần thiết.
-
-## 5. Các tình huống bất thường (edge case)
-
-### C10. Vote mua bằng tiền đi qua hai hệ thống \{#c10}
-
-- **Tình huống:** Số dư credit nằm ở một hệ thống, vote bình chọn nằm ở hệ thống khác. Sự cố có thể xảy ra giữa chừng: đã giữ credit nhưng chưa ghi vote, mạng chập chờn, hoặc ứng dụng gửi lại yêu cầu.
-- **Điều cần bảo đảm:** Không bao giờ trừ credit mà không có vote, hoặc có vote mà không trừ credit. Nếu vote bị từ chối thì credit được trả lại. Gửi lại yêu cầu không làm giữ credit hai lần.
-- **Vì sao cách đơn giản không đủ:** Trừ credit rồi ghi vote (hoặc ngược lại) bằng hai bước độc lập thì một sự cố giữa chừng để lại trạng thái sai mà không có cách tự phát hiện.
-- **Cách giải (kỹ thuật):** [Paid vote saga](../voting-service/paid-vote-saga). Xem thêm: [Saga participant](../credit-service/saga-participant).
+- **Tình huống:** số dư ở credit-service, vote ở `voting-api`; sự cố có thể xảy ra giữa reserve và ghi vote; client gửi lại.
+- **Hành vi bắt buộc:** không có trạng thái credit bị trừ mà thiếu vote hoặc ngược lại; vote bị từ chối thì release; gửi lại không reserve lần hai.
+- **Xử lý tại:** [Paid vote saga](../voting-service/paid-vote-saga), [Saga participant](../credit-service/saga-participant).
 
 ### C11. Số dư credit luôn đúng \{#c11}
 
-- **Tình huống:** An dùng credit ở 50 yêu cầu cùng lúc; hệ thống gửi lại yêu cầu do chậm; thông báo thanh toán đến hai lần; credit mua cho campaign A bị đem dùng ở campaign B.
-- **Điều cần bảo đảm:** Số dư không bao giờ âm, không bị trừ hay cộng hai lần, và credit chỉ dùng được trong đúng campaign đã mua.
-- **Vì sao cách đơn giản không đủ:** Đọc số dư, kiểm tra đủ rồi mới trừ thì 50 yêu cầu cùng thấy "còn đủ" và số dư âm. Một ví dùng chung cho mọi campaign thì doanh thu các sự kiện lẫn vào nhau và hoàn tiền phức tạp.
-- **Cách giải (kỹ thuật):** [Accounts, ledger & reservations](../credit-service/accounts-ledger-reservations).
+- **Tình huống:** 50 paid vote đồng thời; yêu cầu bị gửi lại; `PaymentConfirmed` đến hai lần; dùng credit của campaign A cho campaign B.
+- **Hành vi bắt buộc:** số dư không âm; không trừ hoặc cộng hai lần; credit chỉ dùng trong campaign đã mua.
+- **Xử lý tại:** [Accounts, ledger & reservations](../credit-service/accounts-ledger-reservations).
 
-### C12. Credit đã giữ nhưng không ai xác nhận \{#c12}
+### C12. Reservation không ai xác nhận \{#c12}
 
-- **Tình huống:** Hệ thống bình chọn gặp sự cố sau khi credit đã được reserve cho một vote; hoặc yêu cầu trả credit đến trước yêu cầu giữ credit.
-- **Điều cần bảo đảm:** Credit chỉ được trả lại khi chắc chắn không có vote nào được tính. Nếu chưa chắc, credit được giữ nguyên và hệ thống hỏi lại cho tới khi có câu trả lời. Tự trả credit khi vote đã được tính nghĩa là người dùng free vote.
-- **Vì sao cách đơn giản không đủ:** Tự động trả credit sau một khoảng thời gian chờ (timeout) có thể trả nhầm khi vote thật ra đã được ghi nhưng thông báo bị chậm.
-- **Cách giải (kỹ thuật):** [Saga participant](../credit-service/saga-participant). Xem thêm: [Paid vote saga](../voting-service/paid-vote-saga).
+- **Tình huống:** `voting-api` gặp sự cố sau khi reserve; hoặc yêu cầu release đến trước yêu cầu reserve.
+- **Hành vi bắt buộc:** chỉ release khi chắc chắn không có vote nào được tính; khi chưa chắc, giữ reservation và hỏi lại `voting-api` cho tới khi có câu trả lời. Không release vì timeout.
+- **Xử lý tại:** [Saga participant](../credit-service/saga-participant), [Paid vote saga](../voting-service/paid-vote-saga).
 
 ### C14. Hoàn tiền khi đã dùng một phần credit \{#c14}
 
-- **Tình huống:** An mua 100 credit, đã dùng 60 rồi yêu cầu hoàn tiền; hoặc hai yêu cầu hoàn cho cùng một order được gửi cùng lúc.
-- **Điều cần bảo đảm:** Chỉ hoàn phần chưa dùng. Credit đang được giữ cho một vote chưa xử lý xong không bị lấy lại. Yêu cầu lặp lại không hoàn hai lần.
-- **Vì sao cách đơn giản không đủ:** Hoàn toàn bộ số credit của order thì An vừa giữ vote đã vote vừa lấy lại tiền. Thu hồi vote đã ghi thì mâu thuẫn với nguyên tắc vote không bị sửa. Hai yêu cầu hoàn đồng thời không có khoá thì hoàn hai lần.
-- **Cách giải (kỹ thuật):** [Accounts, ledger & reservations](../credit-service/accounts-ledger-reservations). Xem thêm: [Payment Service](../payment-service/overview).
+- **Tình huống:** mua 100 credit, đã dùng 60, yêu cầu hoàn; hai yêu cầu hoàn cùng order đến đồng thời.
+- **Hành vi bắt buộc:** chỉ hoàn phần chưa dùng; credit đang reserve không bị lấy; yêu cầu lặp lại không hoàn hai lần.
+- **Xử lý tại:** [Accounts, ledger & reservations](../credit-service/accounts-ledger-reservations), [Payment Service](../payment-service/overview).
 
-## 6. Quy tắc nghiệp vụ
+## Quy tắc nghiệp vụ
 
-| Quy tắc | Mô tả |
-|---|---|
-| Credit thuộc về một campaign | Số dư tính riêng cho từng cặp người dùng và campaign; không có ví dùng chung |
-| Số dư không âm | Mọi lần trừ credit chỉ xảy ra khi còn đủ |
-| Paid vote | Giá một vote nhân số vote; credit reserve trước, capture khi vote được chấp nhận, trả lại khi vote bị từ chối |
-| Hoàn tiền | Chỉ hoàn phần chưa dùng: số nhỏ hơn giữa credit của order và số dư còn lại |
+| Quy tắc | Mô tả | Case |
+|---|---|---|
+| Credit thuộc một campaign | Số dư theo (tài khoản, campaign); không có ví chung | [C11](#c11) |
+| Số dư không âm | Chỉ trừ khi còn đủ | [C11](#c11) |
+| Paid vote | Chi phí = giá một vote × số vote; reserve trước, capture khi chấp nhận, release khi từ chối | [C10](#c10) |
+| Hoàn tiền | Số hoàn = min(credit của order, số dư khả dụng) | [C14](#c14) |
 
 Chi tiết: [Quy tắc nghiệp vụ](./rules#6-mua-credit-và-vote-bằng-credit).
 
-## 7. Giới hạn đã biết
+## Giới hạn đã biết
 
-- Credit đã dùng không được hoàn, kể cả khi vote về sau bị huỷ vì gian lận.
-- Việc capture credit diễn ra bất đồng bộ sau khi vote được chấp nhận. Trong khoảng giữa lúc reserve và lúc capture, số credit đó nằm ở trạng thái reserved và không dùng được cho vote khác.
+- Credit đã dùng không được hoàn, kể cả khi vote bị huỷ vì gian lận.
+- Capture diễn ra bất đồng bộ; giữa reserve và capture, số credit đó ở trạng thái reserved và không dùng được cho vote khác.
 
-## 8. Tham chiếu & đọc tiếp
-
-| Trang kỹ thuật | Giải case |
-|---|---|
-| [Paid vote saga](../voting-service/paid-vote-saga) | [C10](#c10), [C12](#c12) |
-| [Saga participant](../credit-service/saga-participant) | [C10](#c10), [C12](#c12) |
-| [Accounts, ledger & reservations](../credit-service/accounts-ledger-reservations) | [C11](#c11), [C14](#c14) |
-| [Payment Service](../payment-service/overview) | [C14](#c14) |
-
-Tình huống liên quan ở nhóm khác: [C13](./payment#c13), [C15](./payment#c15), [C1](./voting#c1).
-
-**Đọc tiếp:** [Ranking & final tally](./results), nơi các vote đã được chấp nhận trở thành ranking và final tally.
+Case liên quan ở module khác: [C1](./voting#c1), [C13](./payment#c13), [C15](./payment#c15).

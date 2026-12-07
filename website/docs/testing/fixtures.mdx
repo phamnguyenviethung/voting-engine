@@ -4,14 +4,11 @@ sidebar_position: 2
 description: Helper tạo DB/topic/Redis tạm cho Go và Java, biến môi trường và lệnh chạy test.
 ---
 
-:::tip[TL;DR]
+:::tip[Tóm tắt]
 - Go: `testdb` (DB tạm đã migrate), `testkafka` (topic + `.dlq` tạm), `testredis` (prefix riêng), `testfixture` (campaign + vote mẫu).
 - Java: `DatabaseFixture`, `KafkaFixture` trong test-jar của `platform-common`.
 - Cần `make infra-up`; CI dùng service container với cùng port.
-- **Cần biết trước:** [Testing strategy](./strategy).
-
-*Tình huống:* Mỗi test cần một cơ sở dữ liệu, topic và Redis sạch của riêng nó, để hàng chục test chạy song song mà không giẫm chân nhau.
-- **Từ khoá:** `TestMain`, `ephemeral database`, `test fixture`, `Surefire`
+- **Diễn giải:** [Bài 13](/blog/tu-laptop-len-aws)
 :::
 
 ## Go helpers
@@ -77,28 +74,3 @@ cd voting-service && SMOKE_GATEWAY_URL=http://localhost:8000 go test -tags smoke
 - **voting-service:** service container Postgres 17, Kafka 4.1 (KRaft), Redis 7 trên cùng port với local; chạy `gofmt` check, `go vet`, `go test -race`.
 - **java:** cùng hạ tầng; chạy `./mvnw install`.
 - **docs:** `npm ci && npm run build` cho trang này (broken link ⇒ fail).
-
-## Phân tích các quyết định chính
-
-#### Quyết định: một cơ sở dữ liệu mới đã migrate cho mỗi package test
-
-**Vấn đề.** Các test integration chạy song song và không được thấy dữ liệu của nhau, và phải kiểm cả migration.
-
-**Phương án khác.** Một cơ sở dữ liệu dùng chung, dọn dẹp giữa các test: nhanh hơn khi khởi động nhưng dễ rò rỉ trạng thái giữa các test.
-
-**Lựa chọn.** `testdb.Create` tạo cơ sở dữ liệu `votee_test_<random>` rồi migrate bằng `postgres.Migrate` (một lần cho cả package qua `TestMain`) và xoá khi xong; Kafka dùng topic tên ngẫu nhiên kèm DLQ, Redis dùng prefix ngẫu nhiên.
-
-**Đánh đổi.** Mỗi package tốn thời gian migrate lúc khởi động. Đổi lại cô lập hoàn toàn và migration được kiểm ở mỗi lần chạy.
-
-## Rút ra & từ khoá
-
-Điều đáng nhớ: cô lập bằng cách cấp phát hạ tầng riêng cho từng package thay vì dọn dẹp giữa các test.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `TestMain` | Hàm Go chạy một lần trước mọi test của package | [Test suites](./suites) |
-| `ephemeral database` | Cơ sở dữ liệu tạo riêng cho một lần chạy test rồi xoá | [Migrations](../database/migrations) |
-| `test fixture` | Mã dựng sẵn dữ liệu và hạ tầng cho test | chỉ dùng ở trang này |
-| `Surefire` | Plugin Maven chạy test; tên lớp quyết định lớp nào được chạy | chỉ dùng ở trang này |
-
-**Đọc tiếp:** [Test suites](./suites), bảng tra cứu test nào chứng minh invariant nào.

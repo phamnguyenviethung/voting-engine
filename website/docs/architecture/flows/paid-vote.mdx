@@ -7,16 +7,18 @@ description: "Paid Vote Saga ba bước (Txn A, HTTP reserve, Txn B) giữa Voti
 
 Paid Vote điều phối hai database độc lập (`postgres-voting` và `postgres-credit`) theo mẫu **Saga** với `Voting Core` làm Orchestrator, kẹp lời gọi HTTP đồng bộ giữa hai transaction ngắn ([C10](../../business/credit#c10), [C11](../../business/credit#c11), [C12](../../business/credit#c12)).
 
+Diễn giải: [Bài 9](/blog/saga-hai-database).
+
 ## Happy Path & Reject Flow
 
 ![Luồng tuần tự 11 bước của paid vote giữa Client, voting-api, PostgreSQL (voting), credit-service và Kafka: bước 1 gửi POST votes, bước 2 đến 3 trong Txn A claim idempotency key và tạo vote_attempt PENDING_RESERVATION, bước 4 đến 5 gọi POST /internal/v1/reservations và nhận RESERVED hoặc 409 INSUFFICIENT_CREDIT, bước 6 đến 9 trong Txn B khoá attempt và rẽ nhánh ALT accept (ghi vote, ledger, outbox VoteAccepted) hoặc reject (REJECTED và outbox CreditReleaseRequested), bước 10 trả 201 hoặc 409 về Client, bước 11 Kafka giao event để credit-service capture hoặc release.](/img/diagrams/flow-paid-vote.svg)
 
 *Hình 1. Paid Vote Saga ba bước (`Txn A` -> HTTP `reserve` -> `Txn B`) và kết cục loại trừ nhau trên Kafka.*
 
-- **`Txn A` (Voting DB):** chạy `Decide()` fail-fast trước khi đụng credit; khoá cứng giá `credit_amount = paid_vote_price × vote_count` vào `vote_attempt` (`PENDING_RESERVATION`) để `credit-service` độc lập với rule set (`voting-service/internal/voting/app/paid.go`).
-- **HTTP `reserve` (ngoài DB tx):** gọi `POST /internal/v1/reservations` (`reservation_key = attempt_id`, `ttl_seconds = 600`, biên `[30s, 3600s]`) được bọc bởi Bulkhead `128` và Circuit Breaker ([Sync HTTP Resilience](../communication/sync-resilience)), không giữ connection `postgres-voting` khi `credit-service` chậm.
+- **`Txn A` (Voting DB):** chạy `Decide()` fail-fast trước khi đụng credit; khoá cứng giá `credit_amount = paid_vote_price × vote_count` vào `vote_attempt` (`PENDING_RESERVATION`); `credit-service` nhận số credit đã tính, không đọc rule set (`voting-service/internal/voting/app/paid.go`).
+- **HTTP `reserve` (ngoài DB tx):** gọi `POST /internal/v1/reservations` (`reservation_key = attempt_id`, `ttl_seconds = 600`, biên `[30s, 3600s]`) được bọc bởi Bulkhead `128` và Circuit Breaker ([Sync HTTP Resilience](../communication/sync-resilience)); không giữ connection `postgres-voting` trong lúc gọi.
 - **`Txn B` (Voting DB):** khoá `vote_attempt` bằng `SELECT ... FOR UPDATE`, nạp lại snapshot chạy lại `Decide()` và `ClaimQuotas()` (bắt thay đổi campaign hoặc quota xảy ra giữa hai bước). Rẽ nhánh duy nhất sang `ACCEPTED` (outbox `VoteAccepted` → `capture`) hoặc `REJECTED` (outbox `CreditReleaseRequested` → `release`, trừ trường hợp reserve trả `409 INSUFFICIENT_CREDIT` thì không phát release).
-- **Quy tắc TTL:** `credit-service` **không bao giờ tự `release`** khi reservation hết `600s` TTL để tránh trả lại tiền cho một vote đã commit trên `Txn B` khi Kafka bị trễ ([Paid vote saga](../../voting-service/paid-vote-saga)).
+- **Quy tắc TTL:** `credit-service` **không bao giờ tự `release`** khi reservation hết `600s` TTL; nó hỏi `/resolution` và chỉ release khi Voting Core trả kết cục không chấp nhận ([Paid vote saga](../../voting-service/paid-vote-saga)).
 
 ## Crash & Recovery Windows
 

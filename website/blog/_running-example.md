@@ -1,6 +1,6 @@
 ---
 title: Câu chuyện xuyên suốt
-description: Nhân vật và các chặng dùng chung cho mọi trang để người đọc theo dõi một mạch. Tệp này bị loại khỏi build (tên bắt đầu bằng "_").
+description: Nhân vật và các chặng dùng chung cho mọi bài devblog để người đọc theo dõi một mạch. Tệp này bị loại khỏi build (tên bắt đầu bằng "_").
 ---
 
 <!--
@@ -23,9 +23,9 @@ Campaign **Giọng ca của năm** có ba candidate: **Mai**, **Nam**, **Oanh**.
 
 ## Các chặng
 
-Thứ tự chặng cũng là thứ tự các nhóm trang trong mục lục: người đọc gặp mỗi vấn đề đúng lúc nó nảy sinh.
+Thứ tự chặng bám theo thứ tự xuất hiện của vấn đề: người đọc gặp mỗi vấn đề đúng lúc nó nảy sinh.
 
-| Chặng | Điều xảy ra | Case | Trang mở bằng cảnh này |
+| Chặng | Điều xảy ra | Case | Bài dùng cảnh này |
 |---|---|---|---|
 | 1. Chuẩn bị | Chi tạo campaign, thêm Mai, Nam, Oanh, đặt rule set và lên lịch. Hai admin sửa cùng lúc; campaign thay đổi nhưng Voting Core chưa kịp biết | C6, C7, C9 | Campaign |
 | 2. Đăng nhập | An đăng nhập; một người cố tạo hàng loạt tài khoản giả | C8, C19, C20 | Identity |
@@ -37,8 +37,8 @@ Thứ tự chặng cũng là thứ tự các nhóm trang trong mục lục: ngư
 | 8. Đóng và chốt | An bấm vote đúng lúc campaign đóng; final tally được chốt | C6, C17 | Finalization |
 | 9. Sau công bố | Dũng huỷ vote gian lận sau khi đã công bố; An xin hoàn credit chưa dùng; ngân hàng khiếu nại một giao dịch | C18, C14, C15 | Finalization, Credit, Payment |
 
-## Cách dùng trong một trang
+## Cách dùng trong một bài
 
-- Mở trang bằng một đến ba câu đặt nhân vật vào đúng tình huống, rồi chuyển sang bài toán tổng quát.
+- Mở bài bằng một đến ba câu đặt nhân vật vào đúng tình huống, rồi chuyển sang bài toán tổng quát.
 - Khi minh hoạ cơ chế bằng số liệu, dùng nhân vật và số liệu ở đây (An, Mai, 10 vote mỗi ngày, gói 20 vote). Ghi rõ đó là ví dụ.
-- Không kể cả chặng trong một trang; mỗi trang chỉ nhắc chặng của nó và liên kết chặng liền trước, liền sau khi cần.
+- Không kể cả chặng trong một bài; mỗi bài chỉ nhắc chặng của nó và liên kết chặng liền trước, liền sau khi cần.

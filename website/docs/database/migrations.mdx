@@ -1,38 +1,28 @@
 ---
 title: Migrations
 sidebar_position: 4
-description: "Cách schema thay đổi an toàn: goose cho Voting Core, Flyway cho các service Spring, và các quy tắc đổi constraint, thêm cột, từ chối dữ liệu không gán được."
+description: "Công cụ và quy ước migration: goose cho Voting Core, Flyway cho các service Spring, thay constraint, backfill, migration từ chối dữ liệu không gán được."
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** Voting Core dùng **goose** (file SQL nhúng vào binary, chạy bằng `make migrate`); mỗi service Spring dùng **Flyway** chạy khi khởi động, chỉ cho schema của mình.
-- **Điều luôn đúng:** mỗi service chỉ migrate schema của mình; constraint được **thay** (xoá rồi thêm) thay vì sửa tại chỗ; một migration không thể gán dữ liệu cũ thì từ chối chạy thay vì bịa giá trị.
-- **Giải case:** [C11](../business/credit#c11), [C18](../business/results#c18).
-- **Cần biết trước:** [Nguyên tắc thiết kế schema](./principles).
-- **Từ khoá:** `goose`, `Flyway`, `migration up/down`, `replace constraint`, `backfill`, `checksum`.
+:::tip[Tóm tắt]
+- **Công cụ:** Voting Core dùng **goose** (file SQL nhúng vào binary, `make migrate`); mỗi service Spring dùng **Flyway** khi khởi động, chỉ trên schema của mình.
+- **Điều luôn đúng:** mỗi service chỉ migrate schema của mình; constraint được thay (xoá rồi thêm); migration không gán được dữ liệu cũ thì dừng với lỗi.
+- **Case:** [C11](../business/credit#c11), [C18](../business/results#c18)
+- **Diễn giải:** [Bài 13](/blog/tu-laptop-len-aws)
 :::
 
-## 1. Bối cảnh
+## Công cụ
 
-Schema thay đổi cùng sản phẩm: thêm trạng thái `PENDING` cho idempotency, thêm `CERTIFIED` cho campaign, đổi khoá credit từ account sang (account, campaign). Mỗi thay đổi phải chạy được trên dữ liệu đang có, mà không làm mất lịch sử.
+| Service | Công cụ | Vị trí | Chạy | Bảng phiên bản |
+|---|---|---|---|---|
+| Voting Core | goose, migration có `Up` và `Down` | `voting-service/migrations/` (nhúng qua `embed.go`) | `make migrate`, `voting-migrate`, `postgres.Migrate` trong test | `voting.goose_db_version` |
+| campaign, credit, payment, identity | Flyway | `<service>/src/main/resources/db/migration/` | Khi service khởi động | Bảng Flyway trong schema của service |
 
-*Tình huống:* khi paid vote được thêm, bảng `idempotency_record` cần một trạng thái mới `PENDING`. Bảng đang có dữ liệu, nên không thể xoá và tạo lại.
+## Quy ước
 
-## 2. Thiết kế
+### Thay constraint
 
-### 2.1 Hai công cụ cho hai hệ sinh thái
-
-**Vấn đề.** Voting Core viết bằng Go, bốn service còn lại bằng Spring Boot; mỗi bên có công cụ migration tự nhiên của mình.
-
-**Lựa chọn.** Voting Core dùng goose với file SQL nhúng vào binary, mỗi migration có phần `Up` và `Down`, chạy bằng `make migrate` (hoặc `postgres.Migrate` trong test). Spring service dùng Flyway, chạy khi khởi động và chỉ trên schema của chính nó. Mỗi bên giữ bảng phiên bản riêng (ví dụ `voting.goose_db_version`).
-
-**Đánh đổi.** Hai công cụ nghĩa là hai quy ước. Đổi lại mỗi service tự triển khai và migrate độc lập, đúng với nguyên tắc sở hữu dữ liệu.
-
-### 2.2 Đổi constraint bằng cách thay, không sửa
-
-**Vấn đề.** Một `CHECK` liệt kê giá trị trạng thái không thể "thêm một giá trị" tại chỗ.
-
-**Lựa chọn.** Migration xoá constraint cũ rồi thêm constraint mới có tên tường minh, cùng với các `CHECK` ghép mới. Ví dụ thêm `PENDING` cho idempotency:
+Thêm giá trị vào một `CHECK` liệt kê là xoá constraint cũ và thêm constraint mới cùng tên, kèm các `CHECK` ghép mới:
 
 ```sql title="voting-service/migrations/00004_paid_vote_attempts.sql"
 ALTER TABLE voting.idempotency_record DROP CONSTRAINT idempotency_record_status_check;
@@ -42,41 +32,19 @@ ALTER TABLE voting.idempotency_record ADD CONSTRAINT idempotency_record_pending_
     CHECK (status <> 'PENDING' OR attempt_id IS NOT NULL);
 ```
 
-**Đánh đổi.** Migration dài hơn một lệnh sửa. Đổi lại tên constraint tường minh làm lỗi vi phạm dễ đọc, và lịch sử thay đổi nằm ở migration.
+### Migration từ chối dữ liệu không gán được
 
-### 2.3 Từ chối thay vì bịa dữ liệu
+Migration `V2` của credit-service đổi khoá số dư sang `(account_id, campaign_id)`. Nếu bảng credit còn dòng nào, migration báo lỗi và dừng; dữ liệu phải được dọn hoặc di chuyển tường minh trước khi nâng cấp.
 
-**Vấn đề.** Đổi khoá credit sang (account, campaign) cần `campaign_id` cho mọi dòng cũ, nhưng dòng cũ không có campaign và ledger chỉ thêm nên không gán lại được.
+### Backfill dùng chung hàm của code
 
-**Lựa chọn.** Migration `V2` của credit kiểm tra các bảng credit: nếu còn dòng nào thì báo lỗi và dừng, yêu cầu dọn hoặc di chuyển dữ liệu một cách tường minh trước khi nâng cấp, thay vì "phát minh" một campaign.
+`email_canonical` được backfill bằng một Java migration gọi `Email.canonical()`; migration sau đó đặt `NOT NULL` và `UNIQUE`. Thứ tự: thêm cột nullable, backfill, rồi thêm ràng buộc.
 
-**Đánh đổi.** Nâng cấp một database có số dư thật cần một quyết định của con người trước. Đổi lại không có số dư nào bị gán nhầm campaign.
+### Không sửa migration đã chạy
 
-### 2.4 Backfill đi cùng quy tắc ở một nơi
+Flyway tính checksum cả nội dung file (kể cả comment); sửa một migration đã chạy làm `flyway validate` thất bại. Mọi thay đổi là migration mới; comment trong migration cũ giữ nguyên.
 
-**Vấn đề.** `email_canonical` phải có cho cả tài khoản cũ trước khi đặt `UNIQUE`, và quy tắc chuẩn hoá không nên được chép sang SQL.
+## Liên quan
 
-**Lựa chọn.** Một migration Java gọi lại chính hàm `Email.canonical()` để tính cho dữ liệu cũ, rồi một migration sau đặt `NOT NULL` và `UNIQUE`. Quy tắc chuẩn hoá chỉ có một nơi.
-
-**Đánh đổi.** Thêm bước phối hợp giữa các migration (cột nullable trước, ràng buộc sau). Đổi lại dữ liệu cũ và mới theo cùng một quy tắc.
-
-### 2.5 Migration đã chạy không bị sửa
-
-Flyway tính checksum cả nội dung file (kể cả comment), nên sửa một migration đã chạy làm `flyway validate` thất bại trên mọi database đã migrate. Thay đổi mới luôn là migration mới. Đây cũng là lý do các tham chiếu lịch sử trong comment của migration cũ được giữ nguyên.
-
-## 3. Rút ra & từ khoá
-
-Điều đáng nhớ: migration là lịch sử bất biến; thay constraint thay vì sửa; và khi không gán được dữ liệu cũ, dừng lại và hỏi thay vì đoán.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `goose` | Công cụ migration của Go, file SQL nhúng vào binary | [Quickstart](../getting-started/quickstart) |
-| `Flyway` | Công cụ migration của Spring, chạy khi khởi động | [Deployment](../architecture/deployment) |
-| `replace constraint` | Xoá rồi thêm constraint thay vì sửa tại chỗ | [Nguyên tắc](./principles) |
-| `backfill` | Điền dữ liệu cho các dòng đã có trước khi đặt ràng buộc | [Identity schema](./schemas/identity) |
-
-## 4. Tham chiếu & đọc tiếp
-
-- `voting-service/migrations/` (goose) và `<service>/src/main/resources/db/migration/` (Flyway).
-
-**Đọc tiếp:** [Testing strategy](../testing/strategy), nơi các invariant của schema được chứng minh bằng test.
+- [Quy ước schema](./principles)
+- [Schemas & ownership](./schemas)

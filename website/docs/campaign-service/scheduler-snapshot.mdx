@@ -4,30 +4,27 @@ sidebar_position: 2
 description: Scheduler chuyển trạng thái theo DB clock với SKIP LOCKED, và publish snapshot đầy đủ qua outbox.
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** mỗi giây scheduler chọn campaign "đến hạn" bằng `FOR UPDATE SKIP LOCKED`, gọi `Campaign.advance(now, grace)`, rồi trong cùng transaction ghi audit + outbox `CampaignSnapshotPublished` (và `FinalizationRequested` khi vào `FINALIZING`).
+:::tip[Tóm tắt]
+- **Trách nhiệm:** mỗi giây scheduler chọn campaign "đến hạn" bằng `FOR UPDATE SKIP LOCKED`, gọi `Campaign.advance(now, grace)`, rồi trong cùng transaction ghi audit + outbox `CampaignSnapshotPublished` (và `FinalizationRequested` khi vào `FINALIZING`).
 - **Invariant chính:** mọi thay đổi đã commit đều có đúng một snapshot event mô tả **chính xác** trạng thái đã commit; nhiều instance không xử lý trùng một campaign.
 - **Code:** `advanceDueCampaigns`, `dispatch` trong `campaign-service/src/main/java/io/votee/campaign/application/CampaignCommandService.java`; query khoá trong `infrastructure/persistence/JpaCampaignRepository.java`; `CampaignScheduler.java`, `DbClock.java`, `OutboxCampaignEventPublisher.java`, `SnapshotPayloads.java`.
-- **Giải case:** [C6](../business/campaign#c6), [C7](../business/campaign#c7).
-- **Cần biết trước:** [Lifecycle & Rules](./lifecycle), [Consistency](../architecture/consistency).
-- **Từ khoá:** `SKIP LOCKED`, `DB clock`, `event-carried state transfer`, `transactional outbox`, `scheduler`
+- **Case:** [C6](../business/campaign#c6), [C7](../business/campaign#c7).
+- **Diễn giải:** [Bài 6](/blog/su-kien-khong-that-lac), [Bài 11](/blog/thoi-gian-la-dependency)
 :::
 
-## 1. Bối cảnh & case cần giải
-
-*Tình huống:* Đến 00:00 campaign tự mở và đến 20:00 tự đóng, dù campaign-service chạy hai instance. Voting Core phải thấy từng thay đổi đó đúng như đã commit.
+## Phạm vi & case
 
 Trạng thái campaign thay đổi theo thời gian mà không cần ai thao tác, và Voting Core phải thấy mọi thay đổi đó.
 
-| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
-|---|---|---|---|
-| [C6](../business/campaign#c6) | Chuyển `SCHEDULED → ACTIVE → ENDED → FINALIZING` đúng giờ khi chạy nhiều instance | Mỗi instance tự quét và chuyển trạng thái: hai instance chuyển trùng, hoặc chờ nhau | `FOR UPDATE SKIP LOCKED`, mỗi campaign một instance xử lý |
-| [C6](../business/campaign#c6) | Clock các instance lệch nhau và lệch Voting Core | Dùng `System.currentTimeMillis()`: biên window mỗi nơi một khác | `DbClock`: `SELECT now()`, cùng clock với Voting Core |
-| [C6](../business/campaign#c6) | Service down qua cả window | Mỗi tick chỉ chuyển một bước: campaign kẹt ở trạng thái cũ nhiều tick | `advance()` sinh nhiều transition trong một lần |
-| [C7](../business/campaign#c7) | Voting Core thấy thay đổi theo đúng trạng thái đã commit, dù event trùng hoặc sai thứ tự | Publish event sau commit, mang delta: mất event hoặc áp dụng sai thứ tự làm snapshot lệch | Outbox cùng transaction; event chứa toàn bộ state; consumer giữ version lớn nhất |
-| [C17](../business/results#c17) | Finalizer phải biết chờ Voting Core bắt kịp tới đâu | Finalize ngay khi nhận event: Voting Core có thể chưa thấy trạng thái đóng | `FinalizationRequested` mang `snapshot_version` |
+| Case | Tình huống | Xử lý bởi |
+|---|---|---|
+| [C6](../business/campaign#c6) | Chuyển `SCHEDULED → ACTIVE → ENDED → FINALIZING` đúng giờ khi chạy nhiều instance | `FOR UPDATE SKIP LOCKED`, mỗi campaign một instance xử lý |
+| [C6](../business/campaign#c6) | Clock các instance lệch nhau và lệch Voting Core | `DbClock`: `SELECT now()`, cùng clock với Voting Core |
+| [C6](../business/campaign#c6) | Service down qua cả window | `advance()` sinh nhiều transition trong một lần |
+| [C7](../business/campaign#c7) | Voting Core thấy thay đổi theo đúng trạng thái đã commit, dù event trùng hoặc sai thứ tự | Outbox cùng transaction; event chứa toàn bộ state; consumer giữ version lớn nhất |
+| [C17](../business/results#c17) | Finalizer phải biết chờ Voting Core bắt kịp tới đâu | `FinalizationRequested` mang `snapshot_version` |
 
-## 2. Thiết kế
+## Luồng & hành vi
 
 ![Tuần tự chạy scheduler trên nhiều instance của campaign-service: Instance 1 scheduler truy vấn các campaign đến hạn bằng LIMIT 50 FOR UPDATE SKIP LOCKED trên schema campaign; Instance 2 scheduler chạy cùng truy vấn và bỏ qua dòng đang bị khoá; Instance 1 gọi c.advance(now, grace) tạo domain event, lưu campaign_transition cùng outbox snapshot và FinalizationRequested, rồi COMMIT.](/img/diagrams/campaign-scheduler-snapshot.svg)
 
@@ -43,53 +40,31 @@ SELECT campaign_id FROM campaign
    FOR UPDATE SKIP LOCKED
 ```
 
-| Quyết định | Vì sao | Case |
-|---|---|---|
-| `DbClock`: `SELECT now()` | Cùng clock với Voting Core ⇒ đồng ý về biên window | [C6](../business/campaign#c6) |
-| `SKIP LOCKED` | Nhiều instance chia việc, không chờ nhau, không xử lý trùng | [C6](../business/campaign#c6) |
-| `advance()` có thể sinh **nhiều** transition một lần | Service down qua cả window ⇒ bắt kịp trong một tick | [C6](../business/campaign#c6) |
-| **Event-carried state transfer**: snapshot chứa toàn bộ campaign + candidates | Consumer chỉ giữ version lớn nhất (xem [Voting Service: snapshot](../voting-service/campaign-snapshot)) | [C7](../business/campaign#c7) |
-| Outbox trong cùng transaction | Event phản ánh đúng trạng thái đã commit; rollback ⇒ không có event | [C7](../business/campaign#c7) |
-| `FinalizationRequested` mang `snapshot_version` | Finalizer biết phải chờ Voting Core bắt kịp tới version nào | [C17](../business/results#c17) |
-| Partition key `campaign_id` | Snapshot của cùng campaign theo thứ tự trong một partition | [C7](../business/campaign#c7) |
-| Index partial `campaign_due_idx` | Query scheduler chỉ quét campaign còn sống | [C6](../business/campaign#c6) |
+| Hành vi | Case |
+|---|---|
+| `DbClock`: `SELECT now()` | [C6](../business/campaign#c6) |
+| `SKIP LOCKED` | [C6](../business/campaign#c6) |
+| `advance()` có thể sinh **nhiều** transition một lần | [C6](../business/campaign#c6) |
+| **Event-carried state transfer**: snapshot chứa toàn bộ campaign + candidates | [C7](../business/campaign#c7) |
+| Outbox trong cùng transaction | [C7](../business/campaign#c7) |
+| `FinalizationRequested` mang `snapshot_version` | [C17](../business/results#c17) |
+| Partition key `campaign_id` | [C7](../business/campaign#c7) |
+| Index partial `campaign_due_idx` | [C6](../business/campaign#c6) |
 
-### Quyết định thiết kế chính
+## Invariants
 
-#### Quyết định: chia việc theo giờ cho nhiều instance bằng SKIP LOCKED
-
-**Vấn đề.** Campaign đổi trạng thái theo giờ mà không ai thao tác. Khi chạy nhiều instance, hai instance không được cùng chuyển trạng thái một campaign.
-
-**Phương án khác.** Suy luận từ code: bầu một instance làm trưởng (leader election) cho bộ hẹn giờ; cần thêm cơ chế phối hợp và có độ trễ khi trưởng chết.
-
-**Lựa chọn.** Mỗi giây mỗi instance chạy cùng một truy vấn chọn campaign đến hạn với `FOR UPDATE SKIP LOCKED`: instance nào khoá được dòng nào thì xử lý dòng đó, instance khác bỏ qua. Hàm `advance()` có thể sinh nhiều chuyển trạng thái trong một lần, nên service chết qua cả khung giờ vẫn bắt kịp trong một tick.
-
-**Đánh đổi.** Mọi instance đều truy vấn mỗi giây (polling), được giảm tải bằng index một phần chỉ quét campaign còn sống. Đổi lại không cần bầu chọn và không có điểm chết đơn lẻ.
-
-#### Quyết định: mỗi thay đổi mang toàn bộ trạng thái, ghi cùng transaction
-
-**Vấn đề.** Voting Core phải thấy mọi thay đổi đúng như đã commit, dù sự kiện trùng hoặc sai thứ tự.
-
-**Phương án khác.** Gửi sự kiện thay đổi từng phần (delta) sau khi commit: mất sự kiện hoặc áp dụng sai thứ tự làm bản sao lệch mà không phát hiện được.
-
-**Lựa chọn.** Mỗi thay đổi ghi vào outbox một snapshot đầy đủ kèm `snapshot_version` trong cùng transaction với thay đổi. Nếu transaction rollback thì không có sự kiện. Bên nhận chỉ cần giữ bản có phiên bản lớn nhất.
-
-**Đánh đổi.** Sự kiện lớn hơn một delta. Đổi lại bên nhận đơn giản và idempotent.
-
-## 3. Invariants
-
-| Invariant | Ai đảm bảo | Case |
+| Invariant | Đảm bảo bởi | Case |
 |---|---|---|
 | Một campaign không được hai instance xử lý cùng lúc | `FOR UPDATE SKIP LOCKED` | [C6](../business/campaign#c6) |
 | `FINALIZING` chỉ sau `ends_at + grace` | Điều kiện trong `advance` và query | [C17](../business/results#c17) |
 | Mỗi commit thay đổi ⇒ một snapshot event | `dispatch()` gọi `CampaignEventPublisher` trong cùng `@Transactional` | [C7](../business/campaign#c7) |
 | `FinalizationRequested` chỉ phát khi chuyển vào `FINALIZING` | `CampaignTransitioned.entersFinalizing()` | [C17](../business/results#c17) |
 
-## 4. Data model / DB
+## Data model
 
 `campaign.outbox_event` cùng cấu trúc với Voting Core (xem [Outbox](../platform-common/outbox)); index `campaign_due_idx ON campaign (status, starts_at, ends_at) WHERE status IN ('SCHEDULED','ACTIVE','PAUSED','ENDED')`.
 
-## 5. Code walkthrough
+## Code
 
 ```java title="campaign-service/src/main/java/io/votee/campaign/application/CampaignCommandService.java"
 @Transactional
@@ -112,7 +87,7 @@ public int advanceDueCampaigns() {
 | `infrastructure/messaging/SnapshotPayloads.java` | Record payload (snake_case qua Jackson) |
 | `domain/model/Campaign.java`: `advance` | Logic thời gian thuần, unit-testable |
 
-## 6. Failure modes
+## Failure modes
 
 | Tình huống | Hệ thống làm gì | Phục hồi |
 |---|---|---|
@@ -121,7 +96,7 @@ public int advanceDueCampaigns() {
 | Kafka down | Outbox tích luỹ | Relay publish khi Kafka hồi |
 | Lỗi trong một tick | Log error | Tick sau thử lại |
 
-## 7. Testing
+## Testing
 
 | Test | Chứng minh |
 |---|---|
@@ -129,42 +104,12 @@ public int advanceDueCampaigns() {
 | `CampaignServiceIntegrationTest.relayPublishesSnapshotsMatchingTheVotingCoreContract` | Snapshot trên Kafka khớp contract Go (snake_case, field bắt buộc) |
 | `CampaignServiceIntegrationTest.finalizationWaitsForTheClosingBarrierThenRecordsTheTally` | `FINALIZING` chỉ sau grace; `FinalizationRequested` có `snapshot_version` |
 
-## 8. Observability
+## Observability
 
 - Log `scheduler pass failed` (error).
 - Lag outbox: đếm `campaign.outbox_event WHERE published_at IS NULL`.
 
-## 9. Câu hỏi thường gặp
-
-<details>
-<summary>Vì sao scheduler đọc <code>now()</code> từ DB thay vì <code>Instant.now()</code>?</summary>
-
-Clock của JVM có thể lệch so với Voting Core. Voting Core dùng `now()` của Postgres để quyết định vote; nếu campaign-service dùng clock khác, hai bên có thể bất đồng về việc window đã đóng hay chưa.
-
-</details>
-
-<details>
-<summary>Vì sao publish toàn bộ campaign thay vì chỉ trường thay đổi?</summary>
-
-Full state + version làm consumer idempotent và chịu out-of-order: chỉ cần so version. Delta đòi hỏi thứ tự và không được thiếu.
-
-</details>
-
-## 10. Rút ra & từ khoá
-
-Điều đáng nhớ: việc chạy theo giờ nên được chia cho nhiều instance bằng khoá không chờ (SKIP LOCKED) thay vì chọn một instance làm trưởng, và mỗi thay đổi phải mô tả đúng trạng thái đã commit.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `SKIP LOCKED` | Bỏ qua dòng đang bị khoá để nhiều instance chia việc | [Outbox](../voting-service/outbox) |
-| `DB clock` | Dùng now() của cơ sở dữ liệu làm đồng hồ duy nhất | [Consistency](../architecture/consistency) |
-| `event-carried state transfer` | Sự kiện mang toàn bộ trạng thái, bên nhận giữ bản mới nhất | [Event catalog](../architecture/event-catalog) |
-| `transactional outbox` | Ghi sự kiện cùng transaction nghiệp vụ | [Outbox](../voting-service/outbox) |
-| `scheduler` | Tác vụ chạy theo chu kỳ để chuyển trạng thái theo giờ | [Credit: saga participant](../credit-service/saga-participant) |
-
-## 11. Tham chiếu & đọc tiếp
+## Liên quan
 
 -  · 
 - [Event catalog](../architecture/event-catalog)
-
-**Đọc tiếp:** [Finalization handshake](./finalization-handshake) để xem campaign và Voting Core phối hợp khi chốt final tally.

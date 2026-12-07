@@ -20,8 +20,10 @@ Thẩm quyền dữ liệu chảy một chiều từ **PostgreSQL 17** qua **Kaf
 | **Kafka KRaft** | Event bus bất đồng bộ At-Least-Once, event replay khi dựng projection (`ranking-rebuild`) | Source of Truth hoặc trả lời synchronous validation | Sự kiện nằm chờ trong `outbox_event` tại PostgreSQL |
 | **Redis 7** | `live ranking` ZSET (monotonic Lua script), account Rate Limit (`20/s`), PoW replay guard | Đếm quota vote, lưu ledger hoặc dữ liệu không thể mất | **Fail open**: Rate Limit cho đi qua; ranking fallback về PG |
 
-## Key Boundaries
+## Ràng buộc
 
-- **Không đếm quota trên Redis:** bộ nhớ Redis không gắn cùng ACID transaction ghi vote và `vote_ledger_entry`, dễ sai lệch giới hạn quota khi restart hoặc đứt kết nối ([C3](../../business/voting#c3), [C5](../../business/voting#c5)).
-- **Ghi đồng bộ PostgreSQL trả `201 Created` thay vì đẩy Kafka trả `202 Accepted`:** cho phép trả lời dứt khoát trạng thái hợp lệ ngay lúc request và giữ Paid Vote Saga đơn giản trong ngưỡng mục tiêu `1,000` đến `5,000` vote/giây trên một máy ([Performance](../../operations/performance)).
-- **Ngưỡng mở rộng:** nếu tải vượt công suất ghi đồng bộ của một máy `postgres-voting`, điểm thay đổi kiến trúc đầu tiên là sharding dữ liệu `voting` theo `campaign_id` hoặc chuyển tiếp nhận sang hàng đợi bất đồng bộ.
+- Quota được đếm trong PostgreSQL, cùng transaction ghi vote và `vote_ledger_entry`; Redis không giữ quota ([C3](../../business/voting#c3), [C5](../../business/voting#c5)).
+- Vote được ghi đồng bộ vào PostgreSQL và trả `201 Created`; không có đường nhận vote qua Kafka (`202 Accepted`).
+- Công suất của thiết kế là công suất ghi đồng bộ của một instance `postgres-voting`; số đo ở [Performance](../../operations/performance).
+
+Diễn giải: [Bài 1](/blog/chia-he-thong-o-dau), [Bài 3](/blog/trong-tai-duy-nhat).

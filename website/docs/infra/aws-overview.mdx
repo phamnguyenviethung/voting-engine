@@ -3,15 +3,14 @@ title: Triển khai trên AWS
 description: Ánh xạ từng thành phần của Votee sang dịch vụ AWS, kiến trúc EKS, các quyết định chính và phạm vi đã kiểm chứng trên LocalStack.
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** mô tả cách Votee chạy trên AWS (EKS, RDS, MSK, ElastiCache, CloudFront, WAF, Secrets Manager, SES) và cách toàn bộ hạ tầng được dựng bằng Terraform rồi kiểm chứng trên LocalStack.
+:::tip[Tóm tắt]
+- **Trách nhiệm:** mô tả cách Votee chạy trên AWS (EKS, RDS, MSK, ElastiCache, CloudFront, WAF, Secrets Manager, SES) và cách toàn bộ hạ tầng được dựng bằng Terraform rồi kiểm chứng trên LocalStack.
 - **Điều luôn đúng:** năm bounded context giữ năm RDS instance riêng; mọi secret nằm trong Secrets Manager; mỗi workload có một IAM role riêng chỉ đọc được secret của chính nó; pod không mang access key dài hạn.
 - **Code:** `deploy/aws/terraform` (hạ tầng), `deploy/k8s/votee` (Helm chart), `deploy/k8s/values-local.yaml`, `deploy/k8s/values-aws.yaml`, `Makefile` (target `aws-*` và `k8s-*`).
-- **Cần biết trước:** [Tổng quan hạ tầng](./overview) (bản chạy bằng Docker Compose), [Lưu trữ, Kafka & Redis](./databases-and-messaging).
-- **Từ khoá:** `EKS`, `IRSA`, `External Secrets Operator`, `Terraform module`, `LocalStack`, `defense in depth`.
+- **Diễn giải:** [Bài 13](/blog/tu-laptop-len-aws)
 :::
 
-## 1. Bối cảnh
+## Bối cảnh
 
 Bản Docker Compose chạy được cả hệ thống trên một máy, nhưng không cho thấy những việc phải giải quyết khi chạy thật: ai được đọc secret nào, một pod chết thì sao, dữ liệu nằm ở đâu và mã hoá bằng khoá nào, request từ internet đi qua những lớp nào trước khi tới `voting-api`. Phần triển khai AWS trả lời các câu hỏi đó và giữ nguyên ranh giới của thiết kế hiện có (năm DB độc lập, Kafka làm trục sự kiện, Envoy làm cổng).
 
@@ -25,9 +24,9 @@ Bản Docker Compose chạy được cả hệ thống trên một máy, nhưng 
 | Biến môi trường chứa secret | Secrets Manager qua External Secrets Operator | Không còn secret trong manifest |
 | Mailpit | SES (qua SMTP) | Mailpit chỉ còn ở môi trường local |
 
-## 2. Thiết kế
+## Luồng & hành vi
 
-### 2.1 Sơ đồ tổng quan
+### Sơ đồ tổng quan
 
 ```mermaid
 flowchart LR
@@ -59,28 +58,7 @@ flowchart LR
 
 **Sơ đồ không cho thấy:** thứ tự khởi động (database bootstrap, migration, tạo topic chạy trước workload), mạng ba tầng, và các alarm. Các phần này nằm ở [Nền tảng và dữ liệu](./aws-foundation-and-data) và [Kubernetes](./kubernetes-eks).
 
-### 2.2 Quyết định: EKS làm nền chạy workload
-
-**Phương án.**
-
-| Phương án | Điểm đáng chú ý |
-|---|---|
-| ECS Fargate | Không có node và không có lớp Kubernetes để vận hành; mỗi workload là một task definition |
-| EKS | Cùng một mô hình (Deployment, HPA, PDB, Helm) chạy được ngoài AWS; cần thêm External Secrets Operator và AWS Load Balancer Controller |
-
-**Lựa chọn.** Chủ hệ thống chọn EKS. Chưa có ghi chép về lý do.
-
-**Đánh đổi.** Chi phí vận hành tăng ở phía cluster: add-on, phiên bản Kubernetes, quyền của controller. Bù lại, quyền truy cập AWS của từng workload được ràng buộc vào service account của nó (IRSA) và toàn bộ cấu hình triển khai là một Helm chart dùng chung cho local và AWS (khác nhau ở file values).
-
-### 2.3 Quyết định: giữ Envoy làm gateway, thêm CloudFront và WAF phía ngoài
-
-**Vấn đề.** `deploy/gateway/envoy.yaml` đã chứa allowlist route, CORS, giới hạn kích thước body và bucket rate limit theo từng route, và bộ smoke test kiểm tra chính các hành vi đó (`voting-service/internal/smoke`). Thay Envoy bằng luật của ALB nghĩa là viết lại và kiểm chứng lại toàn bộ.
-
-**Lựa chọn.** Envoy chạy nguyên cấu hình như một Deployment; CloudFront và WAF đặt phía ngoài để chặn lưu lượng xấu trước khi vào cluster. Lý do lấy từ code: hành vi của cổng đã được định nghĩa và kiểm thử ở một nơi.
-
-**Đánh đổi.** Hai lớp cùng giới hạn tốc độ: WAF theo IP trong 5 phút, Envoy theo route trong giây. Hai lớp bổ sung cho nhau chứ không trùng nhau, nhưng ngưỡng cần chỉnh cùng lúc.
-
-## 3. Phạm vi đã kiểm chứng
+## Phạm vi đã kiểm chứng
 
 Môi trường kiểm chứng là LocalStack Student. Bảng dưới cho biết mức bằng chứng của từng phần; chi tiết và giới hạn ở [LocalStack](./localstack).
 
@@ -92,15 +70,7 @@ Môi trường kiểm chứng là LocalStack Student. Bảng dưới cho biết 
 | CloudFront, WAF, ALB, SES, CloudWatch | Tạo được ở mức API; chưa có lưu lượng đi qua và chưa kiểm chứng việc chặn |
 | IRSA thật, AWS Load Balancer Controller | Chưa kiểm chứng: cần cụm AWS thật |
 
-## 4. Rút ra & từ khoá
+## Liên quan
 
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `IRSA` | Gán IAM role cho một Kubernetes service account thay vì cho cả node | [Kubernetes](./kubernetes-eks) |
-| `defense in depth` | Nhiều lớp chặn độc lập, lớp ngoài giảm tải cho lớp trong | [Edge và vận hành](./aws-edge-and-operations) |
-| `external secrets` | Secret nằm ngoài cluster và được đồng bộ vào, không nằm trong manifest | [Kubernetes](./kubernetes-eks) |
-
-## 5. Đọc tiếp
-
-- [Nền tảng và dữ liệu](./aws-foundation-and-data): mạng, khoá, secret, IAM và ba kho dữ liệu (đọc tiếp vì mọi workload dựa vào các phần này).
+- [Nền tảng và dữ liệu](./aws-foundation-and-data): mạng, khoá, secret, IAM và ba kho dữ liệu.
 - [LocalStack](./localstack): cách chạy lại toàn bộ và những chỗ môi trường giả lập khác AWS thật.

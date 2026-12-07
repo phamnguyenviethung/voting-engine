@@ -7,6 +7,8 @@ description: "Đồng bộ cấu hình và vòng đời campaign sang Voting Cor
 
 Mọi cập nhật cấu hình, candidate và vòng đời campaign chảy một chiều từ `campaign-service` sang `campaign_snapshot` của Voting Core qua snapshot đầy đủ tăng đơn điệu theo phiên bản ([C6](../../business/campaign#c6), [C7](../../business/campaign#c7), [C9](../../business/campaign#c9)).
 
+Diễn giải: [Bài 6](/blog/su-kien-khong-that-lac), [Bài 11](/blog/thoi-gian-la-dependency).
+
 ## Sequence
 
 ![Luồng tuần tự đồng bộ thay đổi campaign qua snapshot có phiên bản: Admin gọi POST /v1/campaigns/{id}/pause tới campaign-service, transaction ghi thay đổi cùng @Version và snapshot_version+1 vào PostgreSQL (campaign) và outbox, relay đẩy CampaignSnapshotPublished qua Kafka, campaign-sync upsert có điều kiện phiên bản vào PostgreSQL (voting) để vote tiếp theo đọc trạng thái PAUSED và từ chối.](/img/diagrams/flow-campaign-sync.svg)

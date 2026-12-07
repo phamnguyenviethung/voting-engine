@@ -41,7 +41,7 @@ Trong code, ba lớp có tên cụ thể ([Code Structure](/docs/architecture/co
 | Application | `application`, `application/port` | `internal/voting/app` |
 | Infrastructure | `infrastructure/{persistence,messaging,web,client,scheduling,config}` | `pgstore`, `httpapi`, `creditclient`, `campaignsync`, `outbox`, `ranking`… |
 
-Package được chia theo lớp trước, không theo tính năng. Docs giải thích: mỗi service đã là một bounded context nhỏ xoay quanh một nhóm bảng, nên chia theo lớp giữ cấu trúc giống nhau giữa năm codebase và giúp viết luật kiểm tra phụ thuộc tự động dễ hơn.
+Package được chia theo lớp trước, không theo tính năng. Lý do: mỗi service đã là một bounded context nhỏ xoay quanh một nhóm bảng, nên chia theo lớp giữ cấu trúc giống nhau giữa năm codebase và giúp viết luật kiểm tra phụ thuộc tự động dễ hơn.
 
 ## Domain thuần: thời gian là một tham số
 
@@ -55,7 +55,7 @@ func Decide(campaign CampaignSnapshot, candidate CandidateSnapshot, cmd CastVote
 
 Hàm nhận campaign, candidate, yêu cầu và **thời điểm** qua tham số, trả về quyết định. Nó không gọi `time.Now()`, không đọc database, không gọi mạng. Các class domain bên Java (`Campaign`, `OrderPlan`, `Reservation`) theo cùng quy tắc: không gọi `Instant.now()`, không import hạ tầng.
 
-Hệ quả là kiểm thử vote lúc 23:59:59 ngày 31/12 chỉ là gọi hàm với `now` là 23:59:59 ngày 31/12. Docs ghi rằng các unit test biên thời gian kiểu này chạy trong vài mili giây. Giá trị `now` thật đến từ đâu? Từ `now()` của PostgreSQL, lấy ở đầu transaction ([bài 3](/blog/trong-tai-duy-nhat)). Domain không biết điều đó, và không cần biết.
+Hệ quả là kiểm thử vote lúc 23:59:59 ngày 31/12 chỉ là gọi hàm với `now` là 23:59:59 ngày 31/12. Các unit test biên thời gian kiểu này chạy trong vài mili giây. Giá trị `now` thật đến từ đâu? Từ `now()` của PostgreSQL, lấy ở đầu transaction ([bài 3](/blog/trong-tai-duy-nhat)). Domain không biết điều đó, và không cần biết.
 
 Để ý chú thích của `Decide`: những luật **có trạng thái**, như còn bao nhiêu quota, không được kiểm tra trong hàm này mà được biểu diễn thành `Claims`, tức "cần trừ quota nào, bao nhiêu". Việc trừ thật xảy ra ở chỗ khác. Lý do nằm ở phần tiếp theo.
 
@@ -149,7 +149,7 @@ Bốn service Java có nhiều code hạ tầng giống nhau: outbox, định d�
 - Chỉ có hạ tầng: `outbox`, `events`, `kafka`, `internal`, `auth`, `web`.
 - **Không có domain model.** Không có class `Campaign`, `Vote` hay `Credit` dùng chung.
 
-Lý do docs nêu: không chia sẻ domain model để giữ khả năng triển khai độc lập. Nếu `Campaign` là một class dùng chung, mỗi lần sửa nó buộc mọi service phải build và deploy lại cùng nhau, và ranh giới ở [bài 1](/blog/chia-he-thong-o-dau) chỉ còn trên giấy.
+Lý do: không chia sẻ domain model để giữ khả năng triển khai độc lập. Nếu `Campaign` là một class dùng chung, mỗi lần sửa nó buộc mọi service phải build và deploy lại cùng nhau, và ranh giới ở [bài 1](/blog/chia-he-thong-o-dau) chỉ còn trên giấy.
 
 ### Hợp đồng thay cho code dùng chung
 

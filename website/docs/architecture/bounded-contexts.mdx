@@ -6,6 +6,8 @@ description: "Bảy Bounded Context trong Votee, chiều tích hợp giữa các
 
 Hệ thống chia thành bảy Bounded Context trên năm PostgreSQL 17 instance độc lập; không service nào đọc hay ghi trực tiếp vào database của service khác, và `Voting Core` là Authority duy nhất quyết định tính hợp lệ của một lượt vote.
 
+Diễn giải: [Bài 1](/blog/chia-he-thong-o-dau).
+
 ## Context Map
 
 ![Bản đồ bảy bounded context của Votee: Identity (upstream, giữ PII) cấp JWKS cho Campaign & Rules, Voting và Payment; Campaign & Rules (upstream) phát CampaignSnapshotPublished và FinalizationRequested tới Voting, nhận lại FinalTallyComputed, đồng thời cung cấp vote packages đồng bộ cho Payment; Voting đứng trung tâm, gọi reserve đồng bộ sang Credit, phát VoteAccepted và CreditReleaseRequested cho Credit và nhận truy vấn resolution đồng bộ từ Credit; Voting nuôi hai context hạ nguồn là Ranking projection (dẫn xuất điểm) và Integrity review (tín hiệu 90 ngày, mở review case để operator huỷ vote theo lô).](/img/diagrams/arch-bounded-contexts.svg)

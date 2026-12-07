@@ -5,32 +5,29 @@ sidebar_position: 0
 description: Order với giá snapshot, webhook idempotent và chịu out-of-order, nợ chargeback, reconciliation và sự kiện PaymentConfirmed của payment-service.
 ---
 
-:::tip[TL;DR]
+:::tip[Tóm tắt]
 - **payment-service** bán **vote package** (cấu hình của campaign): tạo order **snapshot giá**, nhận webhook của provider, và khi order thành `PAID` ghi `payment.PaymentConfirmed` vào **outbox cùng transaction**. credit-service cộng credit từ event này, không có đường nào khác.
 - Webhook: kiểm chữ ký → ghi `(provider, event_id)` → khoá order → áp transition bằng **một hàm thuần** (`OrderPlan`). Giao lại, đồng thời hay sai thứ tự đều hội tụ về cùng một trạng thái.
 - **Nhiều provider chạy song song:** mỗi order ghi nhớ provider và method của nó; webhook, reconciliation và refund luôn đi tới đúng provider đó. Deployment bật provider nào do config, mỗi campaign có thể tắt provider cho riêng mình (chỉ chặn order **mới**).
 - **Chargeback** ⇒ **nợ** của (account, campaign) chặn mua tiếp ở campaign đó; không bao giờ là số dư âm; vote đã nhận vẫn giữ.
 - **Code:** `payment-service/src/main/java/io/votee/payment/`.
-- **Giải case:** [C13](../business/payment#c13), [C15](../business/payment#c15), [C14](../business/credit#c14).
-- **Cần biết trước:** [Payment](../business/payment), [Flow: credit purchase](../architecture/flows/credit-purchase).
-- **Từ khoá:** `webhook`, `price snapshot`, `pure function`, `reconciliation`, `chargeback debt`, `payment provider port`, `provider registry`, `per-campaign switch`
+- **Case:** [C13](../business/payment#c13), [C15](../business/payment#c15), [C14](../business/credit#c14).
+- **Diễn giải:** [Bài 8](/blog/thanh-toan-nhieu-provider)
 :::
 
-## 1. Bối cảnh & case cần giải
+## Phạm vi & case
 
-*Tình huống:* An mua vote package 20 vote, và cổng thanh toán báo kết quả hai lần.
+Vote package, order, webhook của payment provider, đối soát, hoàn tiền và chargeback. `PaymentConfirmed` của service này là nguồn duy nhất tạo credit.
 
-payment-service là cửa vào duy nhất của credit: tiền đã thu phải khớp với credit đã cấp, dù provider gửi webhook theo thứ tự nào.
+| Case | Tình huống | Xử lý bởi |
+|---|---|---|
+| [C13](../business/payment#c13) | Provider gửi webhook at-least-once và không đảm bảo thứ tự: success đến hai lần, failure đến sau success, dispute đến **trước** success | `webhook_event (provider, event_id)` làm dedup; transition là hàm thuần `OrderPlan.of` |
+| [C13](../business/payment#c13) | Giá gói đổi sau khi buyer đã tạo order | Order chụp giá và credit lúc tạo |
+| [C13](../business/payment#c13) | Webhook có thể không bao giờ đến | Reconciliation đi qua cùng đường với webhook |
+| [C13](../business/payment#c13) | Order `PAID` phải phát `PaymentConfirmed` đúng một lần | Transactional outbox |
+| [C15](../business/payment#c15) | Chargeback do card network áp đặt, merchant không từ chối được; số dư credit vẫn không âm | `payment_debt` chặn mua tiếp; credit đã cấp không bị thu hồi |
 
-| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
-|---|---|---|---|
-| [C13](../business/payment#c13) | Provider gửi webhook at-least-once và không đảm bảo thứ tự: success đến hai lần, failure đến sau success, dispute đến **trước** success | Xử lý theo thứ tự đến: failure ghi đè success, success hai lần cấp credit hai lần | `webhook_event (provider, event_id)` làm dedup; transition là hàm thuần `OrderPlan.of` |
-| [C13](../business/payment#c13) | Giá gói đổi sau khi buyer đã tạo order | Tính giá lúc thanh toán: số tiền thu và số credit cấp thuộc hai mức giá khác nhau | Order chụp giá và credit lúc tạo |
-| [C13](../business/payment#c13) | Webhook có thể không bao giờ đến | Chỉ chờ webhook: tiền đã thu nhưng order `PENDING` mãi | Reconciliation đi qua cùng đường với webhook |
-| [C13](../business/payment#c13) | Order `PAID` phải phát `PaymentConfirmed` đúng một lần | Gọi Kafka sau khi cập nhật order: crash ở giữa làm mất credit | Transactional outbox |
-| [C15](../business/payment#c15) | Chargeback do card network áp đặt, merchant không từ chối được; số dư credit vẫn không âm | Thu hồi credit đã cấp (có thể âm số dư) hoặc bỏ qua khoản nợ | `payment_debt` chặn mua tiếp; credit đã cấp không bị thu hồi |
-
-## 2. Thiết kế
+## Luồng & hành vi
 
 ![Luồng từ thanh toán đến credit: payment provider gửi webhook đến payment-service, voter tạo order với giá lấy từ vote package của campaign-service, payment-service phát PaymentConfirmed qua Kafka, credit-service thực hiện GRANT vào schema credit.](/img/diagrams/payment-to-credit.svg)
 
@@ -40,94 +37,25 @@ payment-service là cửa vào duy nhất của credit: tiền đã thu phải k
 
 *Hình 2. Vòng đời trạng thái của `payment_order` và cách hội tụ các sự kiện webhook bất kể thứ tự đến. Nguồn: `website/diagrams/payment-order-states.html`.*
 
-| Quyết định | Vì sao | Case |
-|---|---|---|
-| Package là cấu hình của campaign-service, payment không có bảng giá riêng | Một nguồn sự thật; order chụp giá nên đổi giá sau đó không ảnh hưởng order cũ | [C13](../business/payment#c13) |
-| Ghi `webhook_event (provider, event_id)` **trước**, trong cùng transaction với khoá order | Giao lại và giao đồng thời xếp hàng trên primary key; event cho order không tồn tại rollback nên provider retry được | [C13](../business/payment#c13) |
-| Transition là hàm thuần `OrderPlan.of(state, event)` | Hội tụ chứng minh được bằng test mọi hoán vị; không phụ thuộc thứ tự đến | [C13](../business/payment#c13) |
-| `PaymentConfirmed` qua **transactional outbox** | Event tồn tại khi và chỉ khi order thật sự `PAID` | [C13](../business/payment#c13) |
-| Chargeback ⇒ `payment_debt` (một nợ cho mỗi order bị dispute) | Nợ không làm số dư credit âm; chặn mua theo (account, campaign) | [C15](../business/payment#c15) |
-| Trả nợ bằng **settlement order** đúng số tiền nợ, không cấp credit | Trả bằng mua gói thường sẽ để buyer giữ credit mới mua mà chưa trả nợ | [C15](../business/payment#c15) |
-| Credit đã cấp **không bị thu hồi** khi chargeback | Vote đã nhận giữ nguyên; operator có thể refund phần chưa dùng | [C15](../business/payment#c15), [C14](../business/credit#c14) |
-| Reconciliation đi qua **cùng đường** với webhook (event id tổng hợp) | Idempotent, không thể mâu thuẫn với webhook đến muộn | [C13](../business/payment#c13) |
-| Provider là port (`PaymentProvider`) với hai adapter: `FakePaymentProvider` (HMAC-SHA256 trên raw body) và `SepayPaymentProvider` (SePay sandbox, chỉ dùng khi phát triển) | Chưa có tiền thật; thêm adapter không đổi domain | [C13](../business/payment#c13) |
-| Nhiều provider chạy cùng lúc, bật bằng `VOTEE_PAYMENT_ENABLED_PROVIDERS` (registry `PaymentProviders`) | Một deployment cần nhiều cổng song song; đổi cổng không cần deploy lại code | Yêu cầu của chủ hệ thống |
-| Order lưu `provider` và `method` lúc tạo và giữ suốt vòng đời | Webhook, reconciliation, refund phải hỏi đúng cổng đã thu tiền | Xem quyết định bên dưới |
-| Mỗi campaign tắt/bật provider bằng bảng `campaign_payment_provider` (chỉ lưu override), cộng deployment config làm mặc định | Hai cấp: deployment quyết định cổng nào tồn tại, campaign quyết định cổng nào được dùng cho order mới | Yêu cầu của chủ hệ thống |
-| Mỗi provider chỉ xác nhận được order của chính nó | Credential của cổng yếu hơn không được phép xác nhận order của cổng khác | Xem quyết định bên dưới |
-
-### Quyết định thiết kế chính
-
-#### Quyết định: trạng thái order là hàm thuần của (trạng thái hiện tại, sự kiện)
-
-**Vấn đề.** Cổng thanh toán gửi thông báo ít nhất một lần, không đảm bảo thứ tự: success đến hai lần, failure đến sau success, dispute đến trước success.
-
-**Phương án khác.** Áp dụng theo thứ tự đến: failure ghi đè success và success hai lần cấp credit hai lần.
-
-**Lựa chọn.** Mỗi thông báo được ghi vào `webhook_event (provider, event_id)` trước, trong cùng transaction với khoá order. Trạng thái mới tính bằng `OrderPlan.of(state, event)`, hàm thuần nên mọi hoán vị đều hội tụ (được kiểm thử). Reconciliation đi qua cùng đường với webhook.
-
-**Đánh đổi.** Mọi loại sự kiện phải được liệt kê trong hàm thuần. Đổi lại thứ tự và số lần đến không còn ảnh hưởng.
-
-#### Quyết định: nhiều provider chạy song song, campaign bật/tắt từng provider
-
-```mermaid
-flowchart TD
-    A["POST /v1/orders (provider?, method?)"] --> B{"provider được chỉ định?"}
-    B -- có --> C{"deployment chạy provider này?"}
-    C -- không --> X1["404 UNKNOWN_PROVIDER"]
-    C -- có --> D{"campaign không tắt, và provider nhận tiền tệ của gói?"}
-    D -- không --> X2["409 PROVIDER_UNAVAILABLE"]
-    B -- không --> E["Ứng viên = provider mở cho campaign và nhận tiền tệ"]
-    E --> F{"Có ứng viên?"}
-    F -- không --> X2
-    F -- có --> G{"Mặc định nằm trong ứng viên, hoặc chỉ có một ứng viên?"}
-    G -- không --> X3["400 INVALID_REQUEST (phải chọn)"]
-    G -- có --> H["Chọn provider"]
-    D -- có --> H
-    H --> I["Tạo order, ghi provider và method vào order"]
-    I --> J["Webhook / reconciliation / refund đi theo order.provider"]
-```
-
-*Hình 3. Cách chọn provider khi tạo order, và vì sao các bước sau đó không còn hỏi lại cấu hình.*
-
-**Cách đọc.** Nửa trên là cổng kiểm tra khi có provider được chỉ định: provider phải tồn tại trong deployment, campaign không tắt nó và nó phải nhận tiền tệ của gói. Nửa dưới là luật chọn khi buyer không chỉ định: dùng provider mặc định nếu đủ điều kiện, nếu không thì dùng provider duy nhất đủ điều kiện, còn lại buộc buyer chọn. Từ khi order được tạo, mọi bước sau chỉ đọc `order.provider`.
-
-**Vấn đề.** Trước đây một deployment chỉ chạy đúng một provider (`votee.payment.provider`) và order không ghi nhớ provider nào đã tạo ra nó. Cần chạy nhiều cổng cùng lúc, và để ban quản trị tắt một cổng ở campaign cụ thể (ví dụ cổng đang lỗi hoặc phí cao) mà không đụng tới campaign khác.
-
-**Cách ngây thơ.** Giữ cấu hình toàn cục rồi chọn provider theo config ở mọi bước. Khi đổi config, order đang chờ thanh toán bị hỏi nhầm cổng: webhook bị từ chối hoặc reconciliation đánh `FAILED` cho tiền đã thu.
-
-**Phương án khác.**
-
-| Phương án | Vì sao không chọn |
+| Hành vi | Case |
 |---|---|
-| Lưu cấu hình provider trong campaign-service | Tên provider là khái niệm của payment; mỗi provider mới sẽ chạm vào schema và API của campaign. Đường checkout cũng phải thêm một lần gọi HTTP |
-| Chỉ có công tắc toàn cục, không có công tắc campaign | Không tắt được một cổng cho riêng một campaign |
-| Bảng lưu cả giá trị "bật" cho mọi cặp (campaign, provider) | Mỗi provider mới phải ghi dữ liệu cho mọi campaign cũ; chỉ lưu override thì campaign không có dòng nào tự theo deployment |
-| Công tắc campaign chặn luôn webhook của order đang chờ | Tiền đã thu nhưng order không bao giờ được xác nhận |
+| Package là cấu hình của campaign-service, payment không có bảng giá riêng | [C13](../business/payment#c13) |
+| Ghi `webhook_event (provider, event_id)` **trước**, trong cùng transaction với khoá order | [C13](../business/payment#c13) |
+| Transition là hàm thuần `OrderPlan.of(state, event)` | [C13](../business/payment#c13) |
+| `PaymentConfirmed` qua **transactional outbox** | [C13](../business/payment#c13) |
+| Chargeback ⇒ `payment_debt` (một nợ cho mỗi order bị dispute) | [C15](../business/payment#c15) |
+| Trả nợ bằng **settlement order** đúng số tiền nợ, không cấp credit | [C15](../business/payment#c15) |
+| Credit đã cấp **không bị thu hồi** khi chargeback | [C15](../business/payment#c15), [C14](../business/credit#c14) |
+| Reconciliation đi qua **cùng đường** với webhook (event id tổng hợp) | [C13](../business/payment#c13) |
+| Provider là port (`PaymentProvider`) với hai adapter: `FakePaymentProvider` (HMAC-SHA256 trên raw body) và `SepayPaymentProvider` (SePay sandbox, chỉ dùng khi phát triển) | [C13](../business/payment#c13) |
+| Nhiều provider chạy cùng lúc, bật bằng `VOTEE_PAYMENT_ENABLED_PROVIDERS` (registry `PaymentProviders`) | `PAY-F6` |
+| Order lưu `provider` và `method` lúc tạo và giữ suốt vòng đời | `PAY-F6` |
+| Mỗi campaign tắt/bật provider bằng bảng `campaign_payment_provider` (chỉ lưu override), cộng deployment config làm mặc định | `PAY-F6` |
+| Mỗi provider chỉ xác nhận được order của chính nó | `PAY-F6` |
 
-**Lựa chọn.** Hai cấp với luật `mở = deployment chạy ∩ campaign không tắt`. Deployment config (`enabled-providers`) quyết định adapter nào tồn tại, kèm credential. Bảng `campaign_payment_provider` chỉ lưu override của campaign; xoá dòng thì campaign quay về mặc định. Công tắc chỉ quyết định order **mới**: order đã tạo giữ provider của nó, webhook và reconciliation không xem công tắc campaign. Mỗi provider chỉ vouch cho order của chính nó: `ProviderEventService` từ chối event của provider A cho order của provider B (`404 ORDER_NOT_FOUND`).
+## Invariants
 
-**Đánh đổi.** Thêm một bảng, một service (`CampaignProviderService`) và hai endpoint admin; mỗi lần tạo order tốn thêm một truy vấn nhỏ. Đổi lại tắt một cổng không làm kẹt tiền đang bay, và một cổng có credential yếu không giả mạo được order của cổng mạnh hơn. Gỡ provider khỏi deployment khi còn order `PENDING` làm webhook của nó trả `404` và reconciliation bỏ qua các order đó (chúng nằm lại `PENDING`), nên chỉ gỡ sau khi các order đó đã xong.
-
-**Suy luận từ code:** vị trí đặt bảng ở payment-service (không phải campaign-service), luật chọn mặc định và việc từ chối event chéo provider là lựa chọn thiết kế của lần triển khai này, chưa có ghi chép từ chủ hệ thống; cần xác nhận.
-
-**Rút ra.** Quyết định "dùng cổng nào" là dữ kiện của order, không phải của cấu hình hiện tại. Cấu hình chỉ trả lời "order **mới** được phép dùng gì".
-
-**Từ khoá:** `provider registry`, `per-campaign override`, `order-owned provider`.
-
-#### Quyết định: chargeback là khoản nợ, không thu hồi credit
-
-**Vấn đề.** Ngân hàng có thể đòi lại tiền sau khi credit đã được cấp và dùng; merchant không từ chối được.
-
-**Phương án khác.** Thu hồi credit đã cấp (có thể làm số dư âm) hoặc cho số dư âm; hoặc bỏ qua khoản nợ.
-
-**Lựa chọn.** `payment_debt` ghi khoản nợ của (account, campaign) và chặn mua tiếp tới khi tất toán bằng một order riêng đúng số tiền nợ, không cấp credit. Credit đã cấp và vote đã chấp nhận giữ nguyên.
-
-**Đánh đổi.** Thiệt hại được ghi nhận như nợ thay vì thu hồi. Đổi lại số dư không bao giờ âm và vote không bị sửa.
-
-## 3. Invariants
-
-| Invariant | Ai đảm bảo | Case |
+| Invariant | Đảm bảo bởi | Case |
 |---|---|---|
 | Một event của provider tác động tối đa một lần | `webhook_event` primary key `(provider, event_id)` | [C13](../business/payment#c13) |
 | Mỗi order chỉ phát **một** `PaymentConfirmed` | `OrderPlan` + khoá dòng order + transition có điều kiện | [C13](../business/payment#c13) |
@@ -138,13 +66,13 @@ flowchart TD
 | Webhook không chữ ký đúng không có tác dụng | `FakePaymentProvider.parseWebhook` kiểm trước khi parse | [C13](../business/payment#c13) |
 | Provider chỉ xác nhận được order của chính nó | `ProviderEventService.handle` so `order.provider` với provider gửi event; `MultiProviderIntegrationTest.aProviderCannotConfirmAnOrderOfAnotherProvider` | [C13](../business/payment#c13) |
 | Tắt provider ở campaign không làm kẹt order đang chờ | Webhook và reconciliation chỉ đọc `order.provider`, không đọc công tắc campaign | [C13](../business/payment#c13) |
-| Order chỉ dùng provider mà campaign mở và nhận tiền tệ của gói | `CampaignProviderService.choose` | Yêu cầu của chủ hệ thống |
+| Order chỉ dùng provider mà campaign mở và nhận tiền tệ của gói | `CampaignProviderService.choose` | `PAY-F6` |
 
-## 4. Data model / DB
+## Data model
 
 Schema `payment`, role `payment_service`, Flyway: `payment_order` (state, kind `PURCHASE`/`DEBT_SETTLEMENT`, snapshot giá, `provider` và `method` ghi lúc tạo), `payment_debt`, `webhook_event`, `campaign_payment_provider` (override bật/tắt provider theo campaign), `outbox_event`. Chi tiết ở [Schema payment](../database/schemas/payment).
 
-## 5. Code walkthrough
+## Code
 
 | File | Vai trò |
 |---|---|
@@ -179,7 +107,7 @@ public static Optional<OrderPlan> of(OrderState current, ProviderEventType event
 }
 ```
 
-## 6. Failure modes
+## Failure modes
 
 | Tình huống | Hệ thống làm gì | Phục hồi |
 |---|---|---|
@@ -196,7 +124,7 @@ public static Optional<OrderPlan> of(OrderState current, ProviderEventType event
 | Provider A gửi event cho order của provider B | `404 ORDER_NOT_FOUND`, event id không được giữ | — |
 | Provider bị gỡ khỏi deployment khi còn order `PENDING` | Webhook của nó `404`; reconciliation chỉ quét order của provider đang chạy nên các order đó nằm lại `PENDING` | Bật lại provider cho tới khi các order đó xong |
 
-## 7. Testing
+## Testing
 
 | Test (`PaymentServiceIntegrationTest`) | Chứng minh |
 |---|---|
@@ -218,25 +146,9 @@ public static Optional<OrderPlan> of(OrderState current, ProviderEventType event
 ./mvnw -pl payment-service -am test
 ```
 
-## 8. Observability
+## Observability
 
 `/actuator/prometheus`; log `reconciled orders: Report[…]` khi reconciliation có việc. Kiểm tra tay: `payment.webhook_event` (event đã nhận), `payment.payment_debt` (nợ mở), `payment.outbox_event` (event chưa publish).
-
-## 9. Câu hỏi thường gặp
-
-<details>
-<summary>Vì sao dispute đến trước success vẫn phải phát <code>PaymentConfirmed</code>?</summary>
-
-Tiền đã được thu, và credit phải khớp với những gì buyer đã trả; chargeback là chuyện của nợ, không phải của việc cấp credit. Để trạng thái cuối không phụ thuộc thứ tự đến, `OrderPlan` xác nhận thanh toán rồi mới mở nợ, và success đến muộn là no-op.
-
-</details>
-
-<details>
-<summary>Vì sao nợ không biểu diễn bằng số dư credit âm?</summary>
-
-Số dư âm phá invariant `available ≥ 0` mà đường reserve dựa vào, và buộc ledger phải ghi thao tác "vay". Nợ là chuyện tiền, nằm ở payment-service; credit-service không cần biết.
-
-</details>
 
 ## Chính sách thiết kế
 
@@ -258,22 +170,7 @@ Số dư âm phá invariant `available ≥ 0` mà đường reserve dựa vào, 
 | Refund về buyer | Vẫn là việc ngoài hệ thống; `RefundOrderService` chỉ hoàn credit, chưa gọi provider |
 | Cổng pháp lý | Paid vote ở campaign **có giải thưởng** phải tắt cho tới khi có review pháp lý; jurisdiction chưa được xác định và quy định tại Việt Nam chưa được kiểm tra. **Đây là chính sách vận hành, hệ thống không enforce**: campaign-service không có khái niệm campaign có giải và nhận `paid_vote_price > 0` ở mọi campaign. Nếu cần enforce, quy tắc thuộc phần validate rule set của campaign-service (chưa thực hiện) |
 
-## 10. Rút ra & từ khoá
-
-Điều đáng nhớ: với thông báo từ bên ngoài, đừng phụ thuộc vào thứ tự hay số lần đến; tính trạng thái bằng hàm thuần từ trạng thái hiện tại cộng sự kiện, và có đường đối soát cho thông báo không bao giờ đến.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `webhook` | Lời gọi ngược từ bên ngoài báo kết quả | [Flow: credit purchase](../architecture/flows/credit-purchase) |
-| `price snapshot` | Chụp giá lúc tạo order | [Payment](../business/payment) |
-| `pure function` | Hàm không I/O, cùng đầu vào cùng kết quả | [Vote acceptance](../voting-service/vote-acceptance) |
-| `reconciliation` | Đối soát để phát hiện thông báo bị mất | [Runbook](../operations/runbook) |
-| `chargeback debt` | Khoản nợ khi ngân hàng đòi lại tiền, chặn mua tiếp | [Credit: accounts](../credit-service/accounts-ledger-reservations) |
-| `payment provider port` | Giao diện trừu tượng để thay cổng thanh toán | [Platform Common](../platform-common/overview) |
-
-## 11. Tham chiếu & đọc tiếp
+## Liên quan
 
 -  · 
 - [Credit Service](../credit-service/overview) · [Identity Service](../identity-service/overview)
-
-**Đọc tiếp:** [Credit Service](../credit-service/overview), nơi nhận `PaymentConfirmed` và cộng credit.

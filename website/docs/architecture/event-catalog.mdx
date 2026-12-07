@@ -6,6 +6,8 @@ description: "Hợp đồng năm Kafka topic, Envelope chuẩn, tám payload sch
 
 Toàn bộ giao tiếp bất đồng bộ giữa các Bounded Context chạy qua năm Kafka topic (`6` partition + `.dlq` cho mỗi topic) theo JSON Schema định nghĩa tại `contracts/events/`.
 
+Diễn giải: [Bài 5](/blog/kafka-topic-partition), [Bài 6](/blog/su-kien-khong-that-lac).
+
 ## Topic Topology
 
 ![Luồng event qua năm Kafka topic: Voting Core phát VoteSignalsRecorded vào vote-signals tới integrity-ingest; phát VoteAccepted, VoteInvalidated và CreditReleaseRequested vào vote-events tới ranking-projector và credit-service; phát FinalTallyComputed vào tally-events quay lại campaign-service; payment-service phát PaymentConfirmed vào payment-events tới credit-service; campaign-service phát CampaignSnapshotPublished và FinalizationRequested vào campaign-events tới campaign-sync và finalizer.](/img/diagrams/arch-event-catalog.svg)
@@ -22,7 +24,7 @@ Toàn bộ giao tiếp bất đồng bộ giữa các Bounded Context chạy qua
 
 ## Envelope & Payload Schemas
 
-Mọi sự kiện dùng chung vỏ bọc `contracts/events/envelope.schema.json` và sao chép `event_id`, `event_type` vào Kafka header để lọc không cần giải mã JSON:
+Mọi sự kiện dùng chung vỏ bọc `contracts/events/envelope.schema.json` ; `event_id` và `event_type` được sao chép vào Kafka header:
 
 ```go title="voting-service/internal/events/events.go"
 type Envelope struct {
@@ -107,6 +109,6 @@ Chứa toàn bộ trạng thái (*Event-Carried State Transfer*): `campaign_id`,
 
 ## Schema Evolution
 
-- Thêm trường tuỳ chọn giữ nguyên `schema_version = 1` để consumer cũ bỏ qua trường lạ.
+- Thêm trường tuỳ chọn giữ nguyên `schema_version = 1`; consumer bỏ qua trường không biết.
 - Consumer kiểm tra `schema_version`; bản tin vượt phiên bản hỗ trợ bị định tuyến sang `.dlq`.
-- Thay đổi phá vỡ tương thích bắt buộc tăng `schema_version` hoặc tạo topic hậu tố mới (`.v2`).
+- Thay đổi không tương thích tăng `schema_version` hoặc tạo topic hậu tố mới (`.v2`).

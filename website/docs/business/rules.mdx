@@ -4,16 +4,12 @@ sidebar_position: 2
 description: Các quy tắc nghiệp vụ của Votee về vote, quota, thời gian, quyền vote, credit, ranking, điều chỉnh kết quả và chống gian lận, viết bằng ngôn ngữ nghiệp vụ.
 ---
 
-:::tip[TL;DR]
-- Có hai loại vote: **miễn phí** (có quota theo ngày hoặc theo cả campaign) và **trả phí** (dùng credit đã mua cho từng campaign). Hai loại dùng quota riêng.
-- Hệ thống bình chọn là nơi duy nhất quyết định một vote có hợp lệ hay không.
-- Vote đã ghi không bao giờ bị sửa hay xoá; mọi điều chỉnh được ghi thêm thành một ledger entry mới.
-- **Cần biết trước:** [Bài toán & các case](./cases).
-- **Từ khoá:** `quota`, `idempotency`, `campaign state`, `identity level`, `credit`, `append-only`, `proof of work`.
-- **Tình huống liên quan:** [C1](./voting#c1), [C3](./voting#c3), [C6](./campaign#c6), [C8](./identity#c8), [C10](./credit#c10), [C16](./results#c16), [C17](./results#c17), [C18](./results#c18).
+:::tip[Tóm tắt]
+- **Hai loại vote:** free vote (quota theo ngày hoặc theo campaign) và paid vote (credit mua cho từng campaign), quota riêng.
+- **Nguồn quyết định:** Voting Core là nơi duy nhất quyết định vote hợp lệ.
+- **Insert-only:** vote đã ghi không bị sửa hay xoá; mọi điều chỉnh là một ledger entry mới.
+- **Diễn giải:** [Bài 0](/blog/mot-nut-vote)
 :::
-
-Trang này là bản tra cứu: liệt kê các quy tắc theo góc nhìn nghiệp vụ, nhóm theo chủ đề. Lý do của từng quy tắc và các tình huống bất thường nằm ở các trang nghiệp vụ tương ứng; cách hệ thống thực hiện nằm ở các trang kỹ thuật được liên kết cuối mỗi nhóm. Quy tắc nào cũng nhằm một điều: kết quả bình chọn đúng và giải trình được.
 
 ## 1. Vote và điểm
 
@@ -33,8 +29,8 @@ Trang này là bản tra cứu: liệt kê các quy tắc theo góc nhìn nghi�
 | Quy tắc | Mô tả |
 |---|---|
 | Quota free vote | Mỗi người có số free vote tối đa theo ngày (theo múi giờ của campaign) hoặc cho cả campaign |
-| Giới hạn cho từng candidate | Tuỳ chọn; để một người không dồn toàn bộ vote vào một candidate |
-| Giới hạn paid vote | Tuỳ chọn; để không ai mua vote quá mức trong một kỳ |
+| Giới hạn cho từng candidate | Tuỳ chọn; số vote tối đa một voter dồn vào một candidate trong một kỳ |
+| Giới hạn paid vote | Tuỳ chọn; số paid vote tối đa của một voter trong một kỳ |
 | Hai quota tách biệt | Mua vote không làm giảm số free vote còn lại |
 | Lượt đã dùng không được hoàn | Khi một vote bị huỷ vì gian lận, quota nó đã dùng không được trả lại cho người đó |
 
@@ -80,7 +76,7 @@ Chi tiết: [Lifecycle & Rules](../campaign-service/lifecycle), [Campaign snapsh
 | Identity level tối thiểu | Mỗi rule set quy định hai mức: tài khoản đã đăng ký (`ACCOUNT`, mặc định) hoặc tài khoản đã xác minh (`VERIFIED_ACCOUNT`) |
 | Bắt buộc đăng nhập | Mọi hành động vote đều yêu cầu tài khoản đã đăng nhập |
 | Thứ tự kiểm tra | Identity level được kiểm tra trước quota vote và trước credit |
-| Tuổi tài khoản tối thiểu | Campaign có thể yêu cầu tài khoản đã tồn tại đủ lâu (`min_account_age_seconds`) để chặn tài khoản tạo hàng loạt sát giờ đóng |
+| Tuổi tài khoản tối thiểu | Campaign có thể yêu cầu tài khoản đã tồn tại ít nhất `min_account_age_seconds` |
 | Xác thực Email OTP gần đây (step-up) | Campaign nhạy cảm có thể yêu cầu voter mới xác thực Email OTP trong cửa sổ `otp_max_age_seconds` gần nhất; thiếu hoặc quá hạn nhận `428 EMAIL_OTP_REQUIRED` trước khi tính quota hay trừ credit |
 | Auditor | Vai trò `AUDITOR` chỉ đọc: xem campaign, lịch sử chuyển trạng thái, các phiên bản kết quả và danh sách vote bị huỷ kèm lý do; không thay đổi được gì |
 
@@ -94,7 +90,7 @@ Chi tiết: [Identity Service](../identity-service/overview).
 |---|---|
 | Credit thuộc về một campaign | Số dư tính riêng cho từng cặp người dùng và campaign; không có ví dùng chung giữa các campaign |
 | Credit từ đâu ra | Chỉ từ thanh toán đã được xác nhận |
-| Vote package | Là cấu hình của campaign; order lưu lại giá tại thời điểm tạo, nên đổi giá sau đó không ảnh hưởng order cũ |
+| Vote package | Là cấu hình của campaign; order lưu giá tại thời điểm tạo; đổi giá sau đó không ảnh hưởng order đã tạo |
 | Thời điểm bán gói | Từ khi campaign được lên lịch đến khi kết thúc (kể cả lúc tạm dừng); campaign còn nháp, đã kết thúc hoặc đã huỷ không bán gói |
 | Ai xem được số dư | Chỉ chủ tài khoản xem được số dư và lịch sử credit của mình |
 | Số dư không âm | Mọi lần trừ credit chỉ xảy ra khi còn đủ; không bao giờ có số dư âm |
@@ -127,14 +123,12 @@ Chi tiết: [Ranking](../voting-service/ranking), [Finalization & corrections](.
 | Quy tắc | Mô tả |
 |---|---|
 | Hậu kiểm gian lận | Bộ phát hiện chạy định kỳ trên tín hiệu ẩn danh của vote (mạng đã băm, loại trình duyệt, tuổi tài khoản) và mở hồ sơ. Không bao giờ tự huỷ vote: operator xác nhận thì toàn bộ vote của các tài khoản trong hồ sơ bị huỷ theo lô, mỗi lô một phiên bản kết quả; credit đã dùng không được hoàn. Các tài khoản đó cũng không vote tiếp được trong campaign ấy (vẫn vote được ở campaign khác) |
-| Proof of work | Vote đến từ mạng của nhà cung cấp cloud/hosting (tra ASN offline), hoặc từ một mạng gửi quá nhiều vote trong một phút, phải kèm lời giải một thử thách tính toán (`428 POW_REQUIRED` nếu thiếu). Người dùng thường không bao giờ phải giải; mạng di động đông người chỉ bị làm chậm, không bị chặn |
+| Proof of work | Vote đến từ mạng của nhà cung cấp cloud/hosting (tra ASN offline), hoặc từ một mạng gửi quá nhiều vote trong một phút, phải kèm lời giải một thử thách tính toán (`428 POW_REQUIRED` nếu thiếu). Vote từ mạng khác không bị yêu cầu; mạng di động đông người chỉ bị làm chậm, không bị chặn |
 
 Chi tiết: [Finalization & corrections](../voting-service/finalization), [HTTP API](../voting-service/http-api).
 
-## 9. Tham chiếu & đọc tiếp
+## 9. Liên quan
 
 - [Phạm vi & các bên liên quan](./scope-and-actors)
 - [Architecture (EN)](/reference/architecture)
 - [Glossary](../review/glossary)
-
-**Đọc tiếp:** [Kiến trúc: overview](../architecture/overview) để xem các quy tắc này được phân chia cho những thành phần nào.

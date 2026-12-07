@@ -1,7 +1,7 @@
 ---
 title: Database Isolation
 sidebar_position: 1
-description: "Mô hình Database per Service với năm PostgreSQL 17 instance độc lập, lý do gộp postgres-voting và giới hạn CONNECTION LIMIT 40 cho worker."
+description: "Mô hình Database per Service với năm PostgreSQL 17 instance độc lập, ba schema trên postgres-voting và giới hạn CONNECTION LIMIT 40 cho worker."
 ---
 
 Votee áp dụng mô hình **Database per Service** trên năm PostgreSQL 17 instance độc lập (`15432` đến `15436`), cô lập CPU, `shared_buffers`, WAL và connection pool của từng service.
@@ -12,12 +12,12 @@ Votee áp dụng mô hình **Database per Service** trên năm PostgreSQL 17 ins
 
 *Hình 1. Phân tách năm PostgreSQL 17 instance và cơ chế role cap trong `postgres-voting`.*
 
-- **Cô lập Noisy Neighbor:** tác vụ đối soát ở `payment-service` hoặc đợt xác thực ở `identity-service` không tranh chấp IOPS hay connection slot với đường ghi vote trên `postgres-voting`.
-- **Không truy vấn chéo database:** mọi kết hợp dữ liệu liên context đi qua Internal HTTP hoặc Kafka Events thay vì SQL `JOIN`.
+- **Cô lập tài nguyên:** mỗi instance có CPU, `shared_buffers`, WAL và connection slot riêng; tải ở một service không chiếm tài nguyên của `postgres-voting`.
+- **Không truy vấn chéo database:** dữ liệu liên context đi qua internal HTTP hoặc Kafka event; không có SQL `JOIN` giữa các instance.
 
 ## Shared Instance cho `voting`, `ranking`, `integrity`
 
-`Suy luận từ code:` theo `voting-service/internal/ranking/maintenance.go` và `voting-service/internal/voting/pgstore/final.go`, lệnh `ranking-rebuild` xoá `ranking.candidate_tally` và tổng hợp lại từ `voting.vote_ledger_entry` trong **một câu writable CTE dưới một `READ COMMITTED` snapshot thống nhất**, dùng chung `pg_advisory_xact_lock` với `ranking-projector`. Đặt ba schema trên cùng `postgres-voting` cho phép cập nhật `applied_ledger_entry` và tổng hợp ledger nguyên tử không cần giao thức đồng bộ hai DB.
+Ba schema `voting`, `ranking`, `integrity` nằm trên cùng `postgres-voting`. Lệnh `ranking-rebuild` xoá `ranking.candidate_tally` và tổng hợp lại từ `voting.vote_ledger_entry` trong một câu writable CTE, dùng chung `pg_advisory_xact_lock` với `ranking-projector` (`voting-service/internal/ranking/maintenance.go`).
 
 Tài nguyên hot path bên trong `postgres-voting` được bảo vệ bằng role cap trong `deploy/postgres/init/voting/01-init.sql`:
 
@@ -30,10 +30,12 @@ CREATE SCHEMA ranking   AUTHORIZATION voting_service;
 CREATE SCHEMA integrity AUTHORIZATION voting_service;
 ```
 
-- `voting_worker` bị giới hạn tối đa `40` kết nối (mỗi worker đặt pool `2` đến `4` kết nối trong `voting-service/cmd/voting-worker/main.go`), bảo đảm pool `20` kết nối của `voting-api` (`VOTEE_DB_MAX_CONNS`) không bị chiếm hết.
+- `voting_worker` bị giới hạn tối đa `40` kết nối (mỗi worker đặt pool `2` đến `4` kết nối trong `voting-service/cmd/voting-worker/main.go`), nên worker không chiếm được pool `20` kết nối của `voting-api` (`VOTEE_DB_MAX_CONNS`).
 
-## Trade-offs
+## Hệ quả vận hành
 
-- Môi trường local cần chạy 5 PostgreSQL container ([Lưu trữ độc lập, Kafka & Redis](../../infra/databases-and-messaging)).
-- Báo cáo tổng hợp nhiều context phải ghép qua API hoặc read model thay vì một câu SQL `JOIN`.
-- Production yêu cầu backup và monitoring riêng cho từng instance.
+- Môi trường local chạy 5 PostgreSQL container ([Lưu trữ độc lập, Kafka & Redis](../../infra/databases-and-messaging)).
+- Báo cáo nhiều context ghép qua API hoặc read model.
+- Mỗi instance có backup và monitoring riêng.
+
+Diễn giải: [Bài 1](/blog/chia-he-thong-o-dau).

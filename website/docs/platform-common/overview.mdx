@@ -5,18 +5,15 @@ sidebar_position: 0
 description: Thư viện hạ tầng dùng chung của các Spring service. Không chứa domain code.
 ---
 
-:::tip[TL;DR]
+:::tip[Tóm tắt]
 - **platform-common** là Maven module chứa **hạ tầng**: outbox writer/relay, event envelope + reader, Kafka error policy, error format HTTP, `Uuid7`.
 - Service bật nó bằng `@Import(PlatformConfiguration.class)`.
 - Quy tắc: **không có domain code**: các service vẫn deploy và tiến hoá độc lập.
-- **Giải case:** [C19](../business/identity#c19).
-- **Cần biết trước:** [Bounded contexts](../architecture/bounded-contexts).
-- **Từ khoá:** `shared infrastructure`, `transactional outbox`, `event envelope`, `DLQ`
+- **Case:** [C19](../business/identity#c19).
+- **Diễn giải:** [Bài 2](/blog/hexagonal-architecture), [Bài 6](/blog/su-kien-khong-that-lac)
 :::
 
-## 1. Trách nhiệm & ranh giới
-
-*Tình huống:* Một vote của An kéo theo sự kiện ở bốn service Spring khác nhau. Cả bốn cần cùng cách ghi outbox, định dạng sự kiện, xử lý lỗi Kafka và định dạng lỗi API.
+## Trách nhiệm & ranh giới
 
 | Có | Không có |
 |---|---|
@@ -28,7 +25,7 @@ description: Thư viện hạ tầng dùng chung của các Spring service. Khô
 | Package `auth`: `JwtVerifier`, `RemoteJwkSetSource`, `BearerAuthFilter`, `Caller` (verify access token cục bộ bằng JWKS, kiểm role/mức identity) | Cấp token, tài khoản (identity-service) |
 | Test-jar: `DatabaseFixture`, `KafkaFixture`, helper mint token ký bằng khoá tạm cho test | |
 
-## 2. Cấu trúc package
+## Cấu trúc package
 
 ```text
 platform-common/src/main/java/io/votee/platform/
@@ -41,23 +38,11 @@ platform-common/src/main/java/io/votee/platform/
 src/test/java/io/votee/platform/testing/   # DatabaseFixture, KafkaFixture (test-jar)
 ```
 
-### Quyết định thiết kế chính
-
-#### Quyết định: chia sẻ hạ tầng, không chia sẻ domain code
-
-**Vấn đề.** Bốn service Spring cần cùng outbox, định dạng sự kiện, chính sách lỗi Kafka và định dạng lỗi API. Viết riêng từng service là bốn bản có thể sai bốn kiểu.
-
-**Phương án khác.** Chia sẻ cả entity và luật nghiệp vụ: ít lặp hơn nhưng các service phải triển khai cùng nhau mỗi khi mô hình đổi, mất lợi ích sở hữu độc lập.
-
-**Lựa chọn.** `platform-common` chỉ chứa hạ tầng (outbox, envelope, lỗi Kafka, lỗi API, kiểm tra token) và được bật bằng `@Import(PlatformConfiguration.class)`. Phần dùng chung duy nhất có logic là kiểm tra token, vẫn là hạ tầng vì chỉ biết chữ ký và claim.
-
-**Đánh đổi.** Đổi hạ tầng chung phải được mọi service chấp nhận. Đổi lại service vẫn triển khai và tiến hoá độc lập.
-
-## 3. Process & port
+## Process & port
 
 Không có process riêng: chạy bên trong service import nó. Relay chạy theo `@Scheduled(fixedDelay = ${votee.outbox.poll-interval:200ms})` và có thể tắt bằng `votee.outbox.relay-enabled=false`.
 
-## 4. Config
+## Config
 
 | Key | Ý nghĩa |
 |---|---|
@@ -66,11 +51,11 @@ Không có process riêng: chạy bên trong service import nó. Relay chạy th
 | `votee.outbox.relay-enabled` | Mặc định `true`; credit-service đặt `false`, test tự gọi relay |
 | `votee.outbox.poll-interval` | Mặc định 200 ms |
 
-## 5. Dependencies
+## Dependencies
 
 Spring Boot (JDBC, Kafka, Web), Jackson 3 (`tools.jackson`).
 
-## 6. Danh sách module
+## Danh sách module
 
 | Module | Câu hỏi |
 |---|---|
@@ -78,16 +63,3 @@ Spring Boot (JDBC, Kafka, Web), Jackson 3 (`tools.jackson`).
 | [Event envelope & reader](./events) | Parse event an toàn, phân biệt poison ra sao? |
 | [Kafka error handling & DLQ](./kafka-errors) | Poison vs transient trong Spring Kafka? |
 | [API errors](./api-errors) | Error format chung giữa Go và Java? |
-
-## 7. Rút ra & từ khoá
-
-Điều đáng nhớ: chia sẻ hạ tầng giúp không viết lại bốn lần, miễn là không chia sẻ mô hình nghiệp vụ.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `shared infrastructure` | Code hạ tầng dùng chung, không chứa nghiệp vụ | [Bounded contexts](../architecture/bounded-contexts) |
-| `transactional outbox` | Ghi sự kiện cùng transaction nghiệp vụ | [Outbox](../voting-service/outbox) |
-| `event envelope` | Lớp bọc chung của mọi sự kiện | [Event catalog](../architecture/event-catalog) |
-| `DLQ` | Topic cho message không xử lý được | [Kafka errors](./kafka-errors) |
-
-**Đọc tiếp:** [Outbox writer & relay](./outbox), thành phần quan trọng nhất của thư viện.

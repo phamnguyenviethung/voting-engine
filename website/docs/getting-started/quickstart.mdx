@@ -4,18 +4,16 @@ sidebar_position: 3
 description: Chạy hạ tầng, các service và test của Votee trên máy local.
 ---
 
-:::tip[TL;DR]
+:::tip[Tóm tắt]
 - Cần Docker, Go 1.27+, JDK 25 (`JAVA_HOME` trỏ tới JDK 25), Node 22 (chỉ cho trang docs này).
 - Cách nhanh nhất: `make stack-up` chạy toàn bộ trong container, trong các service của Votee chỉ gateway `:8000` mở ra ngoài (năm PostgreSQL instance mở `15432`–`15436`, Kafka `19092`, Redis `16379`); `make smoke` chạy luồng đầy đủ từ bên trong network. Để gỡ lỗi từng process: `make infra-up && make migrate && make kafka-topics`, rồi chạy từng process trong terminal riêng.
 - Client luôn gọi gateway `localhost:8000`; `/internal/**` không đi qua gateway và cần `X-Votee-Internal-Token`.
 - Port host tránh đụng service khác: PostgreSQL `15432`–`15436` (lần lượt cho voting, campaign, credit, identity, payment), Kafka `19092`, Redis `16379`, gateway `8000`.
-- **Cần biết trước:** [Tổng quan Votee](./overview). Không bắt buộc đọc hết nghiệp vụ trước khi chạy thử.
-- **Từ khoá:** `docker compose`, `make stack-up`, `smoke test`, `gateway`, `Idempotency-Key`.
 :::
 
-Trang này đưa hệ thống chạy trên máy để xem các khái niệm ở [Tổng quan](./overview) hoạt động thật. Mục 3 đi lại một vòng đời tối giản: tạo campaign, vote, xem ranking, rồi mua credit. Mỗi lệnh `curl` ở đó tương ứng với một chặng của [hành trình một vote](./overview#3-hành-trình-một-vote).
+Mục "Chạy thử một luồng" đi qua một vòng đời tối giản: tạo campaign, vote, xem ranking, mua credit; mỗi lệnh `curl` tương ứng một chặng của [hành trình một vote](./overview#hành-trình-một-vote).
 
-## 1. Hạ tầng
+## Hạ tầng
 
 ```bash
 make infra-up       # PostgreSQL 17, Kafka (KRaft), Redis và gateway Envoy (:8000), chờ healthy
@@ -25,7 +23,7 @@ make kafka-topics   # topic + .dlq, auto-create của broker đã tắt
 
 Các script trong `deploy/postgres/init/{voting,campaign,credit,identity,payment}/01-init.sql` khởi tạo từng PostgreSQL instance kèm role và schema riêng cho mỗi bounded context (`voting_service` → `voting`, `ranking`, `integrity`; `campaign_service` → `campaign`; `credit_service` → `credit`; `identity_service` → `identity`; `payment_service` → `payment`). Volume tạo trước khi tách thành năm PostgreSQL instance cần `make infra-reset` (xoá dữ liệu local) để từng instance khởi tạo sạch; migration V2 của credit-service từ chối chạy khi các bảng credit còn dòng cũ. Spring service tự chạy Flyway cho schema của mình khi khởi động.
 
-## 2. Các process
+## Các process
 
 ### Toàn bộ trong container (cô lập)
 
@@ -60,7 +58,7 @@ make run-sweeper    # abandon paid attempt bị kẹt
 Spring service target Java 25. Nếu `java` mặc định là bản khác, đặt `JAVA_HOME` tới JDK 25 trước khi chạy `make run-identity`, `make run-campaign`, `make run-payment`, `make run-credit`, `make java-test`.
 :::
 
-## 3. Chạy thử một luồng
+## Chạy thử một luồng
 
 ```bash
 # Mọi lời gọi công khai đi qua gateway :8000. Đăng nhập admin (tạo bởi make run-identity) và một người mua
@@ -105,7 +103,7 @@ curl -s localhost:8000/v1/accounts/<account_id>/campaigns/<campaign_id> -H "Auth
 
 Điều chỉnh `starts_at`/`ends_at` theo thời điểm chạy. Danh sách endpoint đầy đủ ở [HTTP APIs (EN)](/reference/api).
 
-## 4. Test
+## Test
 
 ```bash
 make test        # Go: unit + integration trên PostgreSQL/Kafka/Redis thật (-race)
@@ -116,7 +114,7 @@ cd voting-service && SMOKE_GATEWAY_URL=http://localhost:8000 go test -tags smoke
 
 Chi tiết từng suite: [Testing strategy](../testing/strategy).
 
-## 5. Trang docs này
+## Trang docs này
 
 ```bash
 make docs-install   # npm ci trong website/

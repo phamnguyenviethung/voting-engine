@@ -3,15 +3,14 @@ title: Tổng quan hạ tầng
 description: Toàn cảnh hạ tầng container, năm PostgreSQL instance, Kafka, Redis, Envoy và quy trình đóng gói của Votee.
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** cung cấp nền tảng chạy, lưu trữ và đóng gói cho năm service ứng dụng của Votee qua `deploy/docker-compose.yml` (hạ tầng + gateway) và `deploy/docker-compose.stack.yml` (toàn bộ container).
+:::tip[Tóm tắt]
+- **Trách nhiệm:** cung cấp nền tảng chạy, lưu trữ và đóng gói cho năm service ứng dụng của Votee qua `deploy/docker-compose.yml` (hạ tầng + gateway) và `deploy/docker-compose.stack.yml` (toàn bộ container).
 - **Điều luôn đúng:** năm bounded context dùng **năm PostgreSQL 17 instance độc lập** (`15432`–`15436`); không có truy cập chéo DB giữa các service. Khi chạy chế độ `stack`, chỉ `gateway` (`:8000` và `127.0.0.1:8001` cho tài liệu API dev) mở cổng ứng dụng ra host.
 - **Cấu hình chính:** `deploy/docker-compose.yml`, `deploy/docker-compose.stack.yml`, `deploy/gateway/envoy.yaml`, `deploy/docker/spring.Dockerfile`, `deploy/docker/go.Dockerfile`, `.github/workflows/ci.yml`.
-- **Cần biết trước:** [Architecture overview](../architecture/overview), [Deployment](../architecture/deployment).
-- **Từ khoá:** `infrastructure`, `docker compose`, `database isolation`, `Docker multi-target`, `CI paths-filter`.
+- **Diễn giải:** [Bài 13](/blog/tu-laptop-len-aws)
 :::
 
-## 1. Bối cảnh
+## Bối cảnh
 
 Khi Votee vận hành đồng thời đường nhận vote tốc độ cao (`voting-api`) và các luồng quản trị, đối soát, thanh toán (`campaign-service`, `credit-service`, `identity-service`, `payment-service`), hạ tầng cần bảo đảm hai mục tiêu đối lập nhau:
 
@@ -24,7 +23,7 @@ Khi Votee vận hành đồng thời đường nhận vote tốc độ cao (`vot
 | Broker tạo nhầm topic rác hoặc mất kiểm soát phân vùng | Tắt `KAFKA_AUTO_CREATE_TOPICS_ENABLE`; cấp topic tường minh qua `voting-worker kafka-topics` | [Lưu trữ, Kafka & Redis](./databases-and-messaging) |
 | Copy chéo toàn bộ module Java làm hỏng Docker cache; gộp 3 binary Go vào 1 image | Chọn lọc đúng module khi build `deploy/docker/spring.Dockerfile`; multi-target `deploy/docker/go.Dockerfile`; `.github/workflows/ci.yml` lọc theo path thay đổi | [Đóng gói Docker & CI pipeline](./docker-and-ci) |
 
-## 2. Bản đồ thành phần hạ tầng
+## Bản đồ thành phần hạ tầng
 
 Sơ đồ dưới đây mô tả các thành phần hạ tầng trong mạng Docker Compose khi chạy chế độ `stack`, gồm lớp edge gateway, nhóm compute tách theo ngôn ngữ và lớp dữ liệu tách theo bounded context.
 
@@ -59,9 +58,9 @@ flowchart LR
 
 **Sơ đồ không cho thấy:** thứ tự phụ thuộc khởi động (`depends_on`), các job chạy một lần (`migrate`, `kafka-topics`), cấu hình rate limit theo địa chỉ tại Envoy và luồng CI/CD. Hai phần này nằm ở [Deployment](../architecture/deployment) và hai trang chi tiết ngay sau trang này.
 
-## 3. Danh mục hạ tầng, cổng kết nối và cấu hình gốc
+## Danh mục hạ tầng, cổng kết nối và cấu hình gốc
 
-### 3.1 Hạ tầng lõi trong Docker Compose
+### Hạ tầng lõi trong Docker Compose
 
 | Service trong Compose | Image / Phiên bản | DNS nội bộ | Cổng mở ra host | Vai trò |
 |---|---|---|---|---|
@@ -75,7 +74,7 @@ flowchart LR
 | `mailpit` | `axllent/mailpit:v1.27` | `mailpit:1025` / `8025` | `11025` (SMTP), `18025` (HTTP/UI) | Bắt email xác minh trong dev và smoke test (`voting-load`, `smoke_test.go`) |
 | `gateway` | `envoyproxy/envoy:v1.40.2` | `gateway:8000` | `8000` (API), `127.0.0.1:8001` (Swagger UI dev ở stack) | Allowlist route, CORS, buffer limit, edge rate limit theo IPv4 `/32` và IPv6 `/64` |
 
-### 3.2 Các tệp định nghĩa hạ tầng trong repository
+### Các tệp định nghĩa hạ tầng trong repository
 
 | Đường dẫn | Phạm vi quản lý |
 |---|---|
@@ -89,19 +88,6 @@ flowchart LR
 | `.dockerignore` | Loại `website/`, `docs/`, `**/target`, thư mục `bin/` tạo bởi `make build` và dữ liệu ASN thô khỏi Docker build context |
 | `.github/workflows/ci.yml` | CI lọc theo path thay đổi (`dorny/paths-filter`), tách job cho Go, từng service Java, gateway và website |
 
-## 4. Rút ra & từ khoá
-
-- Việc tách `postgres` thành năm instance độc lập không đòi hỏi thay đổi câu SQL nghiệp vụ vì thiết kế ngay từ đầu đã cấm foreign key và truy vấn xuyên schema.
-- Cổng `15432` của `postgres-voting` được giữ làm điểm vào mặc định cho `VOTEE_TEST_ADMIN_DATABASE_URL` và `VOTEE_TEST_ADMIN_JDBC_URL` để test suite local chạy trơn tru mà không phải cấu hình lại.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `x-postgres` anchor | Khối YAML dùng chung cấu hình ảnh và healthcheck cho cả 5 PostgreSQL container | `deploy/docker-compose.yml` |
-| `voting_worker` role | Role DB riêng cho worker với `CONNECTION LIMIT 40` để bảo vệ pool của API | [Platform](../voting-service/platform) |
-| `STRICT_DNS` | Chế độ Envoy phân giải địa chỉ upstream qua DNS theo tên service | [API gateway](../architecture/api-gateway) |
-| `paths-filter` | Cơ chế CI chỉ kích hoạt test và build Docker cho service có mã nguồn đổi | [Đóng gói Docker & CI pipeline](./docker-and-ci) |
-
-## 5. Tham chiếu & đọc tiếp
+## Liên quan
 
 - `deploy/docker-compose.yml`, `deploy/docker-compose.stack.yml`, `Makefile`
-- **Đọc tiếp:** [Lưu trữ độc lập, Kafka & Redis](./databases-and-messaging) để nắm cấu hình 5 PostgreSQL instance, Kafka KRaft và chế độ dự phòng của Redis; sau đó đọc [Đóng gói Docker & CI pipeline](./docker-and-ci) để xem cách loại bỏ build coupling.

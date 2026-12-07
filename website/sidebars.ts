@@ -260,7 +260,7 @@ const sidebars: SidebarsConfig = {
         slug: '/review',
         description: 'Glossary, câu hỏi thường gặp và checklist review code.',
       },
-      items: ['review/glossary', 'review/faq', 'review/code-review-checklist'],
+      items: ['review/glossary', 'review/code-review-checklist'],
     },
   ],
 };

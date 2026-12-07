@@ -5,18 +5,15 @@ sidebar_position: 0
 description: Trách nhiệm, cấu trúc package, process, config và danh sách module của Voting Core (Go).
 ---
 
-:::tip[TL;DR]
+:::tip[Tóm tắt]
 - **Voting Core** là authority duy nhất cho tính hợp lệ của vote: nhận vote, idempotency, quota, ledger, paid vote saga, projection, finalization.
 - Một Go module (`github.com/votee/voting-service`), nhiều entry point trong `cmd/`, SQL viết tay với `pgx/v5` trong `internal/voting/pgstore`.
 - Domain logic thuần (không I/O) ở `internal/voting`; mọi thứ chạm DB ở `pgstore`. Unit test cho domain, integration test trên Postgres thật cho store.
-- **Giải case:** [C1](../business/voting#c1), [C2](../business/voting#c2), [C3](../business/voting#c3), [C4](../business/voting#c4), [C5](../business/voting#c5), [C6](../business/campaign#c6), [C7](../business/campaign#c7), [C10](../business/credit#c10), [C16](../business/results#c16), [C17](../business/results#c17), [C18](../business/results#c18).
-- **Cần biết trước:** [Architecture overview](../architecture/overview), [Bounded contexts](../architecture/bounded-contexts).
-- **Từ khoá:** `authority`, `domain/store split`, `hand-written SQL`, `worker`
+- **Case:** [C1](../business/voting#c1), [C2](../business/voting#c2), [C3](../business/voting#c3), [C4](../business/voting#c4), [C5](../business/voting#c5), [C6](../business/campaign#c6), [C7](../business/campaign#c7), [C10](../business/credit#c10), [C16](../business/results#c16), [C17](../business/results#c17), [C18](../business/results#c18).
+- **Diễn giải:** [Bài 2](/blog/hexagonal-architecture), [Bài 3](/blog/trong-tai-duy-nhat)
 :::
 
-## 1. Trách nhiệm & ranh giới
-
-*Tình huống:* An bấm Vote cho Mai. Voting Core là nơi duy nhất quyết định vote đó có hợp lệ hay không.
+## Trách nhiệm & ranh giới
 
 | Làm | Không làm |
 |---|---|
@@ -26,7 +23,7 @@ description: Trách nhiệm, cấu trúc package, process, config và danh sách
 | Hậu kiểm gian lận (signal, detector, review case) và proof of work cho vote từ mạng rủi ro cao | Tự huỷ vote mà không có người xác nhận |
 | Live ranking projection, final tally, correction | Cấp token, quản lý tài khoản (identity-service); Voting Core chỉ **verify** token cục bộ và kiểm access policy |
 
-## 2. Cấu trúc package
+## Cấu trúc package
 
 ```text
 voting-service/
@@ -61,19 +58,7 @@ voting-service/
 
 `voting` không import package nào khác trong repo: domain rules test được không cần DB.
 
-### Quyết định thiết kế chính
-
-#### Quyết định: SQL viết tay với pgx, domain thuần tách khỏi store
-
-**Vấn đề.** Đúng đắn của Voting Core đến từ từng câu lệnh SQL (upsert có điều kiện, khoá, savepoint). Cần nhìn thấy và kiểm soát chính xác từng câu.
-
-**Phương án khác.** Dùng ORM: ít code hơn nhưng che mất thứ tự câu lệnh, khoá và mức cô lập, đúng những thứ quyết định tính đúng.
-
-**Lựa chọn.** Dùng `pgx/v5` với SQL viết tay trong `internal/voting/pgstore`; luật nghiệp vụ nằm ở package `voting` không import gì khác trong repo. Use case điều phối qua cổng `Tx` mà mỗi method là một thao tác lưu trữ, không chứa quyết định nghiệp vụ.
-
-**Đánh đổi.** Nhiều SQL phải tự viết và tự kiểm thử. Đổi lại luật test không cần DB, store test trên PostgreSQL thật, và mỗi đảm bảo đồng thời nằm trong một câu lệnh đọc được.
-
-## 3. Process & port
+## Process & port
 
 | Process | Lệnh | Port / pool |
 |---|---|---|
@@ -86,7 +71,7 @@ voting-service/
 | idempotency-cleanup | `voting-worker idempotency-cleanup` | mỗi 10 phút, batch 1000 |
 | Lệnh vận hành | `kafka-topics`, `ranking-rebuild`, `ranking-reconcile`, `ranking-cache-warm` | chạy tay |
 
-## 4. Config chính
+## Config chính
 
 | Env | Mặc định | Ý nghĩa |
 |---|---|---|
@@ -102,15 +87,11 @@ voting-service/
 
 Nguồn: `voting-service/internal/platform/config/config.go`.
 
-## 5. Dependencies
+## Dependencies
 
 `pgx/v5` (SQL viết tay), `goose` (migration embedded), `google/uuid` (UUIDv7), `franz-go` (Kafka), `go-redis/v9`, `prometheus/client_golang`, `golang.org/x/sync/errgroup`.
 
-:::note[Vì sao không dùng sqlc / ORM?]
-Vote transaction chỉ là vài statement được sắp thứ tự cẩn thận (claim → snapshot → quota → vote → ledger → outbox). Giữ SQL tường minh trong `pgstore` giúp review locking và thứ tự dễ hơn. Xem lại khi số query tăng.
-:::
-
-## 6. Danh sách module
+## Danh sách module
 
 | Module | Câu hỏi nó trả lời | Case |
 |---|---|---|
@@ -124,16 +105,3 @@ Vote transaction chỉ là vài statement được sắp thứ tự cẩn thận
 | [Finalization & corrections](./finalization) | Final ranking không bỏ sót vote, sửa được mà vẫn audit được? | [C17](../business/results#c17), [C18](../business/results#c18) |
 | [HTTP API & rate limit](./http-api) | Mapping lỗi ra HTTP, an toàn khi retry? | [C19](../business/identity#c19) |
 | [Platform](./platform) | Consumer at-least-once, config, metrics, test fixture dùng chung? |  |
-
-## 7. Rút ra & từ khoá
-
-Điều đáng nhớ: luật vote nằm trong một package Go thuần không I/O, mọi thứ chạm cơ sở dữ liệu nằm ở `pgstore`, nên luật kiểm thử không cần DB còn đúng đắn về đồng thời được kiểm thử trên PostgreSQL thật.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `authority` | Nơi duy nhất quyết định một loại dữ liệu đúng hay sai | [Bounded contexts](../architecture/bounded-contexts) |
-| `domain/store split` | Luật nghiệp vụ thuần tách khỏi code chạm cơ sở dữ liệu | [Vote acceptance](./vote-acceptance) |
-| `hand-written SQL` | SQL viết tay thay vì ORM để kiểm soát từng câu lệnh | [Quota](./quota) |
-| `worker` | Tiến trình nền, mỗi tác vụ một lệnh | [Deployment](../architecture/deployment) |
-
-**Đọc tiếp:** [Vote acceptance](./vote-acceptance), luồng nền tảng của Voting Core.

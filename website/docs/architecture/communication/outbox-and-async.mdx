@@ -5,15 +5,17 @@ sidebar_position: 2
 description: "Cơ chế Transactional Outbox loại bỏ Dual-Write failure và bảo đảm At-Least-Once delivery trên cả Go và Spring Boot."
 ---
 
-Voting Core, `campaign-service` và `payment-service` ghi bản tin sự kiện vào bảng `outbox_event` trong **cùng transaction PostgreSQL** với thay đổi dữ liệu nghiệp vụ, loại bỏ lỗi **Dual-Write** (commit database nhưng rớt phát Kafka, hoặc phát Kafka rồi rollback database) và bảo đảm giao nhận **At-Least-Once**.
+Voting Core, `campaign-service` và `payment-service` ghi bản tin sự kiện vào bảng `outbox_event` trong **cùng transaction PostgreSQL** với thay đổi dữ liệu nghiệp vụ. Event tồn tại khi và chỉ khi thay đổi nghiệp vụ được commit; giao nhận là **at-least-once**.
+
+Diễn giải: [Bài 6](/blog/su-kien-khong-that-lac).
 
 ## Relay Lifecycle (Go & Java)
 
 Cả `voting-worker outbox-relay` (Go) và `OutboxRelay` (`platform-common`, Java) thực thi chung quy trình bốn bước ([Outbox](../../voting-service/outbox), [Platform Common: Outbox](../../platform-common/outbox)):
 
-1. **Claim không tranh chấp:** đọc một lô dòng `published_at IS NULL` bằng `SELECT ... FOR UPDATE SKIP LOCKED`, cho phép nhiều relay instance chạy song song không lấy trùng dòng.
+1. **Claim không tranh chấp:** đọc một lô dòng `published_at IS NULL` bằng `SELECT ... FOR UPDATE SKIP LOCKED`, nhiều relay instance chạy song song không lấy trùng dòng.
 2. **Produce bền vững:** gửi lên Kafka với `acks=all` và idempotent producer, chờ toàn bộ xác nhận từ broker.
 3. **Đánh dấu hoàn tất:** cập nhật `published_at = now()` trong cùng transaction.
 4. **Dọn dẹp định kỳ:** `outbox-cleanup` (Go) và `OutboxCleanup` (Java) xoá các bản ghi đã xuất bản quá `7` ngày.
 
-Vì relay có thể sập sau khi Kafka đã nhận tin nhưng trước khi kịp ghi `published_at`, giao nhận có thể lặp lại bản tin; mọi consumer bắt buộc tự chống trùng theo nghiệp vụ ở [Idempotency & DLQ](../event-catalog/idempotency-and-dlq).
+Relay sập sau khi Kafka đã nhận nhưng trước khi ghi `published_at` thì batch đó được gửi lại; mọi consumer chống trùng theo khoá nghiệp vụ ([Idempotency & DLQ](../event-catalog/idempotency-and-dlq)).

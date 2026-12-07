@@ -6,6 +6,8 @@ description: "Hai chế độ triển khai Docker Compose (Dev Host Mode và Iso
 
 Hệ thống hỗ trợ hai chế độ triển khai trên cùng một nền hạ tầng (`deploy/docker-compose.yml`) và dùng chung cấu hình gateway `deploy/gateway/envoy.yaml` cho cả phát triển cục bộ lẫn kiểm chứng cô lập mạng.
 
+Diễn giải: [Bài 13](/blog/tu-laptop-len-aws).
+
 ## Dev Host vs. Isolated Stack
 
 ![So sánh hai chế độ triển khai Docker Compose: bên trái là chế độ gỡ lỗi (make infra-up) chạy Go và Spring trực tiếp trên máy lập trình mở các cổng 8080 đến 8084 và 8090, Envoy dùng extra_hosts host-gateway để trỏ ngược ra host, không có cô lập mạng; bên phải là chế độ stack (make stack-up) gom cả năm service và tám worker vào mạng riêng không mở cổng host, Envoy reset extra_hosts để dùng Docker DNS, và container smoke chạy từ bên trong mạng riêng để kiểm chứng cả tuyến công khai qua gateway lẫn tuyến /internal nội bộ.](/img/diagrams/arch-local-vs-stack.svg)
@@ -20,7 +22,7 @@ Hệ thống hỗ trợ hai chế độ triển khai trên cùng một nền h�
 | App ports (`:8080`..`:8084`, `:8090`) | Mở trên host | **Đóng trên host**, chỉ truy cập trong mạng Compose |
 | Swagger dev (`127.0.0.1:8001`) | Không bật | Mở trên loopback (`<service>.localhost:8001`) |
 
-Chạy `make stack-up` + `make smoke` bắt được bốn nhóm lỗi không lộ ở Dev Host Mode: quên khai báo Allowlist trong `envoy.yaml` (`404 ROUTE_NOT_FOUND`), hardcode `localhost` cho cuộc gọi liên service (`connection refused`), thiếu `VOTEE_INTERNAL_TOKEN` hoặc bind `127.0.0.1:8090` thay vì `0.0.0.0:8090`, và script vận hành phụ thuộc port ứng dụng mở trên host.
+`make stack-up` + `make smoke` phát hiện bốn nhóm lỗi không xuất hiện ở Dev Host Mode: quên khai báo Allowlist trong `envoy.yaml` (`404 ROUTE_NOT_FOUND`), hardcode `localhost` cho cuộc gọi liên service (`connection refused`), thiếu `VOTEE_INTERNAL_TOKEN` hoặc bind `127.0.0.1:8090` thay vì `0.0.0.0:8090`, và script vận hành phụ thuộc port ứng dụng mở trên host.
 
 ## Port Allocation & Commands
 

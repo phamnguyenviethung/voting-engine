@@ -5,30 +5,27 @@ sidebar_position: 1
 description: Campaign aggregate, state machine, các lệnh admin, rule set có version và optimistic locking.
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** aggregate `Campaign` chứa toàn rule set lifecycle dưới dạng method thuần nhận `now` (DB clock); mỗi thay đổi Voting Core cần biết làm tăng `snapshotVersion`.
+:::tip[Tóm tắt]
+- **Trách nhiệm:** aggregate `Campaign` chứa toàn rule set lifecycle dưới dạng method thuần nhận `now` (DB clock); mỗi thay đổi Voting Core cần biết làm tăng `snapshotVersion`.
 - **Invariant chính:** chỉ các transition hợp lệ xảy ra; sau khi bắt đầu, window chỉ được **kéo dài**; candidate cố định sau khi bắt đầu; rules không đổi sau khi đóng.
 - **Code:** `campaign-service/src/main/java/io/votee/campaign/domain/model/Campaign.java`, `Rules.java`; use case trong `campaign-service/src/main/java/io/votee/campaign/application/CampaignCommandService.java`.
-- **Giải case:** [C9](../business/campaign#c9), [C6](../business/campaign#c6).
-- **Cần biết trước:** [Campaign Service: overview](./overview), [Campaign](../business/campaign).
-- **Từ khoá:** `state machine`, `optimistic locking`, `rule set version`, `audit trail`
+- **Case:** [C9](../business/campaign#c9), [C6](../business/campaign#c6).
+- **Diễn giải:** [Bài 11](/blog/thoi-gian-la-dependency)
 :::
 
-## 1. Bối cảnh & case cần giải
-
-*Tình huống:* Hai admin cùng sửa một campaign: một người kéo dài giờ đóng, người kia thêm candidate. Chỉ một thay đổi được áp dụng và người còn lại phải được báo.
+## Phạm vi & case
 
 Campaign là dữ liệu cấu hình mà cả admin lẫn scheduler cùng thay đổi, và Voting Core phải chấp nhận mọi thay đổi đã được publish.
 
-| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
-|---|---|---|---|
-| [C9](../business/campaign#c9) | Nhiều admin (hoặc admin và scheduler) sửa cùng campaign đồng thời | Đọc rồi ghi đè: lệnh sau xoá thay đổi của lệnh trước mà không ai biết | `@Version` (optimistic lock): một lệnh thắng, lệnh kia nhận `409` |
-| [C9](../business/campaign#c9) | Sửa window hoặc candidate **sau khi đã có vote** | Cho sửa tự do: vote đã chấp nhận nằm ngoài window mới hoặc thuộc candidate đã đổi | Sau start, window chỉ kéo dài và candidate bị cố định |
-| [C9](../business/campaign#c9) | Rule mà campaign-service cho qua nhưng Voting Core từ chối | Hai bộ validation khác nhau: snapshot được publish rồi bị Voting Core đưa vào DLQ, campaign kẹt | `Rules` validate giống hệt Voting Core |
-| [C9](../business/campaign#c9) | Mọi thay đổi phải truy được (ai, khi nào, vì sao) | Ghi log ứng dụng: không đảm bảo khớp với trạng thái đã commit | `touch()` tăng version, audit và outbox cùng một transaction |
-| [C6](../business/campaign#c6) | Lệnh tạm dừng, kết thúc sớm và biên thời gian | Cho lệnh tuỳ ý theo trạng thái: resume sau khi window đã đóng, hoặc kết thúc sớm làm `ends_at` trước `starts_at` | Bảng lệnh và guard theo trạng thái; `endEarly` cắt `ends_at = now` |
+| Case | Tình huống | Xử lý bởi |
+|---|---|---|
+| [C9](../business/campaign#c9) | Nhiều admin (hoặc admin và scheduler) sửa cùng campaign đồng thời | `@Version` (optimistic lock): một lệnh thắng, lệnh kia nhận `409` |
+| [C9](../business/campaign#c9) | Sửa window hoặc candidate **sau khi đã có vote** | Sau start, window chỉ kéo dài và candidate bị cố định |
+| [C9](../business/campaign#c9) | Rule mà campaign-service cho qua nhưng Voting Core từ chối | `Rules` validate giống hệt Voting Core |
+| [C9](../business/campaign#c9) | Mọi thay đổi phải truy được (ai, khi nào, vì sao) | `touch()` tăng version, audit và outbox cùng một transaction |
+| [C6](../business/campaign#c6) | Lệnh tạm dừng, kết thúc sớm và biên thời gian | Bảng lệnh và guard theo trạng thái; `endEarly` cắt `ends_at = now` |
 
-## 2. Thiết kế
+## Luồng & hành vi
 
 ![State machine vòng đời campaign: khởi tạo vào DRAFT, chuyển SCHEDULED khi có ít nhất 1 active candidate và ends_at ở tương lai hoặc CANCELLED; SCHEDULED chuyển ACTIVE theo starts_at, CANCELLED trước starts_at hoặc ENDED khi quá ends_at; ACTIVE chuyển qua lại với PAUSED bằng pause và resume trước ends_at; SCHEDULED, ACTIVE và PAUSED chuyển ENDED khi hết hạn hoặc kết thúc sớm; ENDED chuyển FINALIZING sau grace period, FINALIZING chuyển FINALIZED khi nhận FinalTallyComputed, và FINALIZED có tự chuyển khi tính phiên bản final tally hiệu chỉnh.](/img/diagrams/campaign-lifecycle.svg)
 
@@ -45,39 +42,17 @@ Campaign là dữ liệu cấu hình mà cả admin lẫn scheduler cùng thay �
 | `addCandidate` | Trước start | Tên không trùng (không phân biệt hoa thường) | [C9](../business/campaign#c9) |
 | `withdrawCandidate` | Chưa đóng | Idempotent | [C9](../business/campaign#c9) |
 
-| Quyết định | Vì sao | Case |
-|---|---|---|
-| Luật nằm trong aggregate, method nhận `Instant now` | Test không cần Spring/DB; clock do caller cung cấp (DB clock) | [C9](../business/campaign#c9) |
-| Mọi thay đổi qua `touch()` ⇒ `snapshotVersion++` | Voting Core chỉ áp dụng version lớn hơn; không thể quên tăng version | [C7](../business/campaign#c7), [C9](../business/campaign#c9) |
-| `@Version` (optimistic lock) cho lệnh admin | Hai lệnh đồng thời: một thắng, một nhận `409 CONCURRENT_MODIFICATION` | [C9](../business/campaign#c9) |
-| `Rules` validate **giống hệt** Voting Core | Không bao giờ publish snapshot mà Voting Core sẽ từ chối | [C9](../business/campaign#c9), [C7](../business/campaign#c7) |
-| `command()` no-op nếu `snapshotVersion` không đổi | Không publish event thừa (ví dụ withdraw candidate đã withdraw) | [C7](../business/campaign#c7) |
+| Hành vi | Case |
+|---|---|
+| Luật nằm trong aggregate, method nhận `Instant now` | [C9](../business/campaign#c9) |
+| Mọi thay đổi qua `touch()` ⇒ `snapshotVersion++` | [C7](../business/campaign#c7), [C9](../business/campaign#c9) |
+| `@Version` (optimistic lock) cho lệnh admin | [C9](../business/campaign#c9) |
+| `Rules` validate **giống hệt** Voting Core | [C9](../business/campaign#c9), [C7](../business/campaign#c7) |
+| `command()` no-op nếu `snapshotVersion` không đổi | [C7](../business/campaign#c7) |
 
-### Quyết định thiết kế chính
+## Invariants
 
-#### Quyết định: khoá lạc quan cho lệnh của admin
-
-**Vấn đề.** Hai admin (hoặc admin và bộ hẹn giờ) có thể sửa cùng một campaign cùng lúc. Đọc rồi ghi đè làm lệnh sau xoá thay đổi của lệnh trước mà không ai biết.
-
-**Phương án khác.** Suy luận từ code: khoá bi quan (`SELECT … FOR UPDATE` cho mỗi lệnh) bảo đảm tuần tự nhưng làm lệnh chờ nhau và giữ khoá suốt thao tác.
-
-**Lựa chọn.** Cột `@Version` trên dòng campaign: lệnh nào commit trước thì thắng, lệnh đến sau nhận `409 CONCURRENT_MODIFICATION` và được báo thử lại. Bộ hẹn giờ dùng cơ chế khác (`SKIP LOCKED`, xem trang sau) vì nó chạy nhiều instance.
-
-**Đánh đổi.** Client phải xử lý `409` và thử lại. Đổi lại không lệnh nào bị mất và không có khoá giữ lâu.
-
-#### Quyết định: kiểm tra rule set bằng đúng logic của Voting Core
-
-**Vấn đề.** campaign-service công bố rule set, Voting Core áp dụng nó. Nếu hai bên kiểm tra khác nhau, một snapshot hợp lệ ở campaign có thể bị Voting Core từ chối và campaign kẹt.
-
-**Phương án khác.** Mỗi bên tự kiểm tra theo ý mình: độc lập hơn nhưng dễ lệch nhau.
-
-**Lựa chọn.** `Rules.violations()` ở Java phản chiếu `voting.Rules.Validate()` ở Go: campaign-service không bao giờ công bố thứ mà Voting Core sẽ từ chối.
-
-**Đánh đổi.** Hai ngôn ngữ phải đổi đồng thời mỗi khi rule set đổi, và chỉ có kiểm thử mới giữ chúng khớp.
-
-## 3. Invariants
-
-| Invariant | Ai đảm bảo | Case |
+| Invariant | Đảm bảo bởi | Case |
 |---|---|---|
 | Chỉ transition hợp lệ | `expect(...)` và các guard trong `Campaign` | [C9](../business/campaign#c9) |
 | `ends_at > starts_at` | `requireWindow` + `CHECK` trong DB | [C6](../business/campaign#c6) |
@@ -86,7 +61,7 @@ Campaign là dữ liệu cấu hình mà cả admin lẫn scheduler cùng thay �
 | Không mất cập nhật khi đồng thời | `@Version` ⇒ `OptimisticLockingFailureException` ⇒ `409 CONCURRENT_MODIFICATION` (`ApiExceptionHandler` trong platform-common) | [C9](../business/campaign#c9) |
 | Rule hợp lệ ở Voting Core | `Rules.violations()` mirror `voting.Rules.Validate()` | [C7](../business/campaign#c7), [C9](../business/campaign#c9) |
 
-## 4. Data model / DB
+## Data model
 
 | Bảng | Nội dung |
 |---|---|
@@ -95,8 +70,7 @@ Campaign là dữ liệu cấu hình mà cả admin lẫn scheduler cùng thay �
 | `campaign_transition` | Audit: `from_status`, `to_status`, `reason`, `actor`, `occurred_at` |
 | `rule_set_history` | PK `(campaign_id, rule_set_version)`, `rules jsonb` |
 
-
-## 5. Code walkthrough
+## Code
 
 | File | Vai trò |
 |---|---|
@@ -160,7 +134,7 @@ public void reschedule(Instant newStartsAt, Instant newEndsAt, Instant now) {
 }
 ```
 
-## 6. Failure modes
+## Failure modes
 
 | Tình huống | Hệ thống làm gì | Phục hồi |
 |---|---|---|
@@ -169,7 +143,7 @@ public void reschedule(Instant newStartsAt, Instant newEndsAt, Instant now) {
 | Rule không hợp lệ | `400 INVALID_REQUEST` với danh sách vi phạm | — |
 | Commit lỗi | Rollback cả campaign, audit, outbox | Gửi lại lệnh |
 
-## 7. Testing
+## Testing
 
 | Test | Chứng minh |
 |---|---|
@@ -191,47 +165,11 @@ public void reschedule(Instant newStartsAt, Instant newEndsAt, Instant now) {
 ./mvnw -pl campaign-service -am test
 ```
 
-## 8. Observability
+## Observability
 
 - `GET /v1/campaigns/{id}/transitions`: audit trail.
 - `/actuator/prometheus`: metric HTTP mặc định của Spring.
 
-## 9. Câu hỏi thường gặp
-
-<details>
-<summary>Vì sao <code>SCHEDULED</code> cũng có thể chuyển thẳng sang <code>ENDED</code>?</summary>
-
-Nếu scheduler không chạy suốt window (service down), campaign chưa bao giờ ACTIVE nhưng window đã qua. Chuyển thẳng sang ENDED giữ state machine đúng với thời gian thực.
-
-</details>
-
-<details>
-<summary>Optimistic lock hay pessimistic lock cho lệnh admin? Vì sao?</summary>
-
-Optimistic (`@Version`): xung đột hiếm, không giữ lock khi user suy nghĩ, không có nguy cơ deadlock. Scheduler dùng `FOR UPDATE SKIP LOCKED` vì nó chọn hàng loạt row và cần nhiều instance không đụng nhau.
-
-</details>
-
-<details>
-<summary>Nếu quên tăng <code>snapshotVersion</code> khi đổi rules thì Voting Core sẽ ra sao?</summary>
-
-Voting Core bỏ qua snapshot vì version không lớn hơn ⇒ vẫn dùng rules cũ. Thiết kế tránh lỗi này bằng cách mọi thay đổi đều đi qua `touch()`.
-
-</details>
-
-## 10. Rút ra & từ khoá
-
-Hai điều đáng nhớ: khoá lạc quan biến xung đột thành lỗi tường minh thay vì mất cập nhật âm thầm; và hai service dùng chung một luật kiểm tra thì phải đổi cùng nhau.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `state machine` | Các trạng thái và chuyển trạng thái hợp lệ của một đối tượng | [Payment Service](../payment-service/overview) |
-| `optimistic locking` | Phát hiện ghi chồng bằng cột phiên bản, bên thua nhận 409 | [Credit Service](../credit-service/overview) |
-| `rule set version` | Số phiên bản tăng mỗi lần rule set đổi | [Campaign snapshot](../voting-service/campaign-snapshot) |
-| `audit trail` | Ghi lại ai làm gì, khi nào, vì sao | [Finalization handshake](./finalization-handshake) |
-
-## 11. Tham chiếu & đọc tiếp
+## Liên quan
 
 - [Scheduler & snapshot](./scheduler-snapshot) · [Voting Service: campaign snapshot](../voting-service/campaign-snapshot)
-
-**Đọc tiếp:** [Scheduler & snapshot](./scheduler-snapshot) để xem campaign đổi trạng thái theo giờ và đến Voting Core thế nào.

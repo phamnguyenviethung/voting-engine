@@ -5,41 +5,38 @@ sidebar_position: 9
 description: Router public/internal, mapping lỗi domain ra HTTP, header idempotency, rate limit fail-open.
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** `httpapi` dịch HTTP ⇄ command/result của domain; hai router riêng: **public** (`:8080`, client gọi qua [gateway](../architecture/api-gateway)) và **internal** (`127.0.0.1:8090` khi chạy trên host; mọi route cần `X-Votee-Internal-Token`).
+:::tip[Tóm tắt]
+- **Trách nhiệm:** `httpapi` dịch HTTP ⇄ command/result của domain; hai router riêng: **public** (`:8080`, client gọi qua [gateway](../architecture/api-gateway)) và **internal** (`127.0.0.1:8090` khi chạy trên host; mọi route cần `X-Votee-Internal-Token`).
 - **Invariant chính:** mọi lỗi mà client có thể retry an toàn đều trả `503` kèm thông điệp "retrying with the same Idempotency-Key is safe"; rejection nghiệp vụ là `409` và được replay.
 - **Code:** `voting-service/internal/httpapi/` (`router.go`, `votes.go`, `ranking.go`), `voting-service/internal/ratelimit/ratelimit.go`.
-- **Giải case:** [C8](../business/identity#c8), [C19](../business/identity#c19), [C1](../business/voting#c1).
-- **Cần biết trước:** [Vote acceptance](./vote-acceptance), [API gateway](../architecture/api-gateway).
-- **Từ khoá:** `fail open`, `rate limiting`, `error mapping`, `internal listener`
+- **Case:** [C8](../business/identity#c8), [C19](../business/identity#c19), [C1](../business/voting#c1).
+- **Diễn giải:** [Bài 7](/blog/cong-vao-va-danh-tinh)
 :::
 
-## 1. Bối cảnh & case cần giải
+## Phạm vi & case
 
-*Tình huống:* Client của An gửi lại yêu cầu sau khi nhận lỗi, và cần biết việc gửi lại có an toàn không.
+Router, xác thực, rate limit, proof of work và ánh xạ lỗi sang HTTP của `voting-api`. Mã lỗi quyết định client có được gửi lại cùng `Idempotency-Key` hay không.
 
-Tầng HTTP là nơi client quyết định có retry hay không, nên cách trả lỗi là một phần của correctness. Đồng thời đây là cửa vào cần chặn abuse mà không phụ thuộc vào Redis.
-
-| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
-|---|---|---|---|
-| [C1](../business/voting#c1) | Retry sau lỗi tạm thời phải an toàn | Lưu mọi lỗi theo key: retry nhận lại đúng lỗi tạm thời cũ | Chỉ rejection nghiệp vụ (`409`) được lưu cho key; lỗi khác không |
-| [C8](../business/identity#c8) | Actor và mức identity của người gọi | Tin header `X-Actor-Id` do client gửi: ai cũng giả được danh tính | Actor là `sub` của access token đã verify; thiếu verifier thì `401` |
-| [C19](../business/identity#c19) | Endpoint nội bộ (resolution, invalidate, metrics) không được lộ ra ngoài | Cùng một router cho mọi route, dựa vào cấu hình network | Hai listener; internal bind `127.0.0.1` (host) hoặc network riêng của stack, thêm `X-Votee-Internal-Token` và không đi qua gateway |
-| [C3](../business/voting#c3) | Một actor spam vote | Dùng Redis để chặn mọi thứ: Redis down thì cả hệ thống ngừng nhận vote | Rate limit theo `sub`, fail open; correctness nằm ở Postgres |
-
-## 2. Thiết kế
-
-| Quyết định | Vì sao | Case |
+| Case | Tình huống | Xử lý bởi |
 |---|---|---|
-| Handler phụ thuộc **interface** (`VoteService`, `RankingService`, `AttemptResolver`…) | Unit test router bằng fake, không cần DB |  |
-| Hai listener, internal bind `127.0.0.1` | Endpoint nội bộ không thể truy cập từ ngoài kể cả khi cấu hình nhầm route | [C19](../business/identity#c19) |
-| Route theo Go 1.22+ `ServeMux` pattern (`POST /v1/campaigns/{campaignID}/votes`) | Không cần router lib; `r.Pattern` dùng làm label metric (cardinality có giới hạn) |  |
-| JSON body tối đa 4 KiB, `DisallowUnknownFields` | Fail sớm khi client gửi sai field |  |
-| Rate limit (theo `sub`) trước khi đọc body, **fail open** | Rate limit bảo vệ capacity; correctness nằm ở Postgres. Gateway có thêm giới hạn theo địa chỉ (100 req/s, burst 200): hai giới hạn khác nhau, một người và một địa chỉ | [C3](../business/voting#c3) |
-| Fixed window `INCR` + `PEXPIRE` trong Lua | Atomic: key không bao giờ bị kẹt không có TTL | [C3](../business/voting#c3) |
-| Middleware `withRecovery`, `withAccessLog` | Panic ⇒ `500` JSON; metric latency theo route |  |
-| Actor = `sub` của **access token đã verify** (`Authorization: Bearer`), không còn `X-Actor-Id` | Client không tự khai danh tính; verify cục bộ bằng JWKS nên không gọi identity mỗi vote (2.560 req/s, p99 12 ms đo live) | [C8](../business/identity#c8), [C19](../business/identity#c19) |
-| Handler chỉ nhận `Authenticator` interface; không có verifier ⇒ mọi route cần auth trả `401` | Cấu hình thiếu thì từ chối, không mở | [C8](../business/identity#c8) |
+| [C1](../business/voting#c1) | Retry sau lỗi tạm thời phải an toàn | Chỉ rejection nghiệp vụ (`409`) được lưu cho key; lỗi khác không |
+| [C8](../business/identity#c8) | Actor và mức identity của người gọi | Actor là `sub` của access token đã verify; thiếu verifier thì `401` |
+| [C19](../business/identity#c19) | Endpoint nội bộ (resolution, invalidate, metrics) không được lộ ra ngoài | Hai listener; internal bind `127.0.0.1` (host) hoặc network riêng của stack, thêm `X-Votee-Internal-Token` và không đi qua gateway |
+| [C3](../business/voting#c3) | Một actor spam vote | Rate limit theo `sub`, fail open; quota vẫn do PostgreSQL kiểm soát |
+
+## Luồng & hành vi
+
+| Hành vi | Case |
+|---|---|
+| Handler phụ thuộc **interface** (`VoteService`, `RankingService`, `AttemptResolver`…) |  |
+| Hai listener, internal bind `127.0.0.1` | [C19](../business/identity#c19) |
+| Route theo Go 1.22+ `ServeMux` pattern (`POST /v1/campaigns/{campaignID}/votes`) |  |
+| JSON body tối đa 4 KiB, `DisallowUnknownFields` |  |
+| Rate limit (theo `sub`) trước khi đọc body, **fail open** | [C3](../business/voting#c3) |
+| Fixed window `INCR` + `PEXPIRE` trong Lua | [C3](../business/voting#c3) |
+| Middleware `withRecovery`, `withAccessLog` |  |
+| Actor = `sub` của **access token đã verify** (`Authorization: Bearer`), không còn `X-Actor-Id` | [C8](../business/identity#c8), [C19](../business/identity#c19) |
+| Handler chỉ nhận `Authenticator` interface; không có verifier ⇒ mọi route cần auth trả `401` | [C8](../business/identity#c8) |
 
 ### Mapping lỗi
 
@@ -57,42 +54,20 @@ Tầng HTTP là nơi client quyết định có retry hay không, nên cách tr�
 | Rate limited | 429 | `RATE_LIMITED` + `Retry-After` | không | [C3](../business/voting#c3) |
 | Mọi lỗi khác | 503 | `TEMPORARILY_UNAVAILABLE` | không |  |
 
-### Quyết định thiết kế chính
+## Invariants
 
-#### Quyết định: rate limit theo actor và fail open
-
-**Vấn đề.** Một actor spam vote cần bị chặn, nhưng không được để thành phần chặn trở thành điểm chết.
-
-**Phương án khác.** Dùng Redis để chặn mọi thứ: Redis down thì cả hệ thống ngừng nhận vote.
-
-**Lựa chọn.** Giới hạn theo `sub` của token (fixed window, `INCR` và `PEXPIRE` trong Lua nên không kẹt key không TTL), kiểm trước khi đọc body, và cho đi qua khi Redis lỗi. Đúng đắn nằm ở PostgreSQL; gateway thêm giới hạn riêng theo địa chỉ.
-
-**Đánh đổi.** Khi Redis lỗi, spam không bị chặn ở lớp này (vẫn bị chặn bởi quota và gateway). Đổi lại Redis không phải điểm chết.
-
-#### Quyết định: phân biệt lỗi lưu cho key và lỗi retry an toàn
-
-**Vấn đề.** Client quyết định gửi lại dựa vào mã lỗi, nên mã lỗi quyết định tính đúng của idempotency.
-
-**Phương án khác.** Lưu mọi lỗi theo key: gửi lại nhận đúng lỗi tạm thời cũ và không bao giờ thành công.
-
-**Lựa chọn.** Chỉ lời từ chối nghiệp vụ (`409`) được lưu và replay. Lỗi tạm thời trả `503` kèm thông điệp "retrying with the same Idempotency-Key is safe"; thiếu token trả `401`; identity quá thấp trả `403` và không lưu gì.
-
-**Đánh đổi.** Client phải phân biệt hai nhóm mã. Đổi lại gửi lại luôn an toàn.
-
-## 3. Invariants
-
-| Invariant | Ai đảm bảo | Case |
+| Invariant | Đảm bảo bởi | Case |
 |---|---|---|
 | `201` chỉ khi `CastVote` trả `ACCEPTED` không lỗi (tức là đã commit) | `castVote` handler | [C5](../business/voting#c5) |
 | Replay luôn có `Idempotent-Replayed: true` và cùng status/body | `res.Replayed` | [C1](../business/voting#c1) |
 | Route internal không có trên listener public | Hai `ServeMux` riêng; test kiểm chứng | [C19](../business/identity#c19) |
 | Lỗi rate limiter không làm fail request | Nhánh `err != nil` ⇒ log + metric + cho qua | [C3](../business/voting#c3) |
 
-## 4. Data model / DB
+## Data model
 
 Không áp dụng: tầng HTTP không truy cập DB trực tiếp. Rate limiter dùng Redis key `<prefix>rl:{actor}:<window>`.
 
-## 5. Code walkthrough
+## Code
 
 | File | Vai trò |
 |---|---|
@@ -130,7 +105,7 @@ default:
 
 Vote history dùng **keyset pagination** `(accepted_at, vote_id) < cursor`, khớp index `vote_actor_history_idx`; cursor là JSON `{t, id}` mã hoá base64url.
 
-## 6. Failure modes
+## Failure modes
 
 | Tình huống | Hệ thống làm gì | Phục hồi |
 |---|---|---|
@@ -139,7 +114,7 @@ Vote history dùng **keyset pagination** `(accepted_at, vote_id) < cursor`, kh�
 | SIGTERM | `Shutdown` cả hai server với `VOTEE_SHUTDOWN_TIMEOUT` (10 s) | Request đang chạy hoàn tất |
 | Cursor bị sửa | `400 INVALID_REQUEST` | — |
 
-## 7. Testing
+## Testing
 
 | Test (`voting-service/internal/httpapi/router_test.go`) | Chứng minh |
 |---|---|
@@ -154,49 +129,13 @@ Vote history dùng **keyset pagination** `(accepted_at, vote_id) < cursor`, kh�
 | `TestFixedWindow` (`ratelimit_test.go`) | Limiter trên Redis thật |
 | `TestVoteFlowOverHTTP` (`e2e/api_test.go`) | HTTP thật + Postgres thật |
 
-## 8. Observability
+## Observability
 
 - `votee_http_requests_total{method,route,status}`, `votee_http_request_duration_seconds{method,route}`.
 - `votee_rate_limited_total`, `votee_rate_limiter_errors_total`.
 - Log JSON (`slog`) mỗi request ở mức debug; lỗi `cast vote failed` ở mức error.
 
-## 9. Câu hỏi thường gặp
-
-<details>
-<summary>Vì sao rate limiter fail open mà không fail closed?</summary>
-
-Rate limit chỉ bảo vệ capacity. Mọi bất biến (idempotency, quota) nằm trong Postgres. Fail closed sẽ biến sự cố Redis thành sự cố toàn hệ thống (không ai vote được), dù vote vẫn có thể xử lý đúng.
-
-</details>
-
-<details>
-<summary>Vì sao <code>404 CAMPAIGN_NOT_FOUND</code> không phải là <code>409</code>?</summary>
-
-Nó không phải quyết định nghiệp vụ về attempt mà là trạng thái tạm thời của read model (snapshot chưa tới). Không lưu, client retry cùng key được.
-
-</details>
-
-<details>
-<summary>Dùng <code>r.URL.Path</code> làm label metric thì có vấn đề gì?</summary>
-
-Mỗi `campaign_id` sinh một time series mới ⇒ cardinality bùng nổ trong Prometheus. `r.Pattern` là template route nên số label cố định.
-
-</details>
-
-## 10. Rút ra & từ khoá
-
-Điều đáng nhớ: cách trả lỗi là một phần của đúng đắn vì nó quyết định client có gửi lại hay không; và giới hạn tốc độ không được làm Redis thành điểm chết của việc vote.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `fail open` | Khi thành phần phụ lỗi thì cho đi qua thay vì chặn | [Flow: free vote](../architecture/flows/free-vote) |
-| `rate limiting` | Giới hạn số yêu cầu theo người hoặc địa chỉ | [API gateway](../architecture/api-gateway) |
-| `error mapping` | Quy ước ánh xạ lỗi nội bộ sang mã HTTP | [API errors](../platform-common/api-errors) |
-| `internal listener` | Cổng riêng cho endpoint nội bộ, bind vào loopback | [API gateway](../architecture/api-gateway) |
-
-## 11. Tham chiếu & đọc tiếp
+## Liên quan
 
 - [HTTP APIs (EN)](/reference/api)
 - [Idempotency](./idempotency) · [Ranking](./ranking)
-
-**Đọc tiếp:** [Platform](./platform), hạ tầng chung mà các worker dùng.

@@ -89,7 +89,7 @@ Quy tắc tiến hoá schema được viết rõ:
 
 **Cách đọc.** Bên trái là sáu partition. `VoteAccepted` và `VoteInvalidated` được chia theo `candidate_id`, nên mọi event của Mai vào một partition, của Nam vào một partition (có thể khác). `CreditReleaseRequested` chia theo `attempt_id`. Các event còn lại chia theo `campaign_id`. Bên phải là hai lý do khiến cách chia này an toàn dù thứ tự giữa các partition không được bảo đảm.
 
-Với vote event có ba ứng viên làm key, và docs phân tích cả ba ([Partitioning & Ordering](/docs/architecture/event-catalog/partitioning-and-ordering)):
+Với vote event có ba ứng viên làm key ([Partitioning & Ordering](/docs/architecture/event-catalog/partitioning-and-ordering)):
 
 **`campaign_id`.** Thứ tự đầy đủ trong một campaign, nghe rất an toàn. Nhưng đêm chung kết chỉ có một campaign nóng, nên toàn bộ tải dồn vào **một** trong sáu partition. Năm partition còn lại nằm không, và chỉ một projector làm việc.
 
@@ -97,7 +97,7 @@ Với vote event có ba ứng viên làm key, và docs phân tích cả ba ([Par
 
 **`candidate_id`** (lựa chọn của Votee). Mọi event của Mai vào cùng một partition, nên ở trạng thái ổn định chỉ có **một** projector ghi dòng tally của Mai. Projector gom nhiều event trong một lần poll (tối đa 1.000 record) và cập nhật mỗi dòng tally tối đa một lần cho mỗi batch. Ba candidate trải ra ba partition, nên ba projector có thể chạy song song.
 
-Cái giá được docs ghi rõ: candidate nhận đa số vote vẫn tạo ra một **hot partition**. Nếu 90% vote dồn vào Mai, partition của Mai gánh 90% tải. Đó là giới hạn của việc gom theo candidate; bù lại, phép gom batch khiến 90% tải đó chỉ thành một số ít lần cập nhật dòng tally.
+Cái giá: candidate nhận đa số vote vẫn tạo ra một **hot partition**. Nếu 90% vote dồn vào Mai, partition của Mai gánh 90% tải. Đó là giới hạn của việc gom theo candidate; bù lại, phép gom batch khiến 90% tải đó chỉ thành một số ít lần cập nhật dòng tally.
 
 ### Cùng một key phải ra cùng partition, ở cả Go và Java
 

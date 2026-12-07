@@ -3,21 +3,20 @@ title: Kubernetes và Helm trên EKS
 description: Cluster EKS, một Helm chart cho mọi workload, thứ tự job trước khi khởi động, đưa secret vào pod, và kết quả kiểm tra khả năng chịu mất pod.
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** chạy 5 service, 8 worker và gateway trên EKS bằng một Helm chart; chart dùng cho cả local và AWS, chỉ khác file values.
+:::tip[Tóm tắt]
+- **Trách nhiệm:** chạy 5 service, 8 worker và gateway trên EKS bằng một Helm chart; chart dùng cho cả local và AWS, chỉ khác file values.
 - **Điều luôn đúng:** workload chỉ khởi động sau khi database có role và schema, migration đã áp và topic đã tạo; mỗi workload dùng service account, secret store và IAM role của riêng nó.
 - **Code:** `deploy/k8s/votee` (chart), `deploy/k8s/votee/values.yaml`, `deploy/k8s/values-local.yaml`, `deploy/k8s/values-aws.yaml`, `deploy/aws/terraform/modules/eks`, `deploy/k8s/scripts/smoke.sh`, `deploy/k8s/scripts/chaos.sh`.
-- **Cần biết trước:** [AWS - Nền tảng và dữ liệu](./aws-foundation-and-data).
-- **Từ khoá:** `Helm hook`, `External Secrets Operator`, `HPA`, `PodDisruptionBudget`, `preStop`, `topology spread`.
+- **Diễn giải:** [Bài 13](/blog/tu-laptop-len-aws)
 :::
 
-## 1. Bối cảnh
+## Bối cảnh
 
 Tám worker dùng chung một image và khác nhau ở tham số; năm service khác nhau ở cổng, cơ sở dữ liệu và biến môi trường. Viết mười ba bộ manifest gần giống nhau dễ lệch nhau theo thời gian, nên chart khai báo từng workload một lần trong `deploy/k8s/votee/values.yaml` và dùng một template chung (`deploy/k8s/votee/templates/workloads.yaml`).
 
-## 2. Thiết kế
+## Luồng & hành vi
 
-### 2.1 Thứ tự cài đặt
+### Thứ tự cài đặt
 
 ```mermaid
 sequenceDiagram
@@ -38,17 +37,7 @@ sequenceDiagram
 
 **Sơ đồ không cho thấy:** độ trễ đồng bộ của ExternalSecret. Job khởi động có thể phải chờ Kubernetes Secret xuất hiện; kubelet tự thử lại nên job vẫn chạy đúng thứ tự.
 
-### 2.2 Quyết định: một identity cho mỗi workload, dùng chung cho các worker
-
-Mỗi workload có service account, SecretStore, ExternalSecret và IAM role cùng tên. Tám worker chia sẻ một identity `voting-worker`, vì chúng dùng cùng image và cùng role database `voting_worker` (xem `deploy/postgres/init/voting/01-init.sql`).
-
-Với `secretStore.mode: irsa`, External Secrets Operator xác thực bằng chính service account của workload, nên role của workload quyết định secret nào đọc được. Với `static` (LocalStack, không có bước trao đổi token OIDC) dùng access key thử nghiệm.
-
-### 2.3 Quyết định: HPA sở hữu số replica
-
-Template bỏ trường `replicas` khi workload có HPA. Lần nâng cấp đầu tiên thất bại vì Helm và bộ điều khiển HPA cùng ghi `spec.replicas` (lỗi `conflict with "k3s" with subresource "scale"`); sau khi bỏ trường này, cài mới rồi nâng cấp đều thành công.
-
-### 2.4 Cô lập mạng và quyền của pod
+### Cô lập mạng và quyền của pod
 
 - **NetworkPolicy.** `deploy/k8s/votee/templates/networkpolicy.yaml` chặn mọi ingress trong namespace rồi mở đúng đường gọi thật: gateway nhận từ ngoài; `voting-api` nhận từ gateway ở cổng 8080 và từ `credit-service` cùng các worker ở cổng nội bộ 8090; `identity-service` nhận từ mọi service và worker vì tất cả đọc JWKS. Danh sách người gọi khai báo ở `ingressFrom` của từng workload trong `deploy/k8s/votee/values.yaml`. Chỉ ingress bị giới hạn: kho dữ liệu nằm ngoài cluster ở địa chỉ thay đổi nên egress chưa được khoá. Trên EKS, VPC CNI phải bật `enableNetworkPolicy` (đã cấu hình trong add-on) thì policy mới có hiệu lực.
 - **Pod Security.** Namespace gắn nhãn `restricted` (`make k8s-namespace`): không chạy root, không leo thang đặc quyền, bỏ hết capability. Gateway Envoy và Mailpit cũng chạy non-root với root filesystem chỉ đọc; các pod test của smoke và chaos được định nghĩa là manifest tuân thủ cùng chuẩn.
@@ -56,30 +45,20 @@ Template bỏ trường `replicas` khi workload có HPA. Lần nâng cấp đầ
 - **Secret đổi thì pod khởi động lại.** Stakater Reloader theo dõi Secret mà External Secrets làm mới và cuốn lại Deployment liên quan.
 - **Image tag.** Image được gắn tag bằng git SHA (thêm hậu tố `-dirty` khi cây làm việc có thay đổi), khớp với tag bất biến của ECR; `make k8s-deploy` build, gắn tag và nạp image trước khi cài nên bản chạy luôn là bản vừa build.
 
-### 2.5 Chịu mất pod
+### Chịu mất pod
 
 Pod nằm sau Service có `preStop: sleep 5` và `terminationGracePeriodSeconds: 30`: Service gỡ endpoint trong lúc pod vẫn trả lời, rồi mới tắt. Workload nhiều replica có `topologySpreadConstraints` theo zone và PodDisruptionBudget `maxUnavailable: 1`.
 
 `make k8s-chaos` (`deploy/k8s/scripts/chaos.sh`) xoá lần lượt pod của gateway, `voting-api` và `identity-service` cách nhau 10 giây trong khi một pod trong cluster liên tục gọi `/healthz` và `/v1/pow/challenge`. Lần chạy đã ghi nhận (khi NetworkPolicy và Pod Security đã bật): 1088 request, 0 request lỗi.
 
-## 3. Kiểm tra toàn luồng
+## Kiểm tra toàn luồng
 
 `make k8s-smoke` chạy bộ smoke test của `voting-service/internal/smoke` từ **bên trong cluster**: biên dịch test cho kiến trúc của node, chép vào một pod tạm và gọi các Service theo tên, như `make smoke` trong mạng Compose. Chạy từ ngoài qua `kubectl port-forward` không dùng được vì port-forward dừng hẳn khi Envoy đóng kết nối có chủ đích (kiểm tra giới hạn của gateway). Kết quả: `TestGateway` và `TestFullFlow` đều qua, campaign đi hết DRAFT, SCHEDULED, ACTIVE, ENDED, FINALIZING, FINALIZED.
 
-## 4. Failure modes
+## Failure modes
 
 | Tình huống | Hệ thống làm gì | Phục hồi |
 |---|---|---|
 | Pod `voting-api` mới khởi động rồi gặp token ký bằng khoá vừa xoay | Trước đây trả 401 `UNAUTHENTICATED` trong 10 giây đầu | Đã sửa trong `voting-service/internal/auth/jwks.go`. Nguyên nhân: client JWKS dùng một bộ đếm 10 giây cho mọi lần đọc, nên lần đọc khoá đầu tiên chiếm luôn lượt làm mới mà một lần xoay khoá cần. Hai đường (hết TTL và gặp key id lạ) nay có bộ đếm riêng, test kiểm với ngưỡng thật |
 | Job lỗi | `backoffLimit: 3`, Helm báo thất bại và không tạo workload | Sửa nguyên nhân rồi chạy lại `make k8s-deploy` |
 | `helm upgrade` | Hook tạo lại ExternalSecret nên Secret được tạo lại | Pod đang chạy giữ giá trị cũ; pod mới chờ Secret xuất hiện |
-
-## 5. Rút ra & từ khoá
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `Helm hook` | Resource chạy ở một bước của vòng đời release | Job bootstrap, migrate, tạo topic |
-| `preStop` | Lệnh chạy trước khi container nhận SIGTERM | Mọi pod có Service |
-| `in-cluster smoke` | Chạy test từ trong mạng của hệ thống | `make smoke` (Compose) |
-
-**Đọc tiếp:** [Edge và vận hành](./aws-edge-and-operations) cho lớp phía ngoài cluster và các alarm.

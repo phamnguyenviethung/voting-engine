@@ -7,6 +7,8 @@ description: "Quy trình huỷ vote gian lận bất biến: Human-in-the-Loop t
 
 Voting Core xử lý huỷ vote gian lận qua cổng nội bộ `:8090` bằng cách thêm `ledger entry` bù trừ âm theo lô tối đa `500` vote và sinh phiên bản `final_tally` mới mà không sửa dữ liệu gốc ([C18](../../business/results#c18)).
 
+Diễn giải: [Bài 11](/blog/thoi-gian-la-dependency), [Bài 12](/blog/fan-club-hay-vote-farm).
+
 ## Sequence
 
 ![Luồng tuần tự huỷ vote và hiệu chỉnh kết quả: Operator gọi POST /internal/v1/votes/{id}/invalidate tới voting-api (internal), lấy advisory lock dùng chung với finalizer, ghi thêm dòng VOTE_INVALIDATED âm vào ledger với ON CONFLICT DO NOTHING và outbox VoteInvalidated; trong nhánh OPT khi campaign đã có final tally, ghi phiên bản tally mới kèm outbox FinalTallyComputed; Kafka đưa sự kiện tới projector trừ điểm và campaign-service ghi nhận hiệu chỉnh.](/img/diagrams/flow-correction.svg)
@@ -16,8 +18,8 @@ Voting Core xử lý huỷ vote gian lận qua cổng nội bộ `:8090` bằng 
 ## Invalidation Design
 
 - **Append-Only Ledger & Trigger:** `voting.vote`, `voting.vote_ledger_entry` (`voting-service/migrations/00002_append_only_audit.sql`), `final_tally_run` và `final_tally` gắn trigger chặn `UPDATE`, `DELETE`, `TRUNCATE`. Huỷ vote chèn thêm `VOTE_INVALIDATED` có `points_delta = -vote.points`, `reason` và chặn trùng qua `UNIQUE (vote_id, entry_type) ON CONFLICT DO NOTHING`.
-- **Batch Size `500` & Shared Advisory Lock (`final.go`):** hằng số `invalidationBatch = 500` chia lô mỗi transaction vừa tránh đẻ phiên bản tally lẻ tẻ cho từng vote, vừa giữ transaction dưới `transaction_timeout = 5s`. Dùng chung `pg_advisory_xact_lock(0x46494e4c, hashtext(campaign_id))` tuần tự hoá việc huỷ vote với `finalizer`.
-- **Human-in-the-Loop:** `integrity-ingest` lưu ẩn danh prefix mạng băm HMAC (IPv4 `/24`, IPv6 `/64`, retention `90` ngày) và `integrity-scan` (`1m` trong `stack`, cửa sổ `48h`) chỉ mở `review_case`; hệ thống không tự huỷ vote hay dùng shadow ban để tránh chặn nhầm CGNAT và giữ cam kết mọi `201 Created` đều vào sổ kiểm toán ([Integrity review](../../voting-service/integrity-review)).
+- **Batch Size `500` & Shared Advisory Lock (`final.go`):** hằng số `invalidationBatch = 500` là số vote tối đa huỷ trong một transaction; mỗi lô tạo một phiên bản tally và chạy trong `transaction_timeout = 5s`. Dùng chung `pg_advisory_xact_lock(0x46494e4c, hashtext(campaign_id))` tuần tự hoá việc huỷ vote với `finalizer`.
+- **Human-in-the-Loop:** `integrity-ingest` lưu ẩn danh prefix mạng băm HMAC (IPv4 `/24`, IPv6 `/64`, retention `90` ngày) và `integrity-scan` (`1m` trong `stack`, cửa sổ `48h`) chỉ mở `review_case`; detector không huỷ vote, không có shadow ban, mọi `201 Created` đều nằm trong ledger ([Integrity review](../../voting-service/integrity-review)).
 - **Không hoàn quota hay credit:** huỷ vote gian lận không cộng lại quota hay hoàn credit; quy trình hoàn credit chưa tiêu tách riêng ở [Credit Purchase](./credit-purchase).
 
 ## Failure Behavior

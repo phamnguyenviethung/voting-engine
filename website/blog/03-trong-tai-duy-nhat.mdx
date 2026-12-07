@@ -46,7 +46,7 @@ Redis vẫn có chỗ trong Votee, nhưng chỉ ở những vai mà mất dữ l
 
 Cách này chuyển tải ra khỏi đường xử lý đồng bộ, nhưng nó đổi nghĩa của câu trả lời. Lúc trả lời An, hệ thống chưa biết vote có nằm trong quota hay không, nên chỉ có hai lựa chọn: hứa "thành công" khi chưa biết, hoặc trả lời "đã nhận, chờ kết quả" và bắt ứng dụng hỏi lại sau. Yêu cầu nghiệp vụ [C5](/docs/business/voting#c5) của Votee nói rõ: chỉ báo thành công khi vote, điểm và thông tin để cập nhật ranking đã được lưu cùng nhau.
 
-Docs ghi lại lựa chọn này ([Storage Roles](/docs/architecture/bounded-contexts/storage-roles)): ghi đồng bộ vào PostgreSQL và trả `201 Created`, thay vì đẩy vào Kafka và trả `202 Accepted`, để trả lời **dứt khoát** vote có hợp lệ ngay lúc yêu cầu, và để giữ quy trình paid vote đơn giản trong ngưỡng tải mục tiêu. Cùng trang đó cũng ghi rằng nếu tải vượt sức ghi đồng bộ của một máy, chuyển việc tiếp nhận sang hàng đợi bất đồng bộ là một trong hai hướng thay đổi đầu tiên. Kafka trong Votee là đường phân phối event **sau khi** vote đã commit, không phải nơi quyết định.
+Lựa chọn của Votee ([Storage Roles](/docs/architecture/bounded-contexts/storage-roles)) là ghi đồng bộ vào PostgreSQL và trả `201 Created`, thay vì đẩy vào Kafka và trả `202 Accepted`, để trả lời **dứt khoát** vote có hợp lệ ngay lúc yêu cầu, và để giữ quy trình paid vote đơn giản trong ngưỡng tải mục tiêu. Nếu tải vượt sức ghi đồng bộ của một máy, chuyển việc tiếp nhận sang hàng đợi bất đồng bộ là một trong hai hướng thay đổi đầu tiên. Kafka trong Votee là đường phân phối event **sau khi** vote đã commit, không phải nơi quyết định.
 
 ## Ứng viên 3: một transaction PostgreSQL
 
@@ -156,9 +156,9 @@ Votee chạy mọi transaction nhận vote ở `READ COMMITTED` (`voting-service
 
 ### Vì sao không dùng SERIALIZABLE
 
-SERIALIZABLE cũng cho kết quả đúng, và nghe an toàn hơn. Docs giải thích lý do không chọn ([READ COMMITTED & Concurrency](/docs/architecture/consistency/read-committed-concurrency)): dưới tải dồn, SERIALIZABLE huỷ ngang các transaction tranh chấp bằng lỗi `40001` và buộc ứng dụng chạy lại **toàn bộ** transaction. Với câu lệnh có điều kiện ở READ COMMITTED, mỗi yêu cầu kết thúc dứt khoát là chấp nhận hoặc từ chối ngay trong một lượt chạy, không cần vòng retry.
+SERIALIZABLE cũng cho kết quả đúng, và nghe an toàn hơn. Votee không chọn nó vì dưới tải dồn, SERIALIZABLE huỷ ngang các transaction tranh chấp bằng lỗi `40001` và buộc ứng dụng chạy lại **toàn bộ** transaction. Với câu lệnh có điều kiện ở READ COMMITTED, mỗi yêu cầu kết thúc dứt khoát là chấp nhận hoặc từ chối ngay trong một lượt chạy, không cần vòng retry.
 
-Cái giá được docs ghi rõ: người viết code phải nhớ dùng mẫu câu lệnh có điều kiện. Viết theo kiểu "đọc rồi ghi" vẫn chạy được, vẫn qua mọi test một người dùng, nhưng sai dưới tải. Ở READ COMMITTED, đúng đắn đến từ cách viết từng câu lệnh và từ unique constraint, không đến từ database.
+Cái giá là người viết code phải nhớ dùng mẫu câu lệnh có điều kiện. Viết theo kiểu "đọc rồi ghi" vẫn chạy được, vẫn qua mọi test một người dùng, nhưng sai dưới tải. Ở READ COMMITTED, đúng đắn đến từ cách viết từng câu lệnh và từ unique constraint, không đến từ database.
 
 Một ví dụ cho thấy kỷ luật đó trong code: `LoadCampaignAndCandidate` đọc campaign và candidate trong **một** câu `SELECT ... LEFT JOIN` chứ không phải hai câu. Comment trong `voting-service/internal/voting/pgstore/tx.go` giải thích: dưới READ COMMITTED mỗi câu lệnh có snapshot riêng, nên hai câu đọc rời có thể thấy campaign phiên bản N và candidate của phiên bản N+1 nếu một bản cập nhật commit chen vào giữa.
 

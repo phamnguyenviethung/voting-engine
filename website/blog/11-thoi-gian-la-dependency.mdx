@@ -74,7 +74,7 @@ Câu trả lời của Votee là một bất đẳng thức đơn giản:
 	}
 ```
 
-Phía Java, `campaign-service` cũng từ chối khởi động nếu grace nhỏ hơn 6 giây. Một cấu hình phá vỡ bất đẳng thức không thể chạy được. Cái giá được docs ghi rõ: final tally chỉ có sớm nhất 10 giây sau giờ đóng, đổi lấy bảo đảm không sót vote nào đã nhận `201`.
+Phía Java, `campaign-service` cũng từ chối khởi động nếu grace nhỏ hơn 6 giây. Một cấu hình phá vỡ bất đẳng thức không thể chạy được. Cái giá: final tally chỉ có sớm nhất 10 giây sau giờ đóng, đổi lấy bảo đảm không sót vote nào đã nhận `201`.
 
 Cùng rào chắn này được dùng lại cho việc đóng băng ranking ở [bài 10](/blog/ranking-khong-lui). Một ý tưởng, hai chỗ dùng.
 

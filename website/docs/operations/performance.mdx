@@ -4,14 +4,11 @@ sidebar_position: 3
 description: Kết quả load test, contention test và chaos drill đã đo trên laptop.
 ---
 
-:::tip[TL;DR]
+:::tip[Tóm tắt]
 - **3,392 req/s**, p99 63.5 ms, 0 deadlock; votes = ledger = idempotency ACCEPTED = 61,741.
 - Quota dưới contention: 200 actor × quota 20 ⇒ **đúng 4,000** vote.
 - Chaos (`kill -9` projector/relay, dừng Redis): 100 % vote accepted, projection và Redis hội tụ **91,801 = 91,801**.
-- **Cần biết trước:** [Testing strategy](../testing/strategy), [Runbook](./runbook).
-
-*Tình huống:* Mục tiêu là vài nghìn vote mỗi giây. Câu hỏi không chỉ là nhanh bao nhiêu mà là: dưới tải đó, kết quả bình chọn có vẫn đúng không?
-- **Từ khoá:** `load test`, `p99`, `chaos drill`, `reconcile`, `pg_stat_statements`
+- **Diễn giải:** [Bài 15](/blog/nhin-lai)
 :::
 
 :::note
@@ -109,32 +106,6 @@ Candidate hot **không** tạo hot row trong vote path vì tổng theo candidate
 - Một vote gửi ngay sau END vẫn được accept (snapshot ENDED tới Voting Core sau vài trăm ms), và được tính trong final tally.
 - Finalizer nhận `FinalizationRequested` trước khi campaign-sync áp dụng snapshot mới, nên retry một lần (~100 ms) thay vì finalize quá sớm.
 
-## Phân tích các quyết định chính
-
-#### Quyết định: đo cả invariant, không chỉ throughput
-
-**Vấn đề.** Một hệ thống nhanh nhưng đếm sai là vô dụng với bài toán bình chọn.
-
-**Phương án khác.** Chỉ đo số yêu cầu mỗi giây và latency: số liệu đẹp nhưng không nói lên kết quả có đúng không.
-
-**Lựa chọn.** Mỗi kịch bản đo throughput và latency, rồi đối chiếu invariant trên dữ liệu: số vote bằng số ledger entry bằng số idempotency `ACCEPTED`, outbox không còn dòng chưa gửi, `reconcile` không báo drift; chaos drill còn kiểm projection và Redis hội tụ sau khi dừng thành phần.
-
-**Đánh đổi.** Cần chạy bộ công cụ và hạ tầng thật. Đổi lại kết quả đo cho biết hệ thống đúng dưới tải chứ không chỉ nhanh.
-
-## Rút ra & từ khoá
-
-Điều đáng nhớ: bài kiểm tải kiểm cả đúng đắn (vote bằng ledger bằng idempotency) lẫn tốc độ, và các con số đo trên một laptop chỉ cho thấy hành vi tương đối.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `load test` | Tạo tải lớn để đo throughput và latency | [Testing strategy](../testing/strategy) |
-| `p99` | Latency mà 99% yêu cầu nhanh hơn | [Observability](./observability) |
-| `chaos drill` | Cố ý làm hỏng một thành phần để xem hệ thống hội tụ | [Testing strategy](../testing/strategy) |
-| `reconcile` | Đối chiếu dữ liệu dẫn xuất với nguồn | [Runbook](./runbook) |
-| `pg_stat_statements` | Thống kê thời gian từng câu SQL | [Concurrency patterns](../database/concurrency-patterns) |
-
-**Đọc tiếp:** [Runbook](./runbook), cách vận hành và xử lý sự cố khi hệ thống chạy thật.
-
-## Tham chiếu
+## Liên quan
 
 - [Performance (EN)](/reference/performance)

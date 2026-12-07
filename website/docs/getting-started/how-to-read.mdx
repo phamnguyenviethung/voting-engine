@@ -1,97 +1,58 @@
 ---
-title: Hướng dẫn đọc tài liệu
+title: Cấu trúc tài liệu
 sidebar_position: 2
-description: Cách tài liệu được tổ chức từ tổng quan đến chi tiết, cách đọc một trang và các lộ trình đọc đề xuất.
+description: Docs và devblog chia vai trò thế nào, mục lục docs, bố cục một trang và quy ước.
 ---
 
-:::tip[TL;DR]
-- Tài liệu đi từ **tổng quan (high-level)** đến **chi tiết (low-level)**: Giới thiệu, Nghiệp vụ, Kiến trúc, Services, Cơ sở dữ liệu, Kiểm thử, Hạ tầng, Vận hành, Tham chiếu.
-- Mỗi trang nằm ở một tầng và cho biết **cần biết trước** những gì và **đọc tiếp** trang nào. Thuật ngữ được giải thích ở lần đầu xuất hiện.
-- **Mã case** (C1 đến C20) nối các trang: trang nghiệp vụ nêu tình huống, trang kỹ thuật nêu quyết định giải tình huống đó.
-- **Cần biết trước:** [Tổng quan Votee](./overview).
-- **Từ khoá:** `case`, `TL;DR`, `Khái niệm`, `Cần biết trước`.
+:::tip[Tóm tắt]
+- **Docs** là technical reference: hệ thống làm gì, contract, invariant, cấu hình, failure mode, vị trí code.
+- **[Devblog](/blog)** giải thích vì sao hệ thống được thiết kế như vậy. Mỗi trang docs có dòng **Diễn giải** trỏ tới bài blog tương ứng.
+- **Mã case** `C1…C20` nối đặc tả nghiệp vụ với trang kỹ thuật và test.
 :::
 
-## 1. Tài liệu được tổ chức thế nào
+## Docs và devblog
 
-Mục lục bên trái đi theo thứ tự một người mới nên đọc.
-
-| Nhóm | Trả lời câu hỏi | Tầng |
+| | Docs | Devblog |
 |---|---|---|
-| **Giới thiệu** | Hệ thống là gì, chạy thử thế nào | Tổng quan (high-level) |
-| **Nghiệp vụ** | Bài toán gì, ai tham gia, phạm vi nào, quy tắc nào, tình huống bất thường nào | Tổng quan (high-level) |
-| **Kiến trúc giải pháp** | Các thành phần ghép với nhau thế nào, dữ liệu nhất quán ra sao | Tổng quan (high-level) |
-| **Services** | Từng service làm gì và vì sao thiết kế như vậy | Một thành phần, rồi từng cơ chế |
-| **Cơ sở dữ liệu** | Dữ liệu được tổ chức thế nào và vì sao | Nguyên tắc chung, schema, từng bảng |
-| **Kiểm thử** | Test nào chứng minh điều gì | Chi tiết |
-| **Hạ tầng** | Năm PostgreSQL instance, Kafka, Redis, đóng gói Docker và CI | Chi tiết |
-| **Vận hành** | Chạy, theo dõi và xử lý sự cố ra sao | Chi tiết |
-| **Tham chiếu** | Thuật ngữ, câu hỏi thường gặp, checklist review | Tra cứu |
+| Trả lời | Hệ thống làm gì, chính xác ra sao | Vì sao hệ thống làm như vậy |
+| Tổ chức | Theo thành phần và cơ chế | Theo ý tưởng xuyên hệ thống, đọc tuần tự |
+| Nội dung | Contract, invariant, cấu hình, failure mode, code, test | Bài toán, phương án đã xét, lựa chọn, đánh đổi |
 
-Ba tầng của phần giải thích kỹ thuật:
+Người mới đọc devblog từ [Bài 0](/blog/mot-nut-vote), rồi dùng docs để tra chi tiết.
 
-- **Tổng quan (high-level):** cả hệ thống làm gì, có những thành phần nào, chúng nối với nhau ra sao.
-- **Một thành phần:** trách nhiệm, đầu vào, đầu ra và dữ liệu sở hữu của một service hoặc một schema.
-- **Một cơ chế hoặc một bảng:** vì sao một cơ chế (idempotency, quota, saga…) hay một bảng được thiết kế như vậy.
+## Mục lục docs
 
-## 2. Cách đọc một trang
-
-Mọi trang đều bắt đầu bằng khung **TL;DR** gồm điều trang giải quyết, điều luôn đúng, trang cần đọc trước và các từ khoá. Phần còn lại có các thành tố lặp lại ở mọi trang:
-
-| Thành tố | Dùng để |
+| Nhóm | Nội dung |
 |---|---|
-| Hộp **Khái niệm** | Giải thích một thuật ngữ bằng lời thường ở lần đầu nó xuất hiện. Các trang sau chỉ liên kết lại |
-| **Diagram** kèm "Cách đọc" và "Sơ đồ không cho thấy" | Nhìn toàn cảnh trước, rồi đọc phần giải thích từng bước. Phần "không cho thấy" nói rõ những gì sơ đồ cố ý bỏ qua |
-| Phân tích một quyết định | Vấn đề, các phương án và vì sao không chọn, vì sao chọn cách hiện tại, đánh đổi, nơi áp dụng, điều rút ra |
-| **Rút ra & từ khoá** | Gom lại những điều đáng nhớ và các từ khoá để tra cứu thêm bên ngoài |
-| **Đọc tiếp** | Trang nên đọc sau trang này và lý do |
+| Giới thiệu | Tổng quan, cấu trúc tài liệu, quickstart |
+| Nghiệp vụ | Đặc tả: actor, phạm vi, case `C1…C20`, quy tắc |
+| Kiến trúc giải pháp | Bounded context, consistency, giao tiếp, event, luồng end-to-end, gateway, deployment |
+| Services | Từng service và từng cơ chế |
+| Cơ sở dữ liệu | Quy ước schema, concurrency pattern, từng schema, migration |
+| Kiểm thử | Tầng test, fixture, test chứng minh từng case |
+| Hạ tầng | PostgreSQL, Kafka, Redis, Docker, CI, AWS, Kubernetes, LocalStack |
+| Vận hành | Runbook, observability, performance |
+| Tham chiếu | Glossary, checklist review |
 
-Trang nghiệp vụ và trang kỹ thuật có bố cục riêng:
+## Bố cục trang
 
-- **Trang nghiệp vụ:** bài toán, yêu cầu, phạm vi, luồng chính (happy path), các tình huống bất thường (edge case), quy tắc nghiệp vụ.
-- **Trang kỹ thuật:** bối cảnh và case, thiết kế, invariants, dữ liệu, mã nguồn, các kiểu lỗi, kiểm thử, quan sát, câu hỏi thường gặp.
-- **Trang cơ sở dữ liệu:** vai trò của schema, quan hệ giữa các bảng, từng bảng với lý do chọn kiểu và ràng buộc cho từng cột.
+| Loại trang | Section |
+|---|---|
+| Nghiệp vụ | Tóm tắt, khái niệm, yêu cầu, phạm vi, luồng chính, case, quy tắc, giới hạn |
+| Kỹ thuật | Tóm tắt, phạm vi & case, luồng & hành vi, invariants, data model, code, failure modes, testing, observability |
+| Schema | Tóm tắt, sơ đồ, từng bảng, invariants, retention |
 
-## 3. Mã case nối các trang với nhau
+Khung **Tóm tắt** nêu trách nhiệm, invariant chính, case, file code và bài blog diễn giải.
 
-Mã case (`C1` đến `C20`) là khoá nối giữa các trang, và mỗi case có đúng một trang "nhà":
+## Mã case
 
-- Trang nghiệp vụ mô tả **tình huống** và điều hệ thống phải bảo đảm.
-- Trang kỹ thuật cho biết **quyết định nào giải case**, và trang đó là nhà của case.
-- [Bài toán & các case](../business/cases) là mục lục và bảng truy vết từ case đến test chứng minh.
+- Trang nghiệp vụ định nghĩa case và hành vi bắt buộc.
+- Trang kỹ thuật nêu cơ chế xử lý case đó.
+- [Bài toán & các case](../business/cases) ánh xạ từng case tới trang kỹ thuật và test.
 
-Khi gặp một mã case lạ, bấm vào để đọc tình huống thay vì đoán.
-
-## 4. Lộ trình đọc đề xuất
-
-![Lộ trình đọc tài liệu gồm sáu chặng nối tiếp nhau từ tổng quan đến chi tiết: chặng 1 Overview and business, chặng 2 Vote intake (idempotency, quota), chặng 3 Outbox, Kafka and ranking, chặng 4 Campaign lifecycle, chặng 5 Paid votes (Voting + Credit saga), và chặng 6 Finalization and corrections.](/img/diagrams/getting-started-reading-path.svg)
-
-*Hình 1. Lộ trình đọc tài liệu đề xuất qua sáu chặng từ tổng quan tới các cơ chế xuyên service. Nguồn: `website/diagrams/getting-started-reading-path.html`.*
-
-**Cách đọc.** Mỗi chặng thêm một lớp phức tạp lên chặng trước: chặng 2 chỉ có một service và một transaction; chặng 3 thêm sự kiện bất đồng bộ; chặng 4 thêm dữ liệu sao chép giữa hai service; chặng 5 thêm hai service cùng tham gia một vote; chặng 6 thêm thời gian và sửa kết quả.
-
-| Chặng | Nội dung | Sau chặng này nắm được |
-|---|---|---|
-| 1 | [Tổng quan](./overview), [Bài toán & các case](../business/cases), [Phạm vi & các bên liên quan](../business/scope-and-actors), [Quy tắc nghiệp vụ](../business/rules), [Architecture overview](../architecture/overview), [Consistency](../architecture/consistency) | Ai sở hữu dữ liệu nào; phần nào nhất quán ngay, phần nào nhất quán sau một khoảng ngắn |
-| 2 | [Vote acceptance](../voting-service/vote-acceptance), [Idempotency](../voting-service/idempotency), [Quota](../voting-service/quota), [Concurrency patterns](../database/concurrency-patterns) | Cách một vote được chấp nhận trong một transaction |
-| 3 | [Outbox](../voting-service/outbox), [Ranking](../voting-service/ranking), [Kafka error handling](../platform-common/kafka-errors) | Giao sự kiện at-least-once từ đầu đến cuối và khử trùng |
-| 4 | [Lifecycle](../campaign-service/lifecycle), [Scheduler & snapshot](../campaign-service/scheduler-snapshot), [Campaign snapshot](../voting-service/campaign-snapshot) | Sao chép trạng thái bằng sự kiện và ngữ nghĩa thời gian |
-| 5 | [Paid vote saga](../voting-service/paid-vote-saga), [Reservations](../credit-service/accounts-ledger-reservations), [Saga participant](../credit-service/saga-participant) | Saga xuyên service khi không có transaction chung |
-| 6 | [Finalization](../voting-service/finalization), [Finalization handshake](../campaign-service/finalization-handshake) | Closing barrier, phiên bản kết quả và điều chỉnh |
-
-Đọc nhanh theo vai trò:
-
-- **Người làm nghiệp vụ, kiểm thử:** nhóm Nghiệp vụ, sau đó [Testing strategy](../testing/strategy) và [Glossary](../review/glossary).
-- **Backend mới vào dự án:** chặng 1 đến 3, rồi chạy [Quickstart](./quickstart) để thấy hệ thống hoạt động.
-- **Operator:** [Quickstart](./quickstart), [Runbook](../operations/runbook), [Observability](../operations/observability).
-
-## 5. Quy ước
+## Quy ước
 
 - Đường dẫn file tính từ gốc repo, ví dụ `voting-service/internal/voting/pgstore/store.go`.
-- Trích đoạn code lấy nguyên văn từ code hiện tại; phần lược bớt đánh dấu bằng `// ...`.
+- Trích đoạn code lấy nguyên văn từ code hiện tại; phần lược đánh dấu `// ...`.
 - Thuật ngữ kỹ thuật giữ tiếng Anh; nghĩa trong ngữ cảnh Votee ở [Glossary](../review/glossary).
-- Số liệu trong các ví dụ về An, Mai, Nam và Oanh là minh hoạ. Giá trị thật nằm ở rule set của campaign, code và cấu hình.
-- **[Reference (EN)](/reference/architecture)** là tài liệu tiếng Anh về kiến trúc, API và vận hành. Khi tài liệu và code khác nhau, code là chuẩn.
-- Mỗi lý do thiết kế đều có nguồn trong code, lịch sử git hoặc tài liệu hiện có. Lý do chỉ suy ra được từ code được đánh dấu "Suy luận từ code:".
-
-**Đọc tiếp:** [Bài toán & các case](../business/cases) để thấy 20 tình huống mà hệ thống phải giải, sau đó [Quickstart](./quickstart) nếu muốn chạy thử.
+- [Reference (EN)](/reference/architecture) là tài liệu tiếng Anh về kiến trúc, API và vận hành. Khi tài liệu và code khác nhau, code là chuẩn.

@@ -64,7 +64,7 @@ flowchart LR
 
 ## Quyết định 1: EKS, và một Helm chart cho mọi nơi
 
-Docs so hai lựa chọn: ECS Fargate (không có node và lớp Kubernetes phải vận hành) và EKS (cùng một mô hình Deployment, HPA, PDB, Helm chạy được cả ngoài AWS, nhưng cần thêm controller). Docs ghi trung thực: chủ hệ thống chọn EKS, **chưa có ghi chép về lý do**. Đánh đổi thì được ghi rõ: chi phí vận hành cluster tăng (add-on, phiên bản Kubernetes, quyền của controller), đổi lại quyền AWS của từng workload gắn vào service account của nó, và toàn bộ cấu hình triển khai là **một** Helm chart dùng chung cho local và AWS, khác nhau ở file values (`deploy/k8s/values-local.yaml`, `deploy/k8s/values-aws.yaml`).
+Hai lựa chọn được cân nhắc: ECS Fargate (không có node và lớp Kubernetes phải vận hành) và EKS (cùng một mô hình Deployment, HPA, PDB, Helm chạy được cả ngoài AWS, nhưng cần thêm controller). Chủ hệ thống chọn EKS, **chưa có ghi chép về lý do**. Đánh đổi: chi phí vận hành cluster tăng (add-on, phiên bản Kubernetes, quyền của controller), đổi lại quyền AWS của từng workload gắn vào service account của nó, và toàn bộ cấu hình triển khai là **một** Helm chart dùng chung cho local và AWS, khác nhau ở file values (`deploy/k8s/values-local.yaml`, `deploy/k8s/values-aws.yaml`).
 
 ### Thứ tự khởi động bằng Helm hook
 
@@ -72,7 +72,7 @@ Bất biến được docs viết rõ ([Kubernetes trên EKS](/docs/infra/kubern
 
 ### Một lỗi khi nâng cấp: hai bên cùng giữ số replica
 
-Docs ghi lại một lỗi thật: lần nâng cấp đầu tiên thất bại vì Helm và bộ điều khiển HPA cùng ghi `spec.replicas`. Bản sửa là template bỏ trường `replicas` khi workload có HPA. Nguyên tắc đằng sau rất giống nguyên tắc "một chủ sở hữu cho mỗi sự thật" của [bài 1](/blog/chia-he-thong-o-dau), chỉ áp ở tầng hạ tầng: số replica phải có đúng một bên quyết định.
+Một lỗi thật đã xảy ra: lần nâng cấp đầu tiên thất bại vì Helm và bộ điều khiển HPA cùng ghi `spec.replicas`. Bản sửa là template bỏ trường `replicas` khi workload có HPA. Nguyên tắc đằng sau rất giống nguyên tắc "một chủ sở hữu cho mỗi sự thật" của [bài 1](/blog/chia-he-thong-o-dau), chỉ áp ở tầng hạ tầng: số replica phải có đúng một bên quyết định.
 
 ## Quyết định 2: mỗi workload một danh tính
 
@@ -88,7 +88,7 @@ Khi secret được xoay, Stakater Reloader thấy Secret đổi và khởi đ�
 
 ## Quyết định 3: giữ Envoy, thêm một lớp phía ngoài
 
-Có thể thay Envoy bằng luật của ALB. Docs giải thích vì sao không: `deploy/gateway/envoy.yaml` đã chứa allowlist, CORS, giới hạn body và rate limit theo route, và bộ smoke test kiểm tra đúng những hành vi đó. Thay Envoy nghĩa là viết lại và kiểm chứng lại toàn bộ. Docs ghi đây là lý do lấy từ code: hành vi của cổng đã được định nghĩa và kiểm thử ở một nơi.
+Có thể thay Envoy bằng luật của ALB. Suy luận từ code: `deploy/gateway/envoy.yaml` đã chứa allowlist, CORS, giới hạn body và rate limit theo route, và bộ smoke test kiểm tra đúng những hành vi đó. Thay Envoy nghĩa là viết lại và kiểm chứng lại toàn bộ. Hành vi của cổng đã được định nghĩa và kiểm thử ở một nơi.
 
 Phía ngoài, CloudFront và WAF chặn lưu lượng xấu trước khi vào cluster: chặn đường dẫn `/internal/`, giới hạn theo IP trong 5 phút, và các nhóm luật do AWS quản lý ([Edge và vận hành](/docs/infra/aws-edge-and-operations)). Một chi tiết quan trọng: ALB trả `403` nếu request thiếu header `X-Origin-Verify` đúng giá trị, giá trị mà chỉ CloudFront gắn vào. Không có header này, kẻ tấn công có thể gọi thẳng ALB và đi vòng qua WAF. Đây là lớp thứ sáu xếp lên năm lớp của [bài 7](/blog/cong-vao-va-danh-tinh).
 
@@ -96,7 +96,7 @@ Cái giá được ghi: hai lớp cùng giới hạn tốc độ (WAF theo 5 ph�
 
 ## Quyết định 4: cô lập mạng và quyền của pod
 
-- **NetworkPolicy** chặn mọi ingress trong namespace rồi mở đúng những đường gọi có thật: gateway nhận từ ngoài; `voting-api` nhận từ gateway ở cổng 8080, từ `credit-service` và các worker ở cổng nội bộ 8090; `identity-service` nhận từ mọi service vì tất cả đọc JWKS. Danh sách này là context map của [bài 1](/blog/chia-he-thong-o-dau) viết bằng YAML. Docs ghi rõ giới hạn: chỉ ingress bị khoá; egress chưa khoá vì kho dữ liệu nằm ngoài cluster ở địa chỉ thay đổi.
+- **NetworkPolicy** chặn mọi ingress trong namespace rồi mở đúng những đường gọi có thật: gateway nhận từ ngoài; `voting-api` nhận từ gateway ở cổng 8080, từ `credit-service` và các worker ở cổng nội bộ 8090; `identity-service` nhận từ mọi service vì tất cả đọc JWKS. Danh sách này là context map của [bài 1](/blog/chia-he-thong-o-dau) viết bằng YAML. Giới hạn: chỉ ingress bị khoá; egress chưa khoá vì kho dữ liệu nằm ngoài cluster ở địa chỉ thay đổi.
 - **Pod Security `restricted`**: không chạy root, không leo thang đặc quyền, bỏ mọi capability, kể cả gateway và các pod test.
 - **`values.schema.json`** từ chối cấu hình sai ngay lúc cài: thiếu endpoint database, sai dải cổng, sai registry.
 - **Image gắn tag bằng git SHA**, thêm hậu tố `-dirty` nếu cây làm việc có thay đổi, khớp với tag bất biến của ECR.

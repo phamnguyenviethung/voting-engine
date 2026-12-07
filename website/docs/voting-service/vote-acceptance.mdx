@@ -5,28 +5,25 @@ sidebar_position: 1
 description: Một free vote được nhận trong đúng một PostgreSQL transaction như thế nào.
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** nhận/reject một free vote trong **một** transaction READ COMMITTED: idempotency → snapshot → `Decide()` → quota → vote + ledger + outbox → hoàn tất idempotency.
+:::tip[Tóm tắt]
+- **Trách nhiệm:** nhận/reject một free vote trong **một** transaction READ COMMITTED: idempotency → snapshot → `Decide()` → quota → vote + ledger + outbox → hoàn tất idempotency.
 - **Invariant chính:** `201` chỉ trả sau `COMMIT`; vote, ledger entry, quota, idempotency record và outbox event cùng tồn tại hoặc cùng không tồn tại.
 - **Code:** `voting-service/internal/voting/app/service.go` (`CastVote`, `castFreeVote`: use case), `voting-service/internal/voting/pgstore/tx.go` (SQL adapter), `voting-service/internal/voting/decision.go` (`Decide`).
-- **Giải case:** [C5](../business/voting#c5), [C6](../business/campaign#c6).
-- **Cần biết trước:** [Flow: free vote](../architecture/flows/free-vote), [Nhận vote](../business/voting).
-- **Từ khoá:** `transaction`, `READ COMMITTED`, `pure function`, `transaction_timeout`
+- **Case:** [C5](../business/voting#c5), [C6](../business/campaign#c6).
+- **Diễn giải:** [Bài 3](/blog/trong-tai-duy-nhat)
 :::
 
-## 1. Bối cảnh & case cần giải
+## Phạm vi & case
 
-*Tình huống:* Vote của An cho Mai phải được lưu cùng ledger entry, quota và sự kiện, hoặc không gì cả.
+Nhận hoặc từ chối free vote. Paid vote dùng cùng các bước trong `Txn B` của [Paid vote saga](./paid-vote-saga).
 
-Vote là dữ liệu durable và auditable: client chỉ được biết "thành công" khi dữ liệu đã commit, trong khi hàng nghìn request/giây có thể đến cùng lúc, kể cả nhiều request của cùng một actor.
+| Case | Tình huống | Xử lý bởi |
+|---|---|---|
+| [C5](../business/voting#c5) | Client nhận `201` thì vote phải tồn tại cùng ledger entry và event | Một transaction, READ COMMITTED; outbox trong cùng transaction |
+| [C5](../business/voting#c5) | Gọi Kafka, Redis hay service khác trong lúc xử lý vote | Không network call trong transaction; `transaction_timeout = 5s` |
+| [C6](../business/campaign#c6) | Window và status được kiểm tra bằng đồng hồ nào | `now()` của DB là clock duy nhất; đọc campaign + candidate trong một statement |
 
-| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
-|---|---|---|---|
-| [C5](../business/voting#c5) | Client nhận `201` thì vote phải tồn tại cùng ledger entry và event | Ghi vote, ledger, outbox bằng các transaction riêng: crash giữa chừng để lại vote thiếu ledger hoặc thiếu event | Một transaction, READ COMMITTED; outbox trong cùng transaction |
-| [C5](../business/voting#c5) | Gọi Kafka, Redis hay service khác trong lúc xử lý vote | Giữ lock qua network call: latency spike và deadlock dây chuyền | Không network call trong transaction; `transaction_timeout = 5s` |
-| [C6](../business/campaign#c6) | Window và status được kiểm tra bằng đồng hồ nào | Dùng giờ của từng instance: hai instance bất đồng về vote sát `ends_at` | `now()` của DB là clock duy nhất; đọc campaign + candidate trong một statement |
-
-## 2. Thiết kế
+## Luồng & hành vi
 
 ![Đường ghi vote: voting-api kiểm tra rate limit bằng Redis rồi thực hiện một transaction PostgreSQL gồm claim idempotency key, quota upsert có điều kiện, ghi vote và ledger entry, ghi outbox event, rồi COMMIT; phản hồi 201 chỉ được trả sau COMMIT.](/img/diagrams/vote-write-path.svg)
 
@@ -36,44 +33,18 @@ Vote là dữ liệu durable và auditable: client chỉ được biết "thành
 
 *Hình 2. Luồng rẽ nhánh trong transaction nhận free vote. Nguồn: `website/diagrams/voting-vote-acceptance.html`.*
 
-Quyết định chính:
+| Hành vi | Case |
+|---|---|
+| Một transaction, READ COMMITTED | [C5](../business/voting#c5) |
+| Tách **domain thuần** (`Decide`) khỏi **store** | [C5](../business/voting#c5) |
+| `now()` của DB là clock duy nhất | [C6](../business/campaign#c6) |
+| Đọc campaign + candidate trong **một** statement | [C6](../business/campaign#c6), [C7](../business/campaign#c7) |
+| Outbox trong cùng transaction | [C5](../business/voting#c5) |
+| `transaction_timeout = 5s` trên pool của voting-api | [C5](../business/voting#c5), [C17](../business/results#c17) |
 
-| Quyết định | Vì sao | Case |
-|---|---|---|
-| Một transaction, READ COMMITTED | Correctness đến từ unique constraint + conditional statement; không cần trả giá retry của SERIALIZABLE | [C5](../business/voting#c5) |
-| Tách **domain thuần** (`Decide`) khỏi **store** | Rules test bằng unit test, no DB needed; store chỉ lo thứ tự statement và locking | [C5](../business/voting#c5) |
-| `now()` của DB là clock duy nhất | Window check, quota period, `accepted_at` nhất quán giữa mọi instance | [C6](../business/campaign#c6) |
-| Đọc campaign + candidate trong **một** statement | Dưới READ COMMITTED mỗi statement có snapshot riêng; hai statement có thể thấy hai phiên bản snapshot khác nhau | [C6](../business/campaign#c6), [C7](../business/campaign#c7) |
-| Outbox trong cùng transaction | Event tồn tại khi và chỉ khi vote commit, xem [Outbox](./outbox) | [C5](../business/voting#c5) |
-| `transaction_timeout = 5s` trên pool của voting-api | Chặn trên thời gian một vote txn có thể commit sau `ends_at` → [closing barrier](../architecture/consistency#closing-barrier) | [C5](../business/voting#c5), [C17](../business/results#c17) |
+## Invariants
 
-Alternatives bị loại: Redis-first rồi ghi DB async (nhanh nhưng mất tính authoritative); SERIALIZABLE (đúng nhưng abort nhiều dưới tải); gọi Kafka trực tiếp sau commit (mất event nếu crash giữa commit và produce).
-
-### Quyết định thiết kế chính
-
-#### Quyết định: một transaction READ COMMITTED, không gọi mạng trong transaction
-
-**Vấn đề.** Vote, ledger entry, quota, idempotency và sự kiện phải cùng tồn tại hoặc cùng không, trong khi hàng nghìn yêu cầu đến cùng lúc.
-
-**Phương án khác.** Ghi Redis trước rồi đồng bộ vào database sau: nhanh nhưng mất tính authoritative. SERIALIZABLE: luôn đúng nhưng huỷ nhiều transaction dưới tải. Gọi Kafka trực tiếp sau commit: mất sự kiện nếu crash giữa commit và gửi.
-
-**Lựa chọn.** Một transaction READ COMMITTED có outbox bên trong; đúng đắn đến từ unique constraint và câu lệnh có điều kiện. Không có lời gọi mạng nào trong transaction, và `transaction_timeout` 5 giây trên pool của `voting-api`.
-
-**Đánh đổi.** Người viết code phải nhớ dùng mẫu câu lệnh có điều kiện (đọc rồi ghi vẫn chạy được nhưng sai). Đổi lại không có retry của SERIALIZABLE và khoá không bị giữ qua lời gọi mạng.
-
-#### Quyết định: tách Decide() thuần khỏi store
-
-**Vấn đề.** Luật chấp nhận vote (giờ, candidate, quota cần claim) phức tạp, nhưng test chúng không nên cần cơ sở dữ liệu.
-
-**Phương án khác.** Viết luật xen lẫn SQL: ít lớp hơn nhưng mỗi test luật phải dựng DB.
-
-**Lựa chọn.** `Decide(campaign, candidate, cmd, now)` là hàm thuần trả `Decision{Rejection, Points, Claims}`; store chỉ lo thứ tự câu lệnh và khoá.
-
-**Đánh đổi.** Hai lớp phải khớp nhau về `Claims`. Đổi lại luật test bằng unit test nhanh.
-
-## 3. Invariants
-
-| Invariant | Ai đảm bảo | Case |
+| Invariant | Đảm bảo bởi | Case |
 |---|---|---|
 | Mỗi vote có đúng một ledger entry `VOTE_ACCEPTED` với `points_delta = vote.points` | Cùng transaction + `UNIQUE (vote_id, entry_type)` | [C5](../business/voting#c5) |
 | Mỗi vote có đúng một outbox `VoteAccepted` | Cùng transaction |  |
@@ -82,7 +53,7 @@ Alternatives bị loại: Redis-first rồi ghi DB async (nhanh nhưng mất tí
 | Vote và ledger không bao giờ bị sửa/xoá | Trigger `forbid_mutation` (migration 00002) | [C18](../business/results#c18) |
 | Vote chỉ được accept trong `[starts_at, ends_at)` với status `SCHEDULED`/`ACTIVE` | `CampaignSnapshot.AcceptsVotesAt` | [C6](../business/campaign#c6) |
 
-## 4. Data model / DB
+## Data model
 
 | Bảng | Vai trò | Ràng buộc đáng chú ý |
 |---|---|---|
@@ -90,8 +61,7 @@ Alternatives bị loại: Redis-first rồi ghi DB async (nhanh nhưng mất tí
 | `voting.vote_ledger_entry` | Thay đổi điểm theo candidate | `entry_id` identity (dùng làm watermark), `UNIQUE (vote_id, entry_type)`, `points_delta <> 0` |
 | `voting.outbox_event` | Event chờ publish | partial index `WHERE published_at IS NULL` |
 
-
-## 5. Code walkthrough
+## Code
 
 | File | Vai trò |
 |---|---|
@@ -162,7 +132,7 @@ err := tx.QueryRow(ctx, `
 
 `Decide` là hàm thuần, thứ tự kiểm tra cố định: window/status → candidate → `max_votes_per_request` → loại vote (free/paid) → claims → pre-check `amount > limit` → sort claims theo `ScopeKey`.
 
-## 6. Failure modes
+## Failure modes
 
 | Tình huống | Hệ thống làm gì | Phục hồi |
 |---|---|---|
@@ -172,7 +142,7 @@ err := tx.QueryRow(ctx, `
 | Vote txn chạy quá 5 s | Postgres huỷ (`transaction_timeout`) | Như lỗi DB; đồng thời bảo đảm closing barrier |
 | Panic trong handler | `withRecovery` trả `500`, transaction rollback | Retry cùng key |
 
-## 7. Testing
+## Testing
 
 | Test (`voting-service/internal/voting/pgstore/store_test.go`) | Chứng minh |
 |---|---|
@@ -192,55 +162,12 @@ Mọi integration test gọi `assertInvariants`: `Σ vote points = Σ ledger poi
 cd voting-service && go test -race -count=1 ./internal/voting/...
 ```
 
-## 8. Observability
+## Observability
 
 - `votee_votes_total{vote_type,outcome,code,replayed}`: `outcome="ERROR"` tăng đột biến ⇒ DB có vấn đề.
 - `votee_http_request_duration_seconds{route="POST /v1/campaigns/{campaignID}/votes"}`: p99.
 - `pg_stat_statements`: thời gian từng statement trong vote txn (xem [Performance](../operations/performance)).
 
-## 9. Câu hỏi thường gặp
-
-<details>
-<summary>Vì sao không publish Kafka ngay sau <code>COMMIT</code> thay vì dùng outbox?</summary>
-
-Process có thể crash giữa `COMMIT` và `produce`: vote đã ghi nhưng event mất vĩnh viễn, ranking và credit capture không bao giờ thấy nó. Outbox ghi event trong cùng transaction nên event tồn tại khi và chỉ khi vote commit; relay publish sau với at-least-once.
-
-</details>
-
-<details>
-<summary>Nếu đọc campaign và candidate bằng hai query riêng thì có thể sai thế nào?</summary>
-
-Dưới READ COMMITTED, mỗi statement có snapshot riêng. Nếu campaign-sync commit snapshot mới giữa hai query, vote có thể được quyết định với status/rules của version N nhưng trạng thái candidate của version N+1 (ví dụ candidate vừa bị withdraw). Một statement là một snapshot.
-
-</details>
-
-<details>
-<summary>Vì sao <code>Decide</code> nhận <code>now</code> làm tham số thay vì tự gọi <code>time.Now()</code>?</summary>
-
-Để clock duy nhất là `now()` của transaction (nhất quán với mọi instance và với campaign-service), và để unit test truyền thời điểm tuỳ ý (biên `ends_at - 1ns`, `ends_at`).
-
-</details>
-
-<details>
-<summary>Client nhận <code>503</code>. Retry cùng key có thể tạo 2 vote không?</summary>
-
-Không. Hoặc transaction đã rollback (không có record, retry là lần đầu), hoặc đã commit (record `COMPLETED`, retry được replay). Không có trạng thái thứ ba nhìn thấy được vì `IN_PROGRESS` chỉ tồn tại bên trong transaction chưa commit.
-
-</details>
-
-## 10. Rút ra & từ khoá
-
-Điều đáng nhớ: một transaction ngắn, không gọi mạng, quyết định bằng hàm thuần và chống tranh chấp bằng câu lệnh có điều kiện; đây là mẫu mà mọi phần khác của Voting Core lặp lại.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `transaction` | Nhóm thao tác cùng thành công hoặc cùng không | [Consistency](../architecture/consistency) |
-| `READ COMMITTED` | Mỗi câu lệnh thấy dữ liệu đã commit tại lúc nó chạy | [Concurrency patterns](../database/concurrency-patterns) |
-| `pure function` | Hàm không I/O, cùng đầu vào cùng kết quả | [Idempotency](./idempotency) |
-| `transaction_timeout` | Giới hạn thời gian của cả transaction | [Consistency](../architecture/consistency) |
-
-## 11. Tham chiếu & đọc tiếp
+## Liên quan
 
 - Trang liên quan: [Idempotency](./idempotency), [Quota](./quota), [Concurrency patterns](../database/concurrency-patterns)
-
-**Đọc tiếp:** [Idempotency](./idempotency), cơ chế làm cho gửi lại không tạo thêm vote.

@@ -7,6 +7,8 @@ description: "Luồng xử lý free vote qua Envoy, JWKS, PoW/Rate Limit và m�
 
 Toàn bộ đường ghi quyết định của free vote hoàn tất trong **một transaction PostgreSQL giới hạn `5s`**, sau đó phát sự kiện bất đồng bộ sang `ranking-projector` và `integrity-ingest` ([C1](../../business/voting#c1) đến [C8](../../business/identity#c8), [C16](../../business/results#c16)).
 
+Diễn giải: [Bài 3](/blog/trong-tai-duy-nhat), [Bài 4](/blog/bam-hai-lan-tinh-mot-lan).
+
 ## Sequence
 
 ![Luồng tuần tự 19 bước của một free vote: bước 1 đến 3 Client gửi POST votes qua gateway và rate limit Redis tại voting-api; bước 4 đến 14 trong một transaction PostgreSQL chiếm idempotency key và rẽ nhánh ALT key đã tồn tại (replay Idempotent-Replayed: true) hoặc key mới (nạp snapshot, gọi Decide(), trừ quota có điều kiện, ghi vote, ledger và outbox VoteAccepted, COMMIT và trả 201 Created); bước 15 đến 19 outbox-relay đọc bằng FOR UPDATE SKIP LOCKED đẩy lên Kafka để ranking-projector cập nhật tally và Redis ZADD.](/img/diagrams/flow-free-vote.svg)
@@ -19,7 +21,7 @@ Toàn bộ đường ghi quyết định của free vote hoàn tất trong **m�
 2. **Claim `idempotency_record`:** đầu transaction, chèn trạng thái `IN_PROGRESS` theo `(actor_id, campaign_id, 'CAST_VOTE', idempotency_key)` kèm `SHA-256` fingerprint của `(candidate_id, vote_type, vote_count)` qua `INSERT ... ON CONFLICT DO NOTHING`. Request trùng key chờ trên unique index; kết cục `409` nghiệp vụ được đóng băng vào key để replay (`Idempotent-Replayed: true`, hoặc `422 IDEMPOTENCY_KEY_REUSED` nếu đổi payload), còn lỗi `400/401/403/404/428/503` không đóng băng để client gửi lại cùng key ([Idempotency](../../voting-service/idempotency)).
 3. **Snapshot & `Decide()` (`voting-service/internal/voting/pgstore/tx.go`, `decision.go`):** nạp `campaign_snapshot` và `candidate_snapshot` bằng một câu `LEFT JOIN` ([READ COMMITTED & Concurrency](../consistency/read-committed-concurrency)), rồi đánh giá tuần tự `min_identity` -> `min_account_age_seconds` (`403 ACCOUNT_TOO_NEW`) -> `otp_max_age_seconds` (`428 EMAIL_OTP_REQUIRED`) -> `starts_at <= now() < ends_at` -> candidate eligibility -> per-request cap.
 4. **Multi-Scope Quota & `SAVEPOINT`:** sắp xếp `QuotaClaim` tăng dần theo `ScopeKey` chống deadlock, trừ nhiều scope (campaign + candidate) trong một **`SAVEPOINT`**; nếu bất kỳ scope nào trả `pgx.ErrNoRows`, `ROLLBACK TO SAVEPOINT` hoàn tác quota đã trừ dở mà vẫn giữ transaction ngoài commit `409 QUOTA_EXCEEDED` ([Quota](../../voting-service/quota)).
-5. **Ledger & Outbox:** ghi `vote`, `vote_ledger_entry` và hai outbox events (`VoteAccepted`, `VoteSignalsRecorded`) trong cùng transaction; chỉ trả `201 Created` sau `COMMIT`. Tách cập nhật tổng điểm sang `ranking-projector` tránh hot-row lock contention trên dòng candidate ([Vote acceptance](../../voting-service/vote-acceptance), [Transactional Outbox](../communication/outbox-and-async)).
+5. **Ledger & Outbox:** ghi `vote`, `vote_ledger_entry` và hai outbox events (`VoteAccepted`, `VoteSignalsRecorded`) trong cùng transaction; chỉ trả `201 Created` sau `COMMIT`. Transaction không cập nhật tổng điểm của candidate; `ranking-projector` làm việc đó bất đồng bộ ([Vote acceptance](../../voting-service/vote-acceptance), [Transactional Outbox](../communication/outbox-and-async)).
 
 ## Failure Behavior
 

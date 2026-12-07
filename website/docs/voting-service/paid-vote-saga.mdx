@@ -5,30 +5,27 @@ sidebar_position: 5
 description: Điều phối reservation saga giữa Voting Core và credit-service, sweeper và resolution endpoint.
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** Txn A tạo `vote_attempt` → gọi HTTP reserve (ngoài transaction) → Txn B khoá attempt và accept (`VoteAccepted` → capture) hoặc reject (`CreditReleaseRequested` → release).
+:::tip[Tóm tắt]
+- **Trách nhiệm:** Txn A tạo `vote_attempt` → gọi HTTP reserve (ngoài transaction) → Txn B khoá attempt và accept (`VoteAccepted` → capture) hoặc reject (`CreditReleaseRequested` → release).
 - **Invariant chính:** mỗi attempt có **đúng một** kết cục cuối (`ACCEPTED` / `REJECTED` / `ABANDONED`); `ABANDONED` là terminal nên **release không bao giờ đua với một acceptance muộn**.
 - **Code:** `voting-service/internal/voting/app/paid.go` (điều phối saga), `voting-service/internal/voting/attempt.go` (entity `Attempt`, `Resolve`), `voting-service/internal/voting/pgstore/paid.go` (SQL của `vote_attempt`), `voting-service/internal/creditclient/client.go`, `voting-service/internal/voting/credit.go`.
-- **Giải case:** [C10](../business/credit#c10), [C12](../business/credit#c12).
-- **Cần biết trước:** [Flow: paid vote](../architecture/flows/paid-vote), [Credit & paid vote](../business/credit).
-- **Từ khoá:** `saga`, `orchestrator`, `reservation`, `vote_attempt`, `resolution endpoint`, `circuit breaker`
+- **Case:** [C10](../business/credit#c10), [C12](../business/credit#c12).
+- **Diễn giải:** [Bài 9](/blog/saga-hai-database)
 :::
 
-## 1. Bối cảnh & case cần giải
-
-*Tình huống:* An hết quota và vote 2 paid vote cho Mai, mỗi vote 10 credit. Credit nằm ở credit-service, vote nằm ở Voting Core.
+## Phạm vi & case
 
 Số dư credit nằm ở **credit-service** (schema khác, process khác) còn vote nằm ở Voting Core, nên không có distributed transaction. Mọi bước đều có thể lỗi từng phần.
 
-| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
-|---|---|---|---|
-| [C10](../business/credit#c10) | Phải trừ credit và ghi vote ở hai service | Trừ credit rồi ghi vote tuần tự không bù trừ: crash ở giữa để lại credit bị trừ mà không có vote (hoặc ngược lại) | Reservation saga: Txn A, HTTP reserve, Txn B |
-| [C10](../business/credit#c10) | Không được giữ DB lock qua network call | Giữ transaction mở trong lúc gọi HTTP: lock qua network, latency spike | Tách thành hai transaction, gọi HTTP ở giữa |
-| [C10](../business/credit#c10) | Reserve bị timeout (không biết đã reserve chưa) hoặc client retry giữa chừng | Retry reserve bằng key mới: reservation thứ hai, credit bị giữ hai lần | `reservation_key = attempt_id`; attempt commit trước khi reserve |
-| [C12](../business/credit#c12) | Voting Core crash giữa reserve và commit; reservation hết hạn | credit-service tự release khi hết TTL: nếu vote thực ra đã được chấp nhận thì đó là free vote | credit-service không tự release; chỉ Voting Core quyết định kết cục |
-| [C6](../business/campaign#c6) | Thời gian trôi giữa reserve và accept (campaign có thể vừa đóng) | Dùng kết quả `Decide` của Txn A để accept | Re-check rules và quota ở Txn B với clock mới |
+| Case | Tình huống | Xử lý bởi |
+|---|---|---|
+| [C10](../business/credit#c10) | Phải trừ credit và ghi vote ở hai service | Reservation saga: Txn A, HTTP reserve, Txn B |
+| [C10](../business/credit#c10) | Không được giữ DB lock qua network call | Tách thành hai transaction, gọi HTTP ở giữa |
+| [C10](../business/credit#c10) | Reserve bị timeout (không biết đã reserve chưa) hoặc client retry giữa chừng | `reservation_key = attempt_id`; attempt commit trước khi reserve |
+| [C12](../business/credit#c12) | Voting Core crash giữa reserve và commit; reservation hết hạn | credit-service không tự release; chỉ Voting Core quyết định kết cục |
+| [C6](../business/campaign#c6) | Thời gian trôi giữa reserve và accept (campaign có thể vừa đóng) | Re-check rules và quota ở Txn B với clock mới |
 
-## 2. Thiết kế
+## Luồng & hành vi
 
 ![Paid vote saga: Txn A tạo attempt ở Voting Core, voting-api gọi reserve credit qua HTTP, Txn B ghi vote và outbox, event VoteAccepted hoặc CreditReleaseRequested qua Kafka khiến credit-service capture hoặc release; khi reservation hết TTL, credit-service hỏi Voting Core kết cục qua resolution endpoint.](/img/diagrams/paid-vote-saga.svg)
 
@@ -45,43 +42,19 @@ Số dư credit nằm ở **credit-service** (schema khác, process khác) còn 
 | **Txn B** | `SELECT … FOR UPDATE` attempt; nếu còn pending: đánh dấu `RESERVED`, `Decide` lại với clock mới, claim quota, rồi accept hoặc reject |
 | **Async** | credit-service: `VoteAccepted` → capture; `CreditReleaseRequested` → release |
 
-| Quyết định | Vì sao | Case |
-|---|---|---|
-| Attempt commit **trước** khi reserve | Resolution luôn tìm thấy attempt; key lạ ⇒ chắc chắn không có vote ⇒ `RELEASE` an toàn | [C10](../business/credit#c10), [C12](../business/credit#c12) |
-| `reservation_key = attempt_id` | Retry reserve không bao giờ tạo reservation thứ hai | [C1](../business/voting#c1), [C10](../business/credit#c10) |
-| Giá cố định trên attempt | credit-service không cần biết rules; đổi giá giữa chừng không ảnh hưởng attempt đang chạy | [C10](../business/credit#c10) |
-| `FOR UPDATE` trên attempt ở Txn B, sweeper, resolution | Serialize mọi tác nhân muốn quyết định kết cục của cùng attempt | [C10](../business/credit#c10), [C12](../business/credit#c12) |
-| Re-check rules + quota ở Txn B | Thời gian đã trôi (campaign có thể vừa đóng) | [C6](../business/campaign#c6), [C10](../business/credit#c10) |
-| Release request ghi qua **outbox** trong cùng txn với reject | Không bao giờ mất yêu cầu release | [C10](../business/credit#c10) |
-| credit-service **không tự release** khi hết TTL | Chỉ Voting Core biết vote đã accept hay chưa (xem [Saga participant](../credit-service/saga-participant)) | [C12](../business/credit#c12) |
+| Hành vi | Case |
+|---|---|
+| Attempt commit **trước** khi reserve | [C10](../business/credit#c10), [C12](../business/credit#c12) |
+| `reservation_key = attempt_id` | [C1](../business/voting#c1), [C10](../business/credit#c10) |
+| Giá cố định trên attempt | [C10](../business/credit#c10) |
+| `FOR UPDATE` trên attempt ở Txn B, sweeper, resolution | [C10](../business/credit#c10), [C12](../business/credit#c12) |
+| Re-check rules + quota ở Txn B | [C6](../business/campaign#c6), [C10](../business/credit#c10) |
+| Release request ghi qua **outbox** trong cùng txn với reject | [C10](../business/credit#c10) |
+| credit-service **không tự release** khi hết TTL | [C12](../business/credit#c12) |
 
-Alternative chính: đặt credit trong cùng DB/transaction với vote ⇒ atomic, không cần saga. Phương án này đúng và đơn giản hơn, nhưng không phù hợp với yêu cầu credit do một service riêng sở hữu và vận hành qua reservation workflow.
+## Invariants
 
-### Quyết định thiết kế chính
-
-#### Quyết định: Voting Core điều phối, credit-service chỉ tham gia
-
-**Vấn đề.** Vote trả phí chạm hai cơ sở dữ liệu. Ai điều phối các bước, và ai quyết định khi nào trả credit?
-
-**Phương án khác.** Trừ credit nguyên tử ngay trong transaction vote (credit trong Voting Core): đơn giản và nhất quán chặt hơn, nhưng xoá ranh giới sở hữu dữ liệu. credit-service làm người điều phối: nó phải biết luật và quota vote vốn thuộc Voting Core. Giữ chỗ bất đồng bộ qua Kafka request/reply: độ trễ cao hơn và nhiều trạng thái hơn cho một thao tác người dùng đang chờ.
-
-**Lựa chọn.** Voting Core điều phối: giữ chỗ (HTTP đồng bộ) rồi ghi vote (cục bộ) rồi capture hoặc release (sự kiện). Mã giữ chỗ là mã lần thử nên gửi lại không giữ hai lần. Lần thử có các trạng thái `PENDING_RESERVATION`, `RESERVED`, `ACCEPTED`, `REJECTED`, `ABANDONED`.
-
-**Đánh đổi.** Có thêm trạng thái, một tác vụ nền bỏ dở lần thử, một cổng resolution và đối soát. Capture là bất đồng bộ nên chỉ đúng sau một khoảng ngắn.
-
-#### Quyết định: credit-service không bao giờ tự release khi hết hạn
-
-**Vấn đề.** Một reservation mồ côi (Voting Core chết giữa chừng) cần được giải quyết, nhưng trả credit nhầm khi vote đã được chấp nhận nghĩa là người dùng vote miễn phí.
-
-**Phương án khác.** Tự release sau TTL: đơn giản nhưng có thể trả nhầm khi thông báo chấp nhận bị trễ.
-
-**Lựa chọn.** credit-service hỏi Voting Core qua cổng resolution; Voting Core trả `PENDING` cho lần thử dưới 2 phút, còn lần thử cũ hơn bị chuyển `ABANDONED` nguyên tử rồi mới trả `RELEASE`, nên câu trả lời `RELEASE` luôn là cuối cùng.
-
-**Đánh đổi.** Reservation mồ côi có thể giữ credit tới vài phút. Đổi lại không bao giờ trả nhầm.
-
-## 3. Invariants
-
-| Invariant | Ai đảm bảo | Case |
+| Invariant | Đảm bảo bởi | Case |
 |---|---|---|
 | Attempt `ACCEPTED` ⇒ có `vote_id` và `reservation_id` | `CHECK (state <> 'ACCEPTED' OR (vote_id IS NOT NULL AND reservation_id IS NOT NULL))` | [C10](../business/credit#c10) |
 | Attempt `REJECTED`/`ABANDONED` ⇒ có `rejection_code` | CHECK constraint | [C10](../business/credit#c10) |
@@ -90,7 +63,7 @@ Alternative chính: đặt credit trong cùng DB/transaction với vote ⇒ atom
 | Một attempt ⇒ tối đa một reservation | `reservation_key` unique ở credit-service | [C1](../business/voting#c1), [C10](../business/credit#c10) |
 | Reservation bị reject sau khi reserve luôn được release | Outbox `CreditReleaseRequested` cùng transaction | [C10](../business/credit#c10) |
 
-## 4. Data model / DB
+## Data model
 
 ```sql title="voting-service/migrations/00004_paid_vote_attempts.sql"
 CREATE TABLE voting.vote_attempt (
@@ -114,7 +87,7 @@ CREATE INDEX vote_attempt_pending_idx ON voting.vote_attempt (created_at)
 
 Partial index giúp sweeper chỉ quét attempt còn pending.
 
-## 5. Code walkthrough
+## Code
 
 | Hàm (`app/paid.go`) | Vai trò |
 |---|---|
@@ -160,7 +133,7 @@ default:
 
 `creditclient` phân loại lỗi: `409 INSUFFICIENT_CREDIT` là câu trả lời chắc chắn; `5xx`/network là retryable; `4xx` khác là bug contract (không retry).
 
-## 6. Failure modes
+## Failure modes
 
 | Tình huống | Hệ thống làm gì | Phục hồi |
 |---|---|---|
@@ -173,7 +146,7 @@ default:
 | Release đến trước khi reservation tồn tại | No-op ở credit-service | Reservation muộn hết hạn ⇒ resolution `RELEASE` |
 | Không cấu hình credit (`VOTEE_CREDIT_URL` rỗng) | `400 PAID_VOTING_UNAVAILABLE` | — |
 
-## 7. Testing
+## Testing
 
 Hai tầng test:
 - Integration: `fakeCredit` trong `voting-service/internal/voting/pgstore/paid_test.go` (in-process, có hook để giả lập timeout và thay đổi state giữa chừng) chạy `app.Service` trên PostgreSQL thật, thay cho Toxiproxy.
@@ -194,58 +167,13 @@ Hai tầng test:
 | `TestReserve` (`creditclient/client_test.go`) | Mapping HTTP status ⇒ retryable/definitive |
 | `TestResolveAttemptEndpoint` (`httpapi/router_test.go`) | Endpoint internal |
 
-## 8. Observability
+## Observability
 
 - `votee_paid_attempts_abandoned_total` > 0 ⇒ credit-service hoặc voting-api đang có vấn đề.
 - `votee_votes_total{vote_type="PAID",outcome="ERROR"}` ⇒ reserve timeout.
 - Phía credit: số reservation `RESERVED` cũ (xem [Saga participant](../credit-service/saga-participant)).
 
-## 9. Câu hỏi thường gặp
-
-<details>
-<summary>Vì sao phải commit attempt (Txn A) trước khi gọi reserve?</summary>
-
-Nếu reserve trước rồi mới ghi attempt, crash ở giữa để lại reservation mà Voting Core không biết gì: resolution không thể phân biệt "chưa kịp ghi" với "không bao giờ có". Commit attempt trước nên một `reservation_key` lạ chắc chắn không có vote ⇒ `RELEASE` an toàn.
-
-</details>
-
-<details>
-<summary>Vì sao <code>ABANDONED</code> phải là terminal, không cho resume?</summary>
-
-Khi attempt bị abandon, release đã được yêu cầu (hoặc resolution đã trả `RELEASE`). Nếu cho resume và accept, vote tồn tại nhưng credit đã/đang được hoàn ⇒ free vote. Terminal state + `FOR UPDATE` loại bỏ race này.
-
-</details>
-
-<details>
-<summary>Tại sao Txn B phải chạy lại <code>Decide</code>?</summary>
-
-Giữa Txn A và Txn B có network call (tới 6 s, hoặc lâu hơn khi client retry). Campaign có thể đã đóng, candidate bị withdraw, quota đã bị request khác dùng hết. Quyết định cuối phải dựa trên `now()` và state tại Txn B.
-
-</details>
-
-<details>
-<summary><code>INSUFFICIENT_CREDIT</code> có cần gửi <code>CreditReleaseRequested</code> không?</summary>
-
-Không. credit-service rollback cả transaction reserve khi không đủ số dư, nên không có reservation nào để release (`finishAttempt(..., release=false, ...)`).
-
-</details>
-
-## 10. Rút ra & từ khoá
-
-Điều đáng nhớ: bên có quyền quyết định kết cục (Voting Core) điều phối, bên giữ tài nguyên (credit) chỉ làm theo và không tự hoàn tác khi chưa chắc.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `saga` | Chuỗi bước cục bộ nối nhau, hoàn tác bằng bước bù | [Flow: paid vote](../architecture/flows/paid-vote) |
-| `orchestrator` | Bên điều phối thứ tự các bước của saga | [Credit: saga participant](../credit-service/saga-participant) |
-| `reservation` | Giữ chỗ tài nguyên trước khi quyết định cuối cùng | [Credit: accounts](../credit-service/accounts-ledger-reservations) |
-| `vote_attempt` | Trạng thái của một lần thử vote trả phí | [Idempotency](./idempotency) |
-| `resolution endpoint` | Cổng cho credit-service hỏi kết cục của một lần thử | [Credit: saga participant](../credit-service/saga-participant) |
-| `circuit breaker` | Ngắt lời gọi tới service đang lỗi | [Service communication](../architecture/communication) |
-
-## 11. Tham chiếu & đọc tiếp
+## Liên quan
 
 - [Credit: accounts, ledger & reservations](../credit-service/accounts-ledger-reservations) · [Credit: saga participant](../credit-service/saga-participant)
 - [Flow: paid vote](../architecture/flows/paid-vote)
-
-**Đọc tiếp:** [Outbox & relay](./outbox), cơ chế đưa sự kiện capture và release ra khỏi Voting Core an toàn.

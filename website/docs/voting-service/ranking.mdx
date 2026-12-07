@@ -5,73 +5,46 @@ sidebar_position: 7
 description: Live ranking là projection idempotent, rebuild được, cache Redis không bao giờ đi lùi.
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** `ranking-projector` consume vote events, trong **một** transaction ghi `applied_ledger_entry` (dedup) và cộng delta vào `candidate_tally`; sau commit ghi điểm **tuyệt đối** vào Redis bằng Lua có version guard.
+:::tip[Tóm tắt]
+- **Trách nhiệm:** `ranking-projector` consume vote events, trong **một** transaction ghi `applied_ledger_entry` (dedup) và cộng delta vào `candidate_tally`; sau commit ghi điểm **tuyệt đối** vào Redis bằng Lua có version guard.
 - **Invariant chính:** mỗi ledger entry được đếm **đúng một lần**; tally = Σ các entry nó khai là đã áp dụng; cache không bao giờ lùi version.
 - **Code:** `voting-service/internal/ranking/` (`projector.go`, `maintenance.go`, `cache.go`, `query.go`, `consumer.go`).
-- **Giải case:** [C16](../business/results#c16).
-- **Cần biết trước:** [Outbox & relay](./outbox), [Ranking & final tally](../business/results).
-- **Từ khoá:** `projection`, `idempotent consumer`, `advisory lock`, `cache version guard`, `lag vs drift`
+- **Case:** [C16](../business/results#c16).
+- **Diễn giải:** [Bài 10](/blog/ranking-khong-lui)
 :::
 
-## 1. Bối cảnh & case cần giải
-
-*Tình huống:* Hàng nghìn người cùng xem Mai đang đứng thứ mấy trong khi vote vẫn đổ vào.
+## Phạm vi & case
 
 Live ranking là dữ liệu đọc nhiều và có thể trễ vài giây, nhưng không bao giờ được làm sai final tally hay ảnh hưởng việc nhận vote.
 
-| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
-|---|---|---|---|
-| [C16](../business/results#c16) | Đọc rất nhiều, tính `SUM` trên ledger mỗi lần đọc thì đắt | Tính trực tiếp từ ledger mỗi request: tải đọc đè lên DB đang nhận vote | Projection tally + cache Redis |
-| [C16](../business/results#c16) | Candidate hot nhận 90 % vote | Update tally từng vote: mọi request tranh một hot row | Gom delta theo candidate mỗi batch |
-| [C16](../business/results#c16) | Phải rebuild được bất cứ lúc nào, kể cả khi projector đang chạy | Xoá rồi đếm lại ngoài lock: apply xen kẽ làm tally lệch | Advisory lock shared cho apply, exclusive cho rebuild; rebuild bằng một statement |
-| [C16](../business/results#c16) | Redis mất dữ liệu hoặc down | Coi Redis là nguồn sự thật: mất Redis thì ranking sai vĩnh viễn | Redis chỉ là cache; đọc fallback Postgres |
-| [C16](../business/results#c16) | Đóng băng bảng công khai trước giờ đóng (`ranking_freeze_seconds`) | Chụp projection đúng lúc đóng băng: còn transaction vote chưa commit và projection còn trễ, nên bảng đóng băng thiếu vote | Tính từ ledger (`created_at <` thời điểm đóng băng) **một lần** sau closing barrier (+10 s > timeout 5 s), lưu append-only trong `voting.frozen_ranking[_run]`; trước barrier trả `503 RANKING_FREEZING` |
+| Case | Tình huống | Xử lý bởi |
+|---|---|---|
+| [C16](../business/results#c16) | Đọc ranking nhiều lần mỗi giây | Projection tally + cache Redis |
+| [C16](../business/results#c16) | Candidate hot nhận 90 % vote | Gom delta theo candidate mỗi batch |
+| [C16](../business/results#c16) | Phải rebuild được bất cứ lúc nào, kể cả khi projector đang chạy | Advisory lock shared cho apply, exclusive cho rebuild; rebuild bằng một statement |
+| [C16](../business/results#c16) | Redis mất dữ liệu hoặc down | Redis chỉ là cache; đọc fallback Postgres |
+| [C16](../business/results#c16) | Đóng băng bảng công khai trước giờ đóng (`ranking_freeze_seconds`) | Tính từ ledger (`created_at <` thời điểm đóng băng) **một lần** sau closing barrier (+10 s > timeout 5 s), lưu append-only trong `voting.frozen_ranking[_run]`; trước barrier trả `503 RANKING_FREEZING` |
 
-## 2. Thiết kế
+## Luồng & hành vi
 
 ![Kiến trúc projection live ranking và rebuild: topic vote-events qua Decode (poison đưa vào DLQ) tới Apply(batch); trong một transaction gồm advisory lock SHARED theo campaign, INSERT applied_ledger_entry theo thứ tự entry_id với ON CONFLICT DO NOTHING RETURNING, rồi gộp delta theo candidate để UPSERT candidate_tally theo thứ tự cố định; sau commit cập nhật Redis Lua bằng ZADD nếu version lớn hơn hoặc bằng cache; song song đó ranking-rebuild giữ advisory lock EXCLUSIVE để chạy một câu CTE đánh dấu và tính tally trực tiếp từ ledger.](/img/diagrams/voting-ranking-projector.svg)
 
 *Hình 1. Pipeline cập nhật `ranking projection`, cache Redis và luồng `ranking-rebuild` bằng một câu CTE. Nguồn: `website/diagrams/voting-ranking-projector.html`.*
 
-| Quyết định | Vì sao | Case |
-|---|---|---|
-| Dedup theo **`ledger_entry_id`** (identity của fact), không theo `event_id` | Event publish lại, replay hoặc tái tạo cho cùng entry đều bị bỏ qua; rebuild đánh dấu đúng entry nó đã đếm | [C16](../business/results#c16) |
-| Gom delta theo candidate mỗi batch | Mỗi tally row update tối đa một lần/batch (~380 entry/batch trong load test) | [C16](../business/results#c16) |
-| Insert entry theo thứ tự tăng, update tally theo thứ tự `(campaign, candidate)` | Hai projector chồng lấn (lúc rebalance) không deadlock. Test concurrency **đã tìm ra deadlock thật** khi insert theo thứ tự map | [C16](../business/results#c16) |
-| Advisory lock **shared** cho projector, **exclusive** cho rebuild | Projector không chặn nhau; rebuild không xen kẽ với apply | [C16](../business/results#c16) |
-| Rebuild = một statement CTE (mark + tally) | Một snapshot ⇒ không có entry được đếm mà không được mark (hoặc ngược lại) | [C16](../business/results#c16) |
-| Redis lưu **giá trị tuyệt đối** + version `entries_applied` | Ghi theo thứ tự bất kỳ vẫn hội tụ; ghi cũ bị Lua bỏ qua | [C16](../business/results#c16) |
-| Đọc: Redis → fallback Postgres + warm lại cache | Mất Redis không ảnh hưởng correctness | [C16](../business/results#c16) |
-| Final ranking **không** dùng projection | Tính trực tiếp từ ledger ([Finalization](./finalization)) | [C17](../business/results#c17) |
+| Hành vi | Case |
+|---|---|
+| Dedup theo **`ledger_entry_id`** (identity của fact), không theo `event_id` | [C16](../business/results#c16) |
+| Gom delta theo candidate mỗi batch | [C16](../business/results#c16) |
+| Insert entry theo thứ tự tăng, update tally theo thứ tự `(campaign, candidate)` | [C16](../business/results#c16) |
+| Advisory lock **shared** cho projector, **exclusive** cho rebuild | [C16](../business/results#c16) |
+| Rebuild = một statement CTE (mark + tally) | [C16](../business/results#c16) |
+| Redis lưu **giá trị tuyệt đối** + version `entries_applied` | [C16](../business/results#c16) |
+| Đọc: Redis → fallback Postgres + warm lại cache | [C16](../business/results#c16) |
+| Final ranking **không** dùng projection | [C17](../business/results#c17) |
 
-Alternative: Redis-only với Lua dedup (`SADD event_id` + `ZINCRBY`): ít thành phần hơn nhưng set dedup phình vô hạn, khó rebuild và khó kiểm chứng.
+## Invariants
 
-### Quyết định thiết kế chính
-
-#### Quyết định: dedup theo ledger_entry_id, cache giữ giá trị tuyệt đối
-
-**Vấn đề.** Sự kiện có thể giao lại hoặc tái tạo, và Redis có thể mất dữ liệu; ranking vẫn phải đúng.
-
-**Phương án khác.** Redis-only với Lua dedup (`SADD event_id` cộng `ZINCRBY`): ít thành phần hơn nhưng tập dedup phình vô hạn, khó dựng lại và khó kiểm chứng.
-
-**Lựa chọn.** Projector trong một transaction ghi `applied_ledger_entry` (dedup theo identity của sự thật, không theo `event_id`) và cộng delta vào `candidate_tally`. Sau commit, ghi **giá trị tuyệt đối** vào Redis bằng Lua kèm version guard, nên ghi theo thứ tự nào cũng hội tụ và ghi cũ bị bỏ qua. Đọc: Redis, nếu hụt thì đọc PostgreSQL và làm ấm lại cache.
-
-**Đánh đổi.** Có thêm bảng `applied_ledger_entry` và hai chỗ lưu (PostgreSQL và Redis). Đổi lại mất Redis không ảnh hưởng tính đúng và rebuild được bất cứ lúc nào.
-
-#### Quyết định: advisory lock shared cho projector, exclusive cho rebuild
-
-**Vấn đề.** Rebuild phải chạy được khi projector đang chạy mà không để hai bên xen kẽ làm tally lệch.
-
-**Phương án khác.** Xoá rồi đếm lại ngoài khoá: apply xen kẽ làm tally lệch.
-
-**Lựa chọn.** Projector giữ advisory lock shared theo campaign (không chặn nhau), rebuild giữ exclusive và chạy bằng một câu CTE (mark và tally cùng một snapshot).
-
-**Đánh đổi.** Rebuild tạm chặn projector của campaign đó. Đổi lại không entry nào được đếm mà không được đánh dấu.
-
-## 3. Invariants
-
-| Invariant | Ai đảm bảo | Case |
+| Invariant | Đảm bảo bởi | Case |
 |---|---|---|
 | Mỗi entry đếm đúng một lần | PK `applied_ledger_entry.entry_id` + `ON CONFLICT DO NOTHING RETURNING` (chỉ entry mới được cộng) | [C16](../business/results#c16) |
 | Mark và cộng cùng commit | Cùng transaction | [C16](../business/results#c16) |
@@ -79,7 +52,7 @@ Alternative: Redis-only với Lua dedup (`SADD event_id` + `ZINCRBY`): ít thàn
 | Rebuild không xen kẽ với apply | Advisory lock exclusive vs shared | [C16](../business/results#c16) |
 | Cache không lùi | Lua: chỉ ghi khi `version >= currentVersion`; `entries_applied` chỉ tăng | [C16](../business/results#c16) |
 
-## 4. Data model / DB
+## Data model
 
 ```sql title="voting-service/migrations/00003_ranking_projection.sql"
 CREATE TABLE ranking.candidate_tally (
@@ -102,7 +75,7 @@ CREATE TABLE ranking.applied_ledger_entry (
 
 Redis: `<prefix>ranking:{campaign}:points` (sorted set, score = points) và `…:meta` (hash `entries|votes|updated_ms`). Cả hai key chung **hash tag** `{campaign}` nên Lua chạy được trên Redis Cluster. TTL 30 ngày.
 
-## 5. Code walkthrough
+## Code
 
 | File | Vai trò |
 |---|---|
@@ -141,7 +114,7 @@ end
 
 `Reconcile` chạy **một** statement: đếm entry chưa áp dụng (**lag**, bình thường) và so tally với Σ entry đã mark (**drift**, là lỗi ⇒ rebuild).
 
-## 6. Failure modes
+## Failure modes
 
 | Tình huống | Hệ thống làm gì | Phục hồi |
 |---|---|---|
@@ -152,7 +125,7 @@ end
 | Projection sai (drift) | `ranking-reconcile` exit 1 | `ranking-rebuild -campaign ID` (an toàn khi projector đang chạy) |
 | Event poison | DLQ, partition chạy tiếp | Re-publish hoặc rebuild |
 
-## 7. Testing
+## Testing
 
 | Test | Chứng minh |
 |---|---|
@@ -170,56 +143,12 @@ end
 
 Chaos drill: `kill -9` projector và relay, dừng Redis giữa load ⇒ projection và Redis hội tụ đúng 91,801 điểm = ledger ([Performance](../operations/performance)).
 
-## 8. Observability
+## Observability
 
 - `votee_ranking_entries_total{result="applied|duplicate"}`.
 - `votee_consumer_records_total{consumer="ranking-projector",result}`, `votee_consumer_retries_total`.
 - Response `GET /ranking` có `source: redis|postgres`.
 
-## 9. Câu hỏi thường gặp
-
-<details>
-<summary>Vì sao dedup theo <code>ledger_entry_id</code> mà không theo <code>event_id</code>?</summary>
-
-`event_id` định danh message, không định danh fact. Một rebuild đếm entry trực tiếp từ ledger (không có event_id); sau đó event cũ được replay sẽ bị đếm lần hai nếu dedup theo event_id. Dedup theo entry id làm mọi đường (event, replay, rebuild) cùng một khoá.
-
-</details>
-
-<details>
-<summary>Deadlock trong projector xảy ra thế nào và được sửa ra sao?</summary>
-
-Trong rebalance, hai projector có thể cùng giữ batch chồng lấn. Projector A insert entry 5 rồi 3, B insert 3 rồi 5: mỗi bên chờ unique key chưa commit của bên kia. Sắp xếp `entry_id` tăng dần (và tally theo thứ tự cố định) buộc cùng thứ tự lock.
-
-</details>
-
-<details>
-<summary>Vì sao rebuild phải là một statement?</summary>
-
-Dưới READ COMMITTED, statement "mark entries" và statement "tính tally" có snapshot khác nhau. Một vote commit giữa hai statement sẽ được tính mà không được mark (sau đó bị đếm lần nữa khi event tới) hoặc ngược lại. Writable CTE chạy cả hai trên cùng snapshot.
-
-</details>
-
-<details>
-<summary>Vì sao Redis lưu giá trị tuyệt đối thay vì <code>ZINCRBY</code>?</summary>
-
-`ZINCRBY` không idempotent: ghi lặp hoặc ghi từ rebuild sẽ cộng thêm. Giá trị tuyệt đối + version cho phép ghi bất kỳ thứ tự nào và luôn hội tụ về giá trị mới nhất.
-
-</details>
-
-## 10. Rút ra & từ khoá
-
-Điều đáng nhớ: dữ liệu dẫn xuất phải dựng lại được và đếm mỗi sự thật đúng một lần; cache chỉ được tăng tốc, không bao giờ là nguồn sự thật.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `projection` | Dữ liệu dẫn xuất từ sự kiện, dựng lại được | [Bounded contexts](../architecture/bounded-contexts) |
-| `idempotent consumer` | Nhận trùng không đổi kết quả | [Kafka errors](../platform-common/kafka-errors) |
-| `advisory lock` | Khoá logic theo khoá số, không gắn với dòng | [Finalization](./finalization) |
-| `cache version guard` | Chỉ ghi vào cache nếu phiên bản mới hơn | chỉ dùng ở trang này |
-| `lag vs drift` | Lag là chưa áp dụng (bình thường), drift là áp dụng sai (lỗi) | [Runbook](../operations/runbook) |
-
-## 11. Tham chiếu & đọc tiếp
+## Liên quan
 
 - [Runbook: live ranking stale, Redis lost data](../operations/runbook)
-
-**Đọc tiếp:** [Finalization](./finalization), nơi final tally được tính từ ledger thay vì từ projection này.

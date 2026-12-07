@@ -6,6 +6,8 @@ description: "Quy tắc chọn Sync HTTP vs Async Kafka, Process Topology, danh 
 
 Giao tiếp liên service chia làm hai kênh rõ rệt: **Sync HTTP** khi bên gọi cần kết quả tức thì để quyết định bước tiếp theo, và **Async Kafka** qua Transactional Outbox cho các sự thật đã commit.
 
+Diễn giải: [Bài 1](/blog/chia-he-thong-o-dau), [Bài 6](/blog/su-kien-khong-that-lac).
+
 ## Channel Selection
 
 ![Cây quyết định chọn kiểu giao tiếp giữa các service: nếu bên gọi cần câu trả lời để quyết định bước tiếp theo thì dùng HTTP đồng bộ kèm timeout và idempotency key; nếu không, kiểm tra có phải sự thật đã xảy ra mà bên khác cần biết hay không, có thì phát event qua outbox và Kafka, không thì giữ dữ liệu tại chủ sở hữu và không giao tiếp.](/img/diagrams/arch-comm-decision.svg)

@@ -71,14 +71,14 @@ Một nhóm câu lệnh database được xử lý như một khối: hoặc t�
 Một transaction chỉ bao được dữ liệu trong cùng một database. Đó là lý do việc tách database có hệ quả lớn tới toàn bộ thiết kế.
 :::
 
-Tách database ở mức instance, không chỉ ở mức schema, mang lại hai thứ mà docs ghi rõ ([Database Isolation](/docs/architecture/bounded-contexts/database-isolation)):
+Tách database ở mức instance, không chỉ ở mức schema, mang lại hai thứ ([Database Isolation](/docs/architecture/bounded-contexts/database-isolation)):
 
 - **Cô lập noisy neighbor.** Đợt đối soát của `payment-service` hay đợt gửi mã xác minh của `identity-service` không tranh CPU, bộ nhớ đệm, WAL hay connection slot với đường ghi vote. Cảnh mở đầu bài này không xảy ra được.
 - **Không JOIN chéo database.** Context nào muốn dữ liệu của context khác thì phải hỏi qua HTTP hoặc nghe event. Ranh giới được giữ bằng hạ tầng, không chỉ bằng quy ước trong code.
 
 ### Một ngoại lệ có lý do
 
-Ba schema `voting`, `ranking` và `integrity` lại nằm **chung** instance `postgres-voting`. Docs ghi lý do ở dạng suy luận từ code: lệnh `ranking-rebuild` xoá bảng tally và tổng hợp lại từ ledger của Voting trong **một câu lệnh** dưới cùng một snapshot, dùng chung advisory lock với `ranking-projector`. Nếu ranking nằm ở database khác, việc dựng lại nguyên tử như vậy sẽ cần một giao thức đồng bộ giữa hai database. Ranking và integrity là dữ liệu tính ra từ ledger của Voting, nên đặt chúng cạnh nguồn là hợp lý.
+Ba schema `voting`, `ranking` và `integrity` lại nằm **chung** instance `postgres-voting`. Suy luận từ code: lệnh `ranking-rebuild` xoá bảng tally và tổng hợp lại từ ledger của Voting trong **một câu lệnh** dưới cùng một snapshot, dùng chung advisory lock với `ranking-projector`. Nếu ranking nằm ở database khác, việc dựng lại nguyên tử như vậy sẽ cần một giao thức đồng bộ giữa hai database. Ranking và integrity là dữ liệu tính ra từ ledger của Voting, nên đặt chúng cạnh nguồn là hợp lý.
 
 Ở chung instance thì phải chống chuyện worker nền chiếm hết kết nối của API. File `deploy/postgres/init/voting/01-init.sql` tạo hai role riêng: `voting_service` cho `voting-api` và `voting_worker` với `CONNECTION LIMIT 40`. Pool 20 kết nối của `voting-api` vì thế luôn còn chỗ, dù chín worker chạy cùng lúc.
 
@@ -116,7 +116,7 @@ Mọi thứ khác đi bằng event: vote được chấp nhận, campaign thay �
 
 Mỗi vote cần biết campaign có đang mở không và rule set là gì. Cách tự nhiên nhất là gọi `campaign-service` mỗi lần có vote. Votee không làm vậy: `campaign-service` đẩy toàn bộ trạng thái campaign qua event, Voting giữ bản sao cục bộ và đọc trong transaction nhận vote. Kỹ thuật này có tên **event-carried state transfer**.
 
-Docs ghi rõ cả hai mặt của quyết định ([Tổng quan](/docs/getting-started/overview)): đổi lại, việc nhận vote không phụ thuộc `campaign-service` còn sống hay không; cái giá là một lệnh tạm dừng hay kết thúc sớm bằng tay mất vài giây mới có hiệu lực ở Voting. Giờ mở và đóng thì vẫn chính xác, vì chúng là dữ liệu trong snapshot và được so với đồng hồ của database ([bài 11](/blog/thoi-gian-la-dependency)).
+Quyết định này có hai mặt: được lợi là việc nhận vote không phụ thuộc `campaign-service` còn sống hay không; cái giá là một lệnh tạm dừng hay kết thúc sớm bằng tay mất vài giây mới có hiệu lực ở Voting. Giờ mở và đóng thì vẫn chính xác, vì chúng là dữ liệu trong snapshot và được so với đồng hồ của database ([bài 11](/blog/thoi-gian-la-dependency)).
 
 ## Thử giết từng service
 

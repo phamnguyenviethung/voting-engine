@@ -5,53 +5,37 @@ sidebar_position: 10
 description: "Hạ tầng dùng chung của voting-service: BatchConsumer at-least-once, pool Postgres, metrics, fixture test."
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** `internal/platform` gom hạ tầng mà mọi worker dùng: config từ env, pool Postgres (`transaction_timeout`), Kafka client + **`BatchConsumer[T]`** generic, Prometheus metrics, và helper test (DB/topic/Redis tạm).
+:::tip[Tóm tắt]
+- **Trách nhiệm:** `internal/platform` gom hạ tầng mà mọi worker dùng: config từ env, pool Postgres (`transaction_timeout`), Kafka client + **`BatchConsumer[T]`** generic, Prometheus metrics, và helper test (DB/topic/Redis tạm).
 - **Invariant chính:** consumer commit offset **chỉ sau khi** side effect đã commit; poison ⇒ DLQ; lỗi tạm thời ⇒ retry vô hạn (không bao giờ bỏ qua).
 - **Code:** `voting-service/internal/platform/` (`config`, `postgres`, `kafka`, `metrics`, `testdb`, `testkafka`, `testredis`, `testfixture`).
-- **Cần biết trước:** [Outbox & relay](./outbox), [Kafka errors](../platform-common/kafka-errors).
-- **Từ khoá:** `at-least-once consumer`, `poison message`, `consumer group rebalance`, `DLQ`
+- **Diễn giải:** [Bài 6](/blog/su-kien-khong-that-lac)
 :::
 
-## 1. Bối cảnh & yêu cầu
+## Phạm vi
 
-*Tình huống:* Ba consumer cùng nhận sự kiện kiểu at-least-once, và một sự kiện hỏng không được chặn cả partition.
+Thành phần dùng chung của các process Go: Kafka consumer at-least-once (`BatchConsumer`), producer, config, pool PostgreSQL, metrics và test fixture.
 
-- Ba consumer (projector, campaign-sync, finalizer) cần cùng chính sách at-least-once; viết lặp ba lần là ba chỗ có thể sai.
-- Rebalance giữa batch có thể khiến commit offset cho partition đã chuyển sang member khác.
-- Integration test cần DB/Kafka/Redis thật nhưng phải cô lập để chạy song song.
-
-## 2. Thiết kế
+## Luồng & hành vi
 
 ![Lưu đồ vòng lặp poll của BatchConsumer: PollRecords (tối đa 1000 bản ghi) đi qua decode(record) và rẽ ba nhánh gồm err (poison) gửi DeadLetter tới topic.dlq kèm retry tới khi publish thành công, ok chạy handle(batch) với backoff từ 100 ms tới 10 s vô hạn, và skip bỏ qua; cả ba nhánh hội tụ về CommitRecords(all) rồi gọi AllowRebalance().](/img/diagrams/voting-kafka-consumer.svg)
 
 *Hình 1. Vòng lặp xử lý theo batch và chính sách lỗi at-least-once của `BatchConsumer`. Nguồn: `website/diagrams/voting-kafka-consumer.html`.*
 
-| Quyết định | Vì sao |
+| Hành vi | Chi tiết |
 |---|---|
-| `DisableAutoCommit` + commit sau handle | At-least-once: crash trước commit ⇒ redeliver, handler idempotent |
-| `BlockRebalanceOnPoll` | Không commit offset cho partition vừa bị lấy mất giữa batch |
-| Phân loại **poison** (decode lỗi) vs **transient** (handler lỗi) | Poison không bao giờ thành công khi retry ⇒ DLQ để partition chạy tiếp; transient bỏ qua là **mất dữ liệu** ⇒ retry tới khi dependency hồi |
-| `SessionTimeout(15s)` | Chaos drill: member `kill -9` giữ partition 45 s (mặc định); 15 s rút ngắn lag |
-| Generic `BatchConsumer[T]` với `Decoder[T]` + `Handler[T]` | Một implementation cho mọi consumer, chỉ khác decode/handle |
-| Murmur2 key partitioner (`StickyKeyPartitioner(nil)`) | Cùng partition với Java client cho cùng key |
-| Mỗi test package một database `votee_test_<random>` đã migrate | Chạy song song, không dọn dẹp chéo |
+| `DisableAutoCommit` + commit sau handle | Crash trước commit thì batch được giao lại; handler phải idempotent |
+| `BlockRebalanceOnPoll` | Rebalance chờ batch hiện tại commit xong |
+| Poison (decode lỗi) | Gửi `<topic>.dlq` kèm header chẩn đoán, retry tới khi ghi DLQ thành công, rồi commit |
+| Transient (handler lỗi) | Retry vô hạn với backoff `100ms` tới `10s`; không commit offset |
+| `SessionTimeout(15s)` | Member chết bị loại khỏi group sau `15s` (mặc định `franz-go` là `45s`) |
+| Generic `BatchConsumer[T]` | Một implementation, mỗi consumer cung cấp `Decoder[T]` và `Handler[T]` |
+| Murmur2 key partitioner (`StickyKeyPartitioner(nil)`) | Cùng key rơi vào cùng partition với Java client |
+| Test database | Mỗi test package một database `votee_test_<random>` đã migrate |
 
-### Quyết định thiết kế chính
+## Invariants
 
-#### Quyết định: commit offset sau khi xử lý, phân loại poison và transient
-
-**Vấn đề.** Ba consumer (projector, campaign-sync, finalizer) cần cùng chính sách at-least-once; viết lặp là ba chỗ có thể sai.
-
-**Phương án khác.** Bỏ qua lỗi sau vài lần thử: mất dữ liệu. Thử mãi mọi lỗi: một message hỏng chặn partition vĩnh viễn.
-
-**Lựa chọn.** `BatchConsumer[T]` tắt auto-commit và commit sau khi xử lý, chặn rebalance trong lúc xử lý một batch. Lỗi giải mã (poison, không bao giờ thành công) chuyển sang `<topic>.dlq`; lỗi của handler (tạm thời) thử lại với backoff 100 ms đến 10 giây, không giới hạn.
-
-**Đánh đổi.** Dependency lỗi lâu thì consumer đứng chờ (đúng hơn là mất dữ liệu). Cần người vận hành xem DLQ.
-
-## 3. Invariants
-
-| Invariant | Ai đảm bảo |
+| Invariant | Đảm bảo bởi |
 |---|---|
 | Offset commit ⇒ side effect đã commit | Thứ tự trong `pollOnce` |
 | Poison không chặn partition | DLQ + commit |
@@ -59,11 +43,11 @@ description: "Hạ tầng dùng chung của voting-service: BatchConsumer at-lea
 | Vote pool luôn có `transaction_timeout=5s` | `postgres.NewPool` (worker cần lâu hơn phải gọi `NewPoolWithTimeout` tường minh) |
 | `VOTEE_FINALIZATION_GRACE > 5s`, `VOTEE_ATTEMPT_ABANDON_AFTER ≥ 30s` | `config.Load` từ chối giá trị sai |
 
-## 4. Data model / DB
+## Data model
 
 `postgres.Migrate` tạo schema `voting`/`ranking` nếu chưa có, rồi chạy goose với bảng version `voting.goose_db_version`; migration được embed vào binary (`voting-service/migrations/embed.go`).
 
-## 5. Code walkthrough
+## Code
 
 | File | Vai trò |
 |---|---|
@@ -98,7 +82,7 @@ if err := c.client.CommitRecords(ctx, records...); err != nil {
 
 DLQ record giữ nguyên key/value/headers gốc và thêm `dlq_error`, `dlq_original_topic`, `dlq_original_partition`, `dlq_original_offset`.
 
-## 6. Failure modes
+## Failure modes
 
 | Tình huống | Hệ thống làm gì | Phục hồi |
 |---|---|---|
@@ -107,7 +91,7 @@ DLQ record giữ nguyên key/value/headers gốc và thêm `dlq_error`, `dlq_ori
 | Commit offset lỗi | Log; batch redeliver | Handler idempotent |
 | Member chết đột ngột | Partition bị giữ tới hết session (15 s) | Rebalance tự động |
 
-## 7. Testing
+## Testing
 
 Helper test là nền của mọi integration test Go. Chạy cần `make infra-up`; CI dùng service container với cùng port. Biến môi trường: `VOTEE_TEST_ADMIN_DATABASE_URL`, `VOTEE_TEST_KAFKA_BROKERS`, `VOTEE_TEST_REDIS_ADDR`.
 
@@ -118,7 +102,7 @@ Helper test là nền của mọi integration test Go. Chạy cần `make infra-
 3. Replay toàn topic với consumer group mới ⇒ ranking không đổi.
 4. Xoá projection và rebuild từ ledger ⇒ cùng kết quả.
 
-## 8. Observability
+## Observability
 
 | Metric | Ý nghĩa |
 |---|---|
@@ -126,36 +110,7 @@ Helper test là nền của mọi integration test Go. Chạy cần `make infra-
 | `votee_consumer_retries_total{consumer}` | Lỗi transient |
 | Worker expose `/metrics` trên `VOTEE_METRICS_ADDR` | voting-api expose trên internal listener |
 
-## 9. Câu hỏi thường gặp
-
-<details>
-<summary>Vì sao lỗi handler được retry vô hạn thay vì đưa vào DLQ sau N lần?</summary>
-
-Lỗi handler thường do dependency (DB down). Event vẫn hợp lệ; đưa vào DLQ sau N lần là bỏ qua một vote khỏi projection, tức mất dữ liệu. Để partition lag và alert là đúng; khi DB hồi, mọi thứ tự bắt kịp.
-
-</details>
-
-<details>
-<summary><code>BlockRebalanceOnPoll</code> bảo vệ điều gì?</summary>
-
-Nếu rebalance xảy ra giữa batch, partition có thể chuyển sang member khác, member kia bắt đầu từ offset đã commit. Member cũ commit offset sau khi xử lý xong thì không gây mất mát, nhưng có thể ghi đè offset của chủ mới. Chặn rebalance tới khi batch xong làm ranh giới rõ ràng.
-
-</details>
-
-## 10. Rút ra & từ khoá
-
-Điều đáng nhớ: một consumer chung với chính sách lỗi rõ ràng (poison thì DLQ, lỗi tạm thời thì thử mãi) thay cho ba bản viết lặp, mỗi bản có thể sai một kiểu.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `at-least-once consumer` | Commit offset chỉ sau khi side effect đã commit | [Event catalog](../architecture/event-catalog) |
-| `poison message` | Message không bao giờ xử lý được, đi DLQ | [Kafka errors](../platform-common/kafka-errors) |
-| `consumer group rebalance` | Chia lại partition khi consumer vào hoặc ra | [Deployment](../architecture/deployment) |
-| `DLQ` | Topic chứa message lỗi không xử lý được | [Kafka errors](../platform-common/kafka-errors) |
-
-## 11. Tham chiếu & đọc tiếp
+## Liên quan
 
 - [Kafka error handling (Java)](../platform-common/kafka-errors): cùng chính sách
 - [Testing: fixtures & commands](../testing/fixtures)
-
-**Đọc tiếp:** [Payment Service](../payment-service/overview), service tiếp theo trong luồng nghiệp vụ.

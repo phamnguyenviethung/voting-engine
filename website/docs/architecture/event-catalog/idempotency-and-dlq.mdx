@@ -2,14 +2,16 @@
 title: Idempotency & DLQ
 sidebar_label: Idempotency & DLQ
 sidebar_position: 2
-description: "Domain-Fact Idempotency thay cho bảng processed_events(event_id), phân loại Poison Message (.dlq) vs Transient Error và cấu hình rebalance Go."
+description: "Domain-Fact Idempotency theo khoá nghiệp vụ, phân loại Poison Message (.dlq) vs Transient Error và cấu hình rebalance Go."
 ---
 
-Consumer trong Votee chống trùng bằng khoá sự thật nghiệp vụ thay cho bảng `processed_events(event_id)` và phân tách rạch ròi **Poison Message** (`.dlq`) với **Transient Error** (retry vô hạn kèm Exponential Backoff).
+Consumer chống trùng bằng khoá nghiệp vụ của sự kiện (không có bảng `processed_events(event_id)`) và phân tách **Poison Message** (`.dlq`) với **Transient Error** (retry vô hạn kèm exponential backoff).
+
+Diễn giải: [Bài 4](/blog/bam-hai-lan-tinh-mot-lan), [Bài 6](/blog/su-kien-khong-that-lac).
 
 ## Domain-Fact Idempotency
 
-Votee không dùng bảng chung `processed_events(event_id)` vì hai hạn chế: (1) không chặn được bản tin tái phát sinh mang `event_id` mới sau khi chạy `ranking-rebuild` từ sổ gốc `vote_ledger_entry`; (2) bảng tăng trưởng tuyến tính vô hạn. Mỗi consumer gắn chống trùng trực tiếp vào khoá nghiệp vụ của sự kiện:
+Mỗi consumer chống trùng bằng khoá nghiệp vụ của sự kiện; bản tin mang `event_id` mới nhưng cùng sự thật (ví dụ sau `ranking-rebuild`) cũng bị bỏ qua:
 
 | Sự kiện | Consumer | Khoá chống trùng nghiệp vụ | Case |
 |---|---|---|---|
@@ -29,4 +31,4 @@ Cả consumer Go (`voting-service/internal/platform/kafka/consumer.go`) và Java
 
 - **Poison Message → `<topic>.dlq`:** JSON sai cú pháp, thiếu field bắt buộc, `schema_version` không hỗ trợ, paid vote thiếu `reservation_id`, `PaymentConfirmed` có `credits = 0`. Bản tin được gắn diagnostic headers (`dlq_error`, `dlq_original_topic`, `dlq_original_partition`, `dlq_original_offset`) chuyển sang `.dlq` rồi commit offset để partition chạy tiếp.
 - **Transient Error → Infinite Exponential Backoff:** mất kết nối PostgreSQL, `ErrNotCaughtUp`, `ErrBarrierNotPassed` hoặc lỗi ghi DLQ. Consumer không bỏ qua bản tin mà retry vô hạn (`100ms` tới `10s` ở Go; `200ms` tới `10s` ở Java).
-- **Rebalance Safety (Go):** cấu hình `SessionTimeout = 15s` (phát hiện worker chết nhanh hơn mặc định `45s` của `franz-go`) kết hợp `BlockRebalanceOnPoll` để tránh cắt ngang lô đang ghi dở.
+- **Rebalance Safety (Go):** `SessionTimeout = 15s` (mặc định của `franz-go` là `45s`) và `BlockRebalanceOnPoll`: rebalance không xảy ra giữa một batch đang xử lý.

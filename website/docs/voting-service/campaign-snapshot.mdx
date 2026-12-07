@@ -5,29 +5,26 @@ sidebar_position: 4
 description: Read model campaign trong Voting Core, áp dụng snapshot theo version và ngữ nghĩa biên thời gian.
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** `campaign-sync` nhận `CampaignSnapshotPublished` và upsert `voting.campaign_snapshot` + `candidate_snapshot`, **chỉ khi version mới hơn**.
+:::tip[Tóm tắt]
+- **Trách nhiệm:** `campaign-sync` nhận `CampaignSnapshotPublished` và upsert `voting.campaign_snapshot` + `candidate_snapshot`, **chỉ khi version mới hơn**.
 - **Invariant chính:** vote được accept ⇔ status ∈ `SCHEDULED`/`ACTIVE` **và** `starts_at ≤ now() < ends_at` (clock của DB).
 - **Code:** `voting-service/internal/campaignsync/campaignsync.go`, `voting-service/internal/voting/pgstore/snapshot.go`, `AcceptsVotesAt` trong `voting-service/internal/voting/campaign.go`.
-- **Giải case:** [C6](../business/campaign#c6), [C7](../business/campaign#c7).
-- **Cần biết trước:** [Flow: campaign change](../architecture/flows/campaign-sync), [Event catalog](../architecture/event-catalog).
-- **Từ khoá:** `read model`, `snapshot version`, `half-open interval`, `event-carried state transfer`
+- **Case:** [C6](../business/campaign#c6), [C7](../business/campaign#c7).
+- **Diễn giải:** [Bài 6](/blog/su-kien-khong-that-lac), [Bài 11](/blog/thoi-gian-la-dependency)
 :::
 
-## 1. Bối cảnh & case cần giải
-
-*Tình huống:* Chi tạm dừng campaign. Voting Core không hỏi campaign-service cho mỗi vote mà đọc bản sao cấu hình của chính nó.
+## Phạm vi & case
 
 campaign-service sở hữu campaign, nhưng Voting Core cần rules, candidate và window ngay trên đường nhận vote.
 
-| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
-|---|---|---|---|
-| [C7](../business/campaign#c7) | Vote hot path cần dữ liệu campaign | Gọi HTTP sang campaign-service mỗi vote: thêm latency, coupling và phụ thuộc availability | Toàn bộ state nằm trong event, Voting Core giữ snapshot cục bộ |
-| [C7](../business/campaign#c7) | Event đến trùng hoặc sai thứ tự (at-least-once, nhiều relay) | Áp dụng theo thứ tự đến: version cũ ghi đè version mới | So sánh `snapshot_version`, chỉ ghi khi `stored < new` |
-| [C6](../business/campaign#c6) | Replication lag, vote đến sát biên window | Quyết định theo status: vote hợp lệ bị chặn hoặc vote muộn được nhận tuỳ độ trễ | Window `[starts_at, ends_at)` tính bằng `now()` của DB |
-| [C6](../business/campaign#c6) | Scheduler chuyển `SCHEDULED → ACTIVE` trễ vài giây | Chỉ nhận vote khi status là `ACTIVE`: vote hợp lệ trong window bị chặn | `SCHEDULED` cũng được nhận vote |
+| Case | Tình huống | Xử lý bởi |
+|---|---|---|
+| [C7](../business/campaign#c7) | Vote hot path cần dữ liệu campaign | Toàn bộ state nằm trong event, Voting Core giữ snapshot cục bộ |
+| [C7](../business/campaign#c7) | Event đến trùng hoặc sai thứ tự (at-least-once, nhiều relay) | So sánh `snapshot_version`, chỉ ghi khi `stored < new` |
+| [C6](../business/campaign#c6) | Replication lag, vote đến sát biên window | Window `[starts_at, ends_at)` tính bằng `now()` của DB |
+| [C6](../business/campaign#c6) | Scheduler chuyển `SCHEDULED → ACTIVE` trễ vài giây | `SCHEDULED` cũng được nhận vote |
 
-## 2. Thiết kế
+## Luồng & hành vi
 
 **Event-carried state transfer:** mỗi thay đổi campaign publish **toàn bộ state** kèm `snapshot_version` tăng dần. Consumer chỉ cần giữ bản mới nhất; không cần replay lịch sử hay thứ tự tuyệt đối.
 
@@ -43,14 +40,14 @@ ON CONFLICT (campaign_id) DO UPDATE
 
 0 row ⇒ version cũ/trùng ⇒ bỏ qua. Nếu áp dụng: xoá và chép lại `candidate_snapshot` (`COPY`) trong cùng transaction.
 
-| Quyết định | Vì sao | Case |
-|---|---|---|
-| Toàn bộ state trong event | Consumer idempotent và chịu out-of-order chỉ bằng so sánh version | [C7](../business/campaign#c7) |
-| `SCHEDULED` cũng được nhận vote | Scheduler trễ không chặn vote hợp lệ; window mới là nguồn sự thật | [C6](../business/campaign#c6) |
-| Window `[starts_at, ends_at)`: dưới inclusive, trên exclusive | Không có thời điểm thuộc hai trạng thái | [C6](../business/campaign#c6) |
-| `now()` của DB là clock | Mọi instance và campaign-service đồng ý về biên | [C6](../business/campaign#c6) |
-| Vote ghi `campaign_snapshot_version`, `rule_set_version` | Audit: vote được quyết định theo phiên bản nào | [C7](../business/campaign#c7) |
-| Đang ACTIVE chỉ được **kéo dài** `ends_at` | Rút ngắn = lệnh END có audit; tránh vote đã accept nằm ngoài window mới | [C6](../business/campaign#c6), [C9](../business/campaign#c9) |
+| Hành vi | Case |
+|---|---|
+| Toàn bộ state trong event | [C7](../business/campaign#c7) |
+| `SCHEDULED` cũng được nhận vote | [C6](../business/campaign#c6) |
+| Window `[starts_at, ends_at)`: dưới inclusive, trên exclusive | [C6](../business/campaign#c6) |
+| `now()` của DB là clock | [C6](../business/campaign#c6) |
+| Vote ghi `campaign_snapshot_version`, `rule_set_version` | [C7](../business/campaign#c7) |
+| Đang ACTIVE chỉ được **kéo dài** `ends_at` | [C6](../business/campaign#c6), [C9](../business/campaign#c9) |
 
 **Hệ quả của lag:** time window là deterministic nên lag không ảnh hưởng. Chỉ thao tác thủ công (PAUSE, END sớm) có hiệu lực trễ (thường vài trăm ms). Smoke test thấy đúng điều này: một vote gửi ngay sau END vẫn được accept, và nó là vote hợp lệ được tính trong final tally.
 
@@ -66,21 +63,9 @@ func (c CampaignSnapshot) AcceptsVotesAt(now time.Time) bool {
 }
 ```
 
-### Quyết định thiết kế chính
+## Invariants
 
-#### Quyết định: nhận SCHEDULED và dùng khung giờ nửa mở
-
-**Vấn đề.** Bộ hẹn giờ có thể chuyển `SCHEDULED` sang `ACTIVE` trễ vài giây; vote hợp lệ trong khung giờ không được bị chặn vì trễ đó.
-
-**Phương án khác.** Chỉ nhận vote khi status là `ACTIVE`: vote hợp lệ bị chặn tuỳ độ trễ của bộ hẹn giờ.
-
-**Lựa chọn.** `AcceptsVotesAt` nhận khi status là `SCHEDULED` hoặc `ACTIVE` **và** `starts_at <= now() < ends_at`. Cận dưới bao gồm, cận trên loại trừ, nên không có thời điểm thuộc hai khung giờ.
-
-**Đánh đổi.** Một vote đến sát lệnh tạm dừng thủ công vẫn được nhận trong vài trăm mili giây trễ. Đổi lại giờ mở và đóng theo lịch luôn chính xác.
-
-## 3. Invariants
-
-| Invariant | Ai đảm bảo | Case |
+| Invariant | Đảm bảo bởi | Case |
 |---|---|---|
 | `snapshot_version` lưu trữ chỉ tăng | `WHERE stored < new` trong upsert | [C7](../business/campaign#c7) |
 | Campaign và candidate set thuộc cùng một version | Cùng transaction trong `ApplyCampaignSnapshot` | [C7](../business/campaign#c7) |
@@ -88,14 +73,14 @@ func (c CampaignSnapshot) AcceptsVotesAt(now time.Time) bool {
 | Rules ở Voting Core chấp nhận mọi rule campaign-service chấp nhận | Cùng bộ validation ở `Rules.Validate` (Go) và `Rules.violations` (Java) | [C9](../business/campaign#c9) |
 | `ends_at > starts_at` | `CHECK` ở cả hai schema | [C6](../business/campaign#c6) |
 
-## 4. Data model / DB
+## Data model
 
 | Bảng | Cột chính |
 |---|---|
 | `voting.campaign_snapshot` | `campaign_id` PK, `status`, `starts_at`, `ends_at`, `timezone`, `snapshot_version`, `rule_set_version`, `rules jsonb` |
 | `voting.candidate_snapshot` | PK `(campaign_id, candidate_id)`, `status` (`ACTIVE`/`WITHDRAWN`), FK `ON DELETE CASCADE` |
 
-## 5. Code walkthrough
+## Code
 
 | File | Vai trò |
 |---|---|
@@ -104,7 +89,7 @@ func (c CampaignSnapshot) AcceptsVotesAt(now time.Time) bool {
 | `voting/campaign.go` | `CampaignSnapshot`, `Rules`, `Validate`, `AcceptsVotesAt` |
 | `httpapi/votes.go`: `putCampaignSnapshot` | Endpoint dev (`VOTEE_INTERNAL_API_ENABLED`) để seed snapshot không cần campaign-service |
 
-## 6. Failure modes
+## Failure modes
 
 | Tình huống | Hệ thống làm gì | Phục hồi |
 |---|---|---|
@@ -115,7 +100,7 @@ func (c CampaignSnapshot) AcceptsVotesAt(now time.Time) bool {
 | Vote đến trước khi snapshot đầu tiên tới | `404 CAMPAIGN_NOT_FOUND`, không lưu idempotency | Client retry cùng key |
 | Admin PAUSE, vote đến trong lúc chưa sync | Vote được accept (vẫn trong window) | Thiết kế chấp nhận; ghi rõ là eventual |
 
-## 7. Testing
+## Testing
 
 | Test | Chứng minh |
 |---|---|
@@ -125,47 +110,11 @@ func (c CampaignSnapshot) AcceptsVotesAt(now time.Time) bool {
 | `TestSnapshotValidate` (`decision_test.go`) | Validation snapshot |
 | `relayPublishesSnapshotsMatchingTheVotingCoreContract` (campaign-service) | Payload Java khớp contract Go |
 
-## 8. Observability
+## Observability
 
 - Log `campaign snapshot` với `version`, `status`, `applied`.
 - `votee_consumer_records_total{consumer="campaign-sync"}` và consumer lag của group `votee-voting-campaign-sync`.
 
-## 9. Câu hỏi thường gặp
-
-<details>
-<summary>Vì sao lag replication không làm vote lọt ngoài window?</summary>
-
-Window được kiểm bằng `starts_at`/`ends_at` có sẵn trong snapshot và `now()` của DB, không phụ thuộc vào việc status đã chuyển sang `ENDED` hay chưa. Chỉ thay đổi thủ công (PAUSE, END sớm) mới cần event đến nơi.
-
-</details>
-
-<details>
-<summary>Nếu chỉ publish "delta" (ví dụ <code>status changed to PAUSED</code>) thay vì toàn bộ state thì khó gì?</summary>
-
-Consumer phải áp dụng delta theo đúng thứ tự và không được thiếu cái nào. Mất hoặc đảo thứ tự một delta là state sai vĩnh viễn. Với full state + version, consumer chỉ cần giữ bản lớn nhất.
-
-</details>
-
-<details>
-<summary>Tại sao không cho rút ngắn <code>ends_at</code> qua API window khi campaign đang ACTIVE?</summary>
-
-Vote đã được accept trong khoảng sẽ bị cắt bỏ, trở thành vote "ngoài window" về mặt dữ liệu. Rút ngắn được làm bằng lệnh END: có lý do, có audit, cắt window tại `now`.
-
-</details>
-
-## 10. Rút ra & từ khoá
-
-Điều đáng nhớ: giữ bản sao có phiên bản và tính biên thời gian bằng đồng hồ của cơ sở dữ liệu giúp việc nhận vote không phụ thuộc campaign-service và không phụ thuộc độ trễ của sự kiện.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `read model` | Bản sao dữ liệu của context khác để đọc tại chỗ | [Bounded contexts](../architecture/bounded-contexts) |
-| `snapshot version` | Số tăng dần cho phép bỏ qua bản cũ | [Campaign: scheduler & snapshot](../campaign-service/scheduler-snapshot) |
-| `half-open interval` | Khoảng bao đầu, loại trừ cuối: [starts_at, ends_at) | [Consistency](../architecture/consistency) |
-| `event-carried state transfer` | Sự kiện mang toàn bộ trạng thái | [Event catalog](../architecture/event-catalog) |
-
-## 11. Tham chiếu & đọc tiếp
+## Liên quan
 
 - [Campaign lifecycle](../campaign-service/lifecycle) · [Scheduler & snapshot publishing](../campaign-service/scheduler-snapshot)
-
-**Đọc tiếp:** [Paid vote saga](./paid-vote-saga), nơi vote chạm thêm một service nữa.

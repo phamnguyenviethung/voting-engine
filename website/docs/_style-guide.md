@@ -5,103 +5,64 @@ description: Quy tắc viết cho mọi trang trong website/docs. Tệp này b�
 
 <!--
 Dành cho người viết. Đọc trước khi tạo hoặc sửa một trang. Mẫu theo loại trang: _template-business.md,
-_template.md (trang kỹ thuật), _template-database.md. Câu chuyện xuyên suốt: _running-example.md.
+_template.md (trang kỹ thuật), _template-database.md.
 -->
 
-## 0. Người đọc và tiêu chí đạt
+## 0. Vai trò của docs
 
-**Người đọc:** biết lập trình, web API và SQL cơ bản; chưa biết distributed systems (event, saga, consistency…) và chưa biết Votee. Đọc theo thứ tự mục lục, từ trên xuống.
+`website/docs` là **technical reference** của Votee: mô tả hệ thống làm gì, contract ra sao, điều gì luôn đúng, cấu hình nào điều khiển nó, nó hỏng thế nào và code nằm ở đâu. Docs không diễn giải và không tranh luận thiết kế.
 
-Một trang đạt khi người đọc, sau khi đọc xong:
+Phần "vì sao" (bài toán, phương án ngây thơ, phương án đã xét, đánh đổi, câu chuyện xuyên suốt) thuộc về devblog `website/blog`. Mỗi trang docs trỏ sang bài blog diễn giải nó; bài blog trỏ về docs để tra chi tiết.
 
-1. Nói lại được trang này giải bài toán gì và bài toán đó khó ở đâu.
-2. Nói được vì sao chọn cách này mà không chọn các cách còn lại, và cái giá phải trả.
-3. Tìm được đoạn code liên quan và biết đọc tiếp trang nào.
+**Người đọc:** kỹ sư làm việc trên Votee hoặc đọc blog rồi cần tra chi tiết. Biết lập trình, SQL, HTTP và các thuật ngữ distributed systems đã có trong [Glossary](./review/glossary).
+
+Một trang đạt khi người đọc tìm ra nhanh: hành vi của thành phần, invariant, contract (API, event, bảng), cấu hình, failure mode và file code tương ứng.
 
 ## 1. Nguyên tắc
 
-1. **Đi từ tổng quan đến chi tiết.** Mỗi trang nằm ở một tầng: L0 là tổng quan cả hệ thống (high-level), L1 là một thành phần (service, schema), L2 là một cơ chế hoặc một bảng. Trang không dùng khái niệm mà trang đứng trước chưa dạy; nếu cần thì dùng hộp Khái niệm (mục 2).
-2. **Giải thích, không chỉ liệt kê.** Bảng dùng để tra cứu hoặc so sánh. Lý do và phân tích viết bằng văn xuôi bên cạnh bảng, không nén vào một ô.
-3. **Một câu chuyện xuyên suốt.** Các trang mở bằng cảnh quen thuộc từ [`_running-example.md`](./_running-example.md) để người đọc luôn biết mình đang ở đâu. Không bắt buộc nếu cảnh không tự nhiên, và không kéo dài quá ba câu.
-4. **Lọc nội dung vô hại.** Với mỗi mục tự hỏi: bỏ đi thì người đọc có mất hiểu biết gì không? Nếu không thì bỏ hoặc gộp. Ví dụ bị loại: danh sách file migration, cột hiển nhiên (`created_at`, `id`), bảng file không dẫn tới hiểu biết nào về luồng.
-5. **Lý do phải có nguồn.** Nguồn hợp lệ: code, lịch sử git, tài liệu hiện có, hoặc người sở hữu hệ thống xác nhận. Lý do chỉ suy ra được từ code thì ghi "Suy luận từ code:". Chưa có ghi chép thì ghi "Chưa có ghi chép về lý do" và mô tả hành vi quan sát được. Không bịa lý do.
-6. **Không nhắc ADR.** Lý do thiết kế nằm ngay trong trang, không dẫn sang tài liệu quyết định riêng.
-7. **Giọng văn trung tính.** Không xưng hô trực tiếp với người đọc, không dùng giọng hội thoại. Thuật ngữ kỹ thuật giữ tiếng Anh. Script `npm run check-tone` kiểm tra các từ bị cấm.
+1. **Mô tả, không diễn giải.** Viết hệ thống làm gì và đảm bảo gì. Không có phần phương án ngây thơ, phương án đã xét, đánh đổi, "rút ra", câu hỏi thường gặp hay câu chuyện mở đầu. Không dùng hộp Khái niệm; thuật ngữ tra ở [Glossary](./review/glossary).
+2. **Cấu trúc cố định.** Mỗi trang theo đúng một template; section không áp dụng thì bỏ hẳn, không ghi "Không áp dụng".
+3. **Ưu tiên dạng tra cứu.** Bảng, danh sách, đoạn code, sơ đồ. Văn xuôi chỉ dùng cho mô tả luồng hoặc hành vi mà bảng không diễn đạt được, mỗi đoạn ngắn.
+4. **Chính xác với code.** Mọi tên hàm, file, bảng, cột, event, khoá cấu hình, mã lỗi và số liệu đều có trong code hiện tại. Trích code nguyên văn, phần lược đánh dấu `// ...`.
+5. **Không có rationale.** Không viết "vì", "để tránh", "thay vì" khi mục đích là biện minh cho thiết kế. Được phép nêu **chức năng** của một cơ chế (ví dụ "unique index này chặn hai vote cho cùng một idempotency key") vì đó là mô tả hành vi.
+6. **Không nhắc ADR.**
+7. **Giọng trung tính.** Không xưng hô, không "chúng ta", không giọng hội thoại. Thuật ngữ kỹ thuật giữ tiếng Anh. `npm run check-tone` kiểm tra.
 
-## 2. Hộp Khái niệm
+## 2. Liên kết với blog
 
-Lần đầu một khái niệm xuất hiện theo thứ tự đọc, đặt một hộp ngắn ngay chỗ dùng:
+Khung Tóm tắt đầu trang có dòng **Diễn giải** liên kết tới bài blog giải thích thiết kế (đường dẫn `/blog/<slug>`). Trang không có bài tương ứng thì bỏ dòng này.
 
-```mdx
-:::info[Khái niệm: Idempotency]
-Làm cùng một việc nhiều lần cho kết quả như làm một lần. Giống bấm nút thang máy hai lần: thang vẫn chỉ đến một lần.
-Cần thiết vì mạng có thể làm ứng dụng gửi lại yêu cầu. Trong Votee, mỗi lần bấm vote mang một mã riêng để hệ thống nhận ra bản gửi lại.
-Chi tiết ở [Idempotency](../voting-service/idempotency); tra nhanh ở [Glossary](../review/glossary).
-:::
-```
+## 3. Diagram
 
-Quy tắc: tối đa 6 dòng; gồm nó là gì bằng lời thường, một ví dụ đời thường, vì sao cần, rồi dùng ở đâu trong Votee. Các trang sau chỉ liên kết về trang nhà hoặc Glossary, không lặp lại hộp.
+**Khi nào vẽ.** Luồng từ ba bên tham gia hoặc ba bước trở lên, vòng đời trạng thái, quan hệ dữ liệu.
 
-## 3. Mổ xẻ một quyết định
-
-Mỗi quyết định quan trọng được phân tích đủ để người đọc tự bảo vệ được nó. Chọn góc nhìn theo nội dung, không cần dùng đủ:
-
-| Góc nhìn | Trả lời câu hỏi | Khi nào dùng |
-|---|---|---|
-| Vấn đề & cách ngây thơ | Tình huống cụ thể là gì? Cách đơn giản nhất hỏng ở đâu? | Luôn dùng |
-| Phương án đã xét | Mỗi cách chạy thế nào? Vì sao **không** chọn? | Khi có phương án đáng cân nhắc |
-| Lựa chọn & vì sao | Vì sao cách này hợp với bài toán này? | Luôn dùng |
-| Đánh đổi | Được gì, mất gì (độ phức tạp, độ trễ, chi phí vận hành, ràng buộc cho code sau)? | Luôn dùng |
-| Áp dụng trong hệ thống | Dùng pattern nào, ở đâu, nơi nào khác dùng lại? | Khi quyết định là một pattern có tên |
-| Rút ra | Nguyên tắc nào mang sang bài toán khác? Khi nào nên xem lại? | Khi có điều đáng nhớ |
-| Từ khoá | Tên pattern, thuật ngữ để tra cứu | Luôn có ở cấp trang |
-
-Hình thức cũng linh hoạt: bảng so sánh phương án kèm đoạn phân tích, so sánh trước và sau, dòng thời gian của một lỗi, hoặc "nếu bỏ cơ chế này thì". Bảng chỉ chứa dữ kiện để so sánh; lý do viết thành văn xuôi.
-
-## 4. Diagram
-
-**Khi nào vẽ.** Từ ba bên tham gia hoặc ba bước trở lên, vòng đời trạng thái, quan hệ dữ liệu, so sánh phương án có cấu trúc, và mọi đoạn giải thích dài. Diagram đứng trước, phần giải thích đọc diagram đứng sau.
-
-**Công cụ.**
-
-- Mermaid cho sequence, state, ER và flow đơn giản: sửa bằng text, xem được trong diff.
-- Sơ đồ nhiều làn hoặc cần bố cục (bản đồ hệ thống, luồng xuyên nhiều service) vẽ bằng skill `archify` và xuất SVG vào `website/static/img/diagrams/`. Quy trình lưu nguồn và xuất SVG chốt khi vẽ sơ đồ đầu tiên.
-- Sơ đồ draw.io hiện có được vẽ lại khi trang chứa nó được viết lại.
+**Công cụ.** Mermaid cho sequence, state, ER và flow đơn giản. Sơ đồ nhiều làn vẽ bằng skill `archify`, nguồn ở `website/diagrams/`, xuất SVG vào `website/static/img/diagrams/`.
 
 **Quy tắc.**
 
-1. Một mức trừu tượng cho mỗi sơ đồ; khoảng 12 node trở xuống, quá thì tách.
-2. Tên node và cạnh khớp tên trong code; mỗi node và cạnh truy ra được code hoặc yêu cầu.
-3. Phân biệt rõ lời gọi đồng bộ và event bất đồng bộ.
-4. Sau mỗi sơ đồ có hai đoạn ngắn: **Cách đọc** (từng bước nói gì, điều gì đáng chú ý) và **Sơ đồ không cho thấy** (retry, timeout, thứ tự…).
-5. Chú thích `Hình N. <nội dung>`; ảnh có alt text mô tả đủ để hiểu mà không thấy ảnh.
-6. Chữ trong diagram (tên node, nhãn cạnh, tiêu đề, ghi chú) viết bằng **tiếng Anh**, vì tên thành phần và thuật ngữ trong diagram trùng với code. Chú thích hình, alt text, phần "Cách đọc" và "Sơ đồ không cho thấy" vẫn viết bằng tiếng Việt. Tên nhân vật trong câu chuyện xuyên suốt viết không dấu khi làm id node (ví dụ `Binh`).
+1. Một mức trừu tượng cho mỗi sơ đồ; khoảng 12 node trở xuống.
+2. Tên node và cạnh khớp tên trong code.
+3. Phân biệt lời gọi đồng bộ và event bất đồng bộ.
+4. Chú thích `Hình N. <nội dung>`; ảnh có alt text mô tả đủ để hiểu mà không thấy ảnh.
+5. Sau sơ đồ là danh sách bước đánh số khớp với sơ đồ, mỗi bước một dòng. Retry, timeout và thứ tự không vẽ được ghi trong danh sách hoặc ở section Failure modes.
+6. Chữ trong diagram viết tiếng Anh; chú thích, alt text và danh sách bước viết tiếng Việt.
 
-## 5. Từ khoá và tra cứu
+## 4. Quy ước kỹ thuật
 
-Từ khoá là tên pattern, thuật ngữ, câu lệnh hoặc khoá cấu hình mà người đọc có thể mang đi tìm hiểu thêm (ví dụ `idempotency key`, `transactional outbox`, `ON CONFLICT DO UPDATE`). Mỗi trang có dòng **Từ khoá** trong TL;DR và một bảng ở mục "Rút ra & từ khoá": từ khoá, nghĩa một câu, nơi khác trong Votee dùng lại. Tìm kiếm nội bộ của site đánh chỉ mục các từ này.
+- Mã case `C1…C20` giữ cố định, heading id viết `\{#c1}` trong `.mdx`. Mã requirement theo module: `VOTE-F1` (chức năng), `VOTE-N1` (phi chức năng). Tiền tố: `VOTE`, `CAMP`, `IDEN`, `PAY`, `CRED`, `RES`.
+- Trong `.mdx`, dấu `{` và `}` trong văn bản cần thoát hoặc đặt trong code.
+- Đường dẫn file tính từ gốc repo.
+- Số liệu (quota, giá, TTL, timeout) lấy từ code hoặc cấu hình và ghi kèm khoá cấu hình nếu có.
+- Không đổi URL hoặc doc ID của trang đã có: blog và các trang khác liên kết vào đó.
 
-## 6. Đường đọc
-
-TL;DR có dòng **Cần biết trước** (liên kết các trang đứng trước). Cuối trang có **Đọc tiếp** (một đến ba liên kết, kèm một câu nói vì sao đọc trang đó tiếp theo).
-
-## 7. Quy ước kỹ thuật
-
-- Mã case `C1…C20` giữ cố định. Mã requirement theo module: `VOTE-F1` (chức năng), `VOTE-N1` (phi chức năng). Tiền tố: `VOTE`, `CAMP`, `IDEN`, `PAY`, `CRED`, `RES`.
-- Trang `.mdx`: heading id viết `\{#c1}`; dấu `{` và `}` trong văn bản cần thoát hoặc đặt trong code.
-- Đường dẫn file tính từ gốc repo. Trích code nguyên văn từ code hiện tại, phần lược bớt đánh dấu `// ...`.
-- Số liệu (quota, giá, TTL) lấy từ code hoặc cấu hình; số liệu minh hoạ trong câu chuyện phải ghi rõ là ví dụ.
-
-## 8. Kiểm tra trước khi báo hoàn thành
+## 5. Kiểm tra trước khi báo hoàn thành
 
 1. `npm run build`, `npm run check-tone`, `npm run check-paths` trong `website`.
-2. Mọi đường dẫn, tên hàm, bảng, event, khoá cấu hình trong trang đều tồn tại; luồng mô tả khớp code; sơ đồ khớp code.
-3. Không còn thuật ngữ nào dùng trước khi được giải thích.
-4. Các lý do "suy luận từ code" được liệt kê để chủ hệ thống xác nhận.
+2. Mọi đường dẫn, tên hàm, bảng, event, khoá cấu hình trong trang đều tồn tại; luồng và sơ đồ khớp code.
 
-## 9. Quy ước thuật ngữ
+## 6. Quy ước thuật ngữ
 
-Thuật ngữ của ngành và keyword chính của dự án giữ nguyên tiếng Anh, **dùng thống nhất ở mọi trang**, không dịch và không đổi qua lại giữa các mục. Từ thông thường trong đời sống vẫn viết tiếng Việt.
+Thuật ngữ của ngành và keyword chính của dự án giữ nguyên tiếng Anh, **dùng thống nhất ở mọi trang và mọi bài blog**, không dịch và không đổi qua lại. Từ thông thường vẫn viết tiếng Việt.
 
 | Giữ tiếng Anh | Không viết thành |
 |---|---|
@@ -113,4 +74,4 @@ Thuật ngữ của ngành và keyword chính của dự án giữ nguyên tiế
 | `idempotency key`, `Voting Core`, `order`, `identity level` | mã gửi lại, nơi nhận vote, đơn hàng, mức xác minh |
 | `voter`, `admin`, `operator`, `auditor` | người bình chọn, quản trị viên, người vận hành, kiểm toán viên |
 
-Vẫn viết tiếng Việt: từ nối và giải thích, `tài khoản`, `mật khẩu`, `thanh toán`, `hoàn tiền`, `hộp thư`. Lần đầu một thuật ngữ xuất hiện có thể kèm một câu giải nghĩa bằng lời thường (hộp Khái niệm), không viết lại nó bằng tiếng Việt ở các lần sau.
+Vẫn viết tiếng Việt: từ nối, `tài khoản`, `mật khẩu`, `thanh toán`, `hoàn tiền`, `hộp thư`.

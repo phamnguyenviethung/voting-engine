@@ -41,7 +41,7 @@ Có thêm một nhóm "ngoài phạm vi" được ghi ngay đầu `docs/architec
 
 ## Giới hạn đã biết
 
-Ngoài các đơn giản hoá có chủ đích, có những giới hạn mà docs ghi lại như việc chưa làm:
+Ngoài các đơn giản hoá có chủ đích, có những giới hạn được ghi lại như việc chưa làm:
 
 - **`applied_ledger_entry` chỉ lớn lên.** Xoá dòng cũ thì một lần phát lại event Kafka cũ có thể đếm lại chúng ([bài 4](/blog/bam-hai-lan-tinh-mot-lan), [bài 10](/blog/ranking-khong-lui)). Một hướng xử lý cần đảm bảo event cũ hơn mốc xoá không bao giờ được phát lại.
 - **Một số job đối soát mới ở dạng kế hoạch.** Bảng đối soát trong `docs/architecture.md` đánh dấu *(planned)* cho việc kiểm tra order `PAID` mà chưa có `GRANT` tương ứng, và cho job theo dõi nợ chargeback. Bất biến "số dư bằng tổng ledger" hiện được kiểm tra trong test, chưa có job chạy định kỳ.
@@ -57,11 +57,11 @@ Không giới hạn nào ở trên phá vỡ ba lời hứa. Chúng là những 
 
 Mục tiêu tải hiện tại là một giả định ghi trong `docs/architecture.md`: khoảng 1 đến 5 nghìn vote mỗi giây trên một máy, một region. Số đo trên laptop ([bài 3](/blog/trong-tai-duy-nhat)) cho thấy khoảng 3.400 đến 4.400 yêu cầu mỗi giây, với khoảng 0,6 ms SQL phía server mỗi vote. Câu hỏi: nếu cần 30 đến 50 nghìn vote mỗi giây thì sao?
 
-Phần này cố ý tách rõ hai loại câu: những gì **docs ghi**, và những gì là **suy luận** của bài viết.
+Phần này cố ý tách rõ hai loại câu: những gì **đã có nguồn** (code, tài liệu), và những gì là **suy luận** của bài viết.
 
 ### Chỗ gãy đầu tiên: một PostgreSQL cho mọi vote
 
-Docs ghi rõ ([Storage Roles](/docs/architecture/bounded-contexts/storage-roles)): nếu tải vượt công suất ghi đồng bộ của một máy `postgres-voting`, điểm thay đổi kiến trúc đầu tiên là **chia dữ liệu `voting` theo `campaign_id`** (sharding), hoặc **chuyển việc tiếp nhận sang hàng đợi bất đồng bộ**.
+Đã có nguồn ([Storage Roles](/docs/architecture/bounded-contexts/storage-roles), lịch sử git của trang này): nếu tải vượt công suất ghi đồng bộ của một máy `postgres-voting`, điểm thay đổi kiến trúc đầu tiên là **chia dữ liệu `voting` theo `campaign_id`** (sharding), hoặc **chuyển việc tiếp nhận sang hàng đợi bất đồng bộ**.
 
 Suy luận từ code về hai hướng này:
 

@@ -189,7 +189,6 @@ const config: Config = {
           title: 'Tham chiếu',
           items: [
             {label: 'Glossary', to: '/docs/review/glossary'},
-            {label: 'Câu hỏi thường gặp', to: '/docs/review/faq'},
             {label: 'Code review checklist', to: '/docs/review/code-review-checklist'},
           ],
         },

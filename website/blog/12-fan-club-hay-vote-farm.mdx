@@ -42,7 +42,7 @@ Quota 10 vote mỗi ngày chỉ có ý nghĩa nếu "mỗi người" thực sự
 
 ## Proof of work: làm cho vote từ máy chủ đắt hơn
 
-Một trại vote thường thuê server ở các nhà cung cấp hosting, hoặc dồn rất nhiều vote qua một mạng. Cách ngây thơ là chặn hẳn mạng hosting. Docs giải thích vì sao không ([Integrity review](/docs/voting-service/integrity-review)): chặn như vậy chặn luôn người dùng VPN, và chỉ đẩy trại vote sang proxy dân cư.
+Một trại vote thường thuê server ở các nhà cung cấp hosting, hoặc dồn rất nhiều vote qua một mạng. Cách ngây thơ là chặn hẳn mạng hosting. Votee không làm vậy: chặn như vậy chặn luôn người dùng VPN, và chỉ đẩy trại vote sang proxy dân cư.
 
 Votee chọn làm cho vote từ những nguồn đó **tốn công hơn**, thay vì cấm.
 
@@ -123,7 +123,7 @@ Một chi tiết cho thấy detector được thiết kế cẩn thận: `CANDID
 
 Đây là quyết định trung tâm của bài, và comment trong code nói thẳng lý do: không có dữ liệu được gán nhãn, không ngưỡng nào đủ chính xác để tự huỷ vote, và **fan club vote cùng nhau trông rất giống vote farm**.
 
-Docs phân tích hai phương án bị loại ([Integrity review](/docs/voting-service/integrity-review)):
+Hai phương án bị loại:
 
 **Tự huỷ vote khi điểm vượt ngưỡng.** Nhanh, nhưng điểm chưa được hiệu chuẩn. Một lần báo nhầm là huỷ vote của fan thật, và huỷ một cách công khai. Câu lạc bộ của Nam sẽ thấy vote của mình biến mất.
 
@@ -135,7 +135,7 @@ Vì vậy detector chỉ **mở case**, mỗi case có mã lý do và điểm t�
 
 Một quyết định `CONFIRM` làm hai việc, theo đúng thứ tự:
 
-**1. Chặn tài khoản khỏi campaign.** `(campaign, actor)` được ghi vào `voting.campaign_actor_block`; mọi vote sau đó bị từ chối `ACTOR_BLOCKED`. Đây là kiểm tra trong transaction vote mà [bài 3](/blog/trong-tai-duy-nhat) có nhắc tới. Docs giải thích vì sao cần bước này: nếu chỉ huỷ vote đã có, cùng tài khoản đó vote lại bằng quota còn lại, và không lần quét nào báo lại vì case đã có quyết định. Khoá tài khoản ở `identity-service` cũng không đúng: một case của một campaign sẽ cấm người đó khỏi mọi campaign, và access token còn hạn vẫn vote được.
+**1. Chặn tài khoản khỏi campaign.** `(campaign, actor)` được ghi vào `voting.campaign_actor_block`; mọi vote sau đó bị từ chối `ACTOR_BLOCKED`. Đây là kiểm tra trong transaction vote mà [bài 3](/blog/trong-tai-duy-nhat) có nhắc tới. Bước này cần thiết vì nếu chỉ huỷ vote đã có, cùng tài khoản đó vote lại bằng quota còn lại, và không lần quét nào báo lại vì case đã có quyết định. Khoá tài khoản ở `identity-service` cũng không đúng: một case của một campaign sẽ cấm người đó khỏi mọi campaign, và access token còn hạn vẫn vote được.
 
 **2. Huỷ mọi vote của các tài khoản đó trong campaign**, theo lô tối đa 500 vote, qua đúng đường invalidation có audit của [bài 11](/blog/thoi-gian-la-dependency). Mỗi lô tạo một phiên bản final tally mới nếu kết quả đã được chốt.
 
@@ -143,7 +143,7 @@ Thứ tự này kết hợp với mẫu advisory lock shared/exclusive ở [bài
 
 Quyết định cũng được thiết kế để làm lại an toàn: chặn và huỷ chạy **trước** khi đóng case, nên một quyết định hỏng giữa chừng để case vẫn `OPEN` và có thể gửi lại; quyết định lần hai cho case đã đóng nhận `409 CASE_ALREADY_DECIDED`.
 
-Docs ghi rõ cái giá: không có API gỡ chặn, giống huỷ vote không có API hoàn tác, nên một lần `CONFIRM` nhầm không đảo ngược được. Tài khoản mới do cùng người tạo ra không bị chặn. Credit của paid vote bị huỷ không được hoàn tự động.
+Cái giá: không có API gỡ chặn, giống huỷ vote không có API hoàn tác, nên một lần `CONFIRM` nhầm không đảo ngược được. Tài khoản mới do cùng người tạo ra không bị chặn. Credit của paid vote bị huỷ không được hoàn tự động.
 
 ## Certification: kết quả chính thức chỉ khi không còn nghi vấn
 

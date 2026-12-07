@@ -5,78 +5,53 @@ sidebar_position: 2
 description: Capture/release theo vote events và reservation expiry chỉ settle khi Voting Core trả lời chắc chắn.
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** `VoteEventsListener` capture khi nhận `VoteAccepted` (PAID) và release khi nhận `CreditReleaseRequested`. `ReservationExpiryService` (kích hoạt bởi `ReservationExpiryJob`) hỏi Voting Core về reservation quá hạn và chỉ settle khi câu trả lời là `CAPTURE` hoặc `RELEASE`.
+:::tip[Tóm tắt]
+- **Trách nhiệm:** `VoteEventsListener` capture khi nhận `VoteAccepted` (PAID) và release khi nhận `CreditReleaseRequested`. `ReservationExpiryService` (kích hoạt bởi `ReservationExpiryJob`) hỏi Voting Core về reservation quá hạn và chỉ settle khi câu trả lời là `CAPTURE` hoặc `RELEASE`.
 - **Invariant chính:** credit **không bao giờ** được release khi kết cục của vote còn chưa rõ.
 - **Code:** `credit-service/src/main/java/io/votee/credit/infrastructure/messaging/VoteEventsListener.java`, `application/ReservationExpiryService.java`, `infrastructure/scheduling/ReservationExpiryJob.java`, `infrastructure/client/VotingResolutionClient.java` (port `AttemptResolutionPort`).
-- **Giải case:** [C12](../business/credit#c12), [C10](../business/credit#c10).
-- **Cần biết trước:** [Accounts, ledger & reservations](./accounts-ledger-reservations), [Paid vote saga](../voting-service/paid-vote-saga).
-- **Từ khoá:** `participant`, `reservation expiry`, `claim then work`, `poison event`
+- **Case:** [C12](../business/credit#c12), [C10](../business/credit#c10).
+- **Diễn giải:** [Bài 9](/blog/saga-hai-database)
 :::
 
-## 1. Bối cảnh & case cần giải
-
-*Tình huống:* Voting Core chết sau khi credit của An đã được reserve. Credit không được trả nhầm khi vote có thể đã được chấp nhận.
+## Phạm vi & case
 
 credit-service là participant của paid vote saga: nó thực hiện reserve, capture, release theo lệnh của Voting Core và không bao giờ tự quyết định kết cục của vote.
 
-| Case | Tình huống | Cách ngây thơ và vì sao hỏng | Giải ở |
-|---|---|---|---|
-| [C12](../business/credit#c12) | Release đến **trước** khi reservation được ghi (attempt bị abandon trong lúc reserve đang bay) | Coi `NOT_FOUND` là lỗi: yêu cầu release vào DLQ và bị mất | Release `NOT_FOUND` là bình thường; reservation muộn sẽ được expiry giải quyết |
-| [C12](../business/credit#c12) | Reservation mồ côi (Voting Core crash) | Tự release khi hết TTL: nếu vote thực ra đã được chấp nhận thì đó là free vote | Expiry không bao giờ tự release, chỉ settle khi Voting Core trả lời chắc chắn |
-| [C12](../business/credit#c12) | Nhiều instance cùng hỏi Voting Core về reservation quá TTL | Mỗi instance hỏi và giữ lock suốt lời gọi HTTP: hỏi trùng, lock qua network | `claimDue` đẩy `next_check_at` trước khi gọi HTTP, `SKIP LOCKED` |
+| Case | Tình huống | Xử lý bởi |
+|---|---|---|
+| [C12](../business/credit#c12) | Release đến **trước** khi reservation được ghi (attempt bị abandon trong lúc reserve đang bay) | Release `NOT_FOUND` là bình thường; reservation muộn sẽ được expiry giải quyết |
+| [C12](../business/credit#c12) | Reservation mồ côi (Voting Core crash) | Expiry không bao giờ tự release, chỉ settle khi Voting Core trả lời chắc chắn |
+| [C12](../business/credit#c12) | Nhiều instance cùng hỏi Voting Core về reservation quá TTL | `claimDue` đẩy `next_check_at` trước khi gọi HTTP, `SKIP LOCKED` |
 
-## 2. Thiết kế
+## Luồng & hành vi
 
 ![Hai luồng của credit-service: consumer Kafka VoteEventsListener rẽ nhánh theo event_type (VoteAccepted PAID gọi capture và ném PoisonEventException vào DLQ khi NOT_FOUND; CreditReleaseRequested gọi releaseByKey và coi NOT_FOUND là bình thường; event khác được bỏ qua); và ReservationExpiryJob chạy mỗi 5 giây gọi claimDue đẩy next_check_at rồi GET resolution (CAPTURE, RELEASE, hoặc giữ RESERVED khi PENDING/lỗi/timeout).](/img/diagrams/credit-saga-participant.svg)
 
 *Hình 1. Hai luồng xử lý của `credit-service`: nhận vote event từ Kafka và kiểm tra reservation quá hạn qua resolution endpoint. Nguồn: `website/diagrams/credit-saga-participant.html`.*
 
-| Quyết định | Vì sao | Case |
-|---|---|---|
-| Expiry **không bao giờ** tự release | Chỉ Voting Core biết vote đã accept hay chưa | [C12](../business/credit#c12) |
-| Voting Core trả `PENDING` cho attempt < 2 phút; attempt cũ hơn bị **abandon** atomically rồi mới trả `RELEASE` | Câu trả lời `RELEASE` luôn là cuối cùng: attempt không thể được accept sau đó | [C12](../business/credit#c12) |
-| `claimDue` đẩy `next_check_at` lên trước khi gọi HTTP | Nhiều instance không hỏi trùng; không giữ lock qua network | [C12](../business/credit#c12) |
-| Capture `NOT_FOUND` ⇒ poison | Paid vote phải có reservation; thiếu là bug cần điều tra | [C10](../business/credit#c10) |
-| Release `NOT_FOUND` ⇒ bình thường | Release có thể đến trước reservation; reservation muộn sẽ được expiry giải quyết (`UNKNOWN_ATTEMPT`/`ABANDONED` ⇒ `RELEASE`) | [C12](../business/credit#c12) |
-| Policy lỗi Kafka chung (`KafkaErrorHandling`) | Poison ⇒ DLQ ngay; lỗi khác retry vô hạn |  |
+| Hành vi | Case |
+|---|---|
+| Expiry **không bao giờ** tự release | [C12](../business/credit#c12) |
+| Voting Core trả `PENDING` cho attempt < 2 phút; attempt cũ hơn bị **abandon** atomically rồi mới trả `RELEASE` | [C12](../business/credit#c12) |
+| `claimDue` đẩy `next_check_at` lên trước khi gọi HTTP | [C12](../business/credit#c12) |
+| Capture `NOT_FOUND` ⇒ poison | [C10](../business/credit#c10) |
+| Release `NOT_FOUND` ⇒ bình thường | [C12](../business/credit#c12) |
+| Policy lỗi Kafka chung (`KafkaErrorHandling`) |  |
 
-### Quyết định thiết kế chính
+## Invariants
 
-#### Quyết định: expiry chỉ settle khi Voting Core trả lời chắc chắn
-
-**Vấn đề.** Reservation có thể mồ côi khi Voting Core chết giữa chừng; cần giải quyết nhưng không được trả nhầm credit của một vote đã được chấp nhận.
-
-**Phương án khác.** Tự release khi hết TTL: nếu vote thật ra đã được chấp nhận thì người dùng vote miễn phí.
-
-**Lựa chọn.** `ReservationExpiryService` hỏi Voting Core (`GET resolution`); chỉ khi câu trả lời là `CAPTURE` hoặc `RELEASE` mới settle. `PENDING`, lỗi hay timeout thì giữ `RESERVED` và hỏi lại sau 30 giây.
-
-**Đánh đổi.** Credit có thể bị giữ lâu hơn khi Voting Core khó liên lạc. Đổi lại không bao giờ trả nhầm.
-
-#### Quyết định: claimDue đẩy next_check_at trước khi gọi HTTP
-
-**Vấn đề.** Nhiều instance cùng hỏi Voting Core về một reservation quá hạn; giữ khoá suốt lời gọi HTTP làm khoá nằm qua mạng.
-
-**Phương án khác.** Giữ khoá dòng cho tới khi có câu trả lời: không hỏi trùng nhưng khoá giữ qua mạng.
-
-**Lựa chọn.** `claimDue(50)` đẩy `next_check_at` lên `now + 30s` bằng `FOR UPDATE SKIP LOCKED` rồi commit, sau đó mới gọi HTTP. Instance khác thấy dòng đã được hẹn lại nên bỏ qua.
-
-**Đánh đổi.** Nếu instance chết sau khi claim, reservation bị hẹn lại 30 giây. Đổi lại không hỏi trùng và không giữ khoá qua mạng.
-
-## 3. Invariants
-
-| Invariant | Ai đảm bảo | Case |
+| Invariant | Đảm bảo bởi | Case |
 |---|---|---|
 | Release chỉ khi vote chắc chắn không tồn tại | Chỉ release theo `CreditReleaseRequested` hoặc resolution `RELEASE` | [C12](../business/credit#c12) |
 | Capture/release idempotent | `WHERE state = 'RESERVED'` |  |
 | Mọi reservation cuối cùng được settle | Expiry job hỏi lại vô hạn cho tới khi có câu trả lời chắc chắn | [C12](../business/credit#c12) |
 | Một reservation chỉ được một instance kiểm tra tại một thời điểm | `FOR UPDATE SKIP LOCKED` + `next_check_at` | [C12](../business/credit#c12) |
 
-## 4. Data model / DB
+## Data model
 
 `credit_reservation.next_check_at` (ban đầu = `expires_at`), `resolution` (lý do settle), index partial `credit_reservation_due_idx ON (next_check_at) WHERE state = 'RESERVED'`.
 
-## 5. Code walkthrough
+## Code
 
 ```java title="credit-service/src/main/java/io/votee/credit/application/ReservationExpiryService.java"
 Instant now = clock.now();
@@ -108,7 +83,7 @@ case "voting.CreditReleaseRequested" -> {
 }
 ```
 
-## 6. Failure modes
+## Failure modes
 
 | Tình huống | Hệ thống làm gì | Phục hồi |
 |---|---|---|
@@ -118,7 +93,7 @@ case "voting.CreditReleaseRequested" -> {
 | Release đến trước reservation | `NOT_FOUND`, bỏ qua | Expiry ⇒ resolution `RELEASE` |
 | Event malformed | DLQ `votee.voting.vote-events.v1.dlq` (header `kafka_dlt-*`) | Sửa producer, re-publish |
 
-## 7. Testing
+## Testing
 
 | Test (`CreditServiceIntegrationTest`) | Chứng minh |
 |---|---|
@@ -127,40 +102,11 @@ case "voting.CreditReleaseRequested" -> {
 
 Phía Go: `TestResolveAttempt`, `TestSweeperAbandonsStuckAttemptsForever` (xem [Paid vote saga](../voting-service/paid-vote-saga)).
 
-## 8. Observability
+## Observability
 
 - Số reservation `RESERVED` có `expires_at` đã qua: tăng dần ⇒ credit-service không gọi được voting-api internal (`votee.credit.voting-internal-url`).
 - Log `could not resolve reservation`.
 
-## 9. Câu hỏi thường gặp
-
-<details>
-<summary>Nếu credit-service tự release khi hết TTL thì kịch bản nào gây sai?</summary>
-
-Voting Core reserve xong, Txn B commit vote (accepted) nhưng `VoteAccepted` bị lag ở relay. TTL hết, credit-service tự release ⇒ credit về lại `available`; sau đó `VoteAccepted` tới, capture gặp `RELEASED` ⇒ conflict. Kết quả: vote tồn tại nhưng không ai trả tiền.
-
-</details>
-
-<details>
-<summary>Vì sao capture <code>NOT_FOUND</code> là poison nhưng release <code>NOT_FOUND</code> thì không?</summary>
-
-Paid vote chỉ được accept sau khi reservation tồn tại (Txn B cần `reservation_id`), nên capture không tìm thấy reservation là bug. Release có thể hợp lệ đến trước reservation (attempt bị abandon khi reserve đang bay).
-
-</details>
-
-## 10. Rút ra & từ khoá
-
-Điều đáng nhớ: bên chỉ giữ tài nguyên không được tự quyết định kết cục; khi không chắc, giữ nguyên và hỏi lại bên có quyết định.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `participant` | Bên tham gia saga làm theo lệnh của orchestrator | [Paid vote saga](../voting-service/paid-vote-saga) |
-| `reservation expiry` | Xử lý reservation quá hạn bằng cách hỏi lại orchestrator | [Runbook](../operations/runbook) |
-| `claim then work` | Đánh dấu việc đã nhận trước khi làm để nhiều instance không làm trùng | [Campaign: scheduler](../campaign-service/scheduler-snapshot) |
-| `poison event` | Sự kiện không bao giờ xử lý được | [Kafka errors](../platform-common/kafka-errors) |
-
-## 11. Tham chiếu & đọc tiếp
+## Liên quan
 
 - [Runbook: reservations stay RESERVED](../operations/runbook)
-
-**Đọc tiếp:** [Platform Common](../platform-common/overview), thư viện dùng chung của các service Spring.

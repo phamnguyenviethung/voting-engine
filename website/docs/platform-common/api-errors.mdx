@@ -4,21 +4,18 @@ sidebar_position: 4
 description: Error format chung giữa Go và Java, ApiException và ApiExceptionHandler.
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** mọi service trả lỗi dạng `{"error": {"code": "…", "message": "…"}}` với `code` ổn định để client switch.
+:::tip[Tóm tắt]
+- **Trách nhiệm:** mọi service trả lỗi dạng `{"error": {"code": "…", "message": "…"}}` với `code` ổn định để client switch.
 - **Invariant chính:** client không cần biết service viết bằng ngôn ngữ nào để xử lý lỗi.
 - **Code:** `platform-common/src/main/java/io/votee/platform/web/` (`ApiException`, `ApiExceptionHandler`); Go: `writeError` trong `voting-service/internal/httpapi/router.go`.
-- **Cần biết trước:** [HTTP API (Voting)](../voting-service/http-api).
-- **Từ khoá:** `error format`, `ApiException`, `stable error code`
+- **Diễn giải:** [Bài 2](/blog/hexagonal-architecture), [Bài 6](/blog/su-kien-khong-that-lac)
 :::
 
-## 1. Bối cảnh & yêu cầu
+## Phạm vi
 
-*Tình huống:* Client của An gọi `voting-api` (Go) và `payment-service` (Java). Lỗi của cả hai phải đọc được theo cùng một cách.
+Định dạng lỗi JSON chung cho `voting-api` (Go) và bốn service Spring.
 
-Ba service, hai ngôn ngữ, một client. Format lỗi khác nhau buộc client viết ba bộ parser và dễ sai khi quyết định retry.
-
-## 2. Thiết kế
+## Luồng & hành vi
 
 | Exception (Java) | HTTP | Code |
 |---|---|---|
@@ -30,28 +27,18 @@ Ba service, hai ngôn ngữ, một client. Format lỗi khác nhau buộc client
 
 Helper `ApiException.notFound(…)`, `invalid(…)`, `conflict(code, …)`; `ApiExceptionHandler.body(status, code, message)` là `public static` để advice của service tái sử dụng.
 
-### Quyết định thiết kế chính
+## Invariants
 
-#### Quyết định: một định dạng lỗi chung cho Go và Java
-
-**Vấn đề.** Ba service, hai ngôn ngữ, một client. Định dạng lỗi khác nhau buộc client viết ba bộ parser và dễ sai khi quyết định gửi lại.
-
-**Lựa chọn.** Mọi service trả `{"error": {"code": "…", "message": "…"}}` với `code` ổn định; Java qua `ApiException` và `ApiExceptionHandler`, Go qua `writeError`.
-
-**Đánh đổi.** Mọi service phải theo đúng định dạng. Đổi lại client chỉ cần một bộ xử lý lỗi.
-
-## 3. Invariants
-
-| Invariant | Ai đảm bảo |
+| Invariant | Đảm bảo bởi |
 |---|---|
 | Mọi lỗi có `error.code` và `error.message` | `ApiExceptionHandler.body` / Go `writeError` |
 | Advice của service thắng advice chung | `@Order(Ordered.HIGHEST_PRECEDENCE)` trên `DomainErrorAdvice` |
 
-## 4. Data model / DB
+## Data model
 
 Không áp dụng.
 
-## 5. Code walkthrough
+## Code
 
 ```java title="platform-common/src/main/java/io/votee/platform/web/ApiException.java"
 public static ApiException conflict(String code, String message) {
@@ -59,39 +46,18 @@ public static ApiException conflict(String code, String message) {
 }
 ```
 
-## 6. Failure modes
+## Failure modes
 
 Không áp dụng (chỉ là format).
 
-## 7. Testing
+## Testing
 
 `CampaignServiceIntegrationTest.validationErrorsUseTheSharedFormat`; Go `TestCastVoteRequestErrors`, `TestCastVoteOutcomeMapping`.
 
-## 8. Observability
+## Observability
 
 Status code trong metric HTTP của từng service.
 
-## 9. Câu hỏi thường gặp
-
-<details>
-<summary>Vì sao trả về một <code>code</code> ổn định thay vì chỉ dùng HTTP status?</summary>
-
-Cùng `409` có thể là `QUOTA_EXCEEDED` (dùng key mới) hoặc `CONCURRENT_MODIFICATION` (đọc lại rồi thử lại). Client cần mã máy đọc được để quyết định hành động.
-
-</details>
-
-## 10. Rút ra & từ khoá
-
-Điều đáng nhớ: một định dạng lỗi chung với mã lỗi ổn định để client không phải biết service nào viết bằng ngôn ngữ nào.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `error format` | Định dạng lỗi chung gồm `code` và `message` trong đối tượng `error` | [HTTP API (Voting)](../voting-service/http-api) |
-| `ApiException` | Ngoại lệ mang mã lỗi ổn định của dịch vụ Spring | chỉ dùng ở trang này |
-| `stable error code` | Mã lỗi không đổi để client dựa vào | [HTTP API (Voting)](../voting-service/http-api) |
-
-## 11. Tham chiếu & đọc tiếp
+## Liên quan
 
 - [HTTP APIs (EN)](/reference/api) · [Voting Service: HTTP API](../voting-service/http-api)
-
-**Đọc tiếp:** [Testing strategy](../testing/strategy), phần tiếp theo sau các service.

@@ -4,15 +4,12 @@ sidebar_position: 1
 description: Process, thứ tự khởi động, job định kỳ và cách xử lý các sự cố thường gặp.
 ---
 
-:::tip[TL;DR]
+:::tip[Tóm tắt]
 - Mọi process chịu được dependency khởi động muộn; mọi job idempotent và chạy tay được từ CLI.
 - Sự cố Redis/Kafka/credit-service **không** làm sai dữ liệu vote. Hệ quả chỉ là lag hoặc paid vote tạm thời trả `503`.
 - Công cụ chính: `ranking-reconcile`, `ranking-rebuild`, `ranking-cache-warm`, endpoint invalidate.
-- **Giải case:** [C10](../business/credit#c10), [C12](../business/credit#c12), [C13](../business/payment#c13), [C16](../business/results#c16), [C17](../business/results#c17), [C19](../business/identity#c19).
-- **Cần biết trước:** [Observability](./observability), [Consistency](../architecture/consistency).
-
-*Tình huống:* Live ranking của Mai đứng yên. Operator cần biết đó là lag hay lỗi, mất bao lâu và sửa thế nào, mà không làm sai kết quả.
-- **Từ khoá:** `reconciliation`, `idempotent job`, `lag vs drift`, `DLQ replay`
+- **Case:** [C10](../business/credit#c10), [C12](../business/credit#c12), [C13](../business/payment#c13), [C16](../business/results#c16), [C17](../business/results#c17), [C19](../business/identity#c19).
+- **Diễn giải:** [Bài 13](/blog/tu-laptop-len-aws)
 :::
 
 ## Process & scale
@@ -85,31 +82,6 @@ kafka-consumer-groups.sh --bootstrap-server localhost:19092 --describe --group v
 
 Trong load test 30 s: `kill -9` projector (5 s), khởi động lại (10 s), `kill -9` relay (12 s), khởi động lại (16 s), dừng Redis (18 s), bật lại (24 s). Kết quả: 100 % vote accepted, projection và Redis hội tụ đúng ledger. Chi tiết: [Performance & chaos](./performance).
 
-## Phân tích các quyết định chính
-
-#### Quyết định: mọi job idempotent và chạy tay được
-
-**Vấn đề.** Khi sự cố xảy ra, người vận hành cần chạy lại công cụ sửa mà không sợ làm hỏng thêm.
-
-**Phương án khác.** Job một lần, chỉ chạy được theo lịch: nếu chạy lại sai thì phải có quy trình phức tạp để kiểm tra trước.
-
-**Lựa chọn.** Mọi worker và công cụ (`ranking-reconcile`, `ranking-rebuild`, `ranking-cache-warm`, invalidate) idempotent và chạy được từ CLI; sự cố Redis, Kafka hay credit-service chỉ tạo lag hoặc làm paid vote tạm trả `503`, không làm sai dữ liệu vote.
-
-**Đánh đổi.** Mỗi công cụ phải được thiết kế idempotent từ đầu. Đổi lại vận hành có thể thử lại an toàn.
-
-## Rút ra & từ khoá
-
-Điều đáng nhớ: sự cố hạ tầng (Redis, Kafka, credit-service) chỉ gây lag hoặc lỗi tạm thời chứ không làm sai dữ liệu, và mọi công cụ sửa đều idempotent nên chạy lại được.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `reconciliation` | Đối chiếu để phát hiện lệch giữa hai nơi lưu cùng một sự thật | [Payment Service](../payment-service/overview) |
-| `idempotent job` | Job chạy lại bao nhiêu lần kết quả vẫn như một lần | [Outbox](../voting-service/outbox) |
-| `lag vs drift` | Lag là chưa áp dụng (bình thường), drift là áp dụng sai (lỗi) | [Ranking](../voting-service/ranking) |
-| `DLQ replay` | Đưa message trong DLQ trở lại topic gốc sau khi sửa nguyên nhân | [Kafka errors](../platform-common/kafka-errors) |
-
-**Đọc tiếp:** [Glossary](../review/glossary), bảng tra thuật ngữ dùng xuyên suốt tài liệu.
-
-## Tham chiếu
+## Liên quan
 
 - [Operations (EN)](/reference/operations)

@@ -1,140 +1,97 @@
 ---
-title: Nguyên tắc thiết kế schema
+title: Quy ước schema
 sidebar_label: Nguyên tắc chung
 sidebar_position: 2
-description: Các lựa chọn lặp lại ở mọi schema (kiểu id, kiểu thời gian, enum, jsonb, constraint, trigger append-only, index) và lý do của chúng.
+description: Quy ước áp dụng ở mọi schema - kiểu id, thời gian, enum, jsonb, tiền, constraint, trigger append-only, index một phần, khoá ngoại, dữ liệu nhạy cảm.
 ---
 
-:::tip[TL;DR]
-- **Làm gì:** trang này giải thích các lựa chọn thiết kế **lặp lại ở nhiều bảng**, để các trang từng schema chỉ cần nêu ngoại lệ.
-- **Điều luôn đúng:** ràng buộc quan trọng nằm ở cơ sở dữ liệu (constraint, unique, trigger), không chỉ ở code; lịch sử không bị sửa; không có khoá ngoại xuyên schema.
-- **Giải case:** [C1](../business/voting#c1), [C5](../business/voting#c5), [C11](../business/credit#c11), [C13](../business/payment#c13), [C18](../business/results#c18).
-- **Cần biết trước:** [Bounded contexts](../architecture/bounded-contexts), [Consistency](../architecture/consistency).
-- **Từ khoá:** `uuid`, `identity column`, `timestamptz`, `CHECK constraint`, `jsonb`, `partial index`, `append-only trigger`, `unique constraint`.
+:::tip[Tóm tắt]
+- **Phạm vi:** quy ước lặp lại ở nhiều bảng; trang từng schema chỉ nêu ngoại lệ.
+- **Điều luôn đúng:** invariant được khai báo bằng constraint, unique hoặc trigger; vote, ledger và kết quả là insert-only; không có khoá ngoại xuyên schema.
+- **Case:** [C1](../business/voting#c1), [C5](../business/voting#c5), [C11](../business/credit#c11), [C13](../business/payment#c13), [C18](../business/results#c18)
+- **Diễn giải:** [Bài 1](/blog/chia-he-thong-o-dau), [Bài 3](/blog/trong-tai-duy-nhat)
 :::
 
-## 1. Bối cảnh
+## Kiểu id
 
-Một cơ sở dữ liệu dùng chung bởi nhiều service chỉ giữ được kỷ luật nếu các quy ước nằm ở chính nó. Trang này gom các quyết định lặp lại. Mỗi quyết định nêu vấn đề, phương án khác, lựa chọn và đánh đổi. Lý do lấy từ comment trong migration; chỗ chỉ suy ra được từ DDL được đánh dấu "Suy luận từ DDL:".
+| Kiểu | Dùng cho |
+|---|---|
+| `uuid` (ứng dụng sinh, UUIDv7) | Thực thể: `vote_id`, `campaign_id`, `candidate_id`, `order_id`, `attempt_id` |
+| `bigint GENERATED ALWAYS AS IDENTITY` | `entry_id` của ledger, `id` của outbox, `id` của `campaign_transition` |
+| `text` | `actor_id`, `account_id` ở voting, credit, payment (DB không kiểm tra dạng) |
 
-*Tình huống:* An vote cho Mai. Một dòng vote phải có id dùng được ở nhiều service, giờ chính xác, điểm không bị sửa về sau, và nếu bấm lại thì không tạo thêm dòng. Mỗi yêu cầu đó là một lựa chọn ở dưới.
+## Thời gian
 
-## 2. Thiết kế
+- Mọi mốc thời gian là `timestamptz`.
+- Giờ hiện tại lấy từ `now()` của database, không từ đồng hồ process ([Consistency](../architecture/consistency)).
+- Múi giờ của campaign lưu ở cột `timezone`, dùng để tính "một ngày" của quota.
+- Cột `date` duy nhất: `verification_send_usage.day` (bộ đếm theo ngày).
 
-### 2.1 Kiểu id: `uuid`, `bigint` identity và `text`
+## Enum
 
-**Vấn đề.** Mỗi bảng cần khoá chính, nhưng các id đi qua nhiều service (`campaign_id` nằm ở bốn schema), và vài id phải tồn tại trước khi dòng được ghi.
+- Tập giá trị đóng (`status`, `state`, `vote_type`) là `text` với `CHECK (col IN (...))`; không dùng kiểu `ENUM` của PostgreSQL.
+- Thêm giá trị: migration `DROP CONSTRAINT` rồi `ADD CONSTRAINT` (ví dụ khi thêm `PENDING` cho idempotency, `CERTIFIED` cho campaign).
+- Danh sách giá trị lặp ở constraint và ở code Go, Java; hai nơi đổi cùng nhau.
 
-**Phương án khác.** Dùng `bigint` tự tăng cho mọi bảng: gọn, nhưng id chỉ có sau khi chèn, không sinh được ở service khác, và dễ đoán.
+## `jsonb` và cột riêng
 
-**Lựa chọn.** Ba loại id, mỗi loại một vai trò:
+| Dạng | Dùng cho |
+|---|---|
+| `jsonb` | Dữ liệu đọc và ghi nguyên khối: `rules` trong `campaign_snapshot` và `rule_set_history`, `payload` của outbox, `evidence` của review case |
+| Cột riêng | Dữ liệu có `CHECK`, index hoặc lọc: các luật hiện hành của campaign (`free_votes_per_period`, `min_identity`, `review_period_seconds`…) |
+| `json` | `payment_order.checkout_fields`: giữ nguyên thứ tự khoá mà payment provider dùng khi ký |
 
-| Kiểu | Dùng cho | Vì sao |
-|---|---|---|
-| `uuid` (do ứng dụng sinh) | Thực thể như `vote_id`, `campaign_id`, `candidate_id`, `order_id`, `attempt_id` | Sinh được không cần hỏi cơ sở dữ liệu, dùng chung giữa các service, và có thể biết trước khi ghi (ví dụ `attempt_id` chính là `reservation_key` của credit) |
-| `bigint GENERATED ALWAYS AS IDENTITY` | `entry_id` của ledger, `id` của outbox, `id` của `campaign_transition` | Cần thứ tự tăng dần: `entry_id` dùng làm watermark (mốc đã tính) và relay đọc outbox theo `id`. `ALWAYS` cấm gán tay |
-| `text` | `actor_id`, `account_id` ở voting, credit, payment | Actor là `sub` của token (`uuid` của tài khoản); giữ `text` để linh hoạt cho định danh chuỗi lịch sử |
+Nội dung `jsonb` được code kiểm tra, không có constraint.
 
-**Đánh đổi.** `uuid` rộng hơn `bigint` và không tăng dần theo cùng một nguồn. Đổi lại id sinh ở bất cứ đâu và không để lộ số lượng. Ở credit và payment, `account_id` là `text` nên cơ sở dữ liệu không kiểm tra được dạng của nó.
+## Tiền và credit
 
-### 2.2 Thời gian: `timestamptz` và đồng hồ của cơ sở dữ liệu
+- Số tiền (`amount`, `price`) là `bigint` theo đơn vị tiền tệ nhỏ nhất; số credit và số dư là `bigint`.
+- Tiền tệ là `text` khớp `^[A-Z]{3}$`.
+- Không dùng số thực cho tiền. `paid_vote_price` là `integer` có `CHECK` trong rule set.
 
-**Vấn đề.** Giờ mở, giờ đóng và `accepted_at` phải đúng bất kể máy nào ghi và bất kể múi giờ.
-
-**Phương án khác.** `timestamp` không múi giờ: dễ hiểu sai khi máy chủ và campaign ở múi giờ khác nhau.
-
-**Lựa chọn.** Mọi mốc thời gian là `timestamptz` (lưu thời điểm tuyệt đối), và giờ hiện tại lấy từ `now()` của cơ sở dữ liệu thay vì đồng hồ của process (xem [Consistency](../architecture/consistency)). Múi giờ của campaign lưu riêng ở cột `timezone` để tính "một ngày" của quota. Chỉ có một cột `date`: `verification_send_usage.day`, vì đó là bộ đếm theo ngày.
-
-**Đánh đổi.** Mọi quyết định theo thời gian phải đi qua cơ sở dữ liệu. Đổi lại các service luôn đồng ý về biên của khung giờ.
-
-### 2.3 Enum: `text` kèm `CHECK`, không dùng kiểu enum của PostgreSQL
-
-**Vấn đề.** Trạng thái như `status`, `state`, `vote_type` là tập giá trị đóng, nhưng tập đó đổi theo thời gian (thêm `PENDING` cho idempotency, thêm `CERTIFIED` cho campaign).
-
-**Phương án khác.** Kiểu `ENUM` của PostgreSQL: chặt hơn về kiểu nhưng khó đổi, và việc đổi một enum đã có dữ liệu cần thao tác riêng.
-
-**Lựa chọn.** Cột `text` với `CHECK (col IN (...))`. Khi cần thêm giá trị, migration **thay** constraint (`DROP CONSTRAINT` rồi `ADD CONSTRAINT`) thay vì sửa tại chỗ, như ở các migration thêm trạng thái `PENDING` và `CERTIFIED`.
-
-**Đánh đổi.** Suy luận từ DDL: danh sách giá trị lặp ở constraint và ở code (Go, Java) nên phải đổi cùng nhau. Đổi lại thêm giá trị là một migration nhỏ.
-
-### 2.4 `jsonb` hay cột riêng
-
-**Vấn đề.** Có dữ liệu có cấu trúc đổi hình dạng (rule set, payload sự kiện) và dữ liệu cần ràng buộc và truy vấn trực tiếp.
-
-**Lựa chọn.** Dùng `jsonb` cho dữ liệu chỉ để lưu và đọc nguyên khối: `rules` trong `campaign_snapshot` và `rule_set_history`, `payload` của outbox, `evidence` của review case. Dùng cột riêng khi cần `CHECK`, index hoặc lọc: ở campaign, các luật hiện hành là cột (`free_votes_per_period`, `min_identity`, `review_period_seconds`…) để áp `CHECK` và ràng buộc miền giá trị trực tiếp ở DB.
-
-**Ngoại lệ có lý do.** `payment_order.checkout_fields` là `json` chứ không phải `jsonb`: `jsonb` không giữ thứ tự khoá, mà một cổng thanh toán ký các trường theo đúng thứ tự cần thứ tự đó (migration ghi rõ lý do).
-
-**Đánh đổi.** `jsonb` không bị constraint chặn; tính đúng của nội dung do code kiểm tra. Đổi lại thêm một rule không cần đổi schema ở Voting Core.
-
-### 2.5 Số tiền và credit: `bigint` đơn vị nhỏ nhất
-
-**Lựa chọn.** Số tiền (`amount`, `price`) là `bigint` tính bằng đơn vị tiền tệ nhỏ nhất, số credit và số dư cũng `bigint`, tiền tệ là `text` khớp `^[A-Z]{3}$` (mã ba chữ cái). Số thực không được dùng cho tiền. Giá của một vote (`paid_vote_price`) là `integer` có `CHECK` trong rule set.
-
-**Đánh đổi.** Người đọc phải nhớ đơn vị (đơn vị nhỏ nhất). Đổi lại không có sai số làm tròn.
-
-### 2.6 Bất biến nằm ở cơ sở dữ liệu
-
-**Vấn đề.** Code có thể có lỗi, và một câu SQL tay có thể chạy ngoài code.
-
-**Lựa chọn.** Những gì luôn đúng được khai báo thành constraint:
+## Invariant khai báo ở database
 
 | Loại | Ví dụ | Bảo đảm |
 |---|---|---|
-| `CHECK` theo trạng thái | `idempotency_record`: `COMPLETED` luôn có `outcome`; `vote`: vote `PAID` luôn có `attempt_id` và `credit_reservation_id` | Dòng không thể ở trạng thái mâu thuẫn |
-| `CHECK` giá trị | `used >= 0`, `available >= 0`, `points > 0` | Không có số âm vô lý |
+| `CHECK` theo trạng thái | `idempotency_record`: `COMPLETED` luôn có `outcome`; `vote`: vote `PAID` luôn có `attempt_id` và `credit_reservation_id` | Dòng không ở trạng thái mâu thuẫn |
+| `CHECK` giá trị | `used >= 0`, `available >= 0`, `points > 0` | Không có giá trị âm |
 | `UNIQUE` làm khoá chống trùng | `(vote_id, entry_type)` trên ledger, `(entry_type, reference)` trên credit ledger, `(provider, event_id)` trên webhook | Thao tác chạy lại không áp dụng hai lần |
-| Unique có điều kiện | `signing_key_one_active ON ((true)) WHERE status = 'ACTIVE'` | Luôn đúng một khoá ký `ACTIVE` |
+| Unique có điều kiện | `signing_key_one_active ON ((true)) WHERE status = 'ACTIVE'` | Đúng một khoá ký `ACTIVE` |
 
-**Đánh đổi.** Constraint phức tạp làm migration khó hơn. Đổi lại đúng đắn không phụ thuộc vào việc mọi đường code đều nhớ kiểm tra.
+## Insert-only
 
-### 2.7 Lịch sử không bị sửa: trigger append-only
+- Hàm `forbid_mutation()` gắn làm trigger `BEFORE UPDATE OR DELETE` và `BEFORE TRUNCATE` trên `vote`, `vote_ledger_entry`, `final_tally_run`, `final_tally`, `frozen_ranking_run`, `frozen_ranking`, `credit_ledger_entry`.
+- Sửa dữ liệu là thêm dòng đối ứng, ví dụ ledger entry `VOTE_INVALIDATED` với điểm âm.
+- Superuser vẫn tắt được trigger; việc đó để lại dấu vết kiểm toán.
+- Không áp dụng cho `ranking.*` (dữ liệu derived), `outbox_event` (cập nhật `published_at`), `review_case` (đổi trạng thái khi có quyết định).
 
-**Vấn đề.** Vote, ledger và kết quả là bằng chứng. Nếu một lỗi hoặc một câu SQL tay sửa được chúng, lịch sử không còn đáng tin.
+## Index một phần
 
-**Lựa chọn.** Hàm `forbid_mutation()` được gắn làm trigger `BEFORE UPDATE OR DELETE` (và `BEFORE TRUNCATE`) cho `vote`, `vote_ledger_entry`, `final_tally_run`, `final_tally`, `frozen_ranking_run`, `frozen_ranking` và `credit_ledger_entry`. Sửa lỗi là **thêm** một dòng đối ứng, ví dụ ledger entry `VOTE_INVALIDATED` với điểm âm. Migration ghi rõ giới hạn: superuser vẫn tắt được trigger, và đó là một hành động có thể kiểm toán.
+Index chỉ chứa dòng chưa xử lý xong; truy vấn của tác vụ nền phải khớp điều kiện index.
 
-**Không áp dụng cho.** `ranking.*` (dữ liệu dẫn xuất, xoá và dựng lại được), `outbox_event` (cần cập nhật `published_at`), `review_case` (trạng thái đổi khi có quyết định).
+| Index | Điều kiện |
+|---|---|
+| `outbox_event_unpublished_idx` | `WHERE published_at IS NULL` |
+| `vote_attempt_pending_idx` | `WHERE state IN ('PENDING_RESERVATION', 'RESERVED')` |
+| `credit_reservation_due_idx` | `WHERE state = 'RESERVED'` |
+| `campaign_due_idx` | Campaign đến hạn chuyển trạng thái |
+| `payment_order_pending_idx` | `WHERE state = 'PENDING'` |
 
-**Đánh đổi.** Dữ liệu chỉ lớn lên; sửa nhầm dữ liệu phải làm bằng ledger entry đối ứng chứ không phải `UPDATE`.
+`outbox_event_published_idx` (phục vụ dọn dẹp) chỉ được cập nhật khi relay đánh dấu đã gửi.
 
-### 2.8 Index một phần cho việc còn dở
+## Khoá ngoại
 
-**Vấn đề.** Các bảng như outbox, lần thử vote, reservation, campaign đến hạn chứa chủ yếu dòng đã xong, nhưng các tác vụ nền chỉ quan tâm dòng chưa xong.
+- Chỉ trong cùng schema, cùng service sở hữu (`candidate` → `campaign`, `final_tally` → `final_tally_run`).
+- Giữa các schema chỉ có `uuid` không ràng buộc; `voting.vote.campaign_id` không trỏ tới bảng nào.
+- `credit_reservation` không có khoá ngoại tới `credit_account`; reservation được chèn trước khi số dư được cập nhật ([Credit](./schemas/credit)).
 
-**Lựa chọn.** Index một phần (`WHERE …`) chỉ chứa dòng chưa xong: `outbox_event_unpublished_idx WHERE published_at IS NULL`, `vote_attempt_pending_idx WHERE state IN ('PENDING_RESERVATION', 'RESERVED')`, `credit_reservation_due_idx WHERE state = 'RESERVED'`, `campaign_due_idx`, `payment_order_pending_idx WHERE state = 'PENDING'`. Index nhỏ và không phình khi dòng đã xong chất đống.
+## Dữ liệu nhạy cảm
 
-**Đánh đổi.** Câu truy vấn phải khớp điều kiện của index mới dùng được nó. Ngược lại, index dọn dẹp `outbox_event_published_idx` chỉ do relay trả giá khi đánh dấu đã gửi, không bao giờ do transaction vote.
+- Refresh token, mã xác minh và mã đăng nhập chỉ lưu giá trị băm (`token_hash`, `code_hash`).
+- Địa chỉ mạng chỉ lưu `network_key` (HMAC).
+- Email và số điện thoại chỉ nằm ở schema `identity`.
 
-### 2.9 Không có khoá ngoại xuyên schema, và vài chỗ cố ý không có khoá ngoại trong schema
+## Liên quan
 
-**Vấn đề.** Khoá ngoại nối hai schema biến chúng thành một khối.
-
-**Lựa chọn.** Khoá ngoại chỉ dùng trong cùng một schema, nơi cùng một service sở hữu cả hai bảng (`candidate` tới `campaign`, `final_tally` tới `final_tally_run`). Giữa các schema, quan hệ chỉ là một `uuid` không có khoá ngoại; ví dụ `voting.vote.campaign_id` không trỏ tới bảng nào. Có chỗ cố ý bỏ cả khoá ngoại trong cùng schema: `credit_reservation` không có khoá ngoại tới `credit_account`, để chèn reservation trước rồi mới chạm số dư (xem [Credit](./schemas/credit)).
-
-**Đánh đổi.** Cơ sở dữ liệu không chặn được `campaign_id` không tồn tại ở voting. Đổi lại tách một schema ra database riêng không cần đổi code.
-
-### 2.10 Bí mật chỉ lưu dạng băm, thông tin cá nhân chỉ ở identity
-
-**Lựa chọn.** Refresh token, mã xác minh và mã đăng nhập chỉ lưu giá trị băm (`token_hash`, `code_hash`); địa chỉ mạng chỉ lưu `network_key` (băm có khoá). Email và số điện thoại chỉ nằm ở schema `identity`.
-
-**Đánh đổi.** Không đọc lại được giá trị gốc. Đổi lại lộ dữ liệu không lộ bí mật.
-
-## 3. Rút ra & từ khoá
-
-Ba điều đáng nhớ: chọn kiểu theo vai trò (id sinh ở đâu, có cần thứ tự không); đặt bất biến vào constraint và trigger thay vì chỉ trong code; và dùng index một phần cho việc còn dở.
-
-| Từ khoá | Nghĩa (một câu) | Nơi khác trong Votee dùng lại |
-|---|---|---|
-| `identity column` | Cột `bigint` tự tăng, thứ tự dùng làm watermark | [Voting schema](./schemas/voting) |
-| `timestamptz` | Thời điểm tuyệt đối, không phụ thuộc múi giờ máy | [Consistency](../architecture/consistency) |
-| `CHECK constraint` | Điều kiện cơ sở dữ liệu tự kiểm trên mỗi dòng | [Concurrency patterns](./concurrency-patterns) |
-| `partial index` | Index chỉ chứa các dòng thoả điều kiện | [Outbox](../voting-service/outbox) |
-| `append-only trigger` | Trigger chặn sửa và xoá dòng | [Finalization](../voting-service/finalization) |
-| `unique constraint` | Ràng buộc duy nhất dùng làm khoá chống trùng | [Idempotency](../voting-service/idempotency) |
-
-## 4. Tham chiếu & đọc tiếp
-
-- [Bounded contexts](../architecture/bounded-contexts): vì sao mỗi service một schema.
-
-**Đọc tiếp:** [Voting schema](./schemas/voting), schema lớn nhất và là nơi các nguyên tắc này được dùng nhiều nhất.
+- [Bounded contexts](../architecture/bounded-contexts)
+- [Concurrency patterns](./concurrency-patterns)

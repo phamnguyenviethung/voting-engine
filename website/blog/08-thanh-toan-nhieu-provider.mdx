@@ -32,7 +32,7 @@ Hai quy tắc business định hình bức tranh này.
 
 **Vote package là cấu hình của campaign.** `payment-service` không có bảng giá riêng; giá nằm ở `campaign-service` cùng với campaign. Một sự thật, một chủ sở hữu ([bài 1](/blog/chia-he-thong-o-dau)). Gói chỉ được bán khi campaign đang `SCHEDULED`, `ACTIVE` hoặc `PAUSED`, vì credit mua cho một campaign nháp hay đã chứng nhận kết quả thì không bao giờ dùng được.
 
-**Credit tính riêng cho từng cặp (tài khoản, campaign).** Credit An mua cho Giọng ca của năm không dùng được cho campaign khác. Docs ghi đánh đổi của quyết định này ([Tổng quan](/docs/getting-started/overview)): người dùng mất sự tiện lợi của một ví chung, đổi lại doanh thu từng sự kiện tách bạch và việc hoàn tiền đơn giản hơn.
+**Credit tính riêng cho từng cặp (tài khoản, campaign).** Credit An mua cho Giọng ca của năm không dùng được cho campaign khác. Đánh đổi của quyết định này: người dùng mất sự tiện lợi của một ví chung, đổi lại doanh thu từng sự kiện tách bạch và việc hoàn tiền đơn giản hơn.
 
 ## Order giữ giá của nó
 
@@ -70,7 +70,7 @@ public interface PaymentProvider {
 }
 ```
 
-Port nói chuyện bằng ngôn ngữ của Votee: `ProviderEvent`, `ProviderEventType` (`SUCCEEDED`, `FAILED`, `DISPUTED`). Mọi chi tiết riêng của từng cổng nằm trong adapter. Hiện có hai adapter: `FakePaymentProvider` (webhook ký HMAC-SHA256 trên body gốc, dùng cho phát triển và test) và `SepayPaymentProvider` (môi trường sandbox của SePay). Docs ghi lý do: chưa có tiền thật, và thêm adapter không đổi domain.
+Port nói chuyện bằng ngôn ngữ của Votee: `ProviderEvent`, `ProviderEventType` (`SUCCEEDED`, `FAILED`, `DISPUTED`). Mọi chi tiết riêng của từng cổng nằm trong adapter. Hiện có hai adapter: `FakePaymentProvider` (webhook ký HMAC-SHA256 trên body gốc, dùng cho phát triển và test) và `SepayPaymentProvider` (môi trường sandbox của SePay). Hệ thống chưa nhận tiền thật, và thêm adapter không đổi domain.
 
 Port này cũng giải thích một chi tiết ở [bài 7](/blog/cong-vao-va-danh-tinh): gateway chuyển body webhook **nguyên vẹn**, vì `parseWebhook` kiểm tra chữ ký trên đúng chuỗi byte gốc.
 
@@ -184,7 +184,7 @@ Votee xử lý bằng hai lớp ([Payment Service](/docs/payment-service/overvie
 - "Khiếu nại" đến trước "thành công" thì vừa xác nhận thanh toán vừa mở nợ.
 - Mũi tên nào không có trên hình là event không thay đổi gì.
 
-Vì hàm là thuần, docs ghi rằng việc **mọi hoán vị** thứ tự event đều hội tụ về cùng một trạng thái được kiểm chứng bằng test. Đây là cùng tư duy với [bài 5](/blog/kafka-topic-partition): thay vì cố ép thứ tự, làm cho thứ tự không còn quan trọng.
+Vì hàm là thuần, việc **mọi hoán vị** thứ tự event đều hội tụ về cùng một trạng thái được kiểm chứng bằng test. Đây là cùng tư duy với [bài 5](/blog/kafka-topic-partition): thay vì cố ép thứ tự, làm cho thứ tự không còn quan trọng.
 
 ### Khi webhook không bao giờ đến
 
@@ -200,7 +200,7 @@ Khi order thành `PAID`, `payment-service` ghi `PaymentConfirmed` vào outbox tr
 
 **Hoàn tiền chỉ phần chưa dùng** ([C14](/docs/business/credit#c14)). An mua 20 credit, đã dùng 12, xin hoàn tiền. `payment-service` gọi `credit-service` (`POST /internal/v1/refunds`, idempotent theo `order_id`), và `credit-service` trừ **tối đa** số credit còn lại bằng một câu lệnh có điều kiện (`debitUpTo` ở [bài 2](/blog/hexagonal-architecture)). Số dư không bao giờ âm, và hai yêu cầu hoàn tiền đồng thời cho cùng một order chỉ trừ một lần.
 
-**Chargeback trở thành nợ** ([C15](/docs/business/payment#c15)). Ngân hàng của An đòi lại tiền sau khi credit đã tiêu hết; merchant không có quyền từ chối. Hai cách ngây thơ đều sai: thu hồi credit thì số dư âm (và vote đã chấp nhận thì sao?), bỏ qua thì mất tiền. Votee ghi một dòng `payment_debt` cho cặp (tài khoản, campaign) và **chặn mua tiếp** ở campaign đó cho tới khi An tất toán. Việc tất toán dùng một order riêng đúng bằng số nợ, không cấp credit. Docs giải thích vì sao: nếu cho trả nợ bằng cách mua gói thường, An sẽ giữ credit mới mua mà chưa thực sự trả nợ. Credit đã cấp và vote đã chấp nhận giữ nguyên.
+**Chargeback trở thành nợ** ([C15](/docs/business/payment#c15)). Ngân hàng của An đòi lại tiền sau khi credit đã tiêu hết; merchant không có quyền từ chối. Hai cách ngây thơ đều sai: thu hồi credit thì số dư âm (và vote đã chấp nhận thì sao?), bỏ qua thì mất tiền. Votee ghi một dòng `payment_debt` cho cặp (tài khoản, campaign) và **chặn mua tiếp** ở campaign đó cho tới khi An tất toán. Việc tất toán dùng một order riêng đúng bằng số nợ, không cấp credit. Lý do: nếu cho trả nợ bằng cách mua gói thường, An sẽ giữ credit mới mua mà chưa thực sự trả nợ. Credit đã cấp và vote đã chấp nhận giữ nguyên.
 
 ## Cái giá
 

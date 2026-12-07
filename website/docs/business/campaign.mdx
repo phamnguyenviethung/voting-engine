@@ -1,116 +1,90 @@
 ---
 title: "Campaign và thời gian"
 sidebar_label: Campaign
-description: Bài toán quản lý campaign bình chọn theo thời gian, yêu cầu, vòng đời và các tình huống bất thường (giờ đóng, thay đổi đến chậm, sửa đồng thời).
+description: Đặc tả campaign - vòng đời, yêu cầu, case C6, C7, C9 (giờ đóng, thay đổi đến chậm, sửa đồng thời).
 ---
 
-:::tip[TL;DR]
-- **Tình huống của nhóm này:** [C6](#c6), [C7](#c7), [C9](#c9).
-- **Bài toán:** campaign có giờ mở, giờ đóng, candidate và rule set; admin và bộ hẹn giờ cùng thay đổi nó, còn Voting Core phải luôn áp dụng đúng phiên bản mới nhất.
-- **Điều luôn đúng:** giờ mở và đóng chính xác; chỉ một thay đổi được áp dụng khi hai người sửa cùng lúc; Voting Core không bao giờ quay về luật cũ.
-- **Cần biết trước:** [Nhận vote](./voting).
-- **Từ khoá:** `campaign`, `rule set`, `state machine`, `optimistic locking`, `snapshot`, `DB clock`.
+:::tip[Tóm tắt]
+- **Case:** [C6](#c6), [C7](#c7), [C9](#c9)
+- **Điều luôn đúng:** giờ mở và đóng chính xác theo một đồng hồ; hai thay đổi đồng thời chỉ một được áp dụng; Voting Core không quay về phiên bản cũ.
+- **Diễn giải:** [Bài 6](/blog/su-kien-khong-that-lac), [Bài 11](/blog/thoi-gian-la-dependency)
 :::
 
-## 1. Bài toán
+## Khái niệm nghiệp vụ
 
-Chi tạo campaign **Giọng ca của năm**: ba candidate, rule set "mỗi người 10 free vote mỗi ngày", mở lúc 00:00 và đóng lúc 20:00 sau bảy ngày. Từ đó, campaign sống theo thời gian: tự mở, có thể tạm dừng, có thể bị kéo dài, tự đóng, rồi được chốt kết quả. Cùng lúc đó, Voting Core cần biết campaign đang ở trạng thái nào để chấp nhận hay từ chối vote của An.
+| Khái niệm | Định nghĩa |
+|---|---|
+| `campaign` | Một đợt bình chọn có candidate, rule set, giờ mở và giờ đóng |
+| `rule set` | Các quy tắc của campaign: quota, giá paid vote, identity level tối thiểu… Mỗi thay đổi tăng số phiên bản |
+| Phiên bản | Số tăng dần theo mỗi thay đổi của campaign hoặc rule set. Mỗi vote ghi lại phiên bản luật đã dùng để tính nó |
 
-Ba thứ làm chuyện này khó: hai người (hoặc một người và bộ hẹn giờ của hệ thống) có thể sửa cùng một campaign; thay đổi phải đến Voting Core qua mạng, có thể trễ hoặc sai thứ tự; và giờ đóng phải đúng đến từng phần giây dù có nhiều máy chủ.
+## Yêu cầu
 
-:::info[Khái niệm: Rule set và phiên bản]
-Rule set là các quy tắc của campaign: quota free vote, giá paid vote, identity level tối thiểu… Mỗi lần rule set hoặc campaign thay đổi, số **phiên bản** tăng lên. Phiên bản cho phép Voting Core biết "tôi đang giữ bản mới nhất hay cũ hơn" và cho phép giải trình một vote đã được tính theo luật nào.
-:::
-
-## 2. Yêu cầu
-
-| Mã | Yêu cầu | Loại | Tình huống |
+| Mã | Yêu cầu | Loại | Case |
 |---|---|---|---|
-| `CAMP-F1` | Tạo campaign ở dạng nháp với candidate và rule set; rule set sai bị chặn ngay khi lưu | Chức năng | [C9](#c9) |
+| `CAMP-F1` | Tạo campaign ở trạng thái nháp với candidate và rule set; rule set sai bị chặn khi lưu | Chức năng | [C9](#c9) |
 | `CAMP-F2` | Campaign tự mở và tự đóng đúng giờ | Chức năng | [C6](#c6) |
 | `CAMP-F3` | Admin tạm dừng, tiếp tục, kết thúc sớm (kèm lý do), huỷ hoặc kéo dài campaign | Chức năng | [C6](#c6), [C9](#c9) |
-| `CAMP-F4` | Sửa rule set và danh sách candidate theo ràng buộc của từng giai đoạn | Chức năng | [C9](#c9) |
-| `CAMP-F5` | Mọi thay đổi ghi lại ai làm, khi nào và vì sao | Chức năng | [C9](#c9) |
-| `CAMP-F6` | Trang công khai liệt kê campaign cho mọi người xem, không cần đăng nhập | Chức năng | [C7](#c7) |
-| `CAMP-N1` | Giờ mở và đóng áp dụng chính xác, mọi nơi trong hệ thống dùng cùng một đồng hồ | Phi chức năng (độ chính xác) | [C6](#c6) |
-| `CAMP-N2` | Hai thay đổi đồng thời không làm mất cập nhật nào | Phi chức năng (nhất quán) | [C9](#c9) |
-| `CAMP-N3` | Voting Core không bao giờ quay về phiên bản cũ | Phi chức năng (nhất quán) | [C7](#c7) |
+| `CAMP-F4` | Sửa rule set và candidate theo ràng buộc của từng giai đoạn | Chức năng | [C9](#c9) |
+| `CAMP-F5` | Mọi thay đổi ghi lại người thực hiện, thời điểm và lý do | Chức năng | [C9](#c9) |
+| `CAMP-F6` | Trang công khai liệt kê campaign, không cần đăng nhập | Chức năng | [C7](#c7) |
+| `CAMP-N1` | Giờ mở và đóng áp dụng chính xác; mọi nơi dùng cùng một đồng hồ | Phi chức năng (độ chính xác) | [C6](#c6) |
+| `CAMP-N2` | Hai thay đổi đồng thời không làm mất cập nhật | Phi chức năng (nhất quán) | [C9](#c9) |
+| `CAMP-N3` | Voting Core không quay về phiên bản cũ | Phi chức năng (nhất quán) | [C7](#c7) |
 
-## 3. Phạm vi
+## Phạm vi
 
-### Trong phạm vi
+- **Trong phạm vi:** vòng đời campaign, candidate, rule set có phiên bản, lịch sử thay đổi, trang công khai, công bố thay đổi sang Voting Core.
+- **Ngoài phạm vi:** giao diện quản trị và CMS (admin gọi API); nhận vote và quota ([Nhận vote](./voting)); tính final tally ([Ranking & final tally](./results)).
+- **Giả định:** chỉ vai trò quản trị thay đổi campaign; auditor chỉ đọc.
 
-- Vòng đời campaign, candidate, rule set có phiên bản, lịch sử thay đổi, trang công khai.
-- Công bố thay đổi sang Voting Core.
-
-### Ngoài phạm vi
-
-- Giao diện quản trị và hệ thống quản lý nội dung: chưa có, admin gọi API.
-- Nhận vote và tính quota: thuộc [Nhận vote](./voting).
-- Tính final tally: thuộc [Ranking & final tally](./results); trang này chỉ nêu các trạng thái liên quan.
-
-### Giả định
-
-- Chỉ người có vai trò quản trị mới thay đổi campaign; auditor chỉ đọc.
-
-## 4. Luồng chính (happy path)
+## Luồng chính
 
 ![State machine vòng đời campaign gồm 9 trạng thái và 12 chuyển đổi: khởi tạo vào DRAFT; lên lịch sang SCHEDULED hoặc huỷ sang CANCELLED; SCHEDULED chuyển ACTIVE khi đến giờ mở hoặc CANCELLED trước giờ mở; ACTIVE chuyển qua lại với PAUSED bằng pause và resume; ACTIVE và PAUSED chuyển ENDED khi đến giờ đóng hoặc kết thúc sớm; ENDED chuyển FINALIZING sau khoảng chờ grace, FINALIZING chuyển FINALIZED khi tính xong final tally, và FINALIZED chuyển CERTIFIED khi hết thời gian xem xét.](/img/diagrams/biz-campaign-lifecycle.svg)
 
-*Hình 1. State machine vòng đời của campaign từ lúc tạo đến khi kết quả được chứng thực (`CERTIFIED`). Nguồn: `website/diagrams/biz-campaign-lifecycle.html`.*
+*Hình 1. State machine vòng đời campaign. Nguồn: `website/diagrams/biz-campaign-lifecycle.html`.*
 
-**Cách đọc.** Đường chính là `DRAFT`, `SCHEDULED`, `ACTIVE`, `ENDED`, `FINALIZING`, `FINALIZED`. Chi tạo nháp, thêm candidate, đặt rule set rồi lên lịch. Bộ hẹn giờ tự chuyển sang `ACTIVE` khi đến giờ mở và sang `ENDED` khi đến giờ đóng. Sau một khoảng chờ an toàn, hệ thống chuyển sang `FINALIZING` rồi `FINALIZED` khi final tally được tính. `CERTIFIED` chỉ có ở campaign đặt thời gian xem xét: kết quả chỉ chính thức sau khi thời gian đó trôi qua và không còn hồ sơ gian lận nào chờ quyết định. `PAUSED` và `CANCELLED` là các nhánh quản trị.
+1. Admin tạo campaign `DRAFT`, thêm candidate, đặt rule set, lên lịch (`SCHEDULED`).
+2. Scheduler chuyển `ACTIVE` khi đến giờ mở và `ENDED` khi đến giờ đóng.
+3. Admin có thể chuyển `ACTIVE` ↔ `PAUSED`, kết thúc sớm hoặc huỷ (`CANCELLED`, chỉ trước giờ mở).
+4. Sau khoảng grace, campaign chuyển `FINALIZING`, rồi `FINALIZED` khi final tally được tính.
+5. Campaign có thời gian xem xét chuyển `CERTIFIED` khi hết thời gian đó và không còn review case nào chờ quyết định.
 
-**Sơ đồ không cho thấy:** điều kiện của từng lệnh (ví dụ chỉ kéo dài được, không rút ngắn), và cách các thay đổi này đến Voting Core.
-
-## 5. Các tình huống bất thường (edge case)
+## Case
 
 ### C6. Vote đến đúng lúc campaign đóng \{#c6}
 
-- **Tình huống:** Campaign kết thúc lúc 20:00:00. Một vote đến lúc 19:59:59.9, vote khác đến lúc 20:00:00.1. Admin cũng có thể tạm dừng hoặc kết thúc sớm bằng tay.
-- **Điều cần bảo đảm:** Vote đến trước giờ kết thúc được tính, sau giờ kết thúc thì không, và mọi nơi trong hệ thống dùng cùng một đồng hồ. Tạm dừng hoặc kết thúc sớm bằng tay có thể mất vài giây mới có hiệu lực.
-- **Vì sao cách đơn giản không đủ:** Nếu mỗi máy chủ dùng đồng hồ của riêng nó, hai máy có thể bất đồng về một vote sát giờ đóng; và nếu tính kết quả ngay khi qua giờ đóng, vote đang được ghi dở ở giây cuối bị bỏ khỏi kết quả.
-- **Cách giải (kỹ thuật):** [Scheduler & snapshot](../campaign-service/scheduler-snapshot). Xem thêm: [Campaign snapshot](../voting-service/campaign-snapshot).
+- **Tình huống:** campaign đóng lúc 20:00:00; một vote đến lúc 19:59:59.9, vote khác lúc 20:00:00.1. Admin cũng có thể tạm dừng hoặc kết thúc sớm bằng tay.
+- **Hành vi bắt buộc:** vote trước giờ đóng được tính, sau giờ đóng thì không, theo một đồng hồ chung (đồng hồ database). Final tally chỉ tính sau khi mọi vote đang ghi dở đã kết thúc. Tạm dừng hoặc kết thúc sớm bằng tay có hiệu lực ở Voting Core sau vài giây.
+- **Xử lý tại:** [Scheduler & snapshot](../campaign-service/scheduler-snapshot), [Campaign snapshot](../voting-service/campaign-snapshot).
 
 ### C7. Campaign thay đổi nhưng Voting Core chưa kịp biết \{#c7}
 
-- **Tình huống:** Chi đổi luật hoặc tạm dừng campaign. Thông tin này đến Voting Core có thể trễ, đến hai lần hoặc sai thứ tự.
-- **Điều cần bảo đảm:** Voting Core luôn dùng phiên bản mới nhất đã nhận, không bao giờ quay về bản cũ. Mỗi vote ghi lại nó được tính theo phiên bản luật nào để có thể giải trình sau này.
-- **Vì sao cách đơn giản không đủ:** Áp dụng thay đổi theo thứ tự đến thì một bản cũ đến muộn ghi đè bản mới (ví dụ campaign vừa tạm dừng lại tự mở trở lại). Hỏi campaign-service cho mỗi vote thì việc nhận vote phụ thuộc vào một service khác.
-- **Cách giải (kỹ thuật):** [Campaign snapshot](../voting-service/campaign-snapshot). Xem thêm: [Scheduler & snapshot](../campaign-service/scheduler-snapshot).
+- **Tình huống:** thay đổi campaign đến Voting Core trễ, trùng hoặc sai thứ tự.
+- **Hành vi bắt buộc:** Voting Core chỉ áp bản có phiên bản lớn hơn bản đang giữ; mỗi vote ghi phiên bản luật đã dùng. Nhận vote không gọi campaign-service.
+- **Xử lý tại:** [Campaign snapshot](../voting-service/campaign-snapshot), [Scheduler & snapshot](../campaign-service/scheduler-snapshot).
 
 ### C9. Hai admin sửa cùng một campaign \{#c9}
 
-- **Tình huống:** Hai người (hoặc một người và bộ hẹn giờ của hệ thống) sửa cùng một campaign cùng lúc. Có người đổi lịch hoặc danh sách candidate sau khi đã có người vote, hoặc nhập một luật mà hệ thống nhận vote không chấp nhận.
-- **Điều cần bảo đảm:** Chỉ một thay đổi được áp dụng, người còn lại được báo để thử lại. Khi đã bắt đầu nhận vote, chỉ được kéo dài thời gian và không được đổi danh sách candidate. Luật sai bị chặn ngay khi lưu. Mọi thay đổi đều ghi lại ai làm, khi nào và vì sao.
-- **Vì sao cách đơn giản không đủ:** Đọc rồi ghi đè thì thay đổi sau xoá thay đổi trước mà không ai biết. Cho sửa lịch hoặc candidate tuỳ ý sau khi đã có vote thì vote đã nhận nằm ngoài giờ mới hoặc thuộc candidate đã bị đổi. Nếu campaign-service chấp nhận một luật mà Voting Core từ chối, campaign bị kẹt ở trạng thái không ai dùng được.
-- **Cách giải (kỹ thuật):** [Lifecycle & Rules](../campaign-service/lifecycle).
+- **Tình huống:** hai admin, hoặc admin và scheduler, sửa cùng một campaign; có thay đổi lịch hoặc candidate sau khi đã có vote; có rule set mà Voting Core không chấp nhận.
+- **Hành vi bắt buộc:** chỉ một thay đổi được áp dụng, thay đổi còn lại nhận lỗi xung đột. Sau khi bắt đầu nhận vote chỉ được kéo dài giờ đóng và không thêm candidate. Rule set không hợp lệ bị từ chối khi lưu. Mọi thay đổi có audit trail.
+- **Xử lý tại:** [Lifecycle & Rules](../campaign-service/lifecycle).
 
-## 6. Quy tắc nghiệp vụ
+## Quy tắc nghiệp vụ
 
-| Quy tắc | Mô tả |
-|---|---|
-| Khi nào nhận vote | Campaign ở trạng thái `SCHEDULED` hoặc `ACTIVE`, và thời điểm hiện tại nằm từ giờ bắt đầu đến trước giờ kết thúc, theo đồng hồ của cơ sở dữ liệu |
-| Khi nào luôn từ chối | `PAUSED`, `ENDED`, `CANCELLED` và mọi trạng thái sau `ENDED` |
-| Gia hạn | Khi đang diễn ra, chỉ được kéo dài giờ kết thúc. Muốn rút ngắn phải dùng lệnh kết thúc sớm, và lệnh này được ghi lại |
-| Candidate | Không thêm candidate mới sau khi bắt đầu nhận vote; rút một candidate vẫn được cho tới khi campaign đóng |
-| Rule set | Thay đổi được cho tới khi campaign đóng; mỗi lần thay đổi tăng phiên bản và lưu vào lịch sử |
-| Trang công khai | Ẩn campaign nháp và campaign đã huỷ |
+| Quy tắc | Mô tả | Case |
+|---|---|---|
+| Khi nào nhận vote | Trạng thái `SCHEDULED` hoặc `ACTIVE` và thời điểm (đồng hồ database) thuộc `[giờ mở, giờ đóng)` | [C6](#c6) |
+| Khi nào luôn từ chối | `PAUSED`, `ENDED`, `CANCELLED` và mọi trạng thái sau `ENDED` | [C6](#c6) |
+| Gia hạn | Khi đang diễn ra chỉ được kéo dài giờ đóng; rút ngắn phải dùng lệnh kết thúc sớm, có ghi lại | [C9](#c9) |
+| Candidate | Không thêm candidate sau khi bắt đầu nhận vote; rút candidate được cho tới khi campaign đóng | [C9](#c9) |
+| Rule set | Thay đổi được cho tới khi campaign đóng; mỗi thay đổi tăng phiên bản và lưu lịch sử | [C7](#c7) |
+| Trang công khai | Ẩn campaign `DRAFT` và `CANCELLED` | |
 
 Chi tiết: [Quy tắc nghiệp vụ](./rules#4-thời-gian-và-trạng-thái-của-campaign).
 
-## 7. Giới hạn đã biết
+## Giới hạn đã biết
 
-- Tạm dừng hoặc kết thúc sớm bằng tay có thể mất vài giây mới có hiệu lực ở Voting Core, vì thay đổi đi qua một kênh sự kiện. Giờ mở và đóng theo lịch thì chính xác, vì Voting Core tự so giờ.
+- Tạm dừng hoặc kết thúc sớm bằng tay có hiệu lực ở Voting Core sau vài giây (đi qua event). Giờ mở và đóng theo lịch chính xác, vì Voting Core tự so giờ.
 
-## 8. Tham chiếu & đọc tiếp
-
-| Trang kỹ thuật | Giải case |
-|---|---|
-| [Scheduler & snapshot](../campaign-service/scheduler-snapshot) | [C6](#c6), [C7](#c7) |
-| [Campaign snapshot](../voting-service/campaign-snapshot) | [C6](#c6), [C7](#c7) |
-| [Lifecycle & Rules](../campaign-service/lifecycle) | [C9](#c9) |
-
-Tình huống liên quan ở nhóm khác: [C1](./voting#c1) (bấm gửi vote hai lần), [C17](./results#c17) (chốt final tally).
-
-**Đọc tiếp:** [Identity & access](./identity), nơi giải thích ai được phép vote trong campaign này.
+Case liên quan ở module khác: [C1](./voting#c1), [C17](./results#c17).
