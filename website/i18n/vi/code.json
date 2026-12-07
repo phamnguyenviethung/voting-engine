@@ -1,0 +1,18 @@
+{
+  "theme.blog.post.paginator.newerPost": {
+    "message": "Bài trước",
+    "description": "The blog posts are sorted ascending as one series, so the theme's 'newer post' link points to the previous post"
+  },
+  "theme.blog.post.paginator.olderPost": {
+    "message": "Bài tiếp theo",
+    "description": "The blog posts are sorted ascending as one series, so the theme's 'older post' link points to the next post"
+  },
+  "theme.blog.paginator.newerEntries": {
+    "message": "Các bài trước",
+    "description": "Blog list pagination, ascending series order"
+  },
+  "theme.blog.paginator.olderEntries": {
+    "message": "Các bài tiếp theo",
+    "description": "Blog list pagination, ascending series order"
+  }
+}

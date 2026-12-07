@@ -56,7 +56,8 @@ const config: Config = {
         language: ['en', 'vi'],
         docsRouteBasePath: ['/docs', '/reference'],
         docsPluginIdForPreferredVersion: undefined,
-        indexBlog: false,
+        indexBlog: true,
+        blogRouteBasePath: ['/blog'],
         highlightSearchTermsOnTargetPage: true,
         explicitSearchResultPath: true,
       },
@@ -72,7 +73,23 @@ const config: Config = {
           exclude: ['**/_*.{md,mdx}'],
           showLastUpdateTime: false,
         },
-        blog: false,
+        blog: {
+          path: 'blog',
+          routeBasePath: 'blog',
+          blogTitle: 'Devblog',
+          blogDescription: 'Series "Votee từ bên trong": dẫn dắt từ bài toán nghiệp vụ tới từng quyết định kiến trúc của hệ thống bình chọn Votee.',
+          blogSidebarTitle: 'Series Votee từ bên trong',
+          blogSidebarCount: 'ALL',
+          // Posts form one ordered series, so the list reads from the first post onward.
+          sortPosts: 'ascending',
+          showReadingTime: true,
+          exclude: ['**/_*.{md,mdx}'],
+          authorsMapPath: 'authors.yml',
+          tags: 'tags.yml',
+          onInlineTags: 'throw',
+          onInlineAuthors: 'throw',
+          onUntruncatedBlogPosts: 'throw',
+        },
         theme: {
           customCss: './src/css/custom.css',
         },
@@ -119,6 +136,7 @@ const config: Config = {
       hideOnScroll: false,
       items: [
         {type: 'docSidebar', sidebarId: 'study', position: 'left', label: 'Tài liệu'},
+        {to: '/blog', label: 'Devblog', position: 'left'},
         {to: '/docs/business/scope-and-actors', label: 'Nghiệp vụ', position: 'left'},
         {to: '/docs/architecture/overview', label: 'Kiến trúc', position: 'left'},
         {
@@ -155,6 +173,7 @@ const config: Config = {
             {label: 'Tổng quan', to: '/docs/getting-started/overview'},
             {label: 'Hướng dẫn đọc tài liệu', to: '/docs/getting-started/how-to-read'},
             {label: 'Quickstart', to: '/docs/getting-started/quickstart'},
+            {label: 'Devblog: Votee từ bên trong', to: '/blog'},
           ],
         },
         {

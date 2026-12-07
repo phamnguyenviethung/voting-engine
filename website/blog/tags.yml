@@ -1,0 +1,48 @@
+series:
+  label: Votee từ bên trong
+  permalink: /series
+  description: Toàn bộ các bài của series, đọc theo thứ tự từ bài 0.
+business:
+  label: Business
+  permalink: /business
+  description: Bài toán nghiệp vụ, các lời hứa với người dùng và quy tắc của campaign.
+architecture:
+  label: Architecture
+  permalink: /architecture
+  description: Các quyết định kiến trúc xuyên service và cái giá của chúng.
+postgresql:
+  label: PostgreSQL
+  permalink: /postgresql
+  description: PostgreSQL trong vai trò nguồn sự thật của Votee.
+concurrency:
+  label: Concurrency
+  permalink: /concurrency
+  description: Giữ dữ liệu đúng khi nhiều yêu cầu đến cùng lúc.
+idempotency:
+  label: Idempotency
+  permalink: /idempotency
+  description: Xử lý một việc nhiều lần cho kết quả như một lần.
+payment:
+  label: Payment & credit
+  permalink: /payment
+  description: Tiền thật, order, credit và hoàn tiền.
+saga:
+  label: Saga
+  permalink: /saga
+  description: Quy trình nhiều bước xuyên service không dùng transaction chung.
+messaging:
+  label: Messaging
+  permalink: /messaging
+  description: Event, transactional outbox và Kafka.
+ranking:
+  label: Ranking
+  permalink: /ranking
+  description: Live ranking, projection và final tally.
+anti-fraud:
+  label: Anti-fraud
+  permalink: /anti-fraud
+  description: Phòng thủ nhiều lớp và integrity review.
+infrastructure:
+  label: Infrastructure
+  permalink: /infrastructure
+  description: Triển khai, vận hành và chaos test.

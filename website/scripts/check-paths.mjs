@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Verifies that the study docs only reference things that exist in the repository:
+// Verifies that the documentation pages and blog posts only reference things that exist in the repository:
 //   - repo paths in inline code or code-block titles (voting-service/…, campaign-service/…,
 //     credit-service/…, platform-common/…, contracts/…, deploy/…, docs/…)
 //   - Go test names (`TestXxx`) → a `func TestXxx(` in voting-service
@@ -12,7 +12,7 @@ import {fileURLToPath} from 'node:url';
 
 const websiteDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = join(websiteDir, '..');
-const docsDir = join(websiteDir, 'docs');
+const contentDirs = [join(websiteDir, 'docs'), join(websiteDir, 'blog')];
 const javaModules = ['campaign-service', 'credit-service', 'identity-service', 'payment-service', 'platform-common'];
 
 function walk(dir, filter) {
@@ -25,7 +25,7 @@ function walk(dir, filter) {
   });
 }
 
-const docs = walk(docsDir, (p) => /\.mdx?$/.test(p) && !/\/_[^/]+$/.test(p));
+const docs = contentDirs.flatMap((dir) => walk(dir, (p) => /\.mdx?$/.test(p) && !/\/_[^/]+$/.test(p)));
 const goSources = walk(join(repoRoot, 'voting-service'), (p) => p.endsWith('_test.go'))
   .map((p) => readFileSync(p, 'utf8'))
   .join('\n');

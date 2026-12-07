@@ -122,3 +122,4 @@ Applies to every page under `website/docs`. The writing rules live in `website/d
 - **No ADRs in docs:** pages do not cite or link ADRs; the rationale is written in the page itself.
 - **Language:** `website/docs` is written in Vietnamese with a neutral tone and English technical terms (enforced by `npm run check-tone`). This is the explicit exception to the English documentation rule above; `docs/*.md` and code stay in English.
 - **Verification:** run `npm run build`, `npm run check-tone` and `npm run check-paths` in `website`, and report only what was actually run.
+- **Devblog:** the series under `website/blog` is the guided reading path in front of the docs: one cross-system idea per post, narrative voice using "chúng ta", posts linking into `website/docs` for detail. Its rules live in `website/blog/_series-guide.md`, which builds on `_style-guide.md`; rationale integrity, diagram rules and the three checks above apply unchanged.

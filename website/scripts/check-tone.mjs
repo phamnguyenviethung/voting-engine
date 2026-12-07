@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Keeps the Vietnamese documentation formal and neutral. Fails when a page, the landing page or the
-// site configuration contains wording that addresses the reader directly, refers to the project
-// brief or to a learning exercise, or records decisions in conversational form.
+// Keeps the Vietnamese documentation and blog free of conversational wording. Fails when a page, a
+// blog post, the landing page or the site configuration contains wording that addresses the reader
+// directly, refers to the project brief or to a learning exercise, or records decisions in
+// conversational form.
 import {readFileSync, readdirSync, statSync} from 'node:fs';
 import {join, dirname, relative} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -28,6 +29,7 @@ function walk(dir) {
 
 const files = [
   ...walk(join(websiteDir, 'docs')),
+  ...walk(join(websiteDir, 'blog')),
   ...walk(join(websiteDir, 'src')),
   join(websiteDir, 'docusaurus.config.ts'),
   join(websiteDir, 'sidebars.ts'),
