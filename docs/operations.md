@@ -140,7 +140,8 @@ restart the relay. Several relays may run at once.
 **Paid votes return 503.** credit-service unreachable. Attempts stay pending; clients retrying
 with the same key resume them. After 2 min the sweeper abandons them and requests release.
 
-**Reservations stay RESERVED.** The expiry job asks Voting Core every 30 s and never releases
+**Reservations stay RESERVED.** The expiry job runs every 5 s, asks Voting Core again about each reservation 30 s
+after the previous answer, and never releases
 without a definitive answer. Check that credit-service reaches voting-api's internal listener
 (`votee.credit.voting-internal-url`).
 

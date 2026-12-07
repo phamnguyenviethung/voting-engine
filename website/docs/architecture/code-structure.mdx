@@ -27,7 +27,7 @@ Vì mỗi service đã là một Bounded Context gọn xoay quanh một nhóm b�
 *Hình 2. So sánh đường thực thi Pure Domain và Atomic SQL behind Port ở Go và Java.*
 
 - **Pure Domain nhận `now` qua tham số:** `voting.Decide(..., now)` (Go) và `Campaign`, `OrderPlan`, `Reservation` (Java) có zero import hạ tầng và không gọi `time.Now()` / `Instant.now()`, giúp chạy unit test biên thời gian trong vài mili giây.
-- **Atomic SQL behind Port thay `load-modify-save`:** dưới `READ COMMITTED`, mọi phép trừ tranh chấp (`ClaimQuotas`, `reserve`, `transitionFromReserved`, `refundAvailable`) không đọc entity lên RAM để sửa rồi lưu lại, mà khai báo thành method nghiệp vụ cụ thể trên repository port và chạy bằng một câu SQL có điều kiện nguyên tử trong adapter ([Concurrency patterns](../database/concurrency-patterns)).
+- **Atomic SQL behind Port thay `load-modify-save`:** dưới `READ COMMITTED`, mọi phép trừ tranh chấp (`ClaimQuotas`, `tryMoveToReserved`, `transitionFromReserved`, `debitUpTo`) không đọc entity lên RAM để sửa rồi lưu lại, mà khai báo thành method nghiệp vụ cụ thể trên repository port và chạy bằng một câu SQL có điều kiện nguyên tử trong adapter ([Concurrency patterns](../database/concurrency-patterns)).
 - **Lựa chọn persistence:** chỉ `campaign-service` dùng JPA (tách `CampaignJpaEntity` khỏi aggregate `Campaign`) để lấy Optimistic Locking `@Version`; `credit-service`, `identity-service`, `payment-service` dùng `JdbcClient`, còn `voting-service` dùng `pgx` để viết trực tiếp các câu lệnh PostgreSQL đặc thù (`ON CONFLICT`, `RETURNING`, `LEAST`, `FOR UPDATE SKIP LOCKED`, writable CTE).
 
 ## Automated Architecture Tests
