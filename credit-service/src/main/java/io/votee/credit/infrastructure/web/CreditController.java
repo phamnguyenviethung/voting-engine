@@ -23,11 +23,12 @@ import io.votee.credit.infrastructure.web.CreditResponses.AccountResponse;
 import io.votee.credit.infrastructure.web.CreditResponses.LedgerEntryResponse;
 import io.votee.credit.infrastructure.web.CreditResponses.RefundResponse;
 import io.votee.credit.infrastructure.web.CreditResponses.ReservationResponse;
+import io.votee.platform.auth.Caller;
 import io.votee.platform.web.ApiException;
 
 /**
- * Account API and the internal reservation API used by Voting Core. /internal/** must only be
- * reachable from inside the deployment network.
+ * Account API and the internal reservation API used by Voting Core. A balance and its ledger are visible only to
+ * their owner (the token subject). /internal/** must only be reachable from inside the deployment network.
  */
 @RestController
 class CreditController {
@@ -48,14 +49,25 @@ class CreditController {
     record RefundRequest(@NotBlank String orderId) {}
 
     @GetMapping("/v1/accounts/{accountId}/campaigns/{campaignId}")
-    AccountResponse account(@PathVariable String accountId, @PathVariable String campaignId) {
+    AccountResponse account(Caller caller, @PathVariable String accountId, @PathVariable String campaignId) {
+        requireOwner(caller, accountId, campaignId);
         return queries.account(accountId, campaignId).map(AccountResponse::of)
-                .orElseThrow(() -> ApiException.notFound("account " + accountId + " in campaign " + campaignId));
+                .orElseThrow(() -> balanceNotFound(accountId, campaignId));
     }
 
     @GetMapping("/v1/accounts/{accountId}/campaigns/{campaignId}/ledger")
-    List<LedgerEntryResponse> ledger(@PathVariable String accountId, @PathVariable String campaignId) {
+    List<LedgerEntryResponse> ledger(Caller caller, @PathVariable String accountId, @PathVariable String campaignId) {
+        requireOwner(caller, accountId, campaignId);
         return queries.ledger(accountId, campaignId).stream().map(LedgerEntryResponse::of).toList();
+    }
+
+    /** Another account's balance answers like a missing one, so the API does not reveal which accounts hold credit. */
+    private static void requireOwner(Caller caller, String accountId, String campaignId) {
+        if (!caller.subject().equals(accountId)) throw balanceNotFound(accountId, campaignId);
+    }
+
+    private static ApiException balanceNotFound(String accountId, String campaignId) {
+        return ApiException.notFound("account " + accountId + " in campaign " + campaignId);
     }
 
     @PostMapping("/internal/v1/refunds")

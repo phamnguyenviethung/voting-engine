@@ -100,7 +100,7 @@ curl -s localhost:8000/v1/orders -H 'Content-Type: application/json' -H "Authori
   -d '{"campaign_id":"<campaign_id>","package_id":"<package_id>"}'
 # /internal/** không đi qua gateway: gọi thẳng service và mang token nội bộ (make run-* đặt sẵn giá trị dev)
 curl -s -X POST localhost:8084/internal/v1/fake-provider/orders/<order_id>/succeed -H 'X-Votee-Internal-Token: dev-internal-token-change-me'
-curl -s localhost:8000/v1/accounts/<account_id>/campaigns/<campaign_id>   # <account_id> = sub của token
+curl -s localhost:8000/v1/accounts/<account_id>/campaigns/<campaign_id> -H "Authorization: Bearer $FAN"   # <account_id> = sub của token
 ```
 
 Điều chỉnh `starts_at`/`ends_at` theo thời điểm chạy. Danh sách endpoint đầy đủ ở [HTTP APIs (EN)](/reference/api).

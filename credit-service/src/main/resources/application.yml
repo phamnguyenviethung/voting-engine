@@ -29,6 +29,8 @@ spring:
 votee:
   internal:
     token: ${VOTEE_INTERNAL_TOKEN:}   # secret for /internal/**; the service does not start without it
+  auth:
+    jwks-url: http://localhost:8083/.well-known/jwks.json   # access tokens for /v1/**
   credit:
     vote-events-topic: votee.voting.vote-events.v1
     payment-events-topic: votee.payment.payment-events.v1

@@ -311,6 +311,8 @@ Only a campaign with `paid_vote_price > 0` sells packages. The admin endpoints n
 Balances are per **(account, campaign)**; credit bought
 for one campaign can never be spent in another. `available >= 0` and `reserved >= 0` always hold.
 
+The `/v1/accounts/**` endpoints need the owner's access token: `401 UNAUTHENTICATED` without one, and `404` for
+any other account (administrators included), the same answer as for a balance that does not exist.
 
 | Endpoint | Effect |
 |---|---|

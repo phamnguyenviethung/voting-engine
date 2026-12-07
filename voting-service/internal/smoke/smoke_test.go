@@ -155,6 +155,13 @@ func adminHeaders(t *testing.T) map[string]string {
 	return map[string]string{"Authorization": "Bearer " + str(r.body, "access_token")}
 }
 
+// balance reads an account's credit in a campaign, as its owner.
+func balance(t *testing.T, owner account, campaignID string) resp {
+	t.Helper()
+	return call(t, "GET", creditURL+"/v1/accounts/"+owner.id+"/campaigns/"+campaignID, nil,
+		map[string]string{"Authorization": "Bearer " + owner.token})
+}
+
 // buyCredit plays a purchase: the admin sells a package, the account orders it, the (fake) provider
 // confirms payment, and PaymentConfirmed reaches credit-service through Kafka. It returns once credit
 // shows up. There is no other way to get credit.
@@ -177,7 +184,7 @@ func buyCredit(t *testing.T, admin map[string]string, campaignID string, buyer a
 		t.Fatalf("provider confirms payment: %d %s", r.status, r.raw)
 	}
 	eventually(t, "credit granted from PaymentConfirmed", 30*time.Second, func() bool {
-		a := call(t, "GET", creditURL+"/v1/accounts/"+buyer.id+"/campaigns/"+campaignID, nil, nil)
+		a := balance(t, buyer, campaignID)
 		return a.status == 200 && num(a.body, "available") == float64(credits)
 	})
 	return purchase{orderID: orderID, packageID: str(pkg.body, "package_id")}
@@ -278,10 +285,20 @@ func TestFullFlow(t *testing.T) {
 		t.Fatalf("paid vote: %d %s", paid.status, paid.raw)
 	}
 	eventually(t, "credit capture", 30*time.Second, func() bool {
-		a := call(t, "GET", creditURL+"/v1/accounts/"+payer.id+"/campaigns/"+campaignID, nil, nil).body
+		a := balance(t, payer, campaignID).body
 		return num(a, "available") == 700 && num(a, "reserved") == 0
 	})
 	buyCredit(t, admin, campaignID, poor, 150)
+	// A balance and its ledger are readable by their owner only.
+	payerBalance := creditURL + "/v1/accounts/" + payer.id + "/campaigns/" + campaignID
+	for _, path := range []string{payerBalance, payerBalance + "/ledger"} {
+		if r := call(t, "GET", path, nil, nil); r.status != 401 {
+			t.Fatalf("credit read without a token: %d %s", r.status, r.raw)
+		}
+		if r := call(t, "GET", path, nil, map[string]string{"Authorization": "Bearer " + poor.token}); r.status != 404 {
+			t.Fatalf("credit read of another account: %d %s", r.status, r.raw)
+		}
+	}
 	if r := vote(poor.token, "paid-x", alpha, "PAID", 2); str(r.body, "error", "code") != "INSUFFICIENT_CREDIT" {
 		t.Fatalf("insufficient: %d %s", r.status, r.raw)
 	}
@@ -297,7 +314,7 @@ func TestFullFlow(t *testing.T) {
 	if again.status != 409 || str(again.body, "error", "code") != "PURCHASE_BLOCKED" {
 		t.Fatalf("purchase with an open debt: %d %s", again.status, again.raw)
 	}
-	if a := call(t, "GET", creditURL+"/v1/accounts/"+chargeback.id+"/campaigns/"+campaignID, nil, nil); num(a.body, "available") != 300 {
+	if a := balance(t, chargeback, campaignID); num(a.body, "available") != 300 {
 		t.Fatalf("credit already granted must stay after a chargeback: %s", a.raw)
 	}
 
@@ -307,7 +324,7 @@ func TestFullFlow(t *testing.T) {
 	if r := call(t, "POST", paymentDirectURL+"/internal/v1/orders/"+refunded.orderID+"/refund", nil, nil); r.status != 200 || num(r.body, "refunded_credits") != 200 || str(r.body, "state") != "REFUNDED" {
 		t.Fatalf("refund: %d %s", r.status, r.raw)
 	}
-	if a := call(t, "GET", creditURL+"/v1/accounts/"+refundee.id+"/campaigns/"+campaignID, nil, nil); num(a.body, "available") != 0 {
+	if a := balance(t, refundee, campaignID); num(a.body, "available") != 0 {
 		t.Fatalf("refunded credit must leave the balance: %s", a.raw)
 	}
 

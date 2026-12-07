@@ -43,11 +43,13 @@ import io.votee.credit.domain.exception.ReservationKeyReusedException;
 import io.votee.credit.domain.model.SettlementOutcome;
 import io.votee.platform.testing.DatabaseFixture;
 import io.votee.platform.testing.KafkaFixture;
+import io.votee.platform.testing.TestTokens;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CreditServiceIntegrationTest {
+    static final TestTokens TOKENS = new TestTokens();
     static final String VOTE_TOPIC = KafkaFixture.topic("vote-events");
     static final String PAYMENT_TOPIC = KafkaFixture.topic("payment-events");
     /** reservation_key → outcome answered by the fake Voting Core resolution endpoint. */
@@ -102,6 +104,7 @@ class CreditServiceIntegrationTest {
         r.add("votee.credit.voting-internal-url", () -> "http://127.0.0.1:" + VOTING.getAddress().getPort());
         r.add("votee.credit.expiry-enabled", () -> "false");
         r.add("votee.credit.recheck-delay", () -> "0s");
+        r.add("votee.auth.jwks", TOKENS::jwks);
     }
 
     static final UUID CAMPAIGN = UUID.randomUUID();
@@ -142,6 +145,24 @@ class CreditServiceIntegrationTest {
         }
     }
 
+    @Test
+    void aBalanceAndItsLedgerAreReadableByTheirOwnerOnly() throws Exception {
+        String owner = newAccount(100);
+        String balance = "/v1/accounts/" + owner + "/campaigns/" + C;
+        for (String path : List.of(balance, balance + "/ledger")) {
+            assertThat(statusOf(path, null)).as(path).isEqualTo(401);
+            assertThat(statusOf(path, TOKENS.account("acct-other"))).as(path).isEqualTo(404);
+            assertThat(statusOf(path, TOKENS.admin("acct-admin"))).as(path).isEqualTo(404);
+            assertThat(statusOf(path, TOKENS.account(owner))).as(path).isEqualTo(200);
+        }
+    }
+
+    int statusOf(String path, String token) throws Exception {
+        var req = HttpRequest.newBuilder(URI.create("http://localhost:" + port + path));
+        if (token != null) req.header("Authorization", "Bearer " + token);
+        return http.send(req.build(), HttpResponse.BodyHandlers.discarding()).statusCode();
+    }
+
     record Response(int status, JsonNode body) {}
 
     Response call(String method, String path, String json) throws Exception {
@@ -149,6 +170,8 @@ class CreditServiceIntegrationTest {
                 .header("Content-Type", "application/json")
                 .method(method, json == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(json));
         if (path.startsWith("/internal/")) req.header("X-Votee-Internal-Token", io.votee.platform.testing.TestTokens.INTERNAL_TOKEN);
+        // account paths are called as their owner; ownership itself is tested on its own
+        if (path.startsWith("/v1/accounts/")) req.header("Authorization", "Bearer " + TOKENS.account(path.split("/")[3]));
         HttpResponse<String> res = http.send(req.build(), HttpResponse.BodyHandlers.ofString());
         return new Response(res.statusCode(), res.body().isEmpty() ? null : mapper.readTree(res.body()));
     }
