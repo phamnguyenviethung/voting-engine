@@ -24,17 +24,13 @@ import io.votee.identity.domain.model.PhoneNumber;
 import io.votee.identity.domain.model.Role;
 import io.votee.identity.domain.repository.AccountRepository;
 
-/** {@code account} and {@code phone_release}. */
+/** {@code account}. */
 @Repository
 class JdbcAccountRepository implements AccountRepository {
     private static final String COLUMNS =
             "id, email, password_hash, identity_level, roles, created_at, email_verified_at, phone, email_otp_required";
-    /** The phone is free for :id: no other account holds it and no other account released it after :releasedAfter. */
-    private static final String PHONE_FREE = """
-            NOT EXISTS (SELECT 1 FROM account o WHERE o.phone = :phone AND o.id <> :id)
-            AND NOT EXISTS (SELECT 1 FROM phone_release r
-                            WHERE r.phone = :phone AND r.account_id <> :id AND r.released_at > :releasedAfter)
-            """;
+    /** No account other than :id holds the phone. */
+    private static final String PHONE_FREE = "NOT EXISTS (SELECT 1 FROM account o WHERE o.phone = :phone AND o.id <> :id)";
 
     private final JdbcClient jdbc;
 
@@ -135,33 +131,21 @@ class JdbcAccountRepository implements AccountRepository {
     }
 
     @Override
-    public boolean phoneAvailable(PhoneNumber phone, UUID accountId, Instant releasedAfter) {
+    public boolean phoneAvailable(PhoneNumber phone, UUID accountId) {
         return jdbc.sql("SELECT " + PHONE_FREE).param("phone", phone.value()).param("id", accountId)
-                .param("releasedAfter", Timestamp.from(releasedAfter)).query(Boolean.class).single();
+                .query(Boolean.class).single();
     }
 
     @Override
-    public boolean bindPhone(Account a, Instant now, Instant releasedAfter) {
+    public boolean bindPhone(Account a, Instant now) {
         try {
-            return jdbc.sql("UPDATE account SET phone = :phone, identity_level = :level, updated_at = :now WHERE id = :id AND "
-                            + PHONE_FREE)
+            return jdbc.sql("UPDATE account SET phone = :phone, identity_level = :level, updated_at = :now "
+                            + "WHERE id = :id AND phone IS NULL AND " + PHONE_FREE)
                     .param("phone", a.phone().value()).param("level", a.level().name()).param("now", Timestamp.from(now))
-                    .param("id", a.id()).param("releasedAfter", Timestamp.from(releasedAfter)).update() == 1;
+                    .param("id", a.id()).update() == 1;
         } catch (DuplicateKeyException concurrentBind) {
             return false; // another account bound it between the check and the update; the transaction is rolled back
         }
-    }
-
-    @Override
-    public void clearPhone(Account a, Instant now) {
-        jdbc.sql("UPDATE account SET phone = NULL, identity_level = :level, updated_at = :now WHERE id = :id")
-                .param("level", a.level().name()).param("now", Timestamp.from(now)).param("id", a.id()).update();
-    }
-
-    @Override
-    public void recordPhoneRelease(UUID accountId, PhoneNumber phone, Instant now) {
-        jdbc.sql("INSERT INTO phone_release (phone, account_id, released_at) VALUES (:phone, :id, :now)")
-                .param("phone", phone.value()).param("id", accountId).param("now", Timestamp.from(now)).update();
     }
 
     private static Account map(ResultSet rs) throws SQLException {

@@ -254,8 +254,6 @@ static_resources:
                         - match: { safe_regex: { regex: '^/v1/accounts/me/phone(/verification)?$' }, headers: *post }
                           route: { cluster: identity, timeout: 15s }
                           typed_per_filter_config: *credential_limit
-                        - match: { safe_regex: { regex: '^/v1/accounts/me/phone$' }, headers: [{ name: ":method", string_match: { exact: DELETE } }] }
-                          route: { cluster: identity, timeout: 15s }
                         - match: { safe_regex: { regex: '^/v1/accounts/me/email-otp/request$' }, headers: *post }
                           route: { cluster: identity, timeout: 15s }
                           typed_per_filter_config: *otp_send_limit

@@ -140,12 +140,6 @@ class IdentityController {
         return IdentityResponses.MeResponse.of(updated, access.providersOf(updated.id()));
     }
 
-    @DeleteMapping("/v1/accounts/me/phone")
-    IdentityResponses.MeResponse removePhone(Caller caller) {
-        Account updated = phoneVerification.remove(accountId(caller));
-        return IdentityResponses.MeResponse.of(updated, access.providersOf(updated.id()));
-    }
-
     @PostMapping("/v1/auth/login")
     IdentityResponses.TokenResponse login(@Valid @RequestBody LoginRequest req) {
         return IdentityResponses.TokenResponse.of(authentication.login(req.email(), req.password()), expiresIn(null));

@@ -32,7 +32,7 @@ public record IdentityProperties(
         signingKeyCache = signingKeyCache == null ? Duration.ofSeconds(30) : signingKeyCache;
         mail = mail == null ? new Mail(null, null, null, null, null) : mail;
         verification = verification == null
-                ? new Verification(null, 0, null, 0, null, null, 0, 0, 0, 0, 0, 0, null, null) : verification;
+                ? new Verification(null, 0, null, 0, null, null, 0, 0, 0, 0, 0, 0, null) : verification;
         login = login == null ? new Login(0, null, null, null, null, 0) : login;
         passwordReset = passwordReset == null ? new PasswordReset(null) : passwordReset;
         oidc = oidc == null ? new Oidc(null) : oidc;
@@ -57,7 +57,7 @@ public record IdentityProperties(
                                int resendBackoffMultiplier, Duration resendMaxCooldown, Duration resendBackoffWindow,
                                int perAccountDaily, int perTargetDaily, int perTargetHourly,
                                int emailDailyBudget, int smsDailyBudget, int maxSendsPerChallenge,
-                               Duration phoneQuarantine, ZoneId zone) {
+                               ZoneId zone) {
         public Verification {
             codeTtl = codeTtl == null ? Duration.ofMinutes(10) : codeTtl;
             maxAttempts = maxAttempts == 0 ? 5 : maxAttempts;
@@ -71,7 +71,6 @@ public record IdentityProperties(
             emailDailyBudget = emailDailyBudget == 0 ? 50_000 : emailDailyBudget;
             smsDailyBudget = smsDailyBudget == 0 ? 10_000 : smsDailyBudget;
             maxSendsPerChallenge = maxSendsPerChallenge == 0 ? 3 : maxSendsPerChallenge;
-            phoneQuarantine = phoneQuarantine == null ? Duration.ofDays(30) : phoneQuarantine;
             zone = zone == null ? ZoneId.of("Asia/Ho_Chi_Minh") : zone;
         }
     }

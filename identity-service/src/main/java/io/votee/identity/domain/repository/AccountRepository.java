@@ -55,20 +55,12 @@ public interface AccountRepository {
     /** A successful login clears the count and any lock. */
     void clearLoginAttempts(UUID id);
 
-    /**
-     * True if no other account holds the phone and no other account released it after {@code releasedAfter}.
-     */
-    boolean phoneAvailable(PhoneNumber phone, UUID accountId, Instant releasedAfter);
+    /** True if no other account holds the phone. */
+    boolean phoneAvailable(PhoneNumber phone, UUID accountId);
 
     /**
-     * Stores the account's phone and level if the phone is still available to it (same rule as
-     * {@link #phoneAvailable}); false otherwise. The unique index on the phone settles concurrent binds.
+     * Stores the phone and level of an account that has no phone yet, if no other account holds the phone; false
+     * otherwise. The unique index on the phone settles concurrent binds.
      */
-    boolean bindPhone(Account account, Instant now, Instant releasedAfter);
-
-    /** Stores an account whose phone was removed (phone and level). */
-    void clearPhone(Account account, Instant now);
-
-    /** Remembers that the account let go of the phone; starts its quarantine for other accounts. */
-    void recordPhoneRelease(UUID accountId, PhoneNumber phone, Instant now);
+    boolean bindPhone(Account account, Instant now);
 }

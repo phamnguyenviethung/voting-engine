@@ -89,7 +89,7 @@ An đăng ký, xác minh email và bắt đầu vote.
 ### C20. Một người tạo nhiều tài khoản, dò mật khẩu, spam OTP hoặc chiếm tài khoản trước \{#c20}
 
 - **Tình huống:** Mỗi tài khoản có quota free vote riêng, nên tạo thêm tài khoản là cách vote thêm rẻ nhất. Một hộp thư Gmail nhận được thư gửi tới `a.b+1@gmail.com`, `ab+2@gmail.com`… Một số điện thoại có thể được gắn vào tài khoản này, gỡ ra rồi gắn sang tài khoản khác. Kẻ tấn công thử hàng loạt mật khẩu, gọi liên tục API gửi OTP để đánh bom hộp thư (email bombing) hoặc đốt tiền SMS (SMS pumping), dùng mã OTP của luồng đặt lại mật khẩu cho luồng xác minh khác, hoặc đăng ký trước hộp thư của người khác (chưa xác minh) rồi chờ nạn nhân đăng nhập bằng Google (Pre-Account Takeover). Trong khi đó rất nhiều người thật dùng chung một địa chỉ IP qua mạng di động (CGNAT).
-- **Điều cần bảo đảm:** Tài khoản chỉ đăng nhập được sau khi chứng minh đọc được hộp thư (qua OTP hoặc Google `email_verified = true`). Các cách viết khác nhau của cùng một hộp thư là một tài khoản, kể cả khi kết hợp đăng ký bằng mật khẩu và Google. Tài khoản chưa xác minh bị xoá sạch nếu chủ sở hữu thật đăng nhập bằng Google; tài khoản đặc quyền (`ADMIN`, `AUDITOR`) không tự động liên kết ngầm. Đặt lại mật khẩu thu hồi toàn bộ refresh token hiện có và gỡ trạng thái khoá đăng nhập. Một số điện thoại đã xác minh chỉ thuộc một tài khoản, và sau khi gỡ phải chờ hết thời gian cách ly mới gắn được sang tài khoản khác. Mã OTP tách theo mục đích sử dụng (`purpose`), thời gian chờ gửi lại tăng theo cấp số nhân (progressive backoff), có giới hạn theo giờ cho từng đích nhận, giới hạn theo ngày dùng chung cho toàn bộ email của tài khoản, giới hạn mỗi phiên thách thức và ngân sách toàn hệ thống. Giới hạn ở gateway tính theo client (IPv4, hoặc `/64` với IPv6), tách riêng bucket chặt hơn cho các route gửi OTP.
+- **Điều cần bảo đảm:** Tài khoản chỉ đăng nhập được sau khi chứng minh đọc được hộp thư (qua OTP hoặc Google `email_verified = true`). Các cách viết khác nhau của cùng một hộp thư là một tài khoản, kể cả khi kết hợp đăng ký bằng mật khẩu và Google. Tài khoản chưa xác minh bị xoá sạch nếu chủ sở hữu thật đăng nhập bằng Google; tài khoản đặc quyền (`ADMIN`, `AUDITOR`) không tự động liên kết ngầm. Đặt lại mật khẩu thu hồi toàn bộ refresh token hiện có và gỡ trạng thái khoá đăng nhập. Một số điện thoại đã xác minh chỉ thuộc một tài khoản và gắn vĩnh viễn: không gỡ, không đổi, nên không chuyển sang tài khoản khác được. Mã OTP tách theo mục đích sử dụng (`purpose`), thời gian chờ gửi lại tăng theo cấp số nhân (progressive backoff), có giới hạn theo giờ cho từng đích nhận, giới hạn theo ngày dùng chung cho toàn bộ email của tài khoản, giới hạn mỗi phiên thách thức và ngân sách toàn hệ thống. Giới hạn ở gateway tính theo client (IPv4, hoặc `/64` với IPv6), tách riêng bucket chặt hơn cho các route gửi OTP.
 - **Vì sao cách đơn giản không đủ:** Chỉ cấm email trùng thì mỗi bí danh Gmail là một tài khoản mới. Đếm lần đoán sai sau khi so mật khẩu thì 100 yêu cầu song song đều qua bước kiểm tra trước khi bộ đếm kịp tăng. Chỉ đặt một khoảng chờ cố định 60 giây hoặc đếm riêng quota cho từng tính năng OTP (xác minh email, đặt lại mật khẩu, đăng nhập OTP) cho phép kẻ tấn công xen kẽ endpoint để nhân ba lượng thư rác. Tự động gắn Google vào tài khoản chưa xác minh để lại mật khẩu của kẻ đăng ký giữ chỗ.
 - **Cách giải (kỹ thuật):** [Identity Service](../identity-service/overview).
 
@@ -100,6 +100,7 @@ An đăng ký, xác minh email và bắt đầu vote.
 | Hai identity level | Tài khoản và tài khoản đã xác minh; mỗi campaign đặt mức tối thiểu (mặc định là tài khoản) |
 | Bắt buộc đăng nhập | Mọi hành động vote (free hoặc paid) đều yêu cầu tài khoản |
 | Thứ tự kiểm tra | Identity level được kiểm tra trước quota và trước credit |
+| Email và số điện thoại | Đã gắn vào tài khoản thì không gỡ, không đổi |
 | Tuổi tài khoản tối thiểu | Campaign có thể yêu cầu tài khoản đã tồn tại đủ lâu để chặn tài khoản tạo hàng loạt sát giờ đóng |
 | Vai trò | Admin thay đổi campaign; auditor chỉ đọc |
 
@@ -108,6 +109,7 @@ Chi tiết: [Quy tắc nghiệp vụ](./rules#5-ai-được-vote).
 ## 7. Giới hạn đã biết
 
 - Mức "tài khoản đã xác minh" chỉ chứng minh người đó điều khiển một số điện thoại, không chứng minh danh tính thật.
+- Người mất SIM hoặc mất hộp thư không tự đổi được, và chưa có luồng hỗ trợ thay thế.
 - Thu hồi token có độ trễ tối đa bằng thời hạn của token (mặc định 15 phút), vì việc kiểm tra không hỏi lại identity-service.
 
 ## 8. Tham chiếu & đọc tiếp

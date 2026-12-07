@@ -523,7 +523,7 @@ class IdentityServiceIntegrationTest {
     }
 
     @Test
-    void aPhoneBelongsToOneAccountAndStaysInQuarantineAfterRelease() throws Exception {
+    void aPhoneBelongsToOneAccountForGood() throws Exception {
         String owner = email();
         String other = email();
         registerVerified(owner);
@@ -539,17 +539,15 @@ class IdentityServiceIntegrationTest {
         assertThat(taken.status()).isEqualTo(409);
         assertThat(taken.code()).isEqualTo("PHONE_UNAVAILABLE");
 
-        Response removed = call("DELETE", "/v1/accounts/me/phone", null, "Authorization", ownerBearer);
-        assertThat(removed.body().get("identity_level").asString()).isEqualTo("ACCOUNT");
-        assertThat(removed.body().get("phone").isNull()).isTrue();
-        assertThat(call("POST", "/v1/accounts/me/phone", "{\"phone\":\"" + phone + "\"}", "Authorization", otherBearer).code())
-                .as("released, but in quarantine for other accounts").isEqualTo("PHONE_UNAVAILABLE");
-
-        jdbc.sql("UPDATE phone_release SET released_at = now() - interval '31 days' WHERE phone = :p").param("p", e164(phone)).update();
-        assertThat(call("POST", "/v1/accounts/me/phone", "{\"phone\":\"" + phone + "\"}", "Authorization", otherBearer).status()).isEqualTo(202);
-        Response bound = call("POST", "/v1/accounts/me/phone/verification", "{\"code\":\"" + SENT.get(e164(phone)) + "\"}",
-                "Authorization", otherBearer);
-        assertThat(bound.body().get("identity_level").asString()).isEqualTo("VERIFIED_ACCOUNT");
+        String next = phone();
+        Response replaced = call("POST", "/v1/accounts/me/phone", "{\"phone\":\"" + next + "\"}", "Authorization", ownerBearer);
+        assertThat(replaced.status()).isEqualTo(409);
+        assertThat(replaced.code()).isEqualTo("PHONE_ALREADY_VERIFIED");
+        assertThat(SENT).as("no code is sent for a replacement").doesNotContainKey(e164(next));
+        assertThat(call("DELETE", "/v1/accounts/me/phone", null, "Authorization", ownerBearer).status())
+                .as("a phone cannot be removed").isGreaterThanOrEqualTo(400);
+        assertThat(jdbc.sql("SELECT phone FROM account WHERE phone = :p").param("p", e164(phone)).query(String.class).list())
+                .hasSize(1);
     }
 
     @Test

@@ -46,7 +46,6 @@ votee:
       email-daily-budget: 50000
       sms-daily-budget: 10000
       max-sends-per-challenge: 3
-      phone-quarantine: 30d
       zone: Asia/Ho_Chi_Minh
     login:
       max-attempts: 5

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg viewBox="0 0 1280 860" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="schema-identity-title schema-identity-desc" id="schema-identity-root">
+<svg viewBox="0 0 1280 764" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="schema-identity-title schema-identity-desc" id="schema-identity-root">
         <title id="schema-identity-title">Identity schema entity-relationship model</title>
-        <desc id="schema-identity-desc">Entity-relationship model showing account as the aggregate root owning refresh_token, external_identity, auth_challenge, verification_challenge, and phone_release, alongside standalone signing_key, oidc_auth_state, and verification_send_usage tables.</desc>
+        <desc id="schema-identity-desc">Entity-relationship model showing account as the aggregate root owning refresh_token, external_identity, auth_challenge, and verification_challenge, alongside standalone signing_key, oidc_auth_state, and verification_send_usage tables.</desc>
 
         <!-- Clean paper background -->
   <defs>
@@ -35,9 +35,6 @@
         <path d="M 388,308 H 444 Q 452,308 452,316 V 482 Q 452,490 460,490 H 576" fill="none" stroke="#000000" stroke-width="1.2"/>
         <!-- 4. account (388,360) -> verification_challenge (576,628) via rail x=440 -->
         <path d="M 388,360 H 432 Q 440,360 440,368 V 620 Q 440,628 448,628 H 576" fill="none" stroke="#000000" stroke-width="1.2"/>
-        <!-- 5. account (388,412) -> phone_release (576,724) via rail x=428 -->
-        <path d="M 388,412 H 420 Q 428,412 428,420 V 716 Q 428,724 436,724 H 576" fill="none" stroke="#000000" stroke-width="1.2"/>
-
         <!-- Cardinality & verb labels (8px clear above strokes, paper masks) -->
         <!-- 1. refresh_token -->
         <rect x="396" y="184" width="16" height="12" rx="2" fill="#ffffff"/>
@@ -70,14 +67,6 @@
         <text x="486" y="617" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">VERIFIES</text>
         <rect x="534" y="608" width="32" height="12" rx="2" fill="#ffffff"/>
         <text x="550" y="617" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">0..N</text>
-
-        <!-- 5. phone_release -->
-        <rect x="396" y="392" width="16" height="12" rx="2" fill="#ffffff"/>
-        <text x="404" y="401" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">1</text>
-        <rect x="448" y="704" width="68" height="12" rx="2" fill="#ffffff"/>
-        <text x="482" y="713" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" text-anchor="middle" letter-spacing="0.08em">LET GO OF</text>
-        <rect x="534" y="704" width="32" height="12" rx="2" fill="#ffffff"/>
-        <text x="550" y="713" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700" text-anchor="middle">0..N</text>
 
         <!-- Entity: account (focal aggregate root, 11 fields) -->
         <rect x="48" y="140" width="340" height="284" rx="6" fill="#ffffff"/>
@@ -181,16 +170,6 @@
         <text x="592" y="624" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">verification_challenge</text>
         <text x="592" y="654" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">purpose, hashed code &amp; attempts (see §3)</text>
 
-        <!-- Entity: phone_release (summary) -->
-        <rect x="576" y="684" width="308" height="80" rx="6" fill="#ffffff"/>
-        <rect x="576" y="684" width="308" height="80" rx="10" fill="#ffffff" stroke="#000000" stroke-width="1.5" stroke-dasharray="4,3"/>
-        <rect x="576" y="684" width="308" height="44" rx="10" fill="#ffffff" stroke="none" stroke-width="1.5"/>
-        <rect x="576" y="720" width="308" height="8" fill="#ffffff"/>
-        <line x1="576" y1="728" x2="884" y2="728" stroke="#000000" stroke-width="1" stroke-opacity="0.22"/>
-        <text x="592" y="702" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">QUARANTINE · SUMMARY</text>
-        <text x="592" y="720" fill="#000000" font-size="16" font-weight="700" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">phone_release</text>
-        <text x="592" y="750" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">quarantined phone numbers (see §3)</text>
-
         <!-- Standalone Entities -->
         <!-- signing_key (3 fields) -->
         <rect x="924" y="72" width="308" height="128" rx="6" fill="#e8f1fb"/>
@@ -229,24 +208,24 @@
         <text x="940" y="386" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">hourly/daily OTP send counters (see §3)</text>
 
         <!-- Legend strip -->
-        <line x1="40" y1="792" x2="1240" y2="792" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
-        <text x="40" y="812" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
+        <line x1="40" y1="696" x2="1240" y2="696" stroke="#000000" stroke-width="0.8" stroke-opacity="0.10"/>
+        <text x="40" y="716" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" letter-spacing="0.08em">LEGEND</text>
 
-        <rect x="40" y="825" width="16" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="64" y="838" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Aggregate root</text>
+        <rect x="40" y="729" width="16" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="64" y="742" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Aggregate root</text>
 
-        <rect x="176" y="825" width="16" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
-        <text x="200" y="838" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Entity table</text>
+        <rect x="176" y="729" width="16" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1"/>
+        <text x="200" y="742" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Entity table</text>
 
-        <rect x="296" y="825" width="16" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="3,2"/>
-        <text x="320" y="838" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Summary table (columns in §3)</text>
+        <rect x="296" y="729" width="16" height="18" rx="9" fill="#ffffff" stroke="#000000" stroke-width="1" stroke-dasharray="3,2"/>
+        <text x="320" y="742" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Summary table (columns in §3)</text>
 
-        <text x="516" y="837" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700">#</text>
-        <text x="532" y="837" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Primary key</text>
+        <text x="516" y="741" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700">#</text>
+        <text x="532" y="741" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Primary key</text>
 
-        <text x="628" y="837" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700">→</text>
-        <text x="644" y="837" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Foreign key</text>
+        <text x="628" y="741" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700">→</text>
+        <text x="644" y="741" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Foreign key</text>
 
-        <text x="740" y="837" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700">1 / 0..N</text>
-        <text x="796" y="837" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Cardinality (||--o{)</text>
+        <text x="740" y="741" fill="#000000" font-size="12" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif" font-weight="700">1 / 0..N</text>
+        <text x="796" y="741" fill="#000000" font-size="11" font-family="'Inter', 'Helvetica Neue', Arial, sans-serif">Cardinality (||--o{)</text>
       </svg>

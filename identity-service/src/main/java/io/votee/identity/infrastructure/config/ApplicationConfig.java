@@ -71,7 +71,7 @@ class ApplicationConfig {
                 v.resendBackoffMultiplier(), v.resendMaxCooldown(), v.resendBackoffWindow(),
                 v.perAccountDaily(), v.perTargetDaily(), v.perTargetHourly(),
                 v.emailDailyBudget(), v.smsDailyBudget(), v.maxSendsPerChallenge(),
-                v.phoneQuarantine(), v.zone());
+                v.zone());
     }
 
     @Bean
@@ -100,8 +100,8 @@ class ApplicationConfig {
 
     @Bean
     PhoneVerificationService phoneVerificationService(AccountRepository accounts, VerificationCodes codes, SmsSender sms,
-                                                      VerificationPolicy policy, Clock clock) {
-        return new PhoneVerificationService(accounts, codes, sms, policy, clock);
+                                                      Clock clock) {
+        return new PhoneVerificationService(accounts, codes, sms, clock);
     }
 
     @Bean

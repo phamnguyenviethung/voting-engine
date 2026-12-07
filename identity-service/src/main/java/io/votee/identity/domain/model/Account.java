@@ -71,13 +71,4 @@ public record Account(UUID id, Email email, String passwordHash, IdentityLevel l
         return new Account(id, email, passwordHash, IdentityLevel.VERIFIED_ACCOUNT, roles, createdAt, emailVerifiedAt,
                 verified, emailOtpRequired);
     }
-
-    /**
-     * Without a phone the account is back to ACCOUNT, including when an operator had raised it: the level
-     * must not outlive the proof a person can take to another account.
-     */
-    public Account withoutPhone() {
-        return new Account(id, email, passwordHash, IdentityLevel.ACCOUNT, roles, createdAt, emailVerifiedAt, null,
-                emailOtpRequired);
-    }
 }

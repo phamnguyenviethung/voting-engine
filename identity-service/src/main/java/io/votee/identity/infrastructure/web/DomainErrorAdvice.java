@@ -26,6 +26,7 @@ import io.votee.identity.domain.exception.InvalidRefreshTokenException;
 import io.votee.identity.domain.exception.InvalidVerificationCodeException;
 import io.votee.identity.domain.exception.OidcAuthenticationException;
 import io.votee.identity.domain.exception.OidcProviderDisabledException;
+import io.votee.identity.domain.exception.PhoneAlreadyVerifiedException;
 import io.votee.identity.domain.exception.PhoneUnavailableException;
 import io.votee.identity.domain.exception.VerificationRateLimitedException;
 import io.votee.platform.web.ApiExceptionHandler;
@@ -94,6 +95,11 @@ class DomainErrorAdvice {
         long seconds = Math.max(1, e.retryAfter().toSeconds());
         return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header(HttpHeaders.RETRY_AFTER, Long.toString(seconds))
                 .body(ApiExceptionHandler.body(HttpStatus.TOO_MANY_REQUESTS, "VERIFICATION_RATE_LIMITED", e.getMessage()).getBody());
+    }
+
+    @ExceptionHandler(PhoneAlreadyVerifiedException.class)
+    ResponseEntity<Map<String, Object>> phoneAlreadyVerified(PhoneAlreadyVerifiedException e) {
+        return ApiExceptionHandler.body(HttpStatus.CONFLICT, "PHONE_ALREADY_VERIFIED", e.getMessage());
     }
 
     @ExceptionHandler(PhoneUnavailableException.class)

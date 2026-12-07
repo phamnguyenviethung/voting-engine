@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 class VerificationPolicyTest {
     final VerificationPolicy policy = new VerificationPolicy(
             Duration.ofMinutes(10), 5, Duration.ofSeconds(60), 2, Duration.ofMinutes(15), Duration.ofHours(1),
-            5, 5, 3, 50_000, 10_000, 3, Duration.ofDays(30), ZoneId.of("Asia/Ho_Chi_Minh"));
+            5, 5, 3, 50_000, 10_000, 3, ZoneId.of("Asia/Ho_Chi_Minh"));
 
     @Test
     void cooldownBacksOffExponentiallyAndCapsAtMax() {
