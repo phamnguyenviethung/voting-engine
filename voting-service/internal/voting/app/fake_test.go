@@ -23,6 +23,7 @@ type memStore struct {
 	now       time.Time
 	campaign  voting.CampaignSnapshot
 	candidate voting.CandidateSnapshot
+	blocked   map[string]bool // actors a fraud review barred from the campaign
 	state     memState
 }
 
@@ -126,6 +127,10 @@ func (t memTx) LoadCampaignAndCandidate(_ context.Context, campaignID, candidate
 		return voting.CampaignSnapshot{}, voting.CandidateSnapshot{}, voting.ErrCandidateNotFound
 	}
 	return t.m.campaign, t.m.candidate, nil
+}
+
+func (t memTx) ActorBlocked(_ context.Context, _ uuid.UUID, actorID string) (bool, error) {
+	return t.m.blocked[actorID], nil
 }
 
 func (t memTx) ClaimQuotas(_ context.Context, _ string, _ uuid.UUID, claims []voting.QuotaClaim, _ time.Time) (bool, error) {

@@ -208,6 +208,56 @@ func (c *closingCredit) Reserve(context.Context, voting.ReservationRequest) (vot
 	return voting.Reservation{ReservationID: uuid.New(), State: "RESERVED"}, nil
 }
 
+func TestBlockedActorIsRejectedWithoutQuotaOrCredit(t *testing.T) {
+	for _, voteType := range []voting.VoteType{voting.VoteFree, voting.VotePaid} {
+		credit := &scriptedCredit{errs: []error{errors.New("credit must not be reserved")}}
+		store, svc, cmd := setup(t, credit)
+		cmd.VoteType = voteType
+		store.blocked = map[string]bool{cmd.ActorID: true}
+
+		res := cast(t, svc, cmd)
+		if res.Outcome != voting.OutcomeRejected || res.Rejection != voting.RejectActorBlocked {
+			t.Fatalf("%s: got %+v", voteType, res)
+		}
+		if len(store.eventTypes()) != 0 || len(store.attempts()) != 0 || len(store.state.quota) != 0 {
+			t.Fatalf("%s: a blocked actor left traces: %v %v", voteType, store.eventTypes(), store.state.quota)
+		}
+		store.blocked = nil
+		if again := cast(t, svc, cmd); !again.Replayed || again.Rejection != voting.RejectActorBlocked {
+			t.Fatalf("%s: a retry replays the stored rejection: %+v", voteType, again)
+		}
+	}
+}
+
+// An actor blocked while the credit is being reserved is rejected in Txn B and the credit is released.
+func TestActorBlockedAfterReservationRejectsAndReleases(t *testing.T) {
+	store, _, cmd := setup(t, nil)
+	cmd.VoteType = voting.VotePaid
+	svc := app.New(store, nil, app.WithCredit(&blockingCredit{store: store, actor: cmd.ActorID}, time.Minute))
+
+	if res := cast(t, svc, cmd); res.Rejection != voting.RejectActorBlocked {
+		t.Fatalf("got %+v", res)
+	}
+	if got := store.eventTypes(); !slices.Equal(got, []string{events.TypeCreditReleaseRequested}) {
+		t.Fatalf("outbox %v", got)
+	}
+	if a := store.attempts()[0]; a.State != voting.AttemptRejected {
+		t.Fatalf("attempt must be decided: %+v", a)
+	}
+}
+
+type blockingCredit struct {
+	store *memStore
+	actor string
+}
+
+func (c *blockingCredit) Reserve(context.Context, voting.ReservationRequest) (voting.Reservation, error) {
+	c.store.mu.Lock()
+	c.store.blocked = map[string]bool{c.actor: true}
+	c.store.mu.Unlock()
+	return voting.Reservation{ReservationID: uuid.New(), State: "RESERVED"}, nil
+}
+
 func TestResolveAttempt(t *testing.T) {
 	store, svc, cmd := setup(t, &scriptedCredit{errs: []error{errors.New("down")}})
 	cmd.VoteType = voting.VotePaid

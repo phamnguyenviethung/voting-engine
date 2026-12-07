@@ -6,7 +6,7 @@ description: Phát hiện vote farm sau khi vote được nhận (signal, detect
 ---
 
 :::tip[TL;DR]
-- **Làm gì:** mỗi vote ghi thêm các **signal ẩn danh** (mạng đã băm, loại trình duyệt, tuổi account). Các **detector** chạy định kỳ trên signal và mở **review case**; một operator `CONFIRM` hoặc `DISMISS`. Vote đến từ mạng hosting hoặc mạng gửi quá nhiều vote phải kèm lời giải **proof of work**.
+- **Làm gì:** mỗi vote ghi thêm các **signal ẩn danh** (mạng đã băm, loại trình duyệt, tuổi account). Các **detector** chạy định kỳ trên signal và mở **review case**; một operator `CONFIRM` hoặc `DISMISS`. `CONFIRM` huỷ vote của các account trong case và chặn chúng vote tiếp trong campaign đó. Vote đến từ mạng hosting hoặc mạng gửi quá nhiều vote phải kèm lời giải **proof of work**.
 - **Điều luôn đúng:** hệ thống không bao giờ tự huỷ vote và không bao giờ "shadow ban"; signal không tham gia quyết định vote hợp lệ; signal không chứa địa chỉ IP gốc.
 - **Giải case:** [C18](../business/results#c18), [C20](../business/identity#c20).
 - **Code:** `voting-service/internal/integrity/`, `voting-service/internal/asn/`, `voting-service/internal/pow/`, `voting-service/internal/httpapi/integrity.go`.
@@ -73,7 +73,7 @@ Detector so **tỷ trọng**, không so số đếm: một đợt truyền thôn
 
 **Phương án khác.** Tự huỷ vote khi điểm vượt ngưỡng: nhanh nhưng điểm chưa được hiệu chuẩn, và một báo nhầm là huỷ vote thật một cách công khai. Shadow ban (trả `201` cho vote thực ra vô giá trị): bị loại vì phá cam kết "thành công nghĩa là vote đã được lưu và tính", làm API quota và lịch sử sai, và lấy tiền paid vote mà không giao.
 
-**Lựa chọn.** Detector mặc định thiên về ít case nhưng mạnh, vì mỗi case tốn thời gian của người xem. `CONFIRM` huỷ mọi vote (miễn phí và trả phí) mà các thành viên của case đã gửi trong campaign, theo cùng đường invalidation có audit; huỷ theo lô tối đa 500 vote, mỗi lô một phiên bản final tally. Việc huỷ chạy **trước** khi đóng case, nên quyết định hỏng giữa chừng để case vẫn `OPEN` và lặp lại được; quyết định lần hai nhận `409 CASE_ALREADY_DECIDED`.
+**Lựa chọn.** Detector mặc định thiên về ít case nhưng mạnh, vì mỗi case tốn thời gian của người xem. `CONFIRM` chặn các thành viên của case (quyết định bên dưới) rồi huỷ mọi vote (miễn phí và trả phí) mà các thành viên của case đã gửi trong campaign, theo cùng đường invalidation có audit; huỷ theo lô tối đa 500 vote, mỗi lô một phiên bản final tally. Việc chặn và huỷ chạy **trước** khi đóng case, nên quyết định hỏng giữa chừng để case vẫn `OPEN` và lặp lại được; quyết định lần hai nhận `409 CASE_ALREADY_DECIDED`.
 
 **Đánh đổi.** Gian lận chỉ bị chặn sau khi người xem xong, nên cần thời gian xem xét trước khi kết quả chính thức. Case `OPEN` có actor giữ campaign ở `FINALIZED` cho tới khi được quyết định; case không có actor (`CANDIDATE_SHARE_SPIKE`) không chặn (`review_period_seconds`, xem [Finalization](./finalization)). Một case lớn trên mạng đông có thể huỷ nhiều vote trong một quyết định, nên người xem phải thấy `member_count` và bằng chứng trước. Credit của paid vote bị huỷ không được hoàn, như mọi invalidation khác.
 
@@ -87,6 +87,15 @@ curl -s -X POST localhost:8090/internal/v1/integrity/cases/<case_id>/decision \
 
 `decision` là `CONFIRM` hoặc `DISMISS`. Lặp lại một quyết định đã hỏng giữa chừng là an toàn; với case đã có quyết định, phản hồi `409 CASE_ALREADY_DECIDED` kèm trạng thái hiện tại của case.
 
+#### Quyết định: account đã bị xác nhận không vote tiếp được trong campaign đó
+
+**Vấn đề.** Huỷ vote chỉ xử lý những vote đã có. Nếu campaign còn mở, cùng account đó vote lại bằng phần quota còn lại hoặc quota của kỳ sau. Vote mới được tính vào kết quả, và không lần quét nào báo lại vì case đã có quyết định không bao giờ được mở lại.
+
+**Phương án khác.** Mở lại case khi thành viên vote tiếp: người xem phải quyết định lặp đi lặp lại cho cùng một account, và vote mới vẫn được tính cho tới lúc đó. Khoá account ở `identity-service`: một case của một campaign sẽ cấm người đó khỏi mọi campaign, và access token còn hạn vẫn vote được.
+
+**Lựa chọn.** `CONFIRM` ghi `(campaign, actor)` vào `voting.campaign_actor_block`; vote sau đó bị từ chối `409 ACTOR_BLOCKED`, và `GET /me/quota` trả `blocked: true`. Việc kiểm tra nằm trong transaction vote; paid vote bị chặn khi credit đang được giữ thì credit được trả lại ngay. Chặn và nhận vote được xếp hàng bằng advisory lock theo `(campaign, actor)`: vote giữ lock chia sẻ, việc chặn giữ lock độc quyền. Nhờ vậy việc chặn chờ vote đang chạy commit xong, và danh sách vote cần huỷ đọc ngay sau đó không sót vote nào.
+
+**Đánh đổi.** Mỗi vote hợp lệ tốn thêm một round trip đến cơ sở dữ liệu. Không có API gỡ chặn, giống việc huỷ vote không có API hoàn tác, nên một lần `CONFIRM` nhầm không đảo ngược được. Account mới do cùng người tạo ra không bị chặn.
 
 #### Quyết định: signal ẩn danh, ghi trong transaction, trên topic riêng
 
@@ -126,6 +135,7 @@ curl -s -X POST localhost:8090/internal/v1/integrity/cases/<case_id>/decision \
 | Signal không ảnh hưởng quyết định vote hay idempotency fingerprint | Signal chỉ được ghi sau quyết định, trong outbox | [C18](../business/results#c18) |
 | Một vote có đúng một signal | `vote_id` là khoá chính của `vote_signal`, ingest idempotent | [C18](../business/results#c18) |
 | Không có vote nào bị huỷ mà không có người xác nhận | Detector chỉ ghi `review_case`; chỉ `decideCase` gọi invalidation | [C18](../business/results#c18) |
+| Thành viên của case đã `CONFIRM` không có vote mới trong campaign đó | `voting.campaign_actor_block`, kiểm tra trong transaction vote sau advisory lock | [C18](../business/results#c18) |
 | Case đã có quyết định thì quét lại không đổi nó | Quét chỉ làm mới case `OPEN` | [C18](../business/results#c18) |
 | Case `OPEN` có actor chặn certification, không có hạn chót tự động | `Certifier.Clear` chạy trong `integrity-scan` | [C18](../business/results#c18) |
 | Mỗi challenge proof of work chỉ dùng một lần (khi có Redis) | `SET NX` theo id challenge tới khi hết hạn | [C20](../business/identity#c20) |
@@ -138,7 +148,7 @@ Schema `integrity` có ba bảng (migration `00009_integrity.sql`, thêm cột A
 |---|---|---|
 | `integrity.vote_signal` | Signal của từng vote, bị xoá sau 90 ngày | Khoá chính `vote_id`: ingest chạy lại không tạo trùng. `network_key` là `text`, rỗng khi không biết, vì chỉ so bằng nhau |
 | `integrity.review_case` | Một phát hiện của một detector về một đối tượng (mạng, actor, cohort, cửa sổ) | `score` giới hạn 0 đến 100 bằng `CHECK`; `status` chỉ `OPEN`, `CONFIRMED`, `DISMISSED`; `evidence` là `jsonb` vì mỗi rule có bằng chứng khác dạng |
-| `integrity.review_case_member` | Các actor mà `CONFIRM` sẽ huỷ vote | Khoá chính `(case_id, actor_id)`; cases như `CANDIDATE_SHARE_SPIKE` không có thành viên |
+| `integrity.review_case_member` | Các actor mà `CONFIRM` sẽ chặn và huỷ vote | Khoá chính `(case_id, actor_id)`; cases như `CANDIDATE_SHARE_SPIKE` không có thành viên |
 
 ## 5. Code walkthrough
 
@@ -147,6 +157,7 @@ Schema `integrity` có ba bảng (migration `00009_integrity.sql`, thêm cột A
 | `voting-service/internal/integrity/signals.go` | Dẫn xuất `network_key` và `user_agent_family` từ request |
 | `voting-service/internal/integrity/thresholds.go` | Ngưỡng mặc định của detector, kèm lý do thiên về ít case mạnh |
 | `voting-service/internal/integrity/review.go` | Tên rule, trạng thái case, cấu trúc `Case` |
+| `voting-service/internal/voting/pgstore/block.go` | Chặn actor và kiểm tra chặn trong transaction vote |
 | `voting-service/internal/integrity/clearance.go` | `Certifier`: quyết định kết quả đã được phép certify chưa |
 | `voting-service/internal/integrity/ingest/ingest.go` | Consumer của topic vote-signals |
 | `voting-service/internal/integrity/integritystore/detectors.go` | Các detector viết bằng SQL |
@@ -162,7 +173,7 @@ Schema `integrity` có ba bảng (migration `00009_integrity.sql`, thêm cột A
 |---|---|---|
 | Redis lỗi khi kiểm tra proof of work | Fail open: bỏ qua đếm mạng đông; challenge có thể dùng lại tới khi hết hạn | Khôi phục Redis |
 | File ASN thiếu hoặc cũ | Không đánh dấu hosting hoặc phân loại sai mạng | `make asn-download` |
-| Quyết định `CONFIRM` hỏng giữa chừng | Việc huỷ chạy trước khi đóng case, nên case vẫn `OPEN` | Lặp lại quyết định |
+| Quyết định `CONFIRM` hỏng giữa chừng | Chặn và huỷ chạy trước khi đóng case, nên case vẫn `OPEN` (thành viên có thể đã bị chặn) | Lặp lại quyết định |
 | Hai operator quyết định cùng một case | Quyết định thứ hai nhận `409 CASE_ALREADY_DECIDED` | Không cần thao tác |
 | Lỗi tạm thời khi quyết định (ví dụ cơ sở dữ liệu) | `503 TEMPORARILY_UNAVAILABLE`; quyết định idempotent nên gửi lại an toàn | Gửi lại cùng quyết định |
 | Signal đến `integrity-ingest` hai lần | Bỏ qua theo `vote_id` | Không cần thao tác |
@@ -176,6 +187,8 @@ Schema `integrity` có ba bảng (migration `00009_integrity.sql`, thêm cột A
 | `TestUserAgentFamily` | Phân loại họ trình duyệt |
 | `TestDetectorsOpenCasesAndKeepDecidedOnes` | Detector mở case và không đụng case đã có quyết định |
 | `TestHostingNetworksOpenACase` | Detector `HOSTING_NETWORK` mở case khi đủ actor từ cùng một ASN hosting |
+| `TestConfirmedAccountCannotVoteAgainOverHTTP` | Sau `CONFIRM`, account nhận `409 ACTOR_BLOCKED` |
+| `TestBlockWaitsForVoteInFlight` | Việc chặn chờ vote đang chạy của actor |
 | `TestPurgeDeletesOnlyOldSignals` | Chỉ xoá signal quá hạn |
 | `TestLookupClassifiesHostingNetworks` | Tra ASN và phân loại mạng hosting |
 | `TestChallengesAreSignedExpireAndNeedWork` | Challenge cần chữ ký đúng, còn hạn và đủ công việc |
@@ -216,7 +229,7 @@ Ba điều đáng nhớ: phát hiện gian lận low-and-slow cần nhìn nhiề
 
 ## 11. Tham chiếu & đọc tiếp
 
-- `voting-service/migrations/00009_integrity.sql`, `voting-service/migrations/00010_integrity_asn.sql`
+- `voting-service/migrations/00009_integrity.sql`, `voting-service/migrations/00010_integrity_asn.sql`, `voting-service/migrations/00013_campaign_actor_block.sql`
 - [Finalization](./finalization): thời gian xem xét và trạng thái `CERTIFIED`.
 
 **Đọc tiếp:** [HTTP API](./http-api), nơi các cổng của trang này (`/v1/pow/challenge`, cổng audit) được mở ra cho client.

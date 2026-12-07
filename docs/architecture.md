@@ -67,7 +67,7 @@ Ports `:8083` and `:8084` were proposed in the scope change and are in use; conf
 
 | Context | Owner | Owns | Schema |
 |---|---|---|---|
-| Voting | Go | `vote`, `vote_attempt`, `vote_ledger_entry`, `vote_quota_usage`, `idempotency_record`, `campaign_snapshot` (read model), `final_tally`, `frozen_ranking`, `outbox_event` | `voting` |
+| Voting | Go | `vote`, `vote_attempt`, `vote_ledger_entry`, `vote_quota_usage`, `idempotency_record`, `campaign_actor_block`, `campaign_snapshot` (read model), `final_tally`, `frozen_ranking`, `outbox_event` | `voting` |
 | Integrity review | Go worker (voting-service) | `vote_signal` (pseudonymous, purged after 90 days), `review_case`, `review_case_member` | `integrity` |
 | Ranking projection | Go worker | `candidate_tally`, `applied_ledger_entry`, Redis sorted sets | `ranking` |
 | Campaign & Rules | campaign-service | `campaign` (with embedded current rules), `candidate`, `rule_set_history`, `campaign_transition`, `outbox_event`; the access policy is part of the rule set, `vote_package` | `campaign` |
@@ -222,6 +222,11 @@ DRAFT | SCHEDULED → CANCELLED
    `voting.ReviewCleared{campaign_id, tally_version}` in one transaction. campaign-service moves FINALIZED → CERTIFIED
    only when the cleared version equals its `final_tally_version`. It fails closed: an undecided case, or a stopped
    `integrity-scan`, leaves the result provisional. A correction publishes a new version, which needs its own clearance.
+
+Confirming a review case bars its actors from the campaign before invalidating their votes (`campaign_actor_block`;
+later votes get `ACTOR_BLOCKED`), as a decided case is never reopened. A vote transaction holds a shared advisory
+lock on `(campaign, actor)` and the block takes it exclusively, so the votes listed for invalidation after the block
+are complete.
 
 ### 5.5 Voting rules
 
@@ -494,7 +499,7 @@ Each job is idempotent and runnable manually from the CLI.
 | 8 | Done | payment-service: orders, fake provider first, webhook endpoint, outbox for `PaymentConfirmed`, reconciliation, chargeback debt | Duplicate webhook grants once; out-of-order webhook converges; chargeback blocks purchase but keeps accepted votes; price snapshot survives a later price change |
 | 9 | Done | Identity hardening: email verification, canonical email, disposable domains, login lockout, phone verification to `VERIFIED_ACCOUNT` with SMS limits and quarantine; gateway buckets per IPv6 /64 and per identity route | Unverified accounts cannot log in; Gmail aliases are one account; parallel guesses never exceed the login or code limits; one phone binds to one account, even when two race for it; refused sends claim nothing |
 | 10 | Done | Campaign integrity rules: minimum account age, ranking freeze, AUDITOR role and audit reads | A young account or a token without `acct_created_at` gets `ACCOUNT_TOO_NEW`; the frozen ranking holds only votes before the freeze, is computed once after the barrier, and ends at finalization; auditors read but change nothing |
-| 11 | Done | Integrity review and certified results: pseudonymous request signals, four detectors, review cases with batch invalidation, `review_period_seconds` and `CERTIFIED` | Signals hold no address; detectors open cases and never invalidate; a confirmation invalidates the members' votes with one tally version per batch and cannot be decided twice; the public sees the final result only once certified |
+| 11 | Done | Integrity review and certified results: pseudonymous request signals, four detectors, review cases with batch invalidation, `review_period_seconds` and `CERTIFIED` | Signals hold no address; detectors open cases and never invalidate; a confirmation bars the members from the campaign and invalidates their votes with one tally version per batch and cannot be decided twice; the public sees the final result only once certified |
 | 12 | Done | ASN lookup and proof of work: offline ip2asn table, hosting flag in signals, `HOSTING_NETWORK` detector, self-hosted challenges for hosting and busy networks | A vote from a hosting or busy network needs a solved, unexpired, unused challenge; others never do; the ASN travels with the signals |
 
 Phases 6–8 follow the scope change of 2026-11-20 (identity, payment and per-campaign credit). Not in scope: CMS, an

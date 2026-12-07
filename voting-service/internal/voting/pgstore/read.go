@@ -52,10 +52,12 @@ func (s *Store) ActorQuota(ctx context.Context, campaignID uuid.UUID, actorID st
 		c := voting.CampaignSnapshot{CampaignID: campaignID}
 		var status string
 		var now time.Time
+		var blocked bool
 		err := tx.QueryRow(ctx, `
-			SELECT status, starts_at, ends_at, timezone, snapshot_version, rule_set_version, rules, now()
-			  FROM voting.campaign_snapshot WHERE campaign_id = $1`, campaignID,
-		).Scan(&status, &c.StartsAt, &c.EndsAt, &c.Timezone, &c.SnapshotVersion, &c.RuleSetVersion, &c.Rules, &now)
+			SELECT status, starts_at, ends_at, timezone, snapshot_version, rule_set_version, rules, now(),
+			       EXISTS (SELECT 1 FROM voting.campaign_actor_block WHERE campaign_id = $1 AND actor_id = $2)
+			  FROM voting.campaign_snapshot WHERE campaign_id = $1`, campaignID, actorID,
+		).Scan(&status, &c.StartsAt, &c.EndsAt, &c.Timezone, &c.SnapshotVersion, &c.RuleSetVersion, &c.Rules, &now, &blocked)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return voting.ErrCampaignNotFound
 		}
@@ -104,6 +106,7 @@ func (s *Store) ActorQuota(ctx context.Context, campaignID uuid.UUID, actorID st
 			return fmt.Errorf("read quota usage: %w", err)
 		}
 		view, err = c.QuotaView(actorID, candidates, usage, now)
+		view.Blocked = blocked
 		return err
 	})
 	return view, err

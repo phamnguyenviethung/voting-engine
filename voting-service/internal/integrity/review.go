@@ -88,9 +88,11 @@ type CaseStore interface {
 	CloseCase(ctx context.Context, caseID uuid.UUID, status CaseStatus, d Decision, invalidated int) (Case, error)
 }
 
-// Votes lists and invalidates votes. Implemented by Voting Core's store: invalidation stays its audited operation
+// Votes lists and invalidates votes and blocks actors. Implemented by Voting Core's store: invalidation stays its audited operation
 // (append-only negative ledger entry, a new tally version once finalized; quota and credit are not returned).
 type Votes interface {
+	// BlockActors bars actors from voting further in the campaign, after waiting for their votes in flight.
+	BlockActors(ctx context.Context, campaignID uuid.UUID, actorIDs []string, reason string) error
 	ActorVoteIDs(ctx context.Context, campaignID uuid.UUID, actorIDs []string) ([]uuid.UUID, error)
 	// InvalidateVotes invalidates votes of one campaign with one reason and one corrected tally version per batch;
 	// already invalidated votes are skipped. Returns how many were newly invalidated.
@@ -124,9 +126,10 @@ func (r *Reviewer) GetCase(ctx context.Context, caseID uuid.UUID) (Case, error) 
 	return r.cases.GetCase(ctx, caseID)
 }
 
-// Decide confirms or dismisses an OPEN case. A confirmation invalidates every vote the case's actors cast in the
-// campaign, free and paid alike, with a reason that names the case. Invalidations are idempotent and happen before
-// the case is closed, so a decision that fails halfway leaves the case OPEN and can simply be repeated.
+// Decide confirms or dismisses an OPEN case. A confirmation bars the case's actors from the campaign and then
+// invalidates every vote they cast in it, free and paid alike, with a reason that names the case. Both steps are
+// idempotent and happen before the case is closed, so a decision that fails halfway leaves the case OPEN and can
+// simply be repeated.
 func (r *Reviewer) Decide(ctx context.Context, caseID uuid.UUID, d Decision) (Case, error) {
 	if d.Reason == "" || d.DecidedBy == "" {
 		return Case{}, fmt.Errorf("%w: reason and decided_by are required", ErrInvalidDecision)
@@ -143,11 +146,15 @@ func (r *Reviewer) Decide(ctx context.Context, caseID uuid.UUID, d Decision) (Ca
 	}
 	invalidated := 0
 	if len(c.Members) > 0 {
+		reason := fmt.Sprintf("integrity case %s (%s) confirmed by %s: %s", c.CaseID, c.Rule, d.DecidedBy, d.Reason)
+		// Block first: the votes listed next are then all the actors will ever have.
+		if err := r.votes.BlockActors(ctx, c.CampaignID, c.Members, reason); err != nil {
+			return Case{}, err
+		}
 		ids, err := r.votes.ActorVoteIDs(ctx, c.CampaignID, c.Members)
 		if err != nil {
 			return Case{}, err
 		}
-		reason := fmt.Sprintf("integrity case %s (%s) confirmed by %s: %s", c.CaseID, c.Rule, d.DecidedBy, d.Reason)
 		if invalidated, err = r.votes.InvalidateVotes(ctx, c.CampaignID, ids, reason); err != nil {
 			return Case{}, fmt.Errorf("invalidate votes: %w", err)
 		}

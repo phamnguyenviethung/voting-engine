@@ -79,6 +79,7 @@ type QuotaView struct {
 	CampaignID         uuid.UUID      `json:"campaign_id"`
 	Status             CampaignStatus `json:"status"`
 	AcceptingVotes     bool           `json:"accepting_votes"`
+	Blocked            bool           `json:"blocked"` // a fraud review barred the actor from this campaign
 	MinIdentity        IdentityLevel  `json:"min_identity"`
 	MinAccountAge      int            `json:"min_account_age_seconds,omitempty"`
 	OtpMaxAge          int            `json:"otp_max_age_seconds,omitempty"`

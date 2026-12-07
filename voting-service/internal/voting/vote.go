@@ -229,6 +229,8 @@ const (
 	// RejectAccessDenied is stored only for a paid attempt whose access policy changed between the credit
 	// reservation and the commit. Before the reservation the same denial is a 403 that stores nothing.
 	RejectAccessDenied RejectionCode = "ACCESS_DENIED"
+	// RejectActorBlocked: a reviewer confirmed an integrity case naming the actor, who cannot vote in that campaign again.
+	RejectActorBlocked RejectionCode = "ACTOR_BLOCKED"
 )
 
 // Message returns a human-readable description of the rejection.
@@ -250,6 +252,8 @@ func (c RejectionCode) Message() string {
 		return "the vote attempt was abandoned; retry with a new Idempotency-Key"
 	case RejectAccessDenied:
 		return "the campaign's access policy no longer allows this vote; the reserved credit is released"
+	case RejectActorBlocked:
+		return "this account can no longer vote in this campaign after a fraud review"
 	}
 	return string(c)
 }

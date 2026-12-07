@@ -123,7 +123,7 @@ campaign**). The access policy is checked before quota and credit.
 | 401 | `UNAUTHENTICATED` (missing, expired or invalid token) | no | with a valid token |
 | 403 | `VERIFICATION_REQUIRED` (identity below the campaign's `min_identity`), `ACCOUNT_TOO_NEW` (account younger than `min_account_age_seconds`) | no | after verifying or waiting |
 | 404 | `CAMPAIGN_NOT_FOUND`, `CANDIDATE_NOT_FOUND` | no | yes (the snapshot may not have arrived) |
-| 409 | `CAMPAIGN_NOT_ACCEPTING_VOTES`, `CANDIDATE_NOT_ELIGIBLE`, `VOTE_COUNT_EXCEEDS_LIMIT`, `QUOTA_EXCEEDED`, `PAID_VOTING_DISABLED`, `INSUFFICIENT_CREDIT`, `ATTEMPT_ABANDONED`, `ACCESS_DENIED` (a paid vote whose access policy changed after the credit was reserved; the credit is released) | **yes** | replays the same rejection; use a new key |
+| 409 | `CAMPAIGN_NOT_ACCEPTING_VOTES`, `CANDIDATE_NOT_ELIGIBLE`, `VOTE_COUNT_EXCEEDS_LIMIT`, `QUOTA_EXCEEDED`, `PAID_VOTING_DISABLED`, `INSUFFICIENT_CREDIT`, `ATTEMPT_ABANDONED`, `ACCESS_DENIED` (a paid vote whose access policy changed after the credit was reserved; the credit is released), `ACTOR_BLOCKED` (a fraud review barred the account from this campaign) | **yes** | replays the same rejection; use a new key |
 | 422 | `IDEMPOTENCY_KEY_REUSED` | — | no: same key, different payload |
 | 428 | `POW_REQUIRED` (missing/bad proof of work; body carries `pow`), `EMAIL_OTP_REQUIRED` (campaign requires `otp_max_age_seconds`; body carries `challenge: { channel: "EMAIL", action: "STEP_UP", max_age_seconds }`) | no | after solving PoW or completing `/v1/accounts/me/email-otp/{request,verify}` |
 | 429 | `RATE_LIMITED` (+ `Retry-After`) | no | yes, after the delay |
@@ -212,7 +212,7 @@ paid, in the current quota period (the period is computed like a vote does it: t
 whole campaign), and when it resets:
 
 ```json
-{ "campaign_id": "…", "status": "ACTIVE", "accepting_votes": true, "min_identity": "ACCOUNT", "identity_allowed": true,
+{ "campaign_id": "…", "status": "ACTIVE", "accepting_votes": true, "blocked": false, "min_identity": "ACCOUNT", "identity_allowed": true,
   "quota_period": "DAY", "period_start": "2026-12-01T17:00:00Z", "resets_at": "2026-12-02T17:00:00Z",
   "max_votes_per_request": 5,
   "free": { "limit": 10, "used": 4, "remaining": 6, "per_candidate_limit": 3,
@@ -248,7 +248,7 @@ development value `dev-internal-token-change-me` unless `VOTEE_INTERNAL_TOKEN` i
 | `GET /internal/v1/integrity/campaigns/{campaign_id}/cases?status=` | operators | the review queue |
 | `POST /internal/v1/integrity/campaigns/{campaign_id}/scan` | operators | run the detectors now; `{ "open_cases_touched" }` |
 | `GET /internal/v1/integrity/cases/{case_id}` | operators | a case with its evidence and `members` |
-| `POST /internal/v1/integrity/cases/{case_id}/decision` `{ "decision": "CONFIRM" \| "DISMISS", "reason", "decided_by" }` | operators | `CONFIRM` invalidates every vote of the members in the campaign (one tally version per 500 votes; no credit refund) and closes the case; repeat a call that failed halfway; `409 CASE_ALREADY_DECIDED` with the case once decided |
+| `POST /internal/v1/integrity/cases/{case_id}/decision` `{ "decision": "CONFIRM" \| "DISMISS", "reason", "decided_by" }` | operators | `CONFIRM` bars the members from voting further in the campaign (permanently; `409 ACTOR_BLOCKED`), invalidates every vote they cast in it (one tally version per 500 votes; no credit refund) and closes the case; repeat a call that failed halfway; `409 CASE_ALREADY_DECIDED` with the case once decided |
 | `PUT /internal/v1/campaign-snapshots/{campaign_id}` | development only (`VOTEE_INTERNAL_API_ENABLED=true`) | seed a snapshot without campaign-service (used by `voting-load`) |
 | `GET /metrics` | Prometheus | |
 

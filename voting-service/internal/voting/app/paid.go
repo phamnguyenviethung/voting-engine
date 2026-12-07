@@ -67,6 +67,15 @@ func (s *Service) castPaidVote(ctx context.Context, cmd voting.CastVoteCommand) 
 			done = &r
 			return err
 		}
+		blocked, err := tx.ActorBlocked(ctx, cmd.CampaignID, cmd.ActorID)
+		if err != nil {
+			return err
+		}
+		if blocked {
+			r, err := completeRejected(ctx, tx, cmd.IdempotencyScope(), voting.RejectActorBlocked)
+			done = &r
+			return err
+		}
 
 		att = voting.NewAttempt(s.newID(), cmd, decision.CreditAmount, now)
 		if err := tx.CreateAttempt(ctx, att); err != nil {
@@ -152,6 +161,13 @@ func (s *Service) commitPaidVote(ctx context.Context, tx Tx, cmd voting.CastVote
 	}
 	if decision.Rejection != "" {
 		return finishAttempt(ctx, tx, att, voting.AttemptRejected, decision.Rejection, true, now)
+	}
+	blocked, err := tx.ActorBlocked(ctx, cmd.CampaignID, cmd.ActorID)
+	if err != nil {
+		return voting.CastResult{}, err
+	}
+	if blocked {
+		return finishAttempt(ctx, tx, att, voting.AttemptRejected, voting.RejectActorBlocked, true, now)
 	}
 	ok, err := tx.ClaimQuotas(ctx, cmd.ActorID, cmd.CampaignID, decision.Claims, now)
 	if err != nil {

@@ -112,6 +112,13 @@ func (s *Service) castFreeVote(ctx context.Context, tx Tx, cmd voting.CastVoteCo
 	if decision.Rejection != "" {
 		return completeRejected(ctx, tx, cmd.IdempotencyScope(), decision.Rejection)
 	}
+	blocked, err := tx.ActorBlocked(ctx, cmd.CampaignID, cmd.ActorID)
+	if err != nil {
+		return voting.CastResult{}, err
+	}
+	if blocked {
+		return completeRejected(ctx, tx, cmd.IdempotencyScope(), voting.RejectActorBlocked)
+	}
 	// Quota claims are all-or-nothing: if a later claim fails, earlier ones are undone while
 	// the idempotency record survives to store the rejection.
 	ok, err := tx.ClaimQuotas(ctx, cmd.ActorID, cmd.CampaignID, decision.Claims, now)

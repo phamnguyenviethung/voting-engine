@@ -135,7 +135,9 @@ paths:
           description: |
             The vote is rejected. The code says why: `CAMPAIGN_NOT_ACCEPTING_VOTES`, `CANDIDATE_NOT_ELIGIBLE`,
             `VOTE_COUNT_EXCEEDS_LIMIT`, `QUOTA_EXCEEDED`, `PAID_VOTING_DISABLED`, `INSUFFICIENT_CREDIT`,
-            `ATTEMPT_ABANDONED` or `ACCESS_DENIED` (the access policy of a paid vote changed after its credit was reserved). A rejection is final for its `Idempotency-Key`.
+            `ATTEMPT_ABANDONED`, `ACCESS_DENIED` (the access policy of a paid vote changed after its credit was reserved)
+            or `ACTOR_BLOCKED` (a fraud review barred the account from this campaign). A rejection is final for its
+            `Idempotency-Key`.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -520,11 +522,12 @@ components:
         remaining: { type: integer, minimum: 0 }
     QuotaView:
       type: object
-      required: [campaign_id, status, accepting_votes, min_identity, identity_allowed, quota_period, period_start, resets_at, max_votes_per_request, free]
+      required: [campaign_id, status, accepting_votes, blocked, min_identity, identity_allowed, quota_period, period_start, resets_at, max_votes_per_request, free]
       properties:
         campaign_id: { type: string, format: uuid }
         status: { type: string, enum: [DRAFT, SCHEDULED, ACTIVE, PAUSED, ENDED, FINALIZING, FINALIZED, CANCELLED] }
         accepting_votes: { type: boolean, description: Whether votes are accepted right now (status and window). }
+        blocked: { type: boolean, description: Whether a fraud review barred the caller from voting in this campaign. }
         min_identity: { type: string, enum: [ACCOUNT, VERIFIED_ACCOUNT] }
         otp_max_age_seconds: { type: integer, description: Maximum age in seconds of the token's `otp_verified_at` claim when step-up OTP is required (omitted when 0). }
         identity_allowed: { type: boolean, description: Whether the caller's identity level, account age and step-up email OTP satisfy the campaign. }

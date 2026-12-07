@@ -162,6 +162,9 @@ func TestDetectorsOpenCasesAndKeepDecidedOnes(t *testing.T) {
 	if err != nil || decided.Status != integrity.CaseConfirmed || decided.DecidedBy != "op-1" || decided.DecidedAt == nil {
 		t.Fatalf("decide: %+v %v", decided, err)
 	}
+	if len(votes.blocked) != 15 || !slices.Contains(votes.blocked, "farm-3") {
+		t.Fatalf("a confirmation blocks the members: %v", votes.blocked)
+	}
 	if len(votes.invalidated) != 15 || !slices.Contains(votes.actors, "farm-3") {
 		t.Fatalf("a confirmation invalidates the members' votes: %d %v", len(votes.invalidated), votes.actors)
 	}
@@ -249,8 +252,17 @@ func TestPurgeDeletesOnlyOldSignals(t *testing.T) {
 
 // fakeVotes stands in for Voting Core: one vote per member signal of the farm.
 type fakeVotes struct {
+	blocked     []string
 	actors      []string
 	invalidated []uuid.UUID
+}
+
+func (f *fakeVotes) BlockActors(_ context.Context, _ uuid.UUID, actors []string, reason string) error {
+	if reason == "" {
+		return errors.New("reason required")
+	}
+	f.blocked = actors
+	return nil
 }
 
 func (f *fakeVotes) ActorVoteIDs(_ context.Context, _ uuid.UUID, actors []string) ([]uuid.UUID, error) {

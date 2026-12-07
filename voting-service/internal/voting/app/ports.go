@@ -35,6 +35,9 @@ type Tx interface {
 
 	// LoadCampaignAndCandidate reads both snapshots consistently (one statement).
 	LoadCampaignAndCandidate(ctx context.Context, campaignID, candidateID uuid.UUID) (voting.CampaignSnapshot, voting.CandidateSnapshot, error)
+	// ActorBlocked reports whether a fraud review barred the actor from the campaign. Until this transaction ends,
+	// a concurrent block of the actor waits, so a vote accepted after a false answer is visible to the review.
+	ActorBlocked(ctx context.Context, campaignID uuid.UUID, actorID string) (bool, error)
 	// ClaimQuotas atomically consumes every claim or none; false if any limit would be exceeded.
 	ClaimQuotas(ctx context.Context, actorID string, campaignID uuid.UUID, claims []voting.QuotaClaim, now time.Time) (bool, error)
 

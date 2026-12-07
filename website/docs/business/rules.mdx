@@ -126,7 +126,7 @@ Chi tiết: [Ranking](../voting-service/ranking), [Finalization & corrections](.
 
 | Quy tắc | Mô tả |
 |---|---|
-| Hậu kiểm gian lận | Bộ phát hiện chạy định kỳ trên tín hiệu ẩn danh của vote (mạng đã băm, loại trình duyệt, tuổi tài khoản) và mở hồ sơ. Không bao giờ tự huỷ vote: operator xác nhận thì toàn bộ vote của các tài khoản trong hồ sơ bị huỷ theo lô, mỗi lô một phiên bản kết quả; credit đã dùng không được hoàn |
+| Hậu kiểm gian lận | Bộ phát hiện chạy định kỳ trên tín hiệu ẩn danh của vote (mạng đã băm, loại trình duyệt, tuổi tài khoản) và mở hồ sơ. Không bao giờ tự huỷ vote: operator xác nhận thì toàn bộ vote của các tài khoản trong hồ sơ bị huỷ theo lô, mỗi lô một phiên bản kết quả; credit đã dùng không được hoàn. Các tài khoản đó cũng không vote tiếp được trong campaign ấy (vẫn vote được ở campaign khác) |
 | Proof of work | Vote đến từ mạng của nhà cung cấp cloud/hosting (tra ASN offline), hoặc từ một mạng gửi quá nhiều vote trong một phút, phải kèm lời giải một thử thách tính toán (`428 POW_REQUIRED` nếu thiếu). Người dùng thường không bao giờ phải giải; mạng di động đông người chỉ bị làm chậm, không bị chặn |
 
 Chi tiết: [Finalization & corrections](../voting-service/finalization), [HTTP API](../voting-service/http-api).
