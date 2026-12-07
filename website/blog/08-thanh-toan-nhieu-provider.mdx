@@ -1,0 +1,244 @@
+---
+slug: thanh-toan-nhieu-provider
+title: 'Bài 8 — Thanh toán nhiều provider: ports & adapters cho tiền thật'
+description: 'Cách payment-service bán vote package qua nhiều cổng thanh toán cùng lúc. Order giữ giá và giữ provider của nó, webhook đến trùng hay lệch thứ tự vẫn hội tụ nhờ một hàm thuần, credit chỉ sinh ra từ một event, và chargeback trở thành khoản nợ thay vì số dư âm.'
+authors: [viethung]
+tags: [series, payment, architecture]
+date: 2026-12-07T08:08
+---
+
+An mua gói 20 vote cho campaign Giọng ca của năm. Cùng lúc đó, Chi vừa tăng giá gói, một cổng thanh toán đang chập chờn nên Dũng muốn tắt nó riêng cho campaign này, và cổng thanh toán của An gửi về ba thông báo: "thành công", "thành công" lần nữa, rồi vài ngày sau "ngân hàng khiếu nại".
+
+Đây là chỗ đầu tiên trong series mà tiền thật đi vào hệ thống. Bài này đi qua `payment-service` và `credit-service` từ hai góc: luật business về tiền, và cách Ports & Adapters ở [bài 2](/blog/hexagonal-architecture) cho phép chạy nhiều cổng thanh toán mà không chạm vào luật đó.
+
+{/* truncate */}
+
+## Bức tranh tổng thể
+
+![Luồng từ thanh toán đến credit: payment provider gửi webhook đến payment-service, voter tạo order với giá lấy từ vote package của campaign-service, payment-service phát PaymentConfirmed qua Kafka, credit-service thực hiện GRANT vào schema credit.](/img/diagrams/payment-to-credit.svg)
+
+*Hình 1. Từ order tới credit. Nguồn: `website/diagrams/payment-to-credit.drawio`.*
+
+**Cách đọc.** Đi theo mũi tên:
+
+1. An tạo order ở `payment-service`; giá được đọc từ vote package mà `campaign-service` quản lý.
+2. Cổng thanh toán báo kết quả về `payment-service` qua webhook.
+3. Khi order thành `PAID`, `payment-service` phát `PaymentConfirmed` qua outbox và Kafka.
+4. `credit-service` nhận event đó và ghi một dòng `GRANT` vào ledger credit của An.
+
+Ba service, ba database, không transaction chung nào.
+
+Hai quy tắc business định hình bức tranh này.
+
+**Vote package là cấu hình của campaign.** `payment-service` không có bảng giá riêng; giá nằm ở `campaign-service` cùng với campaign. Một sự thật, một chủ sở hữu ([bài 1](/blog/chia-he-thong-o-dau)). Gói chỉ được bán khi campaign đang `SCHEDULED`, `ACTIVE` hoặc `PAUSED`, vì credit mua cho một campaign nháp hay đã chứng nhận kết quả thì không bao giờ dùng được.
+
+**Credit tính riêng cho từng cặp (tài khoản, campaign).** Credit An mua cho Giọng ca của năm không dùng được cho campaign khác. Docs ghi đánh đổi của quyết định này ([Tổng quan](/docs/getting-started/overview)): người dùng mất sự tiện lợi của một ví chung, đổi lại doanh thu từng sự kiện tách bạch và việc hoàn tiền đơn giản hơn.
+
+## Order giữ giá của nó
+
+Giả sử (số liệu ví dụ) Chi tăng giá gói từ 20.000 lên 25.000 đúng lúc An đang thanh toán. An trả 20.000; An nhận bao nhiêu credit?
+
+Cách ngây thơ là đọc giá lúc thanh toán xong. Khi đó số tiền thu và số credit cấp thuộc hai mức giá khác nhau. Votee **chụp** giá và số credit vào order ngay lúc tạo ([Payment Service](/docs/payment-service/overview)). Từ đó, order không bao giờ hỏi lại campaign. Đây là pattern **snapshot** ở quy mô một dòng dữ liệu: một quyết định đã đưa ra thì được lưu cùng với thứ nó quyết định, không tính lại từ cấu hình hiện tại.
+
+Ý tưởng này lặp lại ngay ở phần tiếp theo, với provider.
+
+## Ports & Adapters cho cổng thanh toán
+
+Mỗi cổng thanh toán có định dạng webhook, cách ký và cách tra trạng thái riêng. Votee cô lập sự khác biệt đó sau một **port**:
+
+```java title="payment-service/src/main/java/io/votee/payment/application/port/PaymentProvider.java"
+public interface PaymentProvider {
+    String name();
+
+    /** Whether this provider charges in the currency (ISO 4217); an order in another currency cannot use it. */
+    boolean supportsCurrency(String currency);
+
+    /** The ways a buyer can pay through this provider; the first is the default when the buyer does not choose. */
+    List<String> methods();
+
+    /** How the buyer pays the order, by {@code order.method()}. Idempotent by order id: the same order always yields the same instruction. */
+    CheckoutInstruction checkout(Order order);
+
+    /**
+     * Verifies a webhook from its headers (names matched case-insensitively) and raw body, then parses it.
+     * Throws InvalidSignatureException or InvalidInputException.
+     */
+    ProviderEvent parseWebhook(Map<String, String> headers, String body);
+
+    /** What the provider says about a charge now, for reconciliation; empty when it has nothing final to report. */
+    Optional<ProviderEventType> status(UUID orderId);
+}
+```
+
+Port nói chuyện bằng ngôn ngữ của Votee: `ProviderEvent`, `ProviderEventType` (`SUCCEEDED`, `FAILED`, `DISPUTED`). Mọi chi tiết riêng của từng cổng nằm trong adapter. Hiện có hai adapter: `FakePaymentProvider` (webhook ký HMAC-SHA256 trên body gốc, dùng cho phát triển và test) và `SepayPaymentProvider` (môi trường sandbox của SePay). Docs ghi lý do: chưa có tiền thật, và thêm adapter không đổi domain.
+
+Port này cũng giải thích một chi tiết ở [bài 7](/blog/cong-vao-va-danh-tinh): gateway chuyển body webhook **nguyên vẹn**, vì `parseWebhook` kiểm tra chữ ký trên đúng chuỗi byte gốc.
+
+### Từ một provider lên nhiều provider
+
+Ban đầu mỗi deployment chạy đúng một provider, chọn bằng cấu hình `votee.payment.provider`, và order không ghi nhớ provider nào đã tạo ra nó. Lịch sử git ghi lại lần chuyển sang nhiều provider (commit "Run several payment providers side by side and let each campaign switch them off"). Thiết kế mới có ba mảnh ghép.
+
+**Registry.** `PaymentProviders` giữ các adapter đang chạy theo tên, và từ chối khởi động nếu hai adapter trùng tên hoặc provider mặc định không được bật:
+
+```java title="payment-service/src/main/java/io/votee/payment/application/PaymentProviders.java"
+    public PaymentProviders(List<PaymentProvider> providers, String defaultName) {
+        for (PaymentProvider p : providers) {
+            if (byName.put(p.name(), p) != null) throw new IllegalStateException("two payment providers are named " + p.name());
+        }
+        if (!byName.containsKey(defaultName)) {
+            throw new IllegalStateException("the default payment provider " + defaultName + " is not enabled; enabled: " + byName.keySet());
+        }
+        this.defaultName = defaultName;
+    }
+```
+
+**Adapter chỉ tồn tại khi được bật.** Mỗi adapter mang annotation `@ConditionalOnPaymentProvider("...")`; Spring chỉ tạo bean khi tên của nó nằm trong `votee.payment.enabled-providers`. Một deployment không bật SePay thì không có bean SePay, không cần credential SePay. Đây là cách kết hợp Strategy (chọn cài đặt theo tên lúc chạy) với cấu hình có điều kiện lúc khởi động.
+
+**Order sở hữu provider của nó.** Khi tạo order, Votee chọn provider và ghi `provider` cùng `method` vào order. Từ đó, webhook, đối soát và hoàn tiền luôn đi tới `order.provider`, bất kể cấu hình hiện tại ra sao.
+
+### Hai tầng bật tắt
+
+```mermaid
+flowchart TD
+    A["POST /v1/orders (provider?, method?)"] --> B{"Provider named?"}
+    B -- yes --> C{"Enabled in this deployment?"}
+    C -- no --> X1["404 UNKNOWN_PROVIDER"]
+    C -- yes --> D{"Not switched off by campaign, supports currency?"}
+    D -- no --> X2["409 PROVIDER_UNAVAILABLE"]
+    B -- no --> E["Candidates = open for campaign and currency"]
+    E --> F{"Any candidate?"}
+    F -- no --> X2
+    F -- yes --> G{"Default is a candidate, or only one candidate?"}
+    G -- no --> X3["400 INVALID_REQUEST (buyer must choose)"]
+    G -- yes --> H["Pick provider"]
+    D -- yes --> H
+    H --> I["Create order, store provider and method"]
+    I --> J["Webhook, reconciliation, refund follow order.provider"]
+```
+
+*Hình 2. Chọn provider khi tạo order. Dựng lại từ [Payment Service](/docs/payment-service/overview).*
+
+**Cách đọc.** Luật là `mở = deployment đang chạy ∩ campaign không tắt`, cộng điều kiện provider nhận tiền tệ của gói. Nếu An chỉ định provider, ba điều kiện đó được kiểm tra. Nếu không, Votee dùng provider mặc định nếu nó đủ điều kiện, hoặc provider duy nhất đủ điều kiện; còn lại thì buộc An chọn. Mọi bước sau khi tạo order chỉ đọc `order.provider`.
+
+Tầng thứ nhất là **deployment**: cấu hình quyết định adapter nào tồn tại, kèm credential. Tầng thứ hai là **campaign**: bảng `campaign_payment_provider` chỉ lưu các override (campaign này tắt provider kia); không có dòng nào thì campaign theo mặc định của deployment.
+
+Docs liệt kê các phương án đã cân nhắc và lý do không chọn:
+
+- **Lưu cấu hình provider trong `campaign-service`.** Tên provider là khái niệm của payment; mỗi provider mới sẽ chạm vào schema và API của campaign, và đường checkout phải thêm một lời gọi HTTP.
+- **Chỉ có công tắc toàn cục.** Không tắt được một cổng cho riêng một campaign.
+- **Lưu cả giá trị "bật" cho mọi cặp (campaign, provider).** Mỗi provider mới phải ghi dữ liệu cho mọi campaign cũ.
+- **Công tắc campaign chặn luôn webhook của order đang chờ.** Tiền đã thu nhưng order không bao giờ được xác nhận.
+
+Phương án cuối là cái bẫy dễ rơi vào nhất. Khi Dũng tắt một cổng cho campaign, những order đã tạo qua cổng đó vẫn đang chờ tiền về. Nếu webhook của chúng bị chặn theo công tắc, tiền của người mua bị kẹt. Vì vậy công tắc chỉ áp cho **order mới**; webhook và đối soát không bao giờ nhìn vào công tắc campaign.
+
+### Một provider chỉ xác nhận order của chính nó
+
+Một chi tiết an ninh nằm trong `ProviderEventService`: event từ provider A cho một order của provider B bị từ chối (`404 ORDER_NOT_FOUND`). Commit message giải thích: credential yếu hơn của một provider không được phép xác nhận order của provider khác. Nếu cổng sandbox có secret dễ đoán, nó vẫn không thể "thanh toán hộ" một order tạo qua cổng thật.
+
+Docs đánh dấu rõ ba lựa chọn trong phần này là **suy luận từ code**, chưa có ghi chép từ chủ hệ thống: đặt bảng override ở `payment-service`, luật chọn provider mặc định, và việc từ chối event chéo provider.
+
+Có một cái giá vận hành được ghi rõ: gỡ một provider khỏi deployment khi còn order `PENDING` của nó thì webhook của provider đó trả `404` và đối soát bỏ qua các order ấy. Chỉ được gỡ provider sau khi các order của nó đã kết thúc.
+
+## Webhook đến trùng, đến trễ, đến sai thứ tự
+
+Cổng thanh toán gửi webhook ít nhất một lần và không bảo đảm thứ tự ([C13](/docs/business/payment#c13)): "thành công" đến hai lần, "thất bại" đến sau "thành công", "khiếu nại" đến **trước** "thành công". Áp dụng theo thứ tự đến thì "thất bại" ghi đè "thành công", và hai lần "thành công" cấp credit hai lần.
+
+Votee xử lý bằng hai lớp ([Payment Service](/docs/payment-service/overview)).
+
+**Lớp 1: chặn trùng.** Mỗi webhook được ghi vào `webhook_event` với khoá chính `(provider, event_id)` trước tiên, trong cùng transaction với việc khoá order. Webhook giao lại hay giao đồng thời xếp hàng trên khoá chính, đúng công thức của [bài 4](/blog/bam-hai-lan-tinh-mot-lan).
+
+**Lớp 2: chuyển trạng thái bằng một hàm thuần.** Trạng thái mới của order được tính từ (trạng thái hiện tại, loại event):
+
+```java title="payment-service/src/main/java/io/votee/payment/domain/model/OrderPlan.java"
+    /**
+     * The pure transition function. Delivery is at least once and unordered, so every event type is
+     * handled in every state and the result is the same whatever the arrival order:
+     * a dispute that arrives before the success first confirms the payment, then opens the debt, and
+     * the late success is a no-op; a failure after a success is ignored; a success after a failure
+     * repairs it. Empty when the event changes nothing.
+     */
+    public static Optional<OrderPlan> of(OrderState current, ProviderEventType event) {
+        return Optional.ofNullable(switch (event) {
+            case SUCCEEDED -> switch (current) {
+                case PENDING, FAILED -> new OrderPlan(OrderState.PAID, true, false);
+                default -> null;
+            };
+            case FAILED -> current == OrderState.PENDING ? new OrderPlan(OrderState.FAILED, false, false) : null;
+            case DISPUTED -> switch (current) {
+                case PENDING, FAILED -> new OrderPlan(OrderState.DISPUTED, true, true);
+                case PAID, REFUNDED -> new OrderPlan(OrderState.DISPUTED, false, true);
+                case DISPUTED -> null;
+            };
+        });
+    }
+```
+
+![State machine của payment_order: POST /v1/orders tạo order ở trạng thái PENDING với snapshot giá; PENDING chuyển PAID khi succeeded (+ PaymentConfirmed), FAILED khi failed, hoặc DISPUTED nếu disputed đến trước succeeded (xác nhận thanh toán rồi mở nợ); FAILED chuyển PAID khi succeeded sửa lỗi trước đó; PAID chuyển REFUNDED khi operator hoàn credit chưa dùng hoặc DISPUTED khi có tranh chấp và mở nợ.](/img/diagrams/payment-order-states.svg)
+
+*Hình 3. Vòng đời của `payment_order`. Nguồn: `website/diagrams/payment-order-states.html`.*
+
+**Cách đọc.** Mọi order bắt đầu ở `PENDING` với giá đã chụp. Mỗi mũi tên là một event:
+
+- "Thành công" đưa `PENDING` hoặc `FAILED` sang `PAID` và phát `PaymentConfirmed`.
+- "Thất bại" chỉ có tác dụng khi order còn `PENDING`.
+- "Khiếu nại" đến trước "thành công" thì vừa xác nhận thanh toán vừa mở nợ.
+- Mũi tên nào không có trên hình là event không thay đổi gì.
+
+Vì hàm là thuần, docs ghi rằng việc **mọi hoán vị** thứ tự event đều hội tụ về cùng một trạng thái được kiểm chứng bằng test. Đây là cùng tư duy với [bài 5](/blog/kafka-topic-partition): thay vì cố ép thứ tự, làm cho thứ tự không còn quan trọng.
+
+### Khi webhook không bao giờ đến
+
+Webhook có thể mất hẳn. Nếu chỉ chờ webhook, tiền đã thu mà order nằm `PENDING` mãi. `payment-service` chạy **đối soát** (reconciliation): định kỳ hỏi provider qua `status(orderId)`. Điểm đáng chú ý là kết quả đối soát đi qua **cùng đường** với webhook, dưới dạng một event với id tổng hợp. Nó cũng được chặn trùng và cũng đi qua `OrderPlan`, nên không thể mâu thuẫn với một webhook đến muộn. Đối soát chỉ quét order của những provider đang chạy.
+
+## Credit chỉ sinh ra từ một event
+
+Khi order thành `PAID`, `payment-service` ghi `PaymentConfirmed` vào outbox trong cùng transaction ([bài 6](/blog/su-kien-khong-that-lac)). Event tồn tại khi và chỉ khi order thật sự `PAID`.
+
+`credit-service` có đúng **một** cách tăng số dư: tiêu thụ `PaymentConfirmed` và ghi một dòng `GRANT` vào ledger, với `reference = 'payment:' + order_id`. Unique constraint `(entry_type, reference)` khiến event đến bao nhiêu lần cũng chỉ cấp credit một lần ([bài 4](/blog/bam-hai-lan-tinh-mot-lan)). Không có API nào để "cộng credit bằng tay". Mỗi credit trong hệ thống truy ngược được về đúng một order đã thanh toán; đó là lời hứa "tiền không thất thoát" của [bài 0](/blog/mot-nut-vote) ở dạng một ràng buộc database.
+
+## Hoàn tiền và chargeback
+
+**Hoàn tiền chỉ phần chưa dùng** ([C14](/docs/business/credit#c14)). An mua 20 credit, đã dùng 12, xin hoàn tiền. `payment-service` gọi `credit-service` (`POST /internal/v1/refunds`, idempotent theo `order_id`), và `credit-service` trừ **tối đa** số credit còn lại bằng một câu lệnh có điều kiện (`debitUpTo` ở [bài 2](/blog/hexagonal-architecture)). Số dư không bao giờ âm, và hai yêu cầu hoàn tiền đồng thời cho cùng một order chỉ trừ một lần.
+
+**Chargeback trở thành nợ** ([C15](/docs/business/payment#c15)). Ngân hàng của An đòi lại tiền sau khi credit đã tiêu hết; merchant không có quyền từ chối. Hai cách ngây thơ đều sai: thu hồi credit thì số dư âm (và vote đã chấp nhận thì sao?), bỏ qua thì mất tiền. Votee ghi một dòng `payment_debt` cho cặp (tài khoản, campaign) và **chặn mua tiếp** ở campaign đó cho tới khi An tất toán. Việc tất toán dùng một order riêng đúng bằng số nợ, không cấp credit. Docs giải thích vì sao: nếu cho trả nợ bằng cách mua gói thường, An sẽ giữ credit mới mua mà chưa thực sự trả nợ. Credit đã cấp và vote đã chấp nhận giữ nguyên.
+
+## Cái giá
+
+- **Ba service cho một lần mua**, nên một lần mua có lúc ở trạng thái trung gian: order đã `PAID` nhưng credit chưa được cấp cho tới khi consumer xử lý event. `docs/architecture.md` ghi rõ: order đã trả chỉ dùng được sau khi consumer commit GRANT.
+- **Mọi loại event phải được liệt kê trong hàm thuần.** Thêm một loại event từ provider mới nghĩa là sửa `OrderPlan` và bộ test hoán vị.
+- **Thêm bảng, service và endpoint admin** cho tầng bật tắt theo campaign, và một truy vấn nhỏ mỗi lần tạo order.
+- **Chưa có tiền thật.** Cả hai adapter là fake và sandbox; thanh toán thật với provider thật nằm ngoài phạm vi hiện tại.
+
+## Nếu bỏ cơ chế này thì
+
+- Tính giá lúc thanh toán xong: tiền thu và credit cấp thuộc hai mức giá.
+- Chọn provider theo cấu hình hiện tại ở mọi bước: đổi cấu hình là order đang chờ bị hỏi nhầm cổng.
+- Áp webhook theo thứ tự đến: "thất bại" đến muộn xoá một thanh toán thành công.
+- Cho cộng credit qua API: credit không còn truy ngược được về tiền.
+- Thu hồi credit khi chargeback: số dư âm và vote đã tính trở nên mập mờ.
+
+## Rút ra
+
+Tiền thật đòi hỏi mọi quyết định đã đưa ra phải được **lưu cùng với thứ nó quyết định**: order giữ giá, order giữ provider. Cấu hình hiện tại chỉ trả lời câu hỏi "order **mới** được làm gì". Ports & Adapters cho phép thêm cổng thanh toán mà không chạm domain, và registry cùng cấu hình có điều kiện biến "cổng nào chạy" thành quyết định của deployment. Thông báo từ bên ngoài được xử lý bằng chặn trùng cộng một hàm chuyển trạng thái thuần, nên số lần và thứ tự đến không còn quan trọng.
+
+| Từ khoá | Nghĩa một câu |
+|---|---|
+| `price snapshot` | Order chụp giá lúc tạo, không đọc lại cấu hình |
+| `ports and adapters` | Port định nghĩa cần gì, adapter hiện thực cho từng provider |
+| `provider registry` / `strategy` | Chọn cài đặt theo tên lúc chạy |
+| `conditional bean` | Bean chỉ được tạo khi cấu hình bật nó |
+| `per-campaign override` | Chỉ lưu những campaign lệch khỏi mặc định |
+| `webhook signature (HMAC)` | Chữ ký trên body gốc chứng minh webhook đến từ provider |
+| `pure state transition` | Trạng thái mới là hàm thuần của trạng thái cũ và event |
+| `reconciliation` | Chủ động hỏi provider để bù webhook bị mất |
+| `chargeback debt` | Khiếu nại ngân hàng thành khoản nợ chặn mua tiếp |
+
+## Đọc sâu trong docs
+
+- [Payment Service](/docs/payment-service/overview): quyết định, invariant và test của toàn bộ phần này.
+- [Flow: credit purchase](/docs/architecture/flows/credit-purchase): luồng mua credit đầu cuối.
+- [Accounts, ledger & reservations](/docs/credit-service/accounts-ledger-reservations): ledger credit, hoàn tiền.
+
+## Bài tiếp theo
+
+[Bài 9 — Hai database, một vote](/blog/saga-hai-database) dùng số credit vừa mua: paid vote phải trừ credit ở `credit-service` và ghi vote ở Voting Core, hai database, không có transaction chung.

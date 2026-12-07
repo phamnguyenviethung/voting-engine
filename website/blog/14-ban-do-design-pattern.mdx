@@ -1,0 +1,176 @@
+---
+slug: ban-do-design-pattern
+title: 'Bài 14 — Bản đồ design pattern của Votee'
+description: 'Bài tổng hợp gom mọi pattern đã gặp trong series thành một tấm bản đồ, theo bài toán mà chúng giải. Mỗi pattern có chỗ dùng trong code và bài giải thích chi tiết; kèm các cặp pattern dễ nhầm và những pattern Votee cố ý không dùng.'
+authors: [viethung]
+tags: [series, architecture]
+date: 2026-12-07T08:14
+---
+
+Mười ba bài trước đi theo câu chuyện: một vote, một lần mua credit, một lần chốt kết quả. Pattern xuất hiện rải rác, đúng lúc câu chuyện cần. Bài này đi theo chiều ngược lại: gom tất cả lại, xếp theo bài toán mà chúng giải, để khi gặp một bài toán tương tự ở hệ thống khác, có thể tra ngược lại.
+
+Một quy ước cho cả bài: mỗi pattern đi kèm **chỗ dùng trong Votee** và **bài đã giải thích nó**. Một pattern chỉ có giá trị khi gắn với một bài toán cụ thể; danh sách pattern không có bài toán chỉ là từ vựng.
+
+{/* truncate */}
+
+## Cách đọc bản đồ
+
+Các pattern được chia thành bảy nhóm, theo câu hỏi mà chúng trả lời:
+
+1. Hệ thống được chia thế nào?
+2. Dữ liệu đúng thế nào khi có tranh chấp?
+3. Các service nói chuyện thế nào mà không mất, không trùng?
+4. Quy trình nhiều bước xuyên service chạy thế nào?
+5. Hệ thống chịu lỗi của dependency thế nào?
+6. Dữ liệu đọc được phục vụ thế nào?
+7. Biên ngoài được bảo vệ thế nào?
+
+Có một sợi chỉ chạy qua cả bảy nhóm, đáng nói trước: gần như mọi pattern trong Votee là một cách để **dời quyết định vào đúng nơi có đủ thông tin**, rồi **làm cho việc lặp lại quyết định đó trở nên vô hại**.
+
+## 1. Chia hệ thống
+
+| Pattern | Bài toán nó giải | Ở đâu trong Votee | Bài |
+|---|---|---|---|
+| Bounded context | Ai có quyền thay đổi sự thật nào | Bảy context: Voting, Campaign, Identity, Payment, Credit, Ranking, Integrity | [1](/blog/chia-he-thong-o-dau) |
+| Database per service | Tải của một bên làm chậm bên khác; ranh giới chỉ trên giấy | Năm PostgreSQL instance, năm RDS trên AWS | [1](/blog/chia-he-thong-o-dau), [13](/blog/tu-laptop-len-aws) |
+| Hexagonal / Ports & Adapters | Luật nghiệp vụ dính vào HTTP, SQL, Kafka | Ba lớp domain/application/infrastructure ở cả năm codebase | [2](/blog/hexagonal-architecture) |
+| Architecture test | Quy tắc phụ thuộc bị phá âm thầm | `voting-service/internal/archtest`, `ArchitectureTest` (ArchUnit) | [2](/blog/hexagonal-architecture) |
+| Shared library chỉ cho hạ tầng | Chia sẻ code mà không khoá chặt các service vào nhau | `platform-common`: outbox, events, Kafka, auth; không có domain model | [2](/blog/hexagonal-architecture) |
+| Contract + shared test vectors | Go và Java hiểu lệch cùng một hợp đồng | `contracts/events/*.schema.json`, `contracts/rules/rules-validation.json` | [2](/blog/hexagonal-architecture), [5](/blog/kafka-topic-partition) |
+
+Điểm chung: ranh giới được **ép buộc bằng máy** (instance riêng, test kiến trúc, test vector chạy ở cả hai phía), không chỉ bằng quy ước.
+
+## 2. Dữ liệu đúng khi có tranh chấp
+
+| Pattern | Bài toán nó giải | Ở đâu trong Votee | Bài |
+|---|---|---|---|
+| Single source of truth | Nhiều nơi giữ một sự thật và lệch nhau | PostgreSQL của Voting Core quyết định mọi vote | [3](/blog/trong-tai-duy-nhat) |
+| Conditional upsert / atomic SQL behind port | Check-then-act dưới đồng thời | `ClaimQuotas`, `tryMoveToReserved`, `debitUpTo` | [3](/blog/trong-tai-duy-nhat), [2](/blog/hexagonal-architecture) |
+| Savepoint | Một phần thất bại không được huỷ cả transaction | Trừ nhiều phạm vi quota; vẫn lưu được lời từ chối | [3](/blog/trong-tai-duy-nhat) |
+| Optimistic locking | Hai admin sửa cùng một campaign | `@Version` trên `CampaignJpaEntity` | [2](/blog/hexagonal-architecture), [11](/blog/thoi-gian-la-dependency) |
+| Advisory lock (shared/exclusive) | Loại trừ theo một khái niệm nghiệp vụ | Projector và rebuild; vote và việc chặn tài khoản | [10](/blog/ranking-khong-lui), [12](/blog/fan-club-hay-vote-farm) |
+| Lock ordering | Deadlock khi nhiều transaction khoá chồng nhau | Thứ tự cố định khi trừ quota và khi cập nhật tally | [3](/blog/trong-tai-duy-nhat), [10](/blog/ranking-khong-lui) |
+| Append-only ledger | Sửa dữ liệu mà mất lịch sử | `vote_ledger_entry`, `credit_ledger_entry`, chặn bằng trigger | [1](/blog/chia-he-thong-o-dau), [11](/blog/thoi-gian-la-dependency) |
+| Snapshot của quyết định | Cấu hình đổi sau khi quyết định đã đưa ra | Order giữ giá và provider; attempt giữ số credit | [8](/blog/thanh-toan-nhieu-provider), [9](/blog/saga-hai-database) |
+| Versioned result | Sửa kết quả đã công bố mà vẫn giải trình được | `final_tally_run` với `tally_version`, checksum | [11](/blog/thoi-gian-la-dependency) |
+| Database clock | Mỗi máy một đồng hồ | `now()` của PostgreSQL, `txNow`, `DbClock` | [11](/blog/thoi-gian-la-dependency) |
+
+Ba dòng đầu và dòng cuối là nền móng: một trọng tài, một đồng hồ, và mọi phép thay đổi tranh chấp là **một câu lệnh** vừa kiểm tra vừa ghi. Votee đạt tính đúng ở mức `READ COMMITTED` nhờ cách viết câu lệnh, không nhờ mức cô lập cao nhất.
+
+## 3. Giao tiếp không mất, không trùng
+
+| Pattern | Bài toán nó giải | Ở đâu trong Votee | Bài |
+|---|---|---|---|
+| Transactional outbox | Dual write: commit database và gửi event không đi cùng nhau | `outbox_event` ở Voting, Campaign, Payment | [6](/blog/su-kien-khong-that-lac) |
+| Polling publisher | Đưa outbox lên broker, chạy được nhiều bản | `outbox-relay` với `FOR UPDATE SKIP LOCKED` | [6](/blog/su-kien-khong-that-lac) |
+| Idempotency key | Client gửi lại một lần bấm | `idempotency_record` | [4](/blog/bam-hai-lan-tinh-mot-lan) |
+| Idempotent consumer (dedup theo sự thật) | Event giao nhiều lần, phát lại, sinh lại | `applied_ledger_entry`, `payment:<order_id>`, `(provider, event_id)` | [4](/blog/bam-hai-lan-tinh-mot-lan) |
+| Dead-letter queue | Một tin nhắn hỏng làm kẹt cả partition | `<topic>.dlq` kèm header chẩn đoán | [6](/blog/su-kien-khong-that-lac) |
+| Retry không giới hạn cho lỗi tạm thời | Bỏ qua tin nhắn khi database chập chờn là mất dữ liệu | `BatchConsumer`, `KafkaErrorHandling` | [6](/blog/su-kien-khong-that-lac) |
+| Partition key theo dòng sẽ ghi | Cân bằng giữa song song và tranh chấp | Vote event theo `candidate_id` | [5](/blog/kafka-topic-partition) |
+| Commutative / versioned consumer | Thứ tự giữa các partition không được bảo đảm | Tally là phép cộng; snapshot chỉ áp phiên bản mới hơn | [5](/blog/kafka-topic-partition), [6](/blog/su-kien-khong-that-lac) |
+| Event-carried state transfer | Gọi đồng bộ sang service khác cho mỗi yêu cầu | `CampaignSnapshotPublished` | [1](/blog/chia-he-thong-o-dau), [6](/blog/su-kien-khong-that-lac) |
+
+Đánh đổi xuyên suốt nhóm này: Votee chọn **at-least-once** (không mất, có thể trùng), rồi biến trùng thành vô hại ở phía consumer. Gần như mọi consumer dựa vào một unique constraint hoặc một điều kiện phiên bản trong database.
+
+## 4. Quy trình nhiều bước
+
+| Pattern | Bài toán nó giải | Ở đâu trong Votee | Bài |
+|---|---|---|---|
+| Saga (orchestration) | Không có transaction chung giữa Credit và Voting | Paid vote: Txn A, reserve, Txn B, capture/release | [9](/blog/saga-hai-database) |
+| Reservation | Không được trừ hẳn trước khi chắc chắn | `reserve`, `capture`, `release` ở `credit-service` | [9](/blog/saga-hai-database) |
+| Resolution query | Bên tham gia không có thông tin để tự quyết | `credit-service` hỏi `/resolution` thay vì release khi hết hạn | [9](/blog/saga-hai-database) |
+| State machine | Chuyển trạng thái sai thứ tự hoặc không hợp lệ | `vote_attempt`, `payment_order`, vòng đời campaign | [8](/blog/thanh-toan-nhieu-provider), [9](/blog/saga-hai-database), [11](/blog/thoi-gian-la-dependency) |
+| Pure transition function | Event đến trùng, trễ, lệch thứ tự | `OrderPlan.of`, `voting.Decide`, `Attempt.Resolve` | [8](/blog/thanh-toan-nhieu-provider), [2](/blog/hexagonal-architecture) |
+| Handshake qua event | Hai service cùng phải đồng ý một mốc | `FinalizationRequested` / `FinalTallyComputed`; `ReviewCleared` | [11](/blog/thoi-gian-la-dependency), [12](/blog/fan-club-hay-vote-farm) |
+| Closing barrier | Chốt khi còn transaction có thể commit | Grace 10 giây lớn hơn transaction timeout 5 giây | [11](/blog/thoi-gian-la-dependency) |
+| Reconciliation | Một bước bị mất mà không ai báo | Đối soát payment, `ranking-reconcile`, `attempt-sweeper` | [8](/blog/thanh-toan-nhieu-provider), [10](/blog/ranking-khong-lui) |
+
+## 5. Chịu lỗi của dependency
+
+| Pattern | Bài toán nó giải | Ở đâu trong Votee | Bài |
+|---|---|---|---|
+| Không gọi mạng trong transaction | Khoá bị giữ trong lúc chờ mạng | Đường nhận vote; reserve nằm giữa hai transaction | [3](/blog/trong-tai-duy-nhat), [9](/blog/saga-hai-database) |
+| Timeout + retry idempotent | Lời gọi treo, kết quả không rõ | Reserve 3 giây × 2 với cùng `reservation_key` | [9](/blog/saga-hai-database) |
+| Bulkhead | Một dependency chậm chiếm hết tài nguyên | Tối đa 128 lời gọi tới `credit-service` | [9](/blog/saga-hai-database) |
+| Circuit breaker | Tiếp tục gọi một dependency đang chết | 5 lỗi thì mở 10 giây, một lần thăm dò | [9](/blog/saga-hai-database) |
+| Fail open | Thành phần phụ hỏng không được chặn người thật | Rate limit Redis, proof of work, cache ranking | [3](/blog/trong-tai-duy-nhat), [12](/blog/fan-club-hay-vote-farm) |
+| Fail closed | Thành phần quan trọng hỏng không được đoán | `503` khi PostgreSQL chết; certification; thiếu secret thì không khởi động | [1](/blog/chia-he-thong-o-dau), [7](/blog/cong-vao-va-danh-tinh), [12](/blog/fan-club-hay-vote-farm) |
+
+Fail open và fail closed cùng tồn tại trong một hệ thống, và cách chọn giữa chúng là một câu hỏi: nếu thành phần này hỏng, sai về phía nào thì rẻ hơn?
+
+## 6. Phục vụ dữ liệu đọc
+
+| Pattern | Bài toán nó giải | Ở đâu trong Votee | Bài |
+|---|---|---|---|
+| CQRS / projection | Tổng theo candidate thành hot row trên đường ghi | `ranking.candidate_tally` tính từ ledger | [10](/blog/ranking-khong-lui) |
+| Batch aggregation | Mỗi vote một lần cập nhật dòng tally | Gộp delta theo candidate mỗi batch | [10](/blog/ranking-khong-lui) |
+| Monotonic cache write | Nhiều bên ghi cache theo thứ tự bất kỳ làm cache lùi | Lua script so `entries_applied` | [10](/blog/ranking-khong-lui) |
+| Rebuild + reconcile (lag vs drift) | Projection sai hoặc chậm mà không biết | `ranking-rebuild`, `ranking-reconcile` | [10](/blog/ranking-khong-lui) |
+| Read-your-source cho kết quả quan trọng | Projection chậm làm thiếu dữ liệu | Final tally và bảng đóng băng tính thẳng từ ledger | [10](/blog/ranking-khong-lui), [11](/blog/thoi-gian-la-dependency) |
+
+## 7. Biên ngoài
+
+| Pattern | Bài toán nó giải | Ở đâu trong Votee | Bài |
+|---|---|---|---|
+| API gateway | Mỗi service tự lo biên ngoài | Envoy, cấu hình trong `deploy/gateway/envoy.yaml` | [7](/blog/cong-vao-va-danh-tinh) |
+| Defense in depth | Một lớp bị vượt là mất tất cả | Năm lớp ở gateway và service, thêm CloudFront/WAF | [7](/blog/cong-vao-va-danh-tinh), [13](/blog/tu-laptop-len-aws) |
+| Stateless token verification | Gọi identity cho mỗi yêu cầu | JWT RS256, JWKS cache | [7](/blog/cong-vao-va-danh-tinh) |
+| Key rotation, refresh token rotation | Khoá ký và token bị lộ | Khoá `RETIRED` chồng lấn; thu hồi cả họ token | [7](/blog/cong-vao-va-danh-tinh) |
+| Strategy + registry + conditional bean | Nhiều cổng thanh toán, bật theo deployment | `PaymentProviders`, `@ConditionalOnPaymentProvider` | [8](/blog/thanh-toan-nhieu-provider) |
+| Proof of work | Làm vote từ máy chủ thuê đắt hơn mà không cấm | Challenge ký HMAC, chống dùng lại bằng Redis | [12](/blog/fan-club-hay-vote-farm) |
+| Pseudonymization | So sánh nguồn vote mà không lưu IP | `network_key` là HMAC của dải mạng | [12](/blog/fan-club-hay-vote-farm) |
+| Human-in-the-loop | Máy không đủ chính xác để tự huỷ vote | Detector mở review case, operator quyết định | [12](/blog/fan-club-hay-vote-farm) |
+
+## Các cặp pattern dễ nhầm
+
+**Append-only ledger và event sourcing.** Cả hai đều chỉ ghi thêm, nhưng khác nhau ở chỗ cái gì là nguồn sự thật. Trong event sourcing, trạng thái của mọi thực thể được dựng lại từ chuỗi event. Trong Votee, ledger chỉ giữ **điểm** (mỗi vote một dòng cộng, mỗi lần huỷ một dòng trừ); còn campaign, order, attempt là các dòng dữ liệu bình thường có trạng thái hiện tại, và event được **sinh ra** từ chúng qua outbox. Votee dùng tư duy ledger ở đúng chỗ cần giải trình (điểm và credit), không áp cho cả hệ thống.
+
+**Orchestration và choreography.** Paid vote là orchestration: Voting Core giữ state machine của attempt và ra lệnh từng bước ([bài 9](/blog/saga-hai-database)). Mua credit thì gần với choreography hơn: `payment-service` phát `PaymentConfirmed` mà không biết ai nghe, và `credit-service` tự phản ứng ([bài 8](/blog/thanh-toan-nhieu-provider)). Suy luận từ code: khác biệt nằm ở chỗ có cần **quyết định chung** hay không. Paid vote cần một bên quyết định "vote này thành hay bại" cho cả hai database; mua credit chỉ là một sự thật đã xảy ra mà bên khác cần biết.
+
+**Outbox và CDC.** Change data capture (ví dụ đọc WAL của PostgreSQL bằng Debezium) là cách phổ biến khác để giải dual write. Docs của Votee không phân tích phương án này; chưa có ghi chép về lý do không chọn. Điều quan sát được: outbox của Votee là bảng thường, relay là code của chính dự án, và Go lẫn Java dùng cùng một thuật toán ([bài 6](/blog/su-kien-khong-that-lac)).
+
+**Idempotency key và dedup theo sự thật.** Idempotency key do **client** sinh ra để định danh một lần thử. Dedup theo sự thật dùng một định danh **có sẵn trong dữ liệu** (`ledger_entry_id`, `order_id`). Votee dùng cái đầu ở biên với người dùng, cái sau ở mọi consumer ([bài 4](/blog/bam-hai-lan-tinh-mot-lan)).
+
+**Optimistic locking và câu lệnh có điều kiện.** Cả hai đều kiểm tra lúc ghi. Optimistic locking để xung đột **thất bại** và người dùng thử lại; câu lệnh có điều kiện **giải quyết** xung đột ngay trong database. Votee dùng cái đầu khi xung đột hiếm và cần báo cho người (admin sửa campaign), cái sau khi xung đột là chuyện thường (quota, số dư) ([bài 2](/blog/hexagonal-architecture)).
+
+**Snapshot và cache.** Cả hai đều là bản sao. Snapshot là bản sao **có chủ đích được đóng băng** (giá trên order, số credit trên attempt) và không bao giờ được làm mới. Cache là bản sao **muốn càng mới càng tốt** và có thể vứt đi. Nhầm hai thứ là nguồn của nhiều lỗi tính tiền.
+
+## Những pattern Votee cố ý không dùng
+
+Một bản đồ đầy đủ cũng ghi những con đường không đi. Đây là những pattern có trong series nhưng được nêu ra để loại:
+
+| Pattern bị loại | Lý do ghi trong docs | Bài |
+|---|---|---|
+| Two-phase commit | Mọi bên giữ khoá chờ bên chậm nhất | [9](/blog/saga-hai-database) |
+| `SERIALIZABLE` | Huỷ transaction khi tranh chấp, buộc retry cả transaction | [3](/blog/trong-tai-duy-nhat) |
+| Redis làm trọng tài quota | Mất cache là mất vote, quota có thể bị vượt | [3](/blog/trong-tai-duy-nhat) |
+| Hàng đợi trước khi chấp nhận vote | Không trả lời dứt khoát được lúc yêu cầu; giữ saga đơn giản | [3](/blog/trong-tai-duy-nhat) |
+| Chia sẻ domain model qua thư viện | Mất khả năng triển khai độc lập | [2](/blog/hexagonal-architecture) |
+| Kiểm tra JWT ở gateway | Quyền vote phụ thuộc campaign; gateway không trạng thái | [7](/blog/cong-vao-va-danh-tinh) |
+| Tự release reservation khi hết hạn | Event chậm biến thành vote miễn phí | [9](/blog/saga-hai-database) |
+| Tự huỷ vote theo ngưỡng, shadow ban | Báo nhầm huỷ vote thật; phá lời hứa `201` | [12](/blog/fan-club-hay-vote-farm) |
+| Rule engine / DSL cho luật vote | `docs/architecture.md`: cố ý chưa dùng, luật Go chia thành hàm thuần và quota | [2](/blog/hexagonal-architecture) |
+
+Bảng này quan trọng không kém bảng pattern đã dùng. Mỗi dòng là một lần đội ngũ đã cân nhắc một lựa chọn phổ biến và có lý do cụ thể để không chọn nó **trong bối cảnh này**. Ở bối cảnh khác, với tải khác hay yêu cầu khác, nhiều dòng trong số này có thể là lựa chọn đúng; [bài 15](/blog/nhin-lai) bàn chuyện đó.
+
+## Rút ra
+
+Đọc lại bảy nhóm, có thể thấy Votee dùng một số ít ý tưởng lặp đi lặp lại ở nhiều tầng:
+
+- **Một chủ sở hữu cho mỗi sự thật**: bounded context, source of truth, HPA giữ số replica.
+- **Kiểm tra và ghi trong một bước nguyên tử**: câu lệnh có điều kiện, Lua script có version, `UPDATE ... WHERE state = 'RESERVED'`.
+- **Lặp lại phải vô hại**: idempotency key, dedup theo sự thật, hàm chuyển trạng thái thuần.
+- **Quyết định được lưu cùng thứ nó quyết định**: snapshot giá, provider của order, phiên bản kết quả.
+- **Chỉ bên có thông tin mới được quyết định**: Voting quyết định vote, credit hỏi Voting, con người quyết định gian lận.
+
+Nắm năm ý tưởng này thì phần lớn pattern trong bản đồ có thể tự suy ra.
+
+## Đọc sâu trong docs
+
+- [Glossary](/docs/review/glossary): tra nhanh mọi thuật ngữ.
+- [Câu hỏi thường gặp](/docs/review/faq) và [Code review checklist](/docs/review/code-review-checklist).
+
+## Bài tiếp theo
+
+[Bài 15 — Nhìn lại](/blog/nhin-lai) khép series: những gì Votee cố ý đơn giản hoá, giới hạn hiện tại, và chỗ nào phải thiết kế lại nếu tải tăng gấp mười lần.

@@ -1,10 +1,10 @@
 ---
 slug: trong-tai-duy-nhat
-title: Bài 1 — Ai được quyền nói "vote này được tính"?
-description: Vì sao Votee để một transaction PostgreSQL làm trọng tài duy nhất cho mọi vote, transaction đó làm những gì, và cách giữ quota đúng khi 40 yêu cầu đến cùng lúc mà không cần SERIALIZABLE.
+title: 'Bài 3 — Ai được quyền nói "vote này được tính"?'
+description: 'Vì sao Votee để một transaction PostgreSQL làm trọng tài duy nhất cho mọi vote, transaction đó làm những gì, và cách giữ quota đúng khi 40 yêu cầu đến cùng lúc mà không cần SERIALIZABLE.'
 authors: [viethung]
 tags: [series, architecture, postgresql, concurrency]
-date: 2026-12-07T10:00
+date: 2026-12-07T08:03
 ---
 
 An bấm Vote cho Mai và màn hình hiện **"Vote thành công"**. Dòng chữ đó là một lời hứa: vote đã được tính, nằm trong quota của An, và sẽ không biến mất dù một giây sau một server bị tắt.
@@ -21,7 +21,7 @@ Trong một hệ thống có PostgreSQL, Kafka, Redis và năm service, câu h�
 - một dòng **vote** được ghi,
 - một dòng trong **ledger** (sổ ghi điểm) cộng điểm cho Mai,
 - một **event** báo cho các phần khác của hệ thống (ranking, integrity review) rằng có vote mới,
-- một bản ghi nhớ lần bấm này, để nếu ứng dụng gửi lại thì không tính hai lần (bài 2).
+- một bản ghi nhớ lần bấm này, để nếu ứng dụng gửi lại thì không tính hai lần ([bài 4](/blog/bam-hai-lan-tinh-mot-lan)).
 
 Hoặc cả năm cùng xảy ra, hoặc không gì xảy ra. Và câu trả lời "vote này hợp lệ" phải bền (không mất khi máy sập) và giống nhau với mọi server. Nơi đưa ra câu trả lời đó gọi là **trọng tài**, hay trong ngôn ngữ kỹ thuật, **source of truth**.
 
@@ -46,16 +46,13 @@ Redis vẫn có chỗ trong Votee, nhưng chỉ ở những vai mà mất dữ l
 
 Cách này chuyển tải ra khỏi đường xử lý đồng bộ, nhưng nó đổi nghĩa của câu trả lời. Lúc trả lời An, hệ thống chưa biết vote có nằm trong quota hay không, nên chỉ có hai lựa chọn: hứa "thành công" khi chưa biết, hoặc trả lời "đã nhận, chờ kết quả" và bắt ứng dụng hỏi lại sau. Yêu cầu nghiệp vụ [C5](/docs/business/voting#c5) của Votee nói rõ: chỉ báo thành công khi vote, điểm và thông tin để cập nhật ranking đã được lưu cùng nhau.
 
-Suy luận từ code và yêu cầu C5: docs không phân tích riêng phương án "hàng đợi trước", nhưng phương án này không đáp ứng được C5 ở dạng hiện tại, và code của Votee chỉ đưa vote lên Kafka **sau khi** đã commit. Kafka trong Votee là đường phân phối event, không phải nơi quyết định.
+Docs ghi lại lựa chọn này ([Storage Roles](/docs/architecture/bounded-contexts/storage-roles)): ghi đồng bộ vào PostgreSQL và trả `201 Created`, thay vì đẩy vào Kafka và trả `202 Accepted`, để trả lời **dứt khoát** vote có hợp lệ ngay lúc yêu cầu, và để giữ quy trình paid vote đơn giản trong ngưỡng tải mục tiêu. Cùng trang đó cũng ghi rằng nếu tải vượt sức ghi đồng bộ của một máy, chuyển việc tiếp nhận sang hàng đợi bất đồng bộ là một trong hai hướng thay đổi đầu tiên. Kafka trong Votee là đường phân phối event **sau khi** vote đã commit, không phải nơi quyết định.
 
 ## Ứng viên 3: một transaction PostgreSQL
 
 Ứng viên cuối là ứng viên được chọn: mọi quyết định chấp nhận vote nằm trong **một transaction** trên PostgreSQL của Voting Core, và `201 Created` chỉ được trả sau khi `COMMIT` thành công.
 
-:::info[Khái niệm: Transaction]
-Một nhóm câu lệnh database được xử lý như một khối: hoặc tất cả có hiệu lực (`COMMIT`), hoặc không câu nào có hiệu lực (`ROLLBACK`). Giống chuyển khoản ngân hàng: tiền rời tài khoản này và vào tài khoản kia cùng lúc, không bao giờ chỉ xảy ra một nửa.
-Trong Votee, mọi thứ một vote chạm vào được ghi trong cùng một transaction.
-:::
+Transaction, nhóm câu lệnh có hiệu lực hoặc cùng nhau hoặc không câu nào, đã được giải thích ở [bài 1](/blog/chia-he-thong-o-dau). Ở đây nó là ranh giới của lời hứa "thành công".
 
 Lý do chọn PostgreSQL nằm ngay trong danh sách tính năng mà `docs/architecture.md` liệt kê: ACID, upsert có điều kiện, unique constraint, `SKIP LOCKED`, `transaction_timeout`. Vote cần bền và giải trình được, và đó đúng là việc database quan hệ làm tốt nhất. Cái giá là thông lượng: mọi vote phải đi qua một database. Phần cuối bài sẽ quay lại cái giá này.
 
@@ -107,12 +104,12 @@ func (s *Service) castFreeVote(ctx context.Context, tx Tx, cmd voting.CastVoteCo
 
 Đọc theo thứ tự:
 
-1. **`tx.Now`** lấy giờ từ `now()` của PostgreSQL, không phải đồng hồ của server. Mọi instance của `voting-api` vì thế cùng một đồng hồ khi so với giờ đóng campaign. Bài 7 sẽ cho thấy chi tiết nhỏ này gánh cả cơ chế đóng campaign.
-2. **`claimKey`** ghi nhận lần bấm này bằng `INSERT ... ON CONFLICT DO NOTHING`. Nếu đã có người ghi trước, đây là một lần gửi lại và kết quả cũ được trả về. Bài 2 dành trọn cho bước này.
-3. **`LoadCampaignAndCandidate`** đọc trạng thái campaign và candidate từ bản sao cục bộ (campaign do `campaign-service` sở hữu, Voting Core chỉ giữ snapshot nhận qua event; bài 5).
-4. **`Decide`** là một hàm thuần: nhận campaign, candidate, yêu cầu và thời điểm, trả về "từ chối vì lý do gì" hoặc "cần claim những quota nào". Hàm thuần nghĩa là không đọc database, không gọi mạng, nên toàn bộ luật nghiệp vụ được kiểm thử bằng unit test không cần database ([Vote acceptance](/docs/voting-service/vote-acceptance)). Bản code đầy đủ còn kiểm tra tài khoản có bị chặn khỏi campaign không, phần của bài 8.
+1. **`tx.Now`** lấy giờ từ `now()` của PostgreSQL, không phải đồng hồ của server. Mọi instance của `voting-api` vì thế cùng một đồng hồ khi so với giờ đóng campaign. [Bài 11](/blog/thoi-gian-la-dependency) sẽ cho thấy chi tiết nhỏ này gánh cả cơ chế đóng campaign.
+2. **`claimKey`** ghi nhận lần bấm này bằng `INSERT ... ON CONFLICT DO NOTHING`. Nếu đã có người ghi trước, đây là một lần gửi lại và kết quả cũ được trả về. [Bài 4](/blog/bam-hai-lan-tinh-mot-lan) dành trọn cho bước này.
+3. **`LoadCampaignAndCandidate`** đọc trạng thái campaign và candidate từ bản sao cục bộ (campaign do `campaign-service` sở hữu, Voting Core chỉ giữ snapshot nhận qua event; [bài 6](/blog/su-kien-khong-that-lac)).
+4. **`Decide`** là một hàm thuần: nhận campaign, candidate, yêu cầu và thời điểm, trả về "từ chối vì lý do gì" hoặc "cần claim những quota nào". Hàm thuần nghĩa là không đọc database, không gọi mạng, nên toàn bộ luật nghiệp vụ được kiểm thử bằng unit test không cần database ([Vote acceptance](/docs/voting-service/vote-acceptance)). Bản code đầy đủ còn kiểm tra tài khoản có bị chặn khỏi campaign không, phần của [bài 12](/blog/fan-club-hay-vote-farm).
 5. **`ClaimQuotas`** trừ quota. Đây là bước khó nhất về đồng thời, phần tiếp theo đi sâu vào nó.
-6. **`acceptVote`** ghi vote, ledger entry và event vào bảng outbox, tất cả trong cùng transaction. Event chưa rời khỏi database ở bước này; một worker khác sẽ đưa nó lên Kafka sau khi commit (bài 5).
+6. **`acceptVote`** ghi vote, ledger entry và event vào bảng outbox, tất cả trong cùng transaction. Event chưa rời khỏi database ở bước này; một worker khác sẽ đưa nó lên Kafka sau khi commit ([bài 6](/blog/su-kien-khong-that-lac)).
 7. **`CompleteAccepted`** đánh dấu lần bấm đã xong, rồi transaction commit, rồi mới đến `201`.
 
 Nếu server sập ở bất kỳ dòng nào trước `COMMIT`, PostgreSQL huỷ toàn bộ: không có vote thiếu điểm, không có quota bị trừ mà không có vote. Ứng dụng của An nhận lỗi và gửi lại với cùng mã lần bấm.
@@ -121,9 +118,9 @@ Nếu server sập ở bất kỳ dòng nào trước `COMMIT`, PostgreSQL huỷ
 
 Đoạn code trên không có lời gọi nào tới Kafka, Redis hay service khác. Đây là quy tắc có chủ đích: một transaction đang giữ khoá trên dòng quota của An mà phải chờ một lời gọi mạng thì mọi yêu cầu khác cần dòng đó cũng phải chờ theo. Một lần mạng chậm biến thành một hàng dài yêu cầu kẹt, docs gọi đó là latency spike và nghẽn dây chuyền ([Vote acceptance](/docs/voting-service/vote-acceptance)).
 
-Để chặn trường hợp xấu nhất, mọi kết nối của `voting-api` đặt `transaction_timeout = 5s` (cấu hình ở `voting-service/internal/platform/postgres/postgres.go`). Không transaction vote nào sống quá 5 giây. Con số này sẽ xuất hiện lại ở bài 7, khi cần chứng minh không vote nào lọt vào sau khi final tally được tính.
+Để chặn trường hợp xấu nhất, mọi kết nối của `voting-api` đặt `transaction_timeout = 5s` (cấu hình ở `voting-service/internal/platform/postgres/postgres.go`). Không transaction vote nào sống quá 5 giây. Con số này sẽ xuất hiện lại ở [bài 11](/blog/thoi-gian-la-dependency), khi cần chứng minh không vote nào lọt vào sau khi final tally được tính.
 
-Paid vote thì sao, khi nó bắt buộc phải hỏi `credit-service`? Votee tách paid vote thành nhiều transaction, và lời gọi credit nằm **giữa** các transaction, không nằm trong transaction nào. Đó là chủ đề của bài 4.
+Paid vote thì sao, khi nó bắt buộc phải hỏi `credit-service`? Votee tách paid vote thành nhiều transaction, và lời gọi credit nằm **giữa** các transaction, không nằm trong transaction nào. Đó là chủ đề của [bài 9](/blog/saga-hai-database).
 
 ## Đếm cho đúng khi 40 yêu cầu đến cùng lúc
 
@@ -182,7 +179,7 @@ Một dòng trong database bị rất nhiều transaction cùng muốn cập nh�
 Votee tránh hot row trên đường nhận vote bằng cách không cập nhật tổng của candidate trong transaction vote.
 :::
 
-Trong Votee, dòng duy nhất bị khoá khi nhận vote là dòng quota **của chính voter đó**. 40 yêu cầu của An xếp hàng trên dòng của An, nhưng không chặn vote của ai khác. Tổng điểm theo candidate không được duy trì đồng bộ mà được tính sau bởi `ranking-projector`, gộp nhiều vote trong một lần cập nhật. Đó là một **projection**, dữ liệu tính ra từ ledger và có thể dựng lại bất cứ lúc nào (bài 6).
+Trong Votee, dòng duy nhất bị khoá khi nhận vote là dòng quota **của chính voter đó**. 40 yêu cầu của An xếp hàng trên dòng của An, nhưng không chặn vote của ai khác. Tổng điểm theo candidate không được duy trì đồng bộ mà được tính sau bởi `ranking-projector`, gộp nhiều vote trong một lần cập nhật. Đó là một **projection**, dữ liệu tính ra từ ledger và có thể dựng lại bất cứ lúc nào ([bài 10](/blog/ranking-khong-lui)).
 
 Số đo trong `docs/performance.md` cho thấy hiệu quả của quyết định này. Trong kịch bản 2, 64 client gửi vote cho 200 voter với quota 20 mỗi người, và 90% vote dồn vào một candidate. Kết quả: 4.443 yêu cầu mỗi giây, **đúng 4.000 vote** được chấp nhận (200 × 20, mỗi voter đúng 20), 0 deadlock. Candidate được dồn vote không tạo ra hot row, vì tổng của nó không nằm trên đường nhận vote. Các số đo này chạy trên một laptop cùng lúc với toàn bộ hạ tầng, nên chỉ có ý nghĩa tương đối, không phải năng lực production.
 
@@ -198,7 +195,7 @@ Lần chạy đó cũng để lộ một vấn đề không ai đoán trước: 
 
 Không có quyết định nào miễn phí, và cái giá của quyết định này khá rõ:
 
-- **Thông lượng bị database chặn.** Mọi vote đi qua một PostgreSQL. Mục tiêu tải hiện tại là khoảng 1 đến 5 nghìn vote mỗi giây trên một máy (một giả định ghi trong `docs/architecture.md`). Kịch bản 1 đo được 3.392 yêu cầu mỗi giây với thời gian SQL phía server khoảng 0,6 ms mỗi vote; phần còn lại của 17 ms trung vị là round trip, commit và xếp hàng trên laptop. Docs ghi rõ nếu mục tiêu tăng nhiều lần thì quyết định này phải được xem lại; bài 10 sẽ bàn chuyện đó.
+- **Thông lượng bị database chặn.** Mọi vote đi qua một PostgreSQL. Mục tiêu tải hiện tại là khoảng 1 đến 5 nghìn vote mỗi giây trên một máy (một giả định ghi trong `docs/architecture.md`). Kịch bản 1 đo được 3.392 yêu cầu mỗi giây với thời gian SQL phía server khoảng 0,6 ms mỗi vote; phần còn lại của 17 ms trung vị là round trip, commit và xếp hàng trên laptop. Docs ghi rõ nếu mục tiêu tăng nhiều lần thì quyết định này phải được xem lại; [bài 15](/blog/nhin-lai) sẽ bàn chuyện đó.
 - **Ranking không tức thì.** Live ranking chậm hơn vote vài giây. Với một cuộc bình chọn, đó là đánh đổi chấp nhận được; với một hệ thống cần số dư chính xác từng mili giây, có thể không.
 - **Kỷ luật SQL.** READ COMMITTED đúng nhờ cách viết câu lệnh. Mỗi câu lệnh mới trên đường nhận vote phải được xem xét như một điểm có thể sinh race condition.
 
@@ -234,4 +231,4 @@ Câu hỏi "ai làm trọng tài" phải được trả lời trước mọi câ
 
 ## Bài tiếp theo
 
-**Bài 2 — Bấm hai lần, tính một lần** (sắp ra mắt) quay lại bước đầu tiên của transaction: `claimKey`. Vì sao Votee lưu *kết quả* của một lần bấm thay vì lưu response, vì sao mọi lời từ chối là cuối cùng với mã lần bấm đó, và cùng một ý tưởng xuất hiện lại ở webhook thanh toán, ở credit và ở ranking như thế nào.
+[Bài 4 — Bấm hai lần, tính một lần](/blog/bam-hai-lan-tinh-mot-lan) quay lại bước đầu tiên của transaction: `claimKey`. Vì sao Votee lưu *kết quả* của một lần bấm thay vì lưu response, vì sao mọi lời từ chối là cuối cùng với mã lần bấm đó, và cùng một ý tưởng xuất hiện lại ở webhook thanh toán, ở credit và ở ranking như thế nào.

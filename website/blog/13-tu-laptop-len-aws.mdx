@@ -1,0 +1,178 @@
+---
+slug: tu-laptop-len-aws
+title: 'Bài 13 — Từ laptop lên AWS'
+description: 'Votee đi từ Docker Compose trên một máy lên EKS, RDS, MSK và ElastiCache, dựng bằng Terraform và kiểm chứng trên LocalStack. Bài này đi qua những quyết định khi đóng gói, phân quyền, cô lập mạng và chịu mất pod, cùng những bài học mà chaos test để lại.'
+authors: [viethung]
+tags: [series, infrastructure, architecture]
+date: 2026-12-07T08:13
+---
+
+Mười hai bài trước nói về những gì xảy ra bên trong một yêu cầu vote. Bài này hỏi câu hỏi của người vận hành: khi chạy thật, ai được đọc mật khẩu database nào, một pod chết giữa đêm chung kết thì sao, và request của An đi qua những lớp nào trước khi tới `voting-api`?
+
+Bản Docker Compose chạy được cả hệ thống trên một laptop, nhưng nó không buộc phải trả lời những câu hỏi đó. Phần triển khai AWS của Votee tồn tại để trả lời chúng, và để làm điều đó mà không phá vỡ ranh giới kiến trúc đã dựng ở [bài 1](/blog/chia-he-thong-o-dau).
+
+{/* truncate */}
+
+## Hai cách chạy trên một máy
+
+Trước khi lên mây, Votee đã có hai chế độ chạy local ([Tổng quan hạ tầng](/docs/infra/overview)):
+
+- **`deploy/docker-compose.yml`** chỉ chạy hạ tầng: năm PostgreSQL, Kafka, Redis, Mailpit và gateway. Các service chạy trực tiếp trên máy để debug.
+- **`deploy/docker-compose.stack.yml`** chạy toàn bộ stack: migrate, tạo topic, `voting-api`, mỗi worker một container, bốn service Spring, gateway và một bộ smoke test. Chỉ gateway mở cổng ra máy chủ ([bài 7](/blog/cong-vao-va-danh-tinh)).
+
+Chế độ thứ hai quan trọng hơn vẻ ngoài: nó buộc thứ tự khởi động (migration và topic phải có trước khi workload chạy) và cô lập mạng trở thành một phần của cấu hình, không phải một ghi chú trong README. Phần AWS kế thừa cả hai.
+
+## Ánh xạ sang AWS
+
+Docs giữ một bảng ánh xạ rõ ràng ([Triển khai trên AWS](/docs/infra/aws-overview)):
+
+| Trong Compose | Trên AWS | Thay đổi |
+|---|---|---|
+| Container của các service và worker | EKS, mỗi workload một Deployment | Thêm HPA, PodDisruptionBudget, probe, giới hạn quyền của pod |
+| Envoy | CloudFront + WAF + ALB phía ngoài, Envoy vẫn chạy trong cluster | Thêm một lớp chặn từ xa; cấu hình Envoy giữ nguyên |
+| 5 PostgreSQL 17 | 5 RDS PostgreSQL 17 | Mật khẩu admin do RDS sinh, giữ trong Secrets Manager |
+| Kafka | MSK | Topic giữ nguyên: tắt auto-create, 6 partition |
+| Redis | ElastiCache | Không snapshot, vì cache dựng lại được từ PostgreSQL |
+| Biến môi trường chứa secret | Secrets Manager qua External Secrets Operator | Không còn secret trong manifest |
+
+Hai dòng trong bảng là hệ quả trực tiếp của các bài trước. **Năm RDS riêng** là database-per-service của [bài 1](/blog/chia-he-thong-o-dau), giữ nguyên trên mây. **ElastiCache không snapshot** là nhãn "derived" của Redis: mất cache thì dựng lại từ ledger ([bài 10](/blog/ranking-khong-lui)), nên trả tiền cho bản sao lưu là lãng phí. Một phân loại dữ liệu tốt ở tầng kiến trúc biến thành quyết định chi phí ở tầng hạ tầng.
+
+```mermaid
+flowchart LR
+  Client([Client]) --> CF[CloudFront + WAF]
+  CF -->|"X-Origin-Verify"| ALB[ALB]
+  ALB --> GW[gateway: Envoy]
+  subgraph EKS[EKS cluster]
+    GW --> API[voting-api]
+    GW --> SVC[campaign / credit / identity / payment]
+    WK[voting-worker x8] --> K
+    ESO[External Secrets Operator]
+  end
+  API --> PG[(RDS x5)]
+  SVC --> PG
+  WK --> PG
+  API --> R[(ElastiCache)]
+  API --> K{{MSK}}
+  SVC --> K
+  ESO -->|"IRSA"| SM[Secrets Manager]
+  SVC -->|"SMTP"| SES[SES]
+```
+
+*Hình 1. Votee trên AWS. Dựng lại từ [Triển khai trên AWS](/docs/infra/aws-overview).*
+
+**Cách đọc.** Request vào CloudFront, qua WAF, tới ALB, rồi tới Envoy trong cluster. Envoy định tuyến tới `voting-api` và bốn service. Các worker đọc ghi PostgreSQL và Kafka. Mỗi nhóm workload chỉ nối tới kho dữ liệu của chính nó. External Secrets Operator đọc Secrets Manager bằng IAM role của từng workload.
+
+## Quyết định 1: EKS, và một Helm chart cho mọi nơi
+
+Docs so hai lựa chọn: ECS Fargate (không có node và lớp Kubernetes phải vận hành) và EKS (cùng một mô hình Deployment, HPA, PDB, Helm chạy được cả ngoài AWS, nhưng cần thêm controller). Docs ghi trung thực: chủ hệ thống chọn EKS, **chưa có ghi chép về lý do**. Đánh đổi thì được ghi rõ: chi phí vận hành cluster tăng (add-on, phiên bản Kubernetes, quyền của controller), đổi lại quyền AWS của từng workload gắn vào service account của nó, và toàn bộ cấu hình triển khai là **một** Helm chart dùng chung cho local và AWS, khác nhau ở file values (`deploy/k8s/values-local.yaml`, `deploy/k8s/values-aws.yaml`).
+
+### Thứ tự khởi động bằng Helm hook
+
+Bất biến được docs viết rõ ([Kubernetes trên EKS](/docs/infra/kubernetes-eks)): workload chỉ khởi động sau khi database có role và schema, migration đã áp, và topic đã được tạo. Chart dùng hook `pre-install` và `pre-upgrade` chạy theo trọng số tăng dần, và Helm chờ các job xong trước khi tạo Deployment. Đây là phiên bản Kubernetes của chuyện [bài 5](/blog/kafka-topic-partition) đã nói: topic được tạo tường minh bằng `voting-worker kafka-topics`, không để broker tự tạo.
+
+### Một lỗi khi nâng cấp: hai bên cùng giữ số replica
+
+Docs ghi lại một lỗi thật: lần nâng cấp đầu tiên thất bại vì Helm và bộ điều khiển HPA cùng ghi `spec.replicas`. Bản sửa là template bỏ trường `replicas` khi workload có HPA. Nguyên tắc đằng sau rất giống nguyên tắc "một chủ sở hữu cho mỗi sự thật" của [bài 1](/blog/chia-he-thong-o-dau), chỉ áp ở tầng hạ tầng: số replica phải có đúng một bên quyết định.
+
+## Quyết định 2: mỗi workload một danh tính
+
+Trên AWS, câu hỏi "ai được đọc secret nào" có câu trả lời cụ thể.
+
+:::info[Khái niệm: IRSA]
+IAM Roles for Service Accounts: gắn một IAM role của AWS với một service account của Kubernetes. Pod dùng service account đó nhận được quyền AWS tạm thời, không cần access key dài hạn nằm trong cấu hình. Giống thẻ ra vào cấp theo phòng ban, hết giờ tự vô hiệu, thay vì một chùm chìa khoá dùng chung.
+:::
+
+Mỗi workload có service account, SecretStore, ExternalSecret và IAM role cùng tên. Role của workload quyết định secret nào đọc được: `payment-service` không đọc được mật khẩu database của `credit-service`. Tám worker dùng chung một danh tính `voting-worker`, vì chúng dùng cùng image và cùng role database `voting_worker` với giới hạn 40 kết nối ([bài 1](/blog/chia-he-thong-o-dau)). Lệnh `make aws-verify-iam` kiểm tra quyền của 8 role trên 19 secret.
+
+Khi secret được xoay, Stakater Reloader thấy Secret đổi và khởi động lại các Deployment liên quan, nên không pod nào chạy với mật khẩu cũ.
+
+## Quyết định 3: giữ Envoy, thêm một lớp phía ngoài
+
+Có thể thay Envoy bằng luật của ALB. Docs giải thích vì sao không: `deploy/gateway/envoy.yaml` đã chứa allowlist, CORS, giới hạn body và rate limit theo route, và bộ smoke test kiểm tra đúng những hành vi đó. Thay Envoy nghĩa là viết lại và kiểm chứng lại toàn bộ. Docs ghi đây là lý do lấy từ code: hành vi của cổng đã được định nghĩa và kiểm thử ở một nơi.
+
+Phía ngoài, CloudFront và WAF chặn lưu lượng xấu trước khi vào cluster: chặn đường dẫn `/internal/`, giới hạn theo IP trong 5 phút, và các nhóm luật do AWS quản lý ([Edge và vận hành](/docs/infra/aws-edge-and-operations)). Một chi tiết quan trọng: ALB trả `403` nếu request thiếu header `X-Origin-Verify` đúng giá trị, giá trị mà chỉ CloudFront gắn vào. Không có header này, kẻ tấn công có thể gọi thẳng ALB và đi vòng qua WAF. Đây là lớp thứ sáu xếp lên năm lớp của [bài 7](/blog/cong-vao-va-danh-tinh).
+
+Cái giá được ghi: hai lớp cùng giới hạn tốc độ (WAF theo 5 phút, Envoy theo giây), nên ngưỡng phải được chỉnh cùng lúc; và WAF tính theo IP, nên nhiều người sau một NAT chung dùng chung một bucket.
+
+## Quyết định 4: cô lập mạng và quyền của pod
+
+- **NetworkPolicy** chặn mọi ingress trong namespace rồi mở đúng những đường gọi có thật: gateway nhận từ ngoài; `voting-api` nhận từ gateway ở cổng 8080, từ `credit-service` và các worker ở cổng nội bộ 8090; `identity-service` nhận từ mọi service vì tất cả đọc JWKS. Danh sách này là context map của [bài 1](/blog/chia-he-thong-o-dau) viết bằng YAML. Docs ghi rõ giới hạn: chỉ ingress bị khoá; egress chưa khoá vì kho dữ liệu nằm ngoài cluster ở địa chỉ thay đổi.
+- **Pod Security `restricted`**: không chạy root, không leo thang đặc quyền, bỏ mọi capability, kể cả gateway và các pod test.
+- **`values.schema.json`** từ chối cấu hình sai ngay lúc cài: thiếu endpoint database, sai dải cổng, sai registry.
+- **Image gắn tag bằng git SHA**, thêm hậu tố `-dirty` nếu cây làm việc có thay đổi, khớp với tag bất biến của ECR.
+
+Ở tầng dữ liệu, các commit hardening bật TLS cho Redis và TLS kèm SASL/SCRAM cho Kafka trong môi trường AWS, và Terraform state nằm trong một S3 bucket được mã hoá và bật versioning.
+
+## Quyết định 5: chịu mất pod
+
+Một pod bị thay thế (deploy, node bị thu hồi, crash) không được làm mất request. Votee dùng ba cơ chế:
+
+- `preStop: sleep 5` với `terminationGracePeriodSeconds: 30`: Service gỡ pod khỏi danh sách endpoint **trong lúc** pod vẫn còn trả lời, rồi pod mới tắt.
+- `topologySpreadConstraints` theo zone: các replica không dồn vào một vùng.
+- PodDisruptionBudget `maxUnavailable: 1`: bảo trì cluster không gỡ quá một replica cùng lúc.
+
+`make k8s-chaos` kiểm chứng điều này: một pod trong cluster gọi API mỗi 100 ms, trong khi script xoá lần lượt pod của gateway, `voting-api` và `identity-service`, cách nhau 10 giây. Lần chạy được ghi lại, với NetworkPolicy và Pod Security đã bật: 1.088 request, 0 request lỗi.
+
+## Những gì chaos test dạy
+
+Chaos test xuất hiện nhiều lần trong series, và mỗi lần nó dạy một điều khác nhau. Gom lại:
+
+- **Nguyên tắc "một trọng tài" đúng trong thực tế.** Giết projector, giết relay, tắt Redis giữa lúc vote: 100% vote được nhận, và mọi thứ hội tụ về đúng ledger ([bài 3](/blog/trong-tai-duy-nhat)).
+- **Giá trị mặc định của thư viện là một quyết định ai đó đã đưa ra thay mình.** Session timeout 45 giây của `franz-go` khiến ranking đứng yên 45 giây sau mỗi `kill -9`; giờ là 15 giây ([bài 6](/blog/su-kien-khong-that-lac)).
+- **Test đồng thời tìm ra lỗi mà test tuần tự không tìm được.** Deadlock giữa hai projector chỉ xuất hiện khi chúng chạy chồng nhau trong lúc rebalance ([bài 10](/blog/ranking-khong-lui)).
+- **Test phải chạy với cấu hình production.** Lỗi JWKS chỉ bị che vì test đặt khoảng chờ bằng 0 ([bài 7](/blog/cong-vao-va-danh-tinh)).
+- **`kill -9` khác SIGTERM.** Dừng bình thường thì consumer rời group ngay; giết đột ngột thì Kafka phải chờ hết phiên. Kịch bản chaos phải có cả hai.
+
+## Kiểm chứng trên LocalStack, và nói rõ mức bằng chứng
+
+Toàn bộ hạ tầng được dựng bằng Terraform (`deploy/aws/terraform/`, các module `network`, `eks`, `postgres`, `kafka`, `redis`, `edge`, `iam`, `kms`, `secrets`, `mail`, `observability`, `registry`) và kiểm chứng trên LocalStack. Docs làm một việc đáng học: ghi rõ **mức bằng chứng** của từng phần thay vì nói chung chung "đã chạy được trên AWS" ([Triển khai trên AWS](/docs/infra/aws-overview)):
+
+| Phần | Mức kiểm chứng |
+|---|---|
+| Network, KMS, Secrets Manager, ECR, IAM, state S3 | Tạo được; quyền IAM được đánh giá tự động; quét tĩnh không còn phát hiện từ mức medium |
+| RDS, ElastiCache, MSK | Chạy thật: migration áp được, topic tạo được, Redis trả lời |
+| EKS và toàn bộ workload | Chart cài và nâng cấp được với NetworkPolicy và Pod Security bật; smoke test đi hết vòng đời campaign tới `FINALIZED`; chaos test không mất request |
+| CloudFront, WAF, ALB, SES, CloudWatch | Tạo được ở mức API; **chưa có lưu lượng đi qua**, chưa kiểm chứng việc chặn |
+
+Dòng cuối là điều nhiều tài liệu bỏ qua. Một tài nguyên được tạo thành công chưa có nghĩa là nó hoạt động đúng. Ghi rõ khoảng trống đó giúp người đọc biết phần nào có thể tin, phần nào còn phải kiểm chứng.
+
+## Cái giá
+
+- **Vận hành cluster**: add-on, phiên bản Kubernetes, controller, và một lớp cấu hình (Helm, values, hook) mà bản Compose không cần.
+- **Hai lớp rate limit** phải chỉnh đồng bộ.
+- **Egress chưa bị khoá**, vì kho dữ liệu nằm ngoài cluster.
+- **Một số phần mới được kiểm chứng ở mức API** trên LocalStack.
+
+## Nếu bỏ cơ chế này thì
+
+- Để Helm và HPA cùng giữ số replica: lần nâng cấp đầu tiên thất bại.
+- Workload khởi động trước migration: lỗi ngẫu nhiên tuỳ thứ tự pod lên.
+- Dùng chung một IAM role: một service bị chiếm là mọi secret bị lộ.
+- ALB không kiểm tra header của CloudFront: gọi thẳng ALB là vượt WAF.
+- Không có `preStop`: mỗi lần deploy làm rơi những request đang bay.
+
+## Rút ra
+
+Hạ tầng tốt là kiến trúc được viết lại bằng một ngôn ngữ khác. Database-per-service thành năm RDS; nhãn "derived" thành quyết định không snapshot Redis; context map thành NetworkPolicy; "một chủ sở hữu cho mỗi sự thật" thành "một bên quyết định số replica". Phần còn lại là kỷ luật: thứ tự khởi động được ép buộc, mỗi workload một danh tính, mỗi lớp mạng một nhiệm vụ, và nói rõ đã kiểm chứng tới đâu.
+
+| Từ khoá | Nghĩa một câu |
+|---|---|
+| `EKS` / `Helm` | Kubernetes do AWS quản lý / trình đóng gói ứng dụng cho Kubernetes |
+| `Helm hook` | Job chạy trước khi cài hoặc nâng cấp workload |
+| `HPA` / `PodDisruptionBudget` | Tự co giãn replica / giới hạn số pod bị gỡ cùng lúc |
+| `IRSA` | Gắn IAM role vào service account của Kubernetes |
+| `External Secrets Operator` | Đồng bộ secret từ Secrets Manager vào Kubernetes |
+| `NetworkPolicy` | Luật ai được gọi ai trong cluster |
+| `origin verify header` | Header bí mật chứng minh request đi qua CDN |
+| `preStop` | Hành động chạy trước khi pod bị tắt |
+| `Terraform` / `LocalStack` | Hạ tầng dưới dạng code / giả lập AWS chạy local |
+
+## Đọc sâu trong docs
+
+- [Triển khai trên AWS](/docs/infra/aws-overview), [Nền tảng và dữ liệu](/docs/infra/aws-foundation-and-data), [Kubernetes trên EKS](/docs/infra/kubernetes-eks).
+- [Edge và vận hành](/docs/infra/aws-edge-and-operations) và [LocalStack](/docs/infra/localstack).
+- [Performance](/docs/operations/performance) và [Runbook](/docs/operations/runbook).
+
+## Bài tiếp theo
+
+[Bài 14 — Bản đồ design pattern của Votee](/blog/ban-do-design-pattern) lùi lại một bước và gom mọi pattern đã gặp trong series thành một tấm bản đồ: mỗi pattern giải bài toán gì, nằm ở đâu trong code, và dễ bị nhầm với pattern nào.

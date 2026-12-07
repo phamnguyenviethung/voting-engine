@@ -1,10 +1,10 @@
 ---
 slug: mot-nut-vote
-title: Bài 0 — Một nút Vote khó hơn ta tưởng
-description: Votee là gì, "đúng" nghĩa là gì với một cuộc bình chọn có tiền thật, và năm lực khiến một nút Vote trở thành bài toán distributed systems. Bài mở đầu series "Votee từ bên trong".
+title: 'Bài 0 — Một nút Vote khó hơn ta tưởng'
+description: 'Votee là gì, "đúng" nghĩa là gì với một cuộc bình chọn có tiền thật, và năm lực khiến một nút Vote trở thành bài toán distributed systems. Bài mở đầu series "Votee từ bên trong".'
 authors: [viethung]
 tags: [series, business, architecture]
-date: 2026-12-07T09:00
+date: 2026-12-07T08:00
 ---
 
 20 giờ 59 phút, đêm chung kết campaign **Giọng ca của năm**. An mở ứng dụng, chọn Mai và bấm **Vote**. Cùng lúc đó, hàng nghìn người khác cũng bấm, một vài công cụ tự động gửi yêu cầu dồn dập, mạng di động của An chập chờn, và một khoản thanh toán mua thêm vote đang trên đường từ cổng thanh toán về hệ thống.
@@ -61,7 +61,7 @@ Với một người dùng, trên máy của lập trình viên, phiên bản n�
 
 An bấm Vote, mạng chậm, ứng dụng không nhận được phản hồi nên tự gửi lại. Server nhận hai yêu cầu, chạy `INSERT` hai lần: Mai được hai vote, An mất hai lượt ([C1](/docs/business/voting#c1)). Tệ hơn, lần gửi lại có thể mang nội dung khác, ví dụ ứng dụng lỗi đổi sang Nam ([C2](/docs/business/voting#c2)). Server không có cách nào phân biệt "An bấm hai lần thật" với "mạng gửi lại một lần bấm".
 
-**Điều phải bảo đảm:** một lần bấm chỉ được tính một lần, bất kể bị gửi lại bao nhiêu lần. Đây là chủ đề của bài 2.
+**Điều phải bảo đảm:** một lần bấm chỉ được tính một lần, bất kể bị gửi lại bao nhiêu lần. Đây là chủ đề của [bài 4](/blog/bam-hai-lan-tinh-mot-lan).
 
 ### Lực 2: đồng thời
 
@@ -81,23 +81,23 @@ sequenceDiagram
 
 *Hình 1. Lỗi check-then-act: hai yêu cầu cùng đọc trước khi bất kỳ yêu cầu nào ghi, nên cả hai đều thấy "còn chỗ".*
 
-**Cách đọc.** Giữa lúc đếm và lúc ghi có một khe hở. Yêu cầu nào lọt vào khe hở đó đều đọc được con số cũ. Lỗi này không xuất hiện khi kiểm thử bằng tay, vì phải có nhiều yêu cầu đến sát nhau mới lộ ra. Khi thêm quota thứ hai (ví dụ giới hạn số vote cho mỗi candidate), bài toán khó thêm một bậc: vote bị từ chối ở giới hạn thứ hai thì không được làm hao giới hạn thứ nhất ([C4](/docs/business/voting#c4)). Bài 1 giải lực này.
+**Cách đọc.** Giữa lúc đếm và lúc ghi có một khe hở. Yêu cầu nào lọt vào khe hở đó đều đọc được con số cũ. Lỗi này không xuất hiện khi kiểm thử bằng tay, vì phải có nhiều yêu cầu đến sát nhau mới lộ ra. Khi thêm quota thứ hai (ví dụ giới hạn số vote cho mỗi candidate), bài toán khó thêm một bậc: vote bị từ chối ở giới hạn thứ hai thì không được làm hao giới hạn thứ nhất ([C4](/docs/business/voting#c4)). [Bài 3](/blog/trong-tai-duy-nhat) giải lực này.
 
 ### Lực 3: lỗi từng phần
 
 Phiên bản ngây thơ chưa có paid vote. Thêm vào: trước khi ghi vote, trừ credit của An ở một service khác. Giả sử trừ credit thành công, rồi việc ghi vote thất bại vì một lỗi mạng. An mất tiền mà không có vote. Đảo thứ tự cũng không cứu được: ghi vote trước rồi trừ credit sau thì lỗi giữa chừng cho An vote miễn phí ([C10](/docs/business/credit#c10)). Và nếu credit đã được giữ lại cho một vote nhưng không ai xác nhận vote đó thành hay bại, số credit ấy bị treo mãi ([C12](/docs/business/credit#c12)).
 
-Cùng loại vấn đề xuất hiện ngay trong một service: vote đã ghi nhưng điểm của Mai chưa cộng, hoặc thông báo cho ranking bị mất ([C5](/docs/business/voting#c5)). Một nhóm việc phải xảy ra cùng nhau, nhưng chúng nằm ở nhiều nơi khác nhau. Đây là chủ đề của bài 4 và bài 5.
+Cùng loại vấn đề xuất hiện ngay trong một service: vote đã ghi nhưng điểm của Mai chưa cộng, hoặc thông báo cho ranking bị mất ([C5](/docs/business/voting#c5)). Một nhóm việc phải xảy ra cùng nhau, nhưng chúng nằm ở nhiều nơi khác nhau. Đây là chủ đề của [bài 6](/blog/su-kien-khong-that-lac) và [bài 9](/blog/saga-hai-database).
 
 ### Lực 4: tiền thật
 
-An mua gói 20 vote. Cổng thanh toán báo "thành công" qua webhook, và theo đúng thói quen của các cổng thanh toán, nó báo **hai lần**, hoặc báo trễ, hoặc báo "hoàn tiền" trước khi báo "thành công" ([C13](/docs/business/payment#c13)). Phiên bản ngây thơ cộng 40 credit. Sau đó An xin hoàn tiền khi đã dùng một nửa ([C14](/docs/business/credit#c14)), rồi ngân hàng của An khiếu nại giao dịch dù credit đã tiêu hết ([C15](/docs/business/payment#c15)). Số dư không được âm, nhưng khoản nợ cũng không được biến mất. Bài 3 đi qua phần này.
+An mua gói 20 vote. Cổng thanh toán báo "thành công" qua webhook, và theo đúng thói quen của các cổng thanh toán, nó báo **hai lần**, hoặc báo trễ, hoặc báo "hoàn tiền" trước khi báo "thành công" ([C13](/docs/business/payment#c13)). Phiên bản ngây thơ cộng 40 credit. Sau đó An xin hoàn tiền khi đã dùng một nửa ([C14](/docs/business/credit#c14)), rồi ngân hàng của An khiếu nại giao dịch dù credit đã tiêu hết ([C15](/docs/business/payment#c15)). Số dư không được âm, nhưng khoản nợ cũng không được biến mất. [Bài 8](/blog/thanh-toan-nhieu-provider) đi qua phần này.
 
 ### Lực 5: thời gian và gian lận
 
 Campaign đóng lúc 21:00. Một vote đến lúc 21:00:00.3 trên một server có đồng hồ chạy nhanh 0,5 giây: tính hay không ([C6](/docs/business/campaign#c6))? Nếu có ba server với ba đồng hồ khác nhau, ba server có thể trả lời khác nhau cho cùng một vote. Kết quả cuối phải được chốt từ một tập vote không còn thay đổi ([C17](/docs/business/results#c17)).
 
-Rồi sau khi kết quả đã công bố, Dũng phát hiện một nhóm tài khoản vote theo mẫu giống hệt nhau ([C18](/docs/business/results#c18), [C20](/docs/business/identity#c20)). Phiên bản ngây thơ chỉ có một cách sửa: `DELETE FROM votes WHERE ...`. Kết quả đổi, và không ai giải thích được nó đã đổi từ đâu, vì sao. Lời hứa "giải trình được" bị phá. Bài 7 và bài 8 giải phần này.
+Rồi sau khi kết quả đã công bố, Dũng phát hiện một nhóm tài khoản vote theo mẫu giống hệt nhau ([C18](/docs/business/results#c18), [C20](/docs/business/identity#c20)). Phiên bản ngây thơ chỉ có một cách sửa: `DELETE FROM votes WHERE ...`. Kết quả đổi, và không ai giải thích được nó đã đổi từ đâu, vì sao. Lời hứa "giải trình được" bị phá. [Bài 11](/blog/thoi-gian-la-dependency) và [bài 12](/blog/fan-club-hay-vote-farm) giải phần này.
 
 ### Điểm chung của năm lực
 
@@ -123,33 +123,46 @@ Hình này không cho thấy đường mua credit, đường đồng bộ cấu 
 - **`payment-service`**: order, webhook của cổng thanh toán, khiếu nại.
 - **`credit-service`**: số dư credit, reservation, hoàn tiền.
 
-Bốn service sau viết bằng Spring Boot. Chúng nói chuyện với nhau qua HTTP và qua event trên Kafka; Redis chỉ giữ dữ liệu phụ như cache ranking và bộ đếm giới hạn tốc độ. Việc tách thành bốn service Spring Boot riêng là một yêu cầu đặt ra từ đầu dự án. Cái giá của nó, theo [tổng quan trong docs](/docs/getting-started/overview), là nhiều tiến trình phải chạy và mọi giao tiếp xuyên service cần saga, outbox; đổi lại mỗi service sở hữu dữ liệu của mình và triển khai độc lập. Phần lớn độ khó của series đến từ chính ranh giới này.
+Bốn service sau viết bằng Spring Boot. Chúng nói chuyện với nhau qua HTTP và qua event trên Kafka; Redis chỉ giữ dữ liệu phụ như cache ranking và bộ đếm giới hạn tốc độ. Việc tách thành bốn service Spring Boot riêng là một yêu cầu đặt ra từ đầu dự án. Cái giá của nó, theo [tổng quan trong docs](/docs/getting-started/overview), là nhiều tiến trình phải chạy và mọi giao tiếp xuyên service cần saga, outbox; đổi lại mỗi service sở hữu dữ liệu của mình và triển khai độc lập. Phần lớn độ khó của series đến từ chính ranh giới này, và [bài 1](/blog/chia-he-thong-o-dau) mổ xẻ vì sao ranh giới được vẽ như vậy.
 
 ## Ba luận điểm mà series sẽ chứng minh
 
 Gần như mọi quyết định trong Votee đều quy về ba nguyên tắc. Mỗi nguyên tắc có một cái giá, và các bài sau sẽ cho thấy cái giá đó được trả ở đâu.
 
-**Một: PostgreSQL là trọng tài duy nhất.** Câu hỏi "vote này có hợp lệ không" chỉ được trả lời bằng dữ liệu trong PostgreSQL. Kafka và Redis có vai trò, nhưng không bao giờ được hỏi khi quyết định một vote. Cái giá: mọi vote phải ghi vào database, nên thông lượng bị database chặn. Bài 1 đi sâu vào luận điểm này.
+**Một: PostgreSQL là trọng tài duy nhất.** Câu hỏi "vote này có hợp lệ không" chỉ được trả lời bằng dữ liệu trong PostgreSQL. Kafka và Redis có vai trò, nhưng không bao giờ được hỏi khi quyết định một vote. Cái giá: mọi vote phải ghi vào database, nên thông lượng bị database chặn. [Bài 3](/blog/trong-tai-duy-nhat) đi sâu vào luận điểm này.
 
-**Hai: không có transaction xuyên service.** Một paid vote chạm cả `credit-service` lẫn Voting Core, hai database khác nhau. Votee không dùng transaction phân tán; thay vào đó, quy trình được chia thành các bước nhỏ, mỗi bước là một transaction cục bộ, nối bằng saga, outbox và consumer xử lý trùng an toàn. Cái giá: có những khoảng thời gian dữ liệu ở trạng thái trung gian, kéo theo trạng thái, worker dọn dẹp và nhiều trường hợp lỗi phải kiểm thử. Bài 3, 4 và 5 đi qua luận điểm này.
+**Hai: không có transaction xuyên service.** Một paid vote chạm cả `credit-service` lẫn Voting Core, hai database khác nhau. Votee không dùng transaction phân tán; thay vào đó, quy trình được chia thành các bước nhỏ, mỗi bước là một transaction cục bộ, nối bằng saga, outbox và consumer xử lý trùng an toàn. Cái giá: có những khoảng thời gian dữ liệu ở trạng thái trung gian, kéo theo trạng thái, worker dọn dẹp và nhiều trường hợp lỗi phải kiểm thử. Các bài 5, 6, 8 và 9 đi qua luận điểm này.
 
-**Ba: ghi thêm, không sửa.** Vote và sổ ghi điểm chỉ được thêm, không được sửa hay xoá; database chặn cả hai bằng trigger. Huỷ một vote gian lận là ghi thêm một dòng trừ điểm kèm lý do, tạo ra một phiên bản kết quả mới mà phiên bản cũ vẫn xem lại được. Cái giá: dữ liệu chỉ lớn lên, và mọi con số tổng phải được tính lại từ sổ. Bài 6, 7 và 8 đi qua luận điểm này.
+**Ba: ghi thêm, không sửa.** Vote và sổ ghi điểm chỉ được thêm, không được sửa hay xoá; database chặn cả hai bằng trigger. Huỷ một vote gian lận là ghi thêm một dòng trừ điểm kèm lý do, tạo ra một phiên bản kết quả mới mà phiên bản cũ vẫn xem lại được. Cái giá: dữ liệu chỉ lớn lên, và mọi con số tổng phải được tính lại từ sổ. Các bài 10, 11 và 12 đi qua luận điểm này.
 
 ## Lộ trình series
 
+Series chia thành sáu phần. Phần I dựng khung kiến trúc trước, các phần sau lần lượt đi vào từng kỹ thuật bên trong khung đó.
+
 | # | Bài | Câu hỏi bài trả lời |
 |---|---|---|
+| | **I. Bài toán và kiến trúc tổng thể** | |
 | 0 | Một nút Vote khó hơn ta tưởng | Bài toán và năm lực (bài này) |
-| 1 | Ai được quyền nói "vote này được tính"? | Vì sao một transaction PostgreSQL làm trọng tài, và giữ quota đúng thế nào khi 40 yêu cầu đến cùng lúc |
-| 2 | Bấm hai lần, tính một lần | Idempotency xuyên hệ thống: từ nút Vote tới webhook thanh toán |
-| 3 | Khi tiền thật bước vào | Order, webhook, credit theo từng campaign, hoàn tiền và khiếu nại |
-| 4 | Hai database, một vote | Saga thay cho transaction phân tán, và vì sao không bao giờ trả credit chỉ vì hết giờ chờ |
-| 5 | Sự kiện không được phép thất lạc | Transactional outbox, Kafka và xử lý trùng |
-| 6 | Ranking chạy sau nhưng không bao giờ lùi | Projection, cache có version, dựng lại từ sổ |
-| 7 | Thời gian cũng là một dependency | Đóng campaign, chốt và sửa kết quả |
-| 8 | Fan club hay vote farm? | Phòng thủ nhiều lớp và integrity review |
-| 9 | Từ laptop lên AWS | Triển khai, chaos test và bài học vận hành |
-| 10 | Nhìn lại | Những gì cố ý đơn giản hoá, và nếu tải gấp mười lần |
+| 1 | [Chia hệ thống ở đâu?](/blog/chia-he-thong-o-dau) | Bounded context, database-per-service, khi nào gọi HTTP và khi nào phát event |
+| 2 | [Bên trong một service](/blog/hexagonal-architecture) | Hexagonal architecture, domain thuần, kiểm tra kiến trúc tự động |
+| | **II. Lõi đúng đắn** | |
+| 3 | [Ai được quyền nói "vote này được tính"?](/blog/trong-tai-duy-nhat) | Một transaction PostgreSQL làm trọng tài; quota đúng khi 40 yêu cầu đến cùng lúc |
+| 4 | [Bấm hai lần, tính một lần](/blog/bam-hai-lan-tinh-mot-lan) | Idempotency xuyên hệ thống: từ nút Vote tới webhook thanh toán |
+| | **III. Giao tiếp giữa các service** | |
+| 5 | [Kafka trong Votee](/blog/kafka-topic-partition) | Topic, partition key, thứ tự và consumer group |
+| 6 | [Sự kiện không được phép thất lạc](/blog/su-kien-khong-that-lac) | Transactional outbox, at-least-once, DLQ, đồng bộ trạng thái bằng event |
+| 7 | [Cổng vào và danh tính](/blog/cong-vao-va-danh-tinh) | API gateway, JWT/JWKS, token nội bộ |
+| | **IV. Tiền và quy trình nhiều bước** | |
+| 8 | [Thanh toán nhiều provider](/blog/thanh-toan-nhieu-provider) | Ports & adapters cho tiền thật, order, credit, hoàn tiền, chargeback |
+| 9 | [Hai database, một vote](/blog/saga-hai-database) | Saga thay cho 2PC, bulkhead, circuit breaker |
+| | **V. Đọc, đóng và sửa kết quả** | |
+| 10 | [Ranking chạy sau nhưng không bao giờ lùi](/blog/ranking-khong-lui) | CQRS, projection, cache có version |
+| 11 | [Thời gian cũng là một dependency](/blog/thoi-gian-la-dependency) | State machine của campaign, closing barrier, chốt và sửa kết quả |
+| 12 | [Fan club hay vote farm?](/blog/fan-club-hay-vote-farm) | Phòng thủ nhiều lớp và integrity review |
+| | **VI. Vận hành và tổng kết** | |
+| 13 | [Từ laptop lên AWS](/blog/tu-laptop-len-aws) | Triển khai, chaos test và bài học vận hành |
+| 14 | [Bản đồ design pattern của Votee](/blog/ban-do-design-pattern) | Mỗi pattern giải bài toán gì và nằm ở đâu |
+| 15 | [Nhìn lại](/blog/nhin-lai) | Những gì cố ý đơn giản hoá, và nếu tải gấp mười lần |
 
 Mỗi bài đi theo cùng một mạch: một cảnh với An, Chi hoặc Dũng; cách làm ngây thơ; nó vỡ ở đâu; Votee giải thế nào; cái giá phải trả; và nếu bỏ cơ chế đó thì điều gì xảy ra. Cuối bài có liên kết sang docs cho người muốn tra từng dòng code.
 
@@ -173,4 +186,4 @@ Ba điều đáng giữ lại từ bài mở đầu: sản phẩm đơn giản k
 
 ## Bài tiếp theo
 
-[Bài 1 — Ai được quyền nói "vote này được tính"?](/blog/trong-tai-duy-nhat) bắt đầu từ lực thứ hai: 40 yêu cầu cùng lúc, quota 10. Câu trả lời dẫn tới nguyên tắc đầu tiên của Votee: chỉ một nơi được làm trọng tài.
+[Bài 1 — Chia hệ thống ở đâu?](/blog/chia-he-thong-o-dau) lùi lại một bước trước khi đi vào từng lực: năm service, năm database, và vì sao ranh giới giữa chúng được vẽ đúng ở chỗ đó.

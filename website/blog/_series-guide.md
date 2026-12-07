@@ -42,19 +42,34 @@ Người đọc giống docs: biết lập trình, web API, SQL cơ bản; chưa
 
 ## 4. Outline series
 
-| # | Tựa | Câu hỏi bài trả lời |
-|---|---|---|
-| 0 | Một nút Vote khó hơn ta tưởng | Votee là gì, "đúng" nghĩa là gì với business, năm lực làm bài toán khó, bản đồ series |
-| 1 | Ai được quyền nói "vote này được tính"? | PostgreSQL là trọng tài duy nhất; một transaction làm gì; READ COMMITTED và câu lệnh có điều kiện; hot row |
-| 2 | Bấm hai lần, tính một lần | Idempotency lưu kết quả chứ không lưu response; mọi lời từ chối là cuối cùng; dedup theo danh tính của sự thật xuyên hệ thống |
-| 3 | Khi tiền thật bước vào | Order giữ giá, webhook trùng/trễ, `PaymentConfirmed` là nguồn credit duy nhất, credit theo (tài khoản, campaign), hoàn tiền, chargeback thành nợ |
-| 4 | Hai database, một vote: saga thay cho 2PC | Reserve, vote, capture/release; không release vì timeout; credit-service hỏi Voting Core; ABANDONED không hồi sinh |
-| 5 | Sự kiện không được phép thất lạc | Transactional outbox, at-least-once, partition và thứ tự, DLQ, commit offset sau side effect; campaign snapshot qua event |
-| 6 | Ranking chạy sau nhưng không bao giờ lùi | Projection, Redis Lua có version, rebuild/reconcile, advisory lock, deadlock khi rebalance |
-| 7 | Thời gian cũng là một dependency | Đồng hồ DB, grace lớn hơn transaction timeout, handshake finalization, checksum, sửa kết quả bằng ghi thêm |
-| 8 | Fan club hay vote farm? | Phòng thủ nhiều lớp, detectors mở review case, người quyết định, certification fail-closed |
-| 9 | Từ laptop lên AWS | Compose → EKS bằng Terraform/LocalStack, edge, network policy, chaos test và bài học vận hành |
-| 10 | Nhìn lại | Những gì cố ý đơn giản hoá, giới hạn hiện tại, chỗ phải thiết kế lại khi tải tăng nhiều lần |
+Sáu phần, 16 bài. Phần I dựng khung kiến trúc trước; các phần sau đi vào từng kỹ thuật bên trong khung đó. Mỗi bài nêu rõ pattern và công nghệ chính nó giải thích.
+
+| # | Slug | Tựa | Trọng tâm |
+|---|---|---|---|
+| | | **I. Bài toán và kiến trúc tổng thể** | |
+| 0 | `mot-nut-vote` | Một nút Vote khó hơn ta tưởng | Ba lời hứa với business, năm lực, bản đồ series |
+| 1 | `chia-he-thong-o-dau` | Chia hệ thống ở đâu? | Bounded context, database-per-service, phân loại dữ liệu, HTTP hay event |
+| 2 | `hexagonal-architecture` | Bên trong một service | Ports & Adapters, domain thuần, atomic SQL behind port, test kiến trúc, contract |
+| | | **II. Lõi đúng đắn** | |
+| 3 | `trong-tai-duy-nhat` | Ai được quyền nói "vote này được tính"? | Source of truth, transaction, READ COMMITTED, hot row |
+| 4 | `bam-hai-lan-tinh-mot-lan` | Bấm hai lần, tính một lần | Idempotency key, dedup theo danh tính của sự thật |
+| | | **III. Giao tiếp giữa các service** | |
+| 5 | `kafka-topic-partition` | Kafka trong Votee | Topic, partition key, thứ tự, envelope, schema evolution |
+| 6 | `su-kien-khong-that-lac` | Sự kiện không được phép thất lạc | Outbox, at-least-once, DLQ, retry, event-carried state transfer |
+| 7 | `cong-vao-va-danh-tinh` | Cổng vào và danh tính | Envoy gateway, defense in depth, JWT/JWKS, token rotation |
+| | | **IV. Tiền và quy trình nhiều bước** | |
+| 8 | `thanh-toan-nhieu-provider` | Thanh toán nhiều provider | Ports & adapters, registry, snapshot, hàm chuyển trạng thái thuần, chargeback |
+| 9 | `saga-hai-database` | Hai database, một vote | Saga orchestration, reservation, resolution, bulkhead, circuit breaker |
+| | | **V. Đọc, đóng và sửa kết quả** | |
+| 10 | `ranking-khong-lui` | Ranking chạy sau nhưng không bao giờ lùi | CQRS, projection, Lua có version, rebuild, freeze |
+| 11 | `thoi-gian-la-dependency` | Thời gian cũng là một dependency | DB clock, state machine, closing barrier, handshake, ghi thêm để sửa |
+| 12 | `fan-club-hay-vote-farm` | Fan club hay vote farm? | Phòng thủ nhiều lớp, proof of work, integrity review, certification |
+| | | **VI. Vận hành và tổng kết** | |
+| 13 | `tu-laptop-len-aws` | Từ laptop lên AWS | EKS, Helm, IRSA, NetworkPolicy, chaos test, mức kiểm chứng |
+| 14 | `ban-do-design-pattern` | Bản đồ design pattern | Pattern theo bài toán, cặp dễ nhầm, pattern không dùng |
+| 15 | `nhin-lai` | Nhìn lại | Đơn giản hoá có chủ đích, giới hạn, tải gấp mười lần |
+
+`date` của bài N là `2026-12-07T08:NN` để `sortPosts: 'ascending'` xếp đúng thứ tự. Bài mới thêm sau dùng ngày đăng thật, lớn hơn mọi bài cũ.
 
 ## 5. Kiểm tra trước khi báo hoàn thành
 

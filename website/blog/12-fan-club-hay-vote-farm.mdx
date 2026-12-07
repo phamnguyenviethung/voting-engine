@@ -1,0 +1,194 @@
+---
+slug: fan-club-hay-vote-farm
+title: 'Bài 12 — Fan club hay vote farm? Máy phát hiện, người quyết định'
+description: 'Phòng thủ nhiều lớp của Votee trước vote gian lận, từ tài khoản và số điện thoại tới proof of work và integrity review sau khi vote. Vì sao detector chỉ mở case mà không tự huỷ vote, vì sao không có shadow ban, và vì sao kết quả chỉ được chứng nhận khi không còn case nào chưa quyết.'
+authors: [viethung]
+tags: [series, anti-fraud, business]
+date: 2026-12-07T08:12
+---
+
+Hai mươi phút trước giờ đóng, hơn ba mươi tài khoản được tạo trong cùng mười phút và cùng dồn vote cho Mai. Mỗi vote riêng lẻ đều hợp lệ: tài khoản thật, còn quota, đúng giờ. Ở một góc khác của thành phố, câu lạc bộ người hâm mộ của Nam tụ tập trong một quán cà phê, ba mươi người cùng một mạng Wi-Fi, cùng vote cho Nam.
+
+Nhìn từ dữ liệu, hai nhóm này rất giống nhau. Một nhóm là gian lận, một nhóm là đúng thứ mà một cuộc bình chọn muốn có. Bài này kể cách Votee phân biệt chúng, và vì sao câu trả lời cuối cùng luôn thuộc về con người.
+
+{/* truncate */}
+
+## Không có lớp nào đủ, nên có nhiều lớp
+
+Gian lận trong bình chọn có nhiều dạng: một người tạo nhiều tài khoản để có nhiều quota, một script vote đều đặn suốt đêm, một trại máy thuê server để vote hàng loạt. Không có cơ chế đơn lẻ nào chặn được tất cả. Votee xếp các lớp phòng thủ theo **thời điểm** chúng hành động:
+
+| Thời điểm | Lớp | Chặn cái gì |
+|---|---|---|
+| Trước khi có tài khoản | Xác minh email, chuẩn hoá alias, giới hạn gửi mã | Một hộp thư tạo nhiều tài khoản |
+| Khi gắn danh tính | Mỗi số điện thoại một tài khoản, vĩnh viễn | Một SIM nuôi nhiều tài khoản đã xác minh |
+| Ở biên | Giới hạn tốc độ theo dải IP ([bài 7](/blog/cong-vao-va-danh-tinh)) | Dồn yêu cầu từ một nguồn |
+| Khi vote | Tuổi tài khoản, OTP còn mới, proof of work cho mạng rủi ro | Tài khoản vừa tạo, máy chủ thuê |
+| Sau khi vote | Integrity review: detector, review case, quyết định của người | Mẫu hình chỉ lộ ra khi nhìn nhiều vote |
+| Trước khi công bố chính thức | Certification chỉ khi không còn case chưa quyết | Kết quả chính thức chứa vote đang bị nghi |
+
+Mỗi lớp nhắm vào một chỗ khác nhau của chuỗi tấn công, và mỗi lớp được thiết kế để không làm khó người dùng thật.
+
+## Lớp danh tính: một người, một quota
+
+Quota 10 vote mỗi ngày chỉ có ý nghĩa nếu "mỗi người" thực sự là mỗi người. Lịch sử git cho thấy Votee siết dần chuyện này.
+
+**Bắt buộc tài khoản.** Ban đầu có chế độ vote ẩn danh theo cookie; commit "Require account authentication for voting and remove guest identity" bỏ nó. `docs/architecture.md` ghi rõ: mọi vote, free hay paid, cần một tài khoản đã đăng nhập. Docs nêu lý do: không còn phải giải quyết lỗ hổng xoá cookie để vượt quota ([Tổng quan](/docs/getting-started/overview)).
+
+**Một hộp thư, một tài khoản.** Gmail coi `a.b+1@gmail.com` và `ab@gmail.com` là cùng một hộp thư. Một ràng buộc `UNIQUE (lower(email))` thì coi chúng là hai tài khoản, hai quota. `identity-service` chuẩn hoá email theo quy tắc của từng provider (`Email.canonical()`), đặt unique trên email đã chuẩn hoá, và chặn domain mail rác ([Identity Service](/docs/identity-service/overview)).
+
+**Một số điện thoại, một tài khoản, vĩnh viễn.** Xác minh số điện thoại nâng tài khoản lên `VERIFIED_ACCOUNT`, và campaign có thể đòi mức này (`min_identity`). Commit gần nhất trong lịch sử, "Make a verified phone permanent on its account", giải thích vì sao gắn số là vĩnh viễn: trước đó, gỡ hoặc thay số cho phép một SIM xác minh tài khoản thứ hai sau thời gian cách ly, và có thêm một quota. Endpoint gỡ số đã bị xoá.
+
+**Tài khoản phải đủ tuổi, OTP phải còn mới.** Campaign có thể đặt `min_account_age_seconds` và `otp_max_age_seconds`. Cả hai được `voting-api` kiểm tra tại chỗ từ claim trong token (`acct_created_at`, `otp_verified_at`), không gọi `identity-service` ([bài 7](/blog/cong-vao-va-danh-tinh)). Thiếu claim thì từ chối (fail closed).
+
+## Proof of work: làm cho vote từ máy chủ đắt hơn
+
+Một trại vote thường thuê server ở các nhà cung cấp hosting, hoặc dồn rất nhiều vote qua một mạng. Cách ngây thơ là chặn hẳn mạng hosting. Docs giải thích vì sao không ([Integrity review](/docs/voting-service/integrity-review)): chặn như vậy chặn luôn người dùng VPN, và chỉ đẩy trại vote sang proxy dân cư.
+
+Votee chọn làm cho vote từ những nguồn đó **tốn công hơn**, thay vì cấm.
+
+:::info[Khái niệm: Proof of work]
+Server đưa ra một câu đố mà máy client phải tính một lúc mới giải được, nhưng server kiểm tra lời giải gần như tức thì. Với một người vote vài lần, chi phí không đáng kể; với một script gửi hàng chục nghìn vote, chi phí nhân lên. Giống một trạm thu phí nhỏ: người đi một lần không để ý, xe chạy trăm vòng thì thấy.
+:::
+
+![Biểu đồ sequence luồng proof of work: client từ mạng hosting hoặc mạng đông gửi POST votes và nhận 428 POW_REQUIRED kèm challenge đã ký; client tìm nonce để SHA-256 của challenge và nonce có 18 bit 0 đầu, gửi lại kèm header X-Pow-Challenge và X-Pow-Nonce; voting-api kiểm tra chữ ký, hạn dùng, work và chống dùng lại qua Redis SET NX trước khi trả 201.](/img/diagrams/voting-pow-challenge.svg)
+
+*Hình 1. Thử thách proof of work. Nguồn: `website/diagrams/voting-pow-challenge.html`.*
+
+**Cách đọc.** Proof of work chỉ được hỏi khi vote đến từ một mạng hosting, hoặc từ một mạng đã gửi quá nhiều vote trong phút này (đếm trong Redis). Thiếu lời giải, client nhận `428 POW_REQUIRED` kèm một challenge. Client tìm một `nonce` sao cho SHA-256 của challenge và nonce có đủ số bit 0 ở đầu (mặc định 18), rồi gửi lại. `voting-api` kiểm tra chữ ký, hạn dùng, lời giải, và dùng Redis `SET NX` để mỗi challenge chỉ được dùng một lần.
+
+Ba chi tiết thiết kế đáng chú ý:
+
+- **Challenge không lưu trạng thái.** Nó gồm 16 byte ngẫu nhiên, thời điểm hết hạn và độ khó, ký bằng HMAC. Server không cần nhớ đã phát challenge nào; chữ ký chứng minh challenge do chính server phát.
+- **Không tra cứu dịch vụ ngoài.** Mạng hosting được nhận diện bằng ASN, tra trong một bảng ip2asn (nguồn iptoasn.com) nạp vào bộ nhớ và tìm bằng tìm kiếm nhị phân.
+- **Fail open.** Redis chết thì không đếm được mạng đông, và challenge có thể bị dùng lại cho tới khi hết hạn. Proof of work là lớp làm chậm, không phải trọng tài; đúng sai của vote vẫn nằm ở PostgreSQL ([bài 3](/blog/trong-tai-duy-nhat)).
+
+Kiểm tra proof of work chạy **trước** transaction vote và không được lưu dưới idempotency key, vì đây là sự cố có thể sửa bằng cách gửi lại, không phải quyết định nghiệp vụ ([bài 4](/blog/bam-hai-lan-tinh-mot-lan)).
+
+## Integrity review: nhìn nhiều vote cùng lúc
+
+Ba mươi tài khoản ở cảnh mở bài vượt qua mọi lớp trên: tài khoản thật, vote từ điện thoại, mỗi tài khoản vote vài lần. Không transaction nhận vote nào nhìn thấy được điều bất thường, vì điều bất thường chỉ hiện ra khi nhìn **nhiều** vote cùng lúc. Votee thêm một đường xử lý riêng, chạy **sau** khi vote đã được nhận.
+
+![Kiến trúc đường hậu kiểm gian lận sau vote: voting-api ghi sự kiện VoteSignalsRecorded trong cùng outbox transaction lên topic vote-signals, integrity-ingest lưu vào bảng integrity.vote_signal, integrity-scan quét định kỳ để mở review case trong integrity.review_case; Auditor chỉ đọc hàng đợi còn Operator quyết định CONFIRM hoặc DISMISS qua cổng nội bộ voting-api để chạy invalidation có audit.](/img/diagrams/voting-integrity-pipeline.svg)
+
+*Hình 2. Từ tín hiệu của vote tới quyết định của người. Nguồn: `website/diagrams/voting-integrity-pipeline.html`.*
+
+**Cách đọc.** Đi theo mũi tên:
+
+1. `voting-api` ghi event `VoteSignalsRecorded` vào outbox **cùng transaction** với vote, trên topic riêng `vote-signals`.
+2. `integrity-ingest` lưu tín hiệu vào `integrity.vote_signal`.
+3. `integrity-scan` chạy định kỳ các detector và mở hoặc cập nhật review case.
+4. Operator xem case và quyết định `CONFIRM` hoặc `DISMISS`; auditor chỉ xem.
+
+Toàn bộ đường này nằm ngoài đường nhận vote: nó chậm hay dừng cũng không ảnh hưởng việc nhận vote ([bài 1](/blog/chia-he-thong-o-dau)).
+
+### Tín hiệu ẩn danh
+
+Mỗi vote mang theo một ít tín hiệu, nhưng **không** mang địa chỉ IP gốc:
+
+- `network_key`: HMAC-SHA256 của dải IPv4 /24 hoặc IPv6 /64 bằng một khoá bí mật. Hai vote cùng mạng có cùng khoá, nhưng không ai đọc ngược ra địa chỉ.
+- Loại trình duyệt rút gọn (`chrome`, `safari`, `curl`, `script`…), tuổi tài khoản, ASN và cờ mạng hosting.
+
+Tín hiệu bị xoá sau 90 ngày (`docs/architecture.md`), và không bao giờ tham gia quyết định vote có hợp lệ hay không. Không có khoá ký thì `voting-api` không ghi tín hiệu nào. Đây là kỹ thuật **pseudonymization**: đủ để so sánh, không đủ để nhận diện.
+
+### Năm detector
+
+Comment đầu file `voting-service/internal/integrity/review.go` mô tả năm detector:
+
+```go title="voting-service/internal/integrity/review.go"
+// Rule names a detector. Each finding is a review case with a reason code, never an automatic invalidation: without
+// labeled data no rule is precise enough to cancel votes on its own, and fan clubs that vote together look a lot
+// like vote farms.
+type Rule string
+
+const (
+	// RuleNetworkConcentration: many actors on one network voting almost only for one candidate.
+	RuleNetworkConcentration Rule = "NETWORK_CONCENTRATION"
+	// RuleRegularInterval: an actor whose votes arrive at near-constant intervals (a scheduled script).
+	RuleRegularInterval Rule = "REGULAR_INTERVAL"
+	// RuleNewAccountCohort: many accounts registered within minutes of each other that vote soon after and almost
+	// only for one candidate.
+	RuleNewAccountCohort Rule = "NEW_ACCOUNT_COHORT"
+	// ...
+	RuleCandidateShareSpike Rule = "CANDIDATE_SHARE_SPIKE"
+	// ...
+	RuleHostingNetwork Rule = "HOSTING_NETWORK"
+)
+```
+
+Ba mươi tài khoản ở cảnh mở bài sẽ bị `NEW_ACCOUNT_COHORT` bắt: nhiều tài khoản tạo trong cùng khoảng 10 phút, vote ngay sau khi đăng ký, dồn trên 90% cho một candidate. Câu lạc bộ của Nam có thể bị `NETWORK_CONCENTRATION` bắt: nhiều người trên một mạng dồn gần hết điểm cho một candidate.
+
+Một chi tiết cho thấy detector được thiết kế cẩn thận: `CANDIDATE_SHARE_SPIKE` so **tỷ trọng**, không so số đếm. Khi một chương trình truyền hình phát sóng, mọi candidate cùng tăng vote; số đếm vọt lên nhưng tỷ trọng giữ nguyên. Chỉ khi một candidate chiếm phần lớn hơn hẳn bình thường (đo bằng robust z-score) thì mới đáng chú ý. Detector này chỉ mang tính thông tin và không gắn tài khoản nào.
+
+## Vì sao máy không được tự quyết định
+
+Đây là quyết định trung tâm của bài, và comment trong code nói thẳng lý do: không có dữ liệu được gán nhãn, không ngưỡng nào đủ chính xác để tự huỷ vote, và **fan club vote cùng nhau trông rất giống vote farm**.
+
+Docs phân tích hai phương án bị loại ([Integrity review](/docs/voting-service/integrity-review)):
+
+**Tự huỷ vote khi điểm vượt ngưỡng.** Nhanh, nhưng điểm chưa được hiệu chuẩn. Một lần báo nhầm là huỷ vote của fan thật, và huỷ một cách công khai. Câu lạc bộ của Nam sẽ thấy vote của mình biến mất.
+
+**Shadow ban**: vẫn trả `201` nhưng âm thầm không tính. Bị loại vì ba lý do: nó phá lời hứa "thành công nghĩa là vote đã được lưu và tính" ([bài 3](/blog/trong-tai-duy-nhat)); nó làm API quota và lịch sử vote nói dối; và với paid vote, nó lấy tiền mà không giao.
+
+Vì vậy detector chỉ **mở case**, mỗi case có mã lý do và điểm từ 0 đến 100 để xếp hàng đợi. Detector mặc định nghiêng về ít case nhưng chắc, vì mỗi case tốn thời gian của người xem. Quét lại chỉ cập nhật case đang `OPEN`; case đã có quyết định không bao giờ bị mở lại.
+
+### Khi Dũng bấm CONFIRM
+
+Một quyết định `CONFIRM` làm hai việc, theo đúng thứ tự:
+
+**1. Chặn tài khoản khỏi campaign.** `(campaign, actor)` được ghi vào `voting.campaign_actor_block`; mọi vote sau đó bị từ chối `ACTOR_BLOCKED`. Đây là kiểm tra trong transaction vote mà [bài 3](/blog/trong-tai-duy-nhat) có nhắc tới. Docs giải thích vì sao cần bước này: nếu chỉ huỷ vote đã có, cùng tài khoản đó vote lại bằng quota còn lại, và không lần quét nào báo lại vì case đã có quyết định. Khoá tài khoản ở `identity-service` cũng không đúng: một case của một campaign sẽ cấm người đó khỏi mọi campaign, và access token còn hạn vẫn vote được.
+
+**2. Huỷ mọi vote của các tài khoản đó trong campaign**, theo lô tối đa 500 vote, qua đúng đường invalidation có audit của [bài 11](/blog/thoi-gian-la-dependency). Mỗi lô tạo một phiên bản final tally mới nếu kết quả đã được chốt.
+
+Thứ tự này kết hợp với mẫu advisory lock shared/exclusive ở [bài 10](/blog/ranking-khong-lui): mỗi transaction vote giữ lock **shared** trên `(campaign, actor)`, việc chặn giữ lock **exclusive**. Việc chặn vì thế chờ mọi vote đang chạy của tài khoản đó commit xong, và danh sách vote cần huỷ đọc ngay sau đó không sót vote nào.
+
+Quyết định cũng được thiết kế để làm lại an toàn: chặn và huỷ chạy **trước** khi đóng case, nên một quyết định hỏng giữa chừng để case vẫn `OPEN` và có thể gửi lại; quyết định lần hai cho case đã đóng nhận `409 CASE_ALREADY_DECIDED`.
+
+Docs ghi rõ cái giá: không có API gỡ chặn, giống huỷ vote không có API hoàn tác, nên một lần `CONFIRM` nhầm không đảo ngược được. Tài khoản mới do cùng người tạo ra không bị chặn. Credit của paid vote bị huỷ không được hoàn tự động.
+
+## Certification: kết quả chính thức chỉ khi không còn nghi vấn
+
+Nếu người quyết định, thì phải có thời gian để quyết định. Campaign có thể đặt `review_period_seconds`, và vòng đời có thêm một bước sau `FINALIZED`: **`CERTIFIED`**. Cơ chế là một cuộc bắt tay thứ hai, giống handshake ở [bài 11](/blog/thoi-gian-la-dependency) (`docs/architecture.md`):
+
+1. Hết thời gian xem xét, `integrity-scan` chạy lại các detector.
+2. Nếu không còn case `OPEN` nào gắn tài khoản, nó ghi `voting.review_clearance` và phát `ReviewCleared` kèm `tally_version`, trong một transaction.
+3. `campaign-service` chỉ chuyển sang `CERTIFIED` khi phiên bản được xác nhận **bằng đúng** phiên bản kết quả nó đang giữ.
+
+Cơ chế này **fail closed**: một case chưa quyết định, hay một `integrity-scan` đã dừng, đều giữ kết quả ở trạng thái tạm thời. Một hiệu chỉnh tạo phiên bản mới, và phiên bản mới cần được xác nhận lại. Commit "Certify a result only after the integrity review has cleared its tally" là thay đổi đưa quy tắc này vào hệ thống.
+
+Đến đây có thể so sánh hai cách xử lý lỗi ngược nhau trong cùng một hệ thống. Rate limit và proof of work **fail open**, vì chúng chỉ làm chậm kẻ gian và không được chặn người thật khi Redis chết. Certification **fail closed**, vì chứng nhận một kết quả còn nghi vấn là sai lầm không sửa được. Chọn fail open hay fail closed là hỏi: nếu thành phần này hỏng, sai về phía nào thì rẻ hơn?
+
+## Nếu bỏ cơ chế này thì
+
+- Cho vote ẩn danh theo cookie: xoá cookie là có quota mới.
+- Cho gỡ số điện thoại: một SIM nuôi nhiều tài khoản đã xác minh.
+- Chặn hẳn mạng hosting: người dùng VPN bị chặn, trại vote chuyển sang proxy dân cư.
+- Detector tự huỷ vote: câu lạc bộ người hâm mộ mất vote công khai.
+- Shadow ban: `201` không còn đáng tin, paid vote lấy tiền mà không giao.
+- Chỉ huỷ vote, không chặn: tài khoản gian lận vote tiếp ngay sau quyết định.
+- Certification fail open: một integrity-scan đã chết lặng lẽ chứng nhận mọi kết quả.
+
+## Rút ra
+
+Phòng chống gian lận trong Votee là một chuỗi lớp, mỗi lớp rẻ với người thật và đắt với kẻ gian, xếp theo thời điểm hành động. Các lớp trước khi vote chặn những gì nhận diện được từ một yêu cầu; integrity review nhìn những gì chỉ hiện ra từ nhiều vote. Máy tìm và xếp hạng nghi vấn, con người quyết định, và mọi quyết định đi qua cùng đường invalidation có audit. Kết quả chính thức chỉ được công bố khi không còn nghi vấn nào chưa được trả lời.
+
+| Từ khoá | Nghĩa một câu |
+|---|---|
+| `defense in depth` | Nhiều lớp độc lập, mỗi lớp chặn một kiểu tấn công |
+| `email canonicalization` | Chuẩn hoá alias về cùng một hộp thư |
+| `proof of work` | Câu đố tốn công tính, rẻ để kiểm tra |
+| `ASN` | Số định danh mạng của một nhà cung cấp |
+| `pseudonymization` | Băm định danh để so sánh được mà không đọc ngược được |
+| `detector` / `review case` | Luật tìm mẫu hình / nghi vấn chờ người quyết định |
+| `human-in-the-loop` | Máy đề xuất, người quyết định |
+| `shadow ban` | Âm thầm không tính mà vẫn báo thành công |
+| `fail open` / `fail closed` | Hỏng thì cho qua / hỏng thì từ chối |
+
+## Đọc sâu trong docs
+
+- [Integrity review, ASN & proof of work](/docs/voting-service/integrity-review): detector, ngưỡng, quyết định.
+- [Campaign integrity rules](/docs/voting-service/campaign-integrity-rules): luật truy cập theo campaign.
+- [Identity Service](/docs/identity-service/overview): xác minh email, số điện thoại, chống tạo tài khoản hàng loạt.
+
+## Bài tiếp theo
+
+[Bài 13 — Từ laptop lên AWS](/blog/tu-laptop-len-aws) mở phần cuối: toàn bộ kiến trúc của mười hai bài trước được đóng gói và chạy trên hạ tầng thật như thế nào, và chaos test đã dạy gì.

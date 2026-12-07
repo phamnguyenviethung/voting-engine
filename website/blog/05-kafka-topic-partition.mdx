@@ -1,0 +1,180 @@
+---
+slug: kafka-topic-partition
+title: 'Bài 5 — Kafka trong Votee: topic, partition và thứ tự'
+description: 'Kafka là đường phân phối event giữa các service của Votee. Bài này giải thích topic, partition, consumer group, vì sao vote event được chia theo candidate_id, Votee cần thứ tự ở đâu và cố ý không cần ở đâu, và cách giữ hợp đồng event giữa Go và Java.'
+authors: [viethung]
+tags: [series, messaging, architecture]
+date: 2026-12-07T08:05
+---
+
+Vote của An cho Mai vừa commit. Ít nhất ba nơi cần biết chuyện đó: `ranking-projector` để cộng điểm cho Mai, `credit-service` nếu đây là paid vote, và `integrity-ingest` để lưu tín hiệu chống gian lận. Voting Core không gọi lần lượt từng nơi. Nó phát một event, và Kafka lo phần còn lại.
+
+[Bài 1](/blog/chia-he-thong-o-dau) đã nói event là kênh giao tiếp mặc định giữa các bounded context. Bài này mở hộp Kafka ra: dữ liệu được tổ chức thế nào, thứ tự được bảo đảm tới đâu, và vì sao một lựa chọn nhỏ như partition key lại là một quyết định kiến trúc.
+
+{/* truncate */}
+
+## Vì sao là Kafka
+
+`docs/architecture.md` nêu ba lý do chọn Kafka cho việc phân phối event: thứ tự trong từng partition, consumer group, và khả năng **replay** để dựng lại projection. Lý do thứ ba đáng chú ý nhất. Một message queue truyền thống xoá tin nhắn khi đã giao; Kafka giữ tin nhắn theo thời hạn cấu hình, nên một consumer mới, hoặc một consumer vừa bị xoá dữ liệu, có thể đọc lại từ đầu.
+
+Kafka trong Votee có một vai trò hẹp và rõ: phân phối **sự thật đã commit**. Nó không bao giờ được hỏi để quyết định một vote có hợp lệ hay không ([bài 3](/blog/trong-tai-duy-nhat)). Khi Kafka chết, event nằm chờ trong bảng outbox của PostgreSQL và việc nhận vote không bị ảnh hưởng ([bài 6](/blog/su-kien-khong-that-lac)).
+
+## Bốn khái niệm cần có
+
+:::info[Khái niệm: Topic, partition, offset, consumer group]
+**Topic** là một kênh event có tên, ví dụ `votee.voting.vote-events.v1`. Mỗi topic được chia thành nhiều **partition**, mỗi partition là một dãy event chỉ được ghi thêm vào cuối. Vị trí của một event trong partition là **offset**. Một **consumer group** là một nhóm tiến trình cùng đọc một topic: mỗi partition được giao cho đúng một thành viên trong nhóm, và nhóm tự ghi nhớ đã đọc tới offset nào.
+Giống một bưu cục: topic là loại thư, partition là các ngăn thư, mỗi ngăn chỉ có một nhân viên phụ trách, và nhân viên ghi sổ đã phát tới lá thư số mấy.
+:::
+
+Hai hệ quả từ định nghĩa này chi phối toàn bộ phần sau của bài:
+
+- **Thứ tự chỉ có trong một partition.** Hai event ở cùng partition được đọc đúng thứ tự ghi. Hai event ở hai partition khác nhau thì không có thứ tự nào được bảo đảm.
+- **Event cùng key luôn vào cùng partition.** Khi gửi, producer băm **key** của event để chọn partition. Chọn key chính là chọn những event nào được xếp thứ tự với nhau, và những event nào được xử lý song song.
+
+## Năm topic của Votee
+
+![Luồng event qua năm Kafka topic: Voting Core phát VoteSignalsRecorded vào vote-signals tới integrity-ingest; phát VoteAccepted, VoteInvalidated và CreditReleaseRequested vào vote-events tới ranking-projector và credit-service; phát FinalTallyComputed vào tally-events quay lại campaign-service; payment-service phát PaymentConfirmed vào payment-events tới credit-service; campaign-service phát CampaignSnapshotPublished và FinalizationRequested vào campaign-events tới campaign-sync và finalizer.](/img/diagrams/arch-event-catalog.svg)
+
+*Hình 1. Năm topic, bên phát và bên nghe. Nguồn: `website/diagrams/arch-event-catalog.html`.*
+
+**Cách đọc.** Mỗi ô giữa là một topic; mũi tên vào là service phát, mũi tên ra là consumer group đọc:
+
+- **`vote-events`**: Voting Core phát `VoteAccepted`, `VoteInvalidated`, `CreditReleaseRequested`. `ranking-projector` và `credit-service` cùng đọc, mỗi bên một consumer group nên mỗi bên nhận đủ mọi event.
+- **`campaign-events`**: `campaign-service` phát snapshot và yêu cầu chốt kết quả cho `campaign-sync` và `finalizer` của Voting.
+- **`tally-events`**: Voting phát `FinalTallyComputed` và `ReviewCleared` ngược về `campaign-service`.
+- **`payment-events`**: `payment-service` phát `PaymentConfirmed` cho `credit-service`.
+- **`vote-signals`**: tín hiệu ẩn danh của từng vote cho `integrity-ingest`.
+
+Mỗi topic có một topic `.dlq` đi kèm cho tin nhắn hỏng ([bài 6](/blog/su-kien-khong-that-lac)).
+
+Có ba quy ước đáng để ý trong bảng này:
+
+**Tên topic có phiên bản** (`.v1`). Một thay đổi phá vỡ tương thích có thể ra một topic `.v2` chạy song song, thay vì buộc mọi consumer đổi cùng lúc.
+
+**Một topic gom nhiều loại event của cùng một aggregate.** `VoteAccepted` và `VoteInvalidated` cùng nằm trong `vote-events`, vì cả hai đều thay đổi điểm của một candidate và projector cần nhìn chúng trên cùng một dòng thời gian.
+
+**Topic được tạo tường minh.** Broker tắt `KAFKA_AUTO_CREATE_TOPICS_ENABLE`, và lệnh `voting-worker kafka-topics` tạo topic với số partition chỉ định (mặc định 6). Suy luận từ code: nếu để broker tự tạo, một tên topic gõ sai trong cấu hình sẽ lặng lẽ sinh ra một topic mới mà không ai đọc, thay vì báo lỗi ngay.
+
+## Hợp đồng event: envelope và schema
+
+Event là API giữa các service, nên nó cần hợp đồng như mọi API. Mọi event của Votee dùng chung một **envelope**, mô tả trong `contracts/events/envelope.schema.json`:
+
+```go title="voting-service/internal/events/events.go"
+type Envelope struct {
+	EventID       uuid.UUID       `json:"event_id"`
+	EventType     string          `json:"event_type"`
+	SchemaVersion int             `json:"schema_version"`
+	AggregateID   string          `json:"aggregate_id"`
+	OccurredAt    time.Time       `json:"occurred_at"`
+	TraceID       string          `json:"trace_id,omitempty"`
+	Payload       json.RawMessage `json:"payload"`
+}
+```
+
+Phần `payload` của từng loại event có schema riêng trong `contracts/events/` (ví dụ `voting.VoteAccepted.v1.schema.json`). `event_id` và `event_type` được chép thêm vào Kafka header để consumer lọc event mà không cần giải mã JSON ([Event Catalog](/docs/architecture/event-catalog)).
+
+Quy tắc tiến hoá schema được viết rõ:
+
+- Thêm trường tuỳ chọn thì giữ `schema_version = 1`; consumer cũ bỏ qua trường lạ.
+- Consumer kiểm tra `schema_version`; event mang phiên bản cao hơn mức nó hỗ trợ được chuyển sang `.dlq`, không bị xử lý sai.
+- Thay đổi phá vỡ tương thích bắt buộc tăng `schema_version` hoặc ra topic `.v2`.
+
+Đây là lý do [bài 2](/blog/hexagonal-architecture) nói các service chia sẻ **hợp đồng** chứ không chia sẻ class: Go và Java mỗi bên có struct hoặc record riêng, cùng khớp với một file JSON Schema.
+
+## Quyết định đáng mổ xẻ nhất: partition key của vote
+
+![Chiến lược chia partition bằng Murmur2 trên 6 partition: VoteAccepted và VoteInvalidated chia theo candidate_id để trải tải của Mai, Nam, Oanh ra nhiều partition mà vẫn giữ một writer cho mỗi dòng candidate_tally; CreditReleaseRequested chia theo attempt_id; còn snapshot, tally, payment và signals chia theo campaign_id; bên phải giải thích cơ chế bảo đảm ranking giao hoán và loại trừ xung đột giữa capture và release dù nằm khác partition.](/img/diagrams/arch-partition-ordering.svg)
+
+*Hình 2. Partition key của từng loại event. Nguồn: `website/diagrams/arch-partition-ordering.html`.*
+
+**Cách đọc.** Bên trái là sáu partition. `VoteAccepted` và `VoteInvalidated` được chia theo `candidate_id`, nên mọi event của Mai vào một partition, của Nam vào một partition (có thể khác). `CreditReleaseRequested` chia theo `attempt_id`. Các event còn lại chia theo `campaign_id`. Bên phải là hai lý do khiến cách chia này an toàn dù thứ tự giữa các partition không được bảo đảm.
+
+Với vote event có ba ứng viên làm key, và docs phân tích cả ba ([Partitioning & Ordering](/docs/architecture/event-catalog/partitioning-and-ordering)):
+
+**`campaign_id`.** Thứ tự đầy đủ trong một campaign, nghe rất an toàn. Nhưng đêm chung kết chỉ có một campaign nóng, nên toàn bộ tải dồn vào **một** trong sáu partition. Năm partition còn lại nằm không, và chỉ một projector làm việc.
+
+**`actor_id`.** Tải trải đều theo voter. Nhưng vote của hàng nghìn voter khác nhau cho Mai giờ nằm rải ở cả sáu partition, và sáu projector cùng tranh nhau cập nhật một dòng `candidate_tally` của Mai. Đó là hot row của [bài 3](/blog/trong-tai-duy-nhat), chỉ dời từ đường ghi vote sang đường ghi projection.
+
+**`candidate_id`** (lựa chọn của Votee). Mọi event của Mai vào cùng một partition, nên ở trạng thái ổn định chỉ có **một** projector ghi dòng tally của Mai. Projector gom nhiều event trong một lần poll (tối đa 1.000 record) và cập nhật mỗi dòng tally tối đa một lần cho mỗi batch. Ba candidate trải ra ba partition, nên ba projector có thể chạy song song.
+
+Cái giá được docs ghi rõ: candidate nhận đa số vote vẫn tạo ra một **hot partition**. Nếu 90% vote dồn vào Mai, partition của Mai gánh 90% tải. Đó là giới hạn của việc gom theo candidate; bù lại, phép gom batch khiến 90% tải đó chỉ thành một số ít lần cập nhật dòng tally.
+
+### Cùng một key phải ra cùng partition, ở cả Go và Java
+
+Một chi tiết dễ bỏ sót: producer quyết định partition bằng hàm băm của key. Nếu Go và Java dùng hai hàm băm khác nhau, cùng một `campaign_id` có thể vào partition 2 khi Java gửi và partition 5 khi Go gửi, và thứ tự theo campaign bị vỡ âm thầm. Votee cấu hình client Go dùng partitioner tương thích Kafka:
+
+```go title="voting-service/internal/platform/kafka/kafka.go"
+// NewClient creates a client with reliability defaults: idempotent producer (franz-go's
+// default) with acks from all in-sync replicas, and the Kafka-compatible murmur2 key
+// partitioner so keys map to the same partitions as Java clients (Spring services).
+func NewClient(brokers []string, security Security, opts ...kgo.Opt) (*kgo.Client, error) {
+	base := []kgo.Opt{
+		kgo.SeedBrokers(brokers...),
+		kgo.RequiredAcks(kgo.AllISRAcks()),
+		kgo.RecordPartitioner(kgo.StickyKeyPartitioner(nil)),
+	}
+	// ...
+```
+
+`StickyKeyPartitioner(nil)` của `franz-go` dùng Murmur2, cùng thuật toán với `DefaultPartitioner` của client Java. Hai dòng `RequiredAcks` và idempotent producer thuộc về độ bền khi gửi, phần của [bài 6](/blog/su-kien-khong-that-lac).
+
+## Votee cần thứ tự ở đâu, và không cần ở đâu
+
+Thiết kế với Kafka phần lớn là trả lời câu hỏi này cho từng loại event. Votee có ba cách trả lời.
+
+**Không cần thứ tự, vì phép tính giao hoán.** Cộng điểm cho Mai là phép cộng: `+1, +1, -1` hay `-1, +1, +1` đều ra cùng kết quả. `docs/architecture.md` ghi rõ: các dòng outbox được gửi theo thứ tự id, nhưng id được cấp trước khi commit và nhiều relay có thể gửi xen kẽ, nên consumer **không được** dựa vào thứ tự giữa các batch, "và tally có tính giao hoán nên nó không cần". Đây là lựa chọn thiết kế mạnh nhất: một phép tính không phụ thuộc thứ tự thì không thể bị phá bởi thứ tự sai.
+
+**Cần thứ tự, nhưng tự bảo vệ bằng phiên bản.** Snapshot của campaign thì không giao hoán: áp "PAUSED" rồi "ACTIVE" khác hẳn áp "ACTIVE" rồi "PAUSED". Event này được chia theo `campaign_id` để giữ thứ tự trong một partition, nhưng Votee không chỉ dựa vào đó: mỗi snapshot mang `snapshot_version`, và `campaign-sync` chỉ áp bản có phiên bản lớn hơn bản đang giữ. Một snapshot cũ đến muộn, vì phát lại hay vì bất kỳ lý do gì, đơn giản bị bỏ qua ([Campaign snapshot](/docs/voting-service/campaign-snapshot)).
+
+**Hai event liên quan nằm ở hai partition khác nhau.** `VoteAccepted` (key `candidate_id`) bảo `credit-service` capture credit; `CreditReleaseRequested` (key `attempt_id`) bảo nó trả credit. Chúng có thể nằm ở hai partition và đến theo bất kỳ thứ tự nào. Votee bảo đảm chúng không mâu thuẫn từ cả hai phía ([Partitioning & Ordering](/docs/architecture/event-catalog/partitioning-and-ordering)):
+
+- Phía phát: Voting Core khoá dòng `vote_attempt` bằng `SELECT ... FOR UPDATE`, nên mỗi attempt chỉ đi tới **một** kết cục, chấp nhận hoặc từ chối, không bao giờ cả hai.
+- Phía nhận: `credit-service` chỉ chuyển reservation khi nó còn ở trạng thái `RESERVED` (`UPDATE ... WHERE state = 'RESERVED'`). Lệnh nào tới trước thắng; lệnh tới sau không tìm thấy dòng nào để đổi.
+
+Nói cách khác, Votee không cố ép Kafka bảo đảm thứ tự toàn cục, vì điều đó đồng nghĩa với một partition và không có song song. Thay vào đó, mỗi consumer được thiết kế để **chịu được** thứ tự bất kỳ: bằng phép tính giao hoán, bằng phiên bản, hoặc bằng chuyển trạng thái có điều kiện. Đây cũng là lý do mọi consumer phải idempotent ([bài 4](/blog/bam-hai-lan-tinh-mot-lan)): thứ tự lộn xộn và giao trùng là hai mặt của cùng một thực tế.
+
+## Consumer group trong Votee
+
+Mỗi bên nghe là một consumer group riêng, theo `docs/architecture.md`: `votee-ranking-projector`, `votee-voting-campaign-sync`, `votee-voting-finalizer`, `votee-voting-integrity-ingest`, `votee-credit-service`, `votee-credit-service-payments`, `votee-campaign-service`.
+
+Ở phía Go, mỗi consumer group là một subcommand riêng của `voting-worker`, chạy thành một tiến trình riêng. Muốn projector xử lý nhanh hơn thì chạy thêm tiến trình `ranking-projector`; Kafka tự chia lại partition giữa các thành viên (rebalance). Số thành viên hữu ích tối đa bằng số partition: với 6 partition, projector thứ 7 sẽ ngồi chờ. Đó là một lý do số partition được chọn ngay từ lúc tạo topic, bằng lệnh `voting-worker kafka-topics -partitions`.
+
+## Cái giá
+
+- **Hot partition** khi một candidate nhận đa số vote, như đã phân tích.
+- **Không có thứ tự toàn cục.** Mọi consumer phải được thiết kế để chịu thứ tự bất kỳ; một consumer mới viết thiếu cẩn thận có thể sai mà không test đơn luồng nào phát hiện.
+- **Thêm một hệ thống phải vận hành**: broker, topic, DLQ, consumer lag. Phần vận hành ở [bài 13](/blog/tu-laptop-len-aws).
+- **Hợp đồng phải được giữ ở hai ngôn ngữ**: schema, partitioner, quy tắc phiên bản.
+
+## Nếu bỏ cơ chế này thì
+
+- Chia vote theo `campaign_id`: đêm chung kết chỉ một partition và một projector làm việc.
+- Chia theo `actor_id`: sáu projector tranh nhau một dòng tally.
+- Go và Java dùng hai partitioner khác nhau: event cùng key rơi vào hai partition, thứ tự theo key vỡ âm thầm.
+- Để broker tự tạo topic: tên sai trong cấu hình tạo ra topic không ai đọc.
+- Consumer dựa vào thứ tự giữa các partition: kết quả phụ thuộc vào thời điểm rebalance.
+
+## Rút ra
+
+Partition key là một quyết định kiến trúc: nó định nghĩa những event nào được xếp thứ tự với nhau và những event nào được xử lý song song. Votee chọn key theo **dòng dữ liệu mà consumer sẽ ghi** (`candidate_id` cho tally), không theo đối tượng to nhất (`campaign_id`). Và thay vì đòi Kafka bảo đảm thứ tự tuyệt đối, mỗi consumer được thiết kế để thứ tự không quan trọng: phép tính giao hoán, phiên bản tăng dần, hoặc chuyển trạng thái có điều kiện.
+
+| Từ khoá | Nghĩa một câu |
+|---|---|
+| `topic` / `partition` / `offset` | Kênh event, ngăn con có thứ tự, vị trí trong ngăn |
+| `consumer group` | Nhóm tiến trình chia nhau các partition của một topic |
+| `partition key` | Giá trị được băm để chọn partition |
+| `hot partition` | Một partition nhận phần lớn tải vì một key quá nóng |
+| `murmur2` | Hàm băm mặc định của Kafka để chọn partition |
+| `event envelope` | Phần vỏ chung của mọi event: id, loại, phiên bản, payload |
+| `schema evolution` | Thay đổi định dạng event mà không làm vỡ consumer cũ |
+| `commutative` | Thứ tự áp dụng không ảnh hưởng kết quả |
+
+## Đọc sâu trong docs
+
+- [Event Catalog](/docs/architecture/event-catalog): toàn bộ topic, envelope và payload.
+- [Partitioning & Ordering](/docs/architecture/event-catalog/partitioning-and-ordering): phân tích partition key và cross-partition safety.
+- [Lưu trữ độc lập, Kafka & Redis](/docs/infra/databases-and-messaging): cấu hình broker.
+
+## Bài tiếp theo
+
+[Bài 6 — Sự kiện không được phép thất lạc](/blog/su-kien-khong-that-lac) trả lời câu hỏi bài này để ngỏ: làm sao để event chắc chắn được gửi khi và chỉ khi transaction nghiệp vụ commit, và consumer làm gì với tin nhắn hỏng hay với một database tạm chết.

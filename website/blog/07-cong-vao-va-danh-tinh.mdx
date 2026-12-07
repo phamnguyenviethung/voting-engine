@@ -1,0 +1,141 @@
+---
+slug: cong-vao-va-danh-tinh
+title: 'Bài 7 — Cổng vào và danh tính'
+description: 'Mọi yêu cầu vào Votee đi qua một Envoy gateway với năm lớp phòng thủ. Danh tính được kiểm tra bằng JWT ký RS256 và JWKS ngay tại từng service, không gọi identity-service cho mỗi vote. Bài này giải thích từng lựa chọn, kể cả một lỗi thật khi xoay khoá.'
+authors: [viethung]
+tags: [series, architecture, anti-fraud]
+date: 2026-12-07T08:07
+---
+
+Mỗi vote của An mang theo một câu hỏi phải trả lời trước mọi thứ khác: người gửi là ai, và có được phép vote không? Cách hiển nhiên là hỏi `identity-service` cho mỗi yêu cầu. Đêm chung kết, đó là hàng nghìn lời gọi mỗi giây tới một service, và nếu `identity-service` chậm một giây, mọi vote chậm theo.
+
+Bài này đi qua biên ngoài của Votee: gateway đứng trước mọi service, và cách các service biết người gọi là ai mà không phải hỏi ai.
+
+{/* truncate */}
+
+## Một cổng vào duy nhất
+
+Votee có năm service với năm API. Nếu mỗi service tự mở cổng ra internet, mỗi service phải tự lo giới hạn tốc độ, CORS, giới hạn kích thước body, chuẩn hoá đường dẫn, và chỉ cần một service quên một điều là có lỗ hổng. Votee đặt một **API gateway** duy nhất phía trước: **Envoy**, cổng `:8000`, cấu hình trong `deploy/gateway/envoy.yaml`.
+
+:::info[Khái niệm: API gateway]
+Một proxy đứng trước mọi service, là điểm vào duy nhất từ bên ngoài. Nó định tuyến yêu cầu tới đúng service và áp các chính sách chung (giới hạn tốc độ, CORS, kích thước body). Giống quầy lễ tân của một toà nhà văn phòng: khách không đi thẳng vào từng phòng, mà qua lễ tân kiểm tra rồi chỉ đường.
+:::
+
+### Vì sao Envoy
+
+Docs so sánh ba lựa chọn ([API Gateway](/docs/architecture/api-gateway)):
+
+- **Spring Cloud Gateway**: chạy trên JVM, nghĩa là đặt thêm một JVM chắn trước đường nóng `voting-api` viết bằng Go.
+- **Traefik**: cấu hình theo nhãn Docker, kém linh hoạt khi cần giới hạn tốc độ theo dải IPv4/IPv6 và trả lỗi JSON tuỳ chỉnh.
+- **Envoy** (được chọn): proxy viết bằng C++, cấu hình khai báo tĩnh, hỗ trợ từ chối đường dẫn chứa `%2F`, token bucket theo dải IP, bộ đệm theo từng route, và cấu hình được kiểm tra bằng `make gateway-validate`.
+
+### Năm lớp phòng thủ
+
+![Năm lớp phòng thủ độc lập từ biên Envoy vào mã nguồn service: L1 Envoy chuẩn hoá path, gộp dấu gạch chéo, từ chối %2F và chỉ tin IP TCP thật; L2 Allowlist theo method và regex kèm mặc định 404 và cluster rỗng cors_rejected; L3 Phân tầng rate limit theo IPv4 /32 và IPv6 /64 (100/s mặc định, 30/phút login, 10/phút đăng ký và gửi OTP) cùng giới hạn body 64 KiB và 1 MiB cho webhook; L4 Cô lập mạng riêng trong Docker stack không mở cổng ứng dụng ra host; L5 InternalAuthFilter thứ tự 5 so sánh token constant-time và BearerAuthFilter thứ tự 10 kiểm tra JWT cục bộ bằng JWKS.](/img/diagrams/arch-gateway-defense.svg)
+
+*Hình 1. Năm lớp phòng thủ từ biên vào trong service. Nguồn: `website/diagrams/arch-gateway-defense.html`.*
+
+**Cách đọc.** Một yêu cầu đi từ trên xuống, qua năm lớp độc lập ([Edge Defense & Isolation](/docs/architecture/api-gateway/edge-defense-and-isolation)):
+
+1. **Chuẩn hoá.** Envoy gộp dấu gạch chéo thừa, từ chối đường dẫn chứa `%2F`, và chỉ tin địa chỉ IP thật của kết nối TCP, không tin header `X-Forwarded-For` do client tự gửi.
+2. **Allowlist.** Chỉ những cặp (method, đường dẫn) được khai báo mới đi qua. Mọi thứ khác, kể cả `/internal/**`, nhận `404`.
+3. **Giới hạn tốc độ và kích thước.** Token bucket theo dải IP: mặc định 100 yêu cầu/giây; đăng nhập và xác minh 30/phút; đăng ký và gửi OTP 10/phút. Body tối đa 64 KiB, riêng webhook 1 MiB.
+4. **Cô lập mạng.** Trong chế độ chạy cả stack, không service ứng dụng nào mở cổng ra máy chủ; chỉ gateway có cổng.
+5. **Bộ lọc trong service.** Các service Spring tự chuẩn hoá lại đường dẫn và kiểm tra token nội bộ, rồi mới kiểm tra JWT.
+
+Ý tưởng là **defense in depth**: mỗi lớp giả định lớp ngoài có thể bị vượt qua. Lớp 5 tồn tại dù lớp 2 đã chặn `/internal/**`, vì một cấu hình gateway sai, hay một kẻ tấn công đã vào được mạng nội bộ, không được phép mở toang các endpoint nội bộ.
+
+Hai chi tiết nhỏ cho thấy mức cẩn thận của từng lớp. Giới hạn tốc độ tính theo **dải /64** với IPv6, vì một người dùng IPv6 thường có cả một dải địa chỉ và có thể đổi địa chỉ để vượt giới hạn; với IPv4 thì không gom dải lớn, vì nhiều người dùng di động chia nhau một địa chỉ qua CGNAT. Và với webhook của cổng thanh toán, Envoy chuyển body **nguyên vẹn**, không định dạng lại JSON, vì chữ ký HMAC được tính trên đúng từng byte ([bài 8](/blog/thanh-toan-nhieu-provider)).
+
+### Gateway cố ý không kiểm tra JWT
+
+Một lựa chọn phổ biến là kiểm tra token ngay tại gateway. Votee không làm vậy, và docs nêu ba lý do ([API Gateway](/docs/architecture/api-gateway)):
+
+- **Quyền vote phụ thuộc campaign.** Token hợp lệ vẫn có thể bị từ chối vì campaign đòi tài khoản đã xác minh số điện thoại, tài khoản đủ tuổi, hoặc vừa xác thực OTP. Những luật đó nằm trong snapshot của campaign ở Voting, không ở gateway.
+- **Gateway không trạng thái.** Envoy không phụ thuộc lịch tải khoá từ `identity-service`.
+- **Defense in depth.** Service vẫn phải tự kiểm tra; kiểm tra ở gateway sẽ chỉ là một lần lặp lại.
+
+## Danh tính không cần hỏi: JWT và JWKS
+
+Nếu không hỏi `identity-service` cho mỗi yêu cầu, thì `voting-api` biết An là ai bằng cách nào? Câu trả lời là token tự chứng minh.
+
+:::info[Khái niệm: JWT, chữ ký RS256 và JWKS]
+**JWT** là một chuỗi chứa các thông tin (claim) về người dùng, kèm chữ ký. Với **RS256**, `identity-service` ký bằng khoá bí mật; ai có **khoá công khai** tương ứng đều kiểm tra được chữ ký mà không cần hỏi lại. **JWKS** là endpoint công bố các khoá công khai đó, mỗi khoá có một mã `kid`. Giống con dấu của cơ quan: ai cũng đối chiếu được con dấu với mẫu đã công bố, nhưng chỉ cơ quan mới đóng được dấu.
+:::
+
+![Tuần tự cấp và kiểm tra access token: Client gửi POST /v1/auth/login tới identity-service và nhận access token RS256 kèm kid cùng refresh token; Client gửi POST /votes với Authorization Bearer tới voting-api; voting-api tự kiểm tra chữ ký bằng JWKS đã cache (chỉ gọi GET /.well-known/jwks.json tối đa mỗi 10 giây khi gặp kid lạ) rồi trả về 201, 403 ACCOUNT_REQUIRED hoặc 401.](/img/diagrams/identity-jwks-sequence.svg)
+
+*Hình 2. Đăng nhập một lần, kiểm tra tại chỗ cho mọi vote. Nguồn: `website/diagrams/identity-jwks-sequence.html`.*
+
+**Cách đọc.** An đăng nhập ở `identity-service` và nhận hai token: access token (ký RS256, mang `kid`) và refresh token. Mọi vote sau đó gửi access token tới `voting-api`. `voting-api` kiểm tra chữ ký bằng bộ khoá công khai đã cache, và chỉ gọi `/.well-known/jwks.json` khi gặp một `kid` lạ, tối đa mỗi 10 giây. `identity-service` không nằm trên đường đi của vote.
+
+Token mang đủ thông tin để Voting quyết định quyền vote mà không hỏi ai ([Identity Service](/docs/identity-service/overview)): `sub` (UUID của tài khoản), `identity_level` (`ACCOUNT` hoặc `VERIFIED_ACCOUNT`), `roles`, `acct_created_at` (để kiểm tra tuổi tài khoản tối thiểu), và `otp_verified_at` nếu người dùng vừa xác thực OTP. Không claim nào chứa email hay số điện thoại: dữ liệu cá nhân vẫn chỉ nằm ở identity ([bài 1](/blog/chia-he-thong-o-dau)).
+
+Kết quả đã được kiểm chứng: khi `identity-service` dừng, các service khác vẫn kiểm tra token bằng khoá đã cache; chỉ đăng nhập và cấp token mới bị gián đoạn ([Service Communication](/docs/architecture/communication)). Nếu tải lại JWKS thất bại, service **giữ khoá cũ** thay vì từ chối mọi token.
+
+### Cái giá: thu hồi không tức thì
+
+Token tự chứng minh thì không ai "hỏi lại" được. Nếu tài khoản của An bị khoá, access token đang có vẫn hợp lệ cho tới khi hết hạn. Votee chọn cách giải quyết rõ ràng: access token sống ngắn (mặc định 15 phút), và việc thu hồi thực hiện qua refresh token. Docs ghi đánh đổi: không thêm lời gọi nào cho mỗi yêu cầu, đổi lại thu hồi trễ tối đa một vòng đời token ([Identity Service](/docs/identity-service/overview)). Hệ quả tương tự: An vừa xác minh số điện thoại thì `identity_level` mới chỉ xuất hiện trong token ở lần làm mới tiếp theo.
+
+### Xoay khoá ký mà không làm ai đăng xuất
+
+Khoá ký phải được thay định kỳ. Cách ngây thơ là đổi khoá rồi restart mọi service, và mọi token đang dùng chết cùng lúc. Votee xoay khoá theo ba bước chồng lấn:
+
+- `identity-service` tạo khoá mới và bắt đầu ký bằng nó; khoá cũ chuyển sang trạng thái `RETIRED` nhưng vẫn được công bố trong JWKS thêm 25 phút (15 phút vòng đời token cộng 10 phút dự phòng).
+- Service nhận token có `kid` lạ thì tải lại JWKS ngay.
+- Token cũ vẫn kiểm tra được bằng khoá cũ cho tới khi hết hạn.
+
+### Một lỗi thật: giới hạn tải lại dùng chung một đồng hồ
+
+Cơ chế "tải lại khi gặp `kid` lạ, tối đa mỗi 10 giây" có một lỗi được sửa trong lịch sử git (commit "Fix JWKS refresh so a rotated key is accepted right after the keys were read"). Client JWKS của `voting-api` dùng **một** bộ đếm thời gian cho mọi lần tải lại. Lần tải đầu tiên khi khởi động (hoặc khi cache hết hạn) đã dùng hết lượt cho phép, nên nếu khoá được xoay trong vòng 10 giây sau đó, token ký bằng khoá mới bị từ chối là "khoá không rõ". Với các pod `voting-api` vừa khởi động, yêu cầu đầu tiên sau một lần xoay khoá nhận `401`.
+
+Bản sửa tách hai đường tải lại với hai giới hạn riêng: đường theo TTL và đường gặp `kid` lạ. Một chi tiết đáng chú ý trong commit message: test xoay khoá cũ đặt khoảng cách tối thiểu bằng 0 nên đã che mất lỗi; hai test mới chạy với giá trị production. Bài học mang đi: test cấu hình khác production có thể đúng một cách vô dụng.
+
+## Refresh token: dùng một lần, lộ thì thu hồi cả họ
+
+Refresh token sống lâu hơn access token nên là mục tiêu bị đánh cắp. Votee áp dụng **refresh token rotation** ([Identity Service](/docs/identity-service/overview)):
+
+- Mỗi refresh token chỉ dùng được một lần; database chỉ lưu SHA-256 của nó, không lưu token gốc.
+- Đánh dấu "đã dùng" là một câu `UPDATE ... WHERE used_at IS NULL ... RETURNING`, nên hai lần làm mới đồng thời chỉ một lần thắng. Đây lại là mẫu câu lệnh có điều kiện của [bài 3](/blog/trong-tai-duy-nhat).
+- Nếu một token **đã dùng** được trình lại, cả **họ** token (family) bị thu hồi.
+
+Logic của quy tắc cuối: một refresh token hợp lệ chỉ bị trình hai lần khi nó đã bị sao chép. Hệ thống không biết bản nào là của An và bản nào là của kẻ trộm, nên thu hồi cả hai và buộc đăng nhập lại.
+
+## Token nội bộ: một giới hạn được nói thẳng
+
+Các lời gọi giữa service (ví dụ `voting-api` gọi `credit-service` giữ credit) đi qua `/internal/**`. Endpoint này bị khoá hai lần: gateway không bao giờ chuyển tiếp nó, và mỗi yêu cầu phải mang header `X-Votee-Internal-Token` với một secret dùng chung. Service so sánh token bằng phép so sánh thời gian hằng (`MessageDigest.isEqual`) để không lộ thông tin qua thời gian phản hồi, và **không khởi động** nếu thiếu secret (fail closed).
+
+`docs/architecture.md` ghi thẳng giới hạn của cách này: token là một **secret dùng chung, không phải danh tính của từng bên gọi**. Ai có token và vào được cổng của service đều gọi được `/internal/**`. Endpoint nội bộ của các service Spring cũng dùng chung cổng với API công khai. Đây là những đơn giản hoá có chủ đích, và [bài 15](/blog/nhin-lai) quay lại chúng.
+
+## Nếu bỏ cơ chế này thì
+
+- Mỗi service tự mở cổng ra ngoài: một service quên giới hạn tốc độ là một lỗ hổng.
+- Gọi `identity-service` cho mỗi vote: identity chậm là mọi vote chậm, identity chết là không ai vote được.
+- Tin header `X-Forwarded-For` của client: kẻ tấn công tự khai IP mới cho mỗi yêu cầu để vượt rate limit.
+- Đổi khoá ký mà không chồng lấn: mọi người dùng bị đăng xuất cùng lúc.
+- Refresh token dùng nhiều lần: token bị lộ được dùng song song mà không ai phát hiện.
+
+## Rút ra
+
+Biên ngoài của Votee chia việc theo đúng chỗ có thông tin: gateway làm những việc không cần hiểu nghiệp vụ (chuẩn hoá, allowlist, giới hạn tốc độ), còn quyền vote, vốn phụ thuộc campaign, được quyết định trong service. Danh tính đi theo yêu cầu dưới dạng token tự chứng minh, nên identity rời khỏi đường nóng; cái giá là thu hồi trễ tối đa một vòng đời token. Và mỗi lớp được thiết kế như thể lớp ngoài đã thất thủ.
+
+| Từ khoá | Nghĩa một câu |
+|---|---|
+| `API gateway` | Điểm vào duy nhất, áp chính sách chung trước khi định tuyến |
+| `defense in depth` | Nhiều lớp phòng thủ độc lập, mỗi lớp giả định lớp ngoài bị vượt |
+| `allowlist routing` | Chỉ cho qua những route được khai báo |
+| `token bucket` | Thuật toán giới hạn tốc độ cho phép dồn ngắn hạn |
+| `JWT` / `RS256` / `JWKS` | Token tự chứng minh / chữ ký khoá công khai / endpoint công bố khoá |
+| `key rotation` | Thay khoá ký định kỳ với thời gian chồng lấn |
+| `refresh token rotation` | Refresh token dùng một lần, trình lại thì thu hồi cả họ |
+| `fail closed` | Thiếu cấu hình an ninh thì không khởi động |
+
+## Đọc sâu trong docs
+
+- [API Gateway](/docs/architecture/api-gateway) và [Edge Defense & Isolation](/docs/architecture/api-gateway/edge-defense-and-isolation).
+- [Identity Service](/docs/identity-service/overview): token, xoay khoá, OTP, đăng nhập Google, chống tạo tài khoản hàng loạt.
+- [Sync HTTP Resilience](/docs/architecture/communication/sync-resilience): JWKS cache và lời gọi nội bộ.
+
+## Bài tiếp theo
+
+[Bài 8 — Thanh toán nhiều provider](/blog/thanh-toan-nhieu-provider) mở phần IV: tiền thật đi vào hệ thống qua nhiều cổng thanh toán, và Ports & Adapters từ [bài 2](/blog/hexagonal-architecture) được dùng để thêm provider mới mà không chạm vào luật nghiệp vụ.
