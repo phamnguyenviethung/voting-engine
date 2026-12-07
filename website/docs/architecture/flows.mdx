@@ -6,7 +6,7 @@ description: "Bản đồ sáu luồng nghiệp vụ end-to-end trong Votee theo
 
 Sáu luồng nghiệp vụ kết nối bảy Bounded Context, đường biên Consistency, kênh Sync HTTP và tám Kafka Events xuyên suốt vòng đời một campaign.
 
-Diễn giải: [Bài 0](/blog/mot-nut-vote).
+Diễn giải: [Một nút Vote khó hơn ta tưởng](/blog/mot-nut-vote).
 
 ![Bản đồ kết nối sáu luồng nghiệp vụ theo bốn chặng vòng đời: Chặng 1 Chuẩn bị và nạp credit gồm Campaign change (C6, C7, C9) phát snapshot và Credit purchase (C11, C13 đến C15) cấp số dư; Chặng 2 Nhận vote gồm Free vote (C1 đến C8, C16) và Paid vote saga (C10 đến C12) cùng ghi vào vote ledger; Chặng 3 Đóng và chốt gồm Finalization (C17) chạy sau mốc ends_at cộng 10 giây; Chặng 4 Hậu kiểm gồm Vote invalidation (C18) ghi thêm ledger entry âm và phiên bản tally mới.](/img/diagrams/arch-flows-map.svg)
 

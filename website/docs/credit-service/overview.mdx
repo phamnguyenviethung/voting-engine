@@ -11,7 +11,7 @@ description: Trách nhiệm, cấu trúc package, process, config và danh sách
 - Credit chỉ được tạo từ event `payment.PaymentConfirmed` (không có endpoint grant); refund chỉ phần chưa dùng.
 - Viết bằng `JdbcClient` + SQL tường minh (conditional update), không JPA: mọi thay đổi số dư là một statement atomic.
 - **Case:** [C10](../business/credit#c10), [C11](../business/credit#c11), [C12](../business/credit#c12), [C14](../business/credit#c14).
-- **Diễn giải:** [Bài 9](/blog/saga-hai-database)
+- **Diễn giải:** [Hai database, một vote](/blog/saga-hai-database)
 :::
 
 ## Trách nhiệm & ranh giới

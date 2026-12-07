@@ -1,15 +1,15 @@
 ---
 slug: thanh-toan-nhieu-provider
-title: 'Bài 8 — Thanh toán nhiều provider: ports & adapters cho tiền thật'
+title: 'Bài 11 — Thanh toán nhiều provider: ports & adapters cho tiền thật'
 description: 'Cách payment-service bán vote package qua nhiều cổng thanh toán cùng lúc. Order giữ giá và giữ provider của nó, webhook đến trùng hay lệch thứ tự vẫn hội tụ nhờ một hàm thuần, credit chỉ sinh ra từ một event, và chargeback trở thành khoản nợ thay vì số dư âm.'
 authors: [viethung]
 tags: [series, payment, architecture]
-date: 2026-12-07T08:08
+date: 2026-12-07T08:11
 ---
 
 An mua gói 20 vote cho campaign Giọng ca của năm. Cùng lúc đó, Chi vừa tăng giá gói, một cổng thanh toán đang chập chờn nên Dũng muốn tắt nó riêng cho campaign này, và cổng thanh toán của An gửi về ba thông báo: "thành công", "thành công" lần nữa, rồi vài ngày sau "ngân hàng khiếu nại".
 
-Đây là chỗ đầu tiên trong series mà tiền thật đi vào hệ thống. Bài này đi qua `payment-service` và `credit-service` từ hai góc: luật business về tiền, và cách Ports & Adapters ở [bài 2](/blog/hexagonal-architecture) cho phép chạy nhiều cổng thanh toán mà không chạm vào luật đó.
+Đây là chỗ đầu tiên trong series mà tiền thật đi vào hệ thống. Bài này đi qua `payment-service` và `credit-service` từ hai góc: luật business về tiền, và cách Ports & Adapters ở [bài 4](/blog/hexagonal-architecture) cho phép chạy nhiều cổng thanh toán mà không chạm vào luật đó.
 
 {/* truncate */}
 
@@ -30,7 +30,7 @@ Ba service, ba database, không transaction chung nào.
 
 Hai quy tắc business định hình bức tranh này.
 
-**Vote package là cấu hình của campaign.** `payment-service` không có bảng giá riêng; giá nằm ở `campaign-service` cùng với campaign. Một sự thật, một chủ sở hữu ([bài 1](/blog/chia-he-thong-o-dau)). Gói chỉ được bán khi campaign đang `SCHEDULED`, `ACTIVE` hoặc `PAUSED`, vì credit mua cho một campaign nháp hay đã chứng nhận kết quả thì không bao giờ dùng được.
+**Vote package là cấu hình của campaign.** `payment-service` không có bảng giá riêng; giá nằm ở `campaign-service` cùng với campaign. Một sự thật, một chủ sở hữu ([bài 3](/blog/chia-he-thong-o-dau)). Gói chỉ được bán khi campaign đang `SCHEDULED`, `ACTIVE` hoặc `PAUSED`, vì credit mua cho một campaign nháp hay đã chứng nhận kết quả thì không bao giờ dùng được.
 
 **Credit tính riêng cho từng cặp (tài khoản, campaign).** Credit An mua cho Giọng ca của năm không dùng được cho campaign khác. Đánh đổi của quyết định này: người dùng mất sự tiện lợi của một ví chung, đổi lại doanh thu từng sự kiện tách bạch và việc hoàn tiền đơn giản hơn.
 
@@ -72,11 +72,11 @@ public interface PaymentProvider {
 
 Port nói chuyện bằng ngôn ngữ của Votee: `ProviderEvent`, `ProviderEventType` (`SUCCEEDED`, `FAILED`, `DISPUTED`). Mọi chi tiết riêng của từng cổng nằm trong adapter. Hiện có hai adapter: `FakePaymentProvider` (webhook ký HMAC-SHA256 trên body gốc, dùng cho phát triển và test) và `SepayPaymentProvider` (môi trường sandbox của SePay). Hệ thống chưa nhận tiền thật, và thêm adapter không đổi domain.
 
-Port này cũng giải thích một chi tiết ở [bài 7](/blog/cong-vao-va-danh-tinh): gateway chuyển body webhook **nguyên vẹn**, vì `parseWebhook` kiểm tra chữ ký trên đúng chuỗi byte gốc.
+Port này cũng giải thích một chi tiết ở [bài 10](/blog/cong-vao-va-danh-tinh): gateway chuyển body webhook **nguyên vẹn**, vì `parseWebhook` kiểm tra chữ ký trên đúng chuỗi byte gốc.
 
-### Từ một provider lên nhiều provider
+### Nhiều provider chạy song song
 
-Ban đầu mỗi deployment chạy đúng một provider, chọn bằng cấu hình `votee.payment.provider`, và order không ghi nhớ provider nào đã tạo ra nó. Lịch sử git ghi lại lần chuyển sang nhiều provider (commit "Run several payment providers side by side and let each campaign switch them off"). Thiết kế mới có ba mảnh ghép.
+Một deployment chạy nhiều provider cùng lúc, và mỗi campaign tắt được provider mà nó không muốn nhận. Thiết kế có ba mảnh ghép.
 
 **Registry.** `PaymentProviders` giữ các adapter đang chạy theo tên, và từ chối khởi động nếu hai adapter trùng tên hoặc provider mặc định không được bật:
 
@@ -145,7 +145,7 @@ Cổng thanh toán gửi webhook ít nhất một lần và không bảo đảm 
 
 Votee xử lý bằng hai lớp ([Payment Service](/docs/payment-service/overview)).
 
-**Lớp 1: chặn trùng.** Mỗi webhook được ghi vào `webhook_event` với khoá chính `(provider, event_id)` trước tiên, trong cùng transaction với việc khoá order. Webhook giao lại hay giao đồng thời xếp hàng trên khoá chính, đúng công thức của [bài 4](/blog/bam-hai-lan-tinh-mot-lan).
+**Lớp 1: chặn trùng.** Mỗi webhook được ghi vào `webhook_event` với khoá chính `(provider, event_id)` trước tiên, trong cùng transaction với việc khoá order. Webhook giao lại hay giao đồng thời xếp hàng trên khoá chính, đúng công thức của [bài 6](/blog/bam-hai-lan-tinh-mot-lan).
 
 **Lớp 2: chuyển trạng thái bằng một hàm thuần.** Trạng thái mới của order được tính từ (trạng thái hiện tại, loại event):
 
@@ -184,7 +184,7 @@ Votee xử lý bằng hai lớp ([Payment Service](/docs/payment-service/overvie
 - "Khiếu nại" đến trước "thành công" thì vừa xác nhận thanh toán vừa mở nợ.
 - Mũi tên nào không có trên hình là event không thay đổi gì.
 
-Vì hàm là thuần, việc **mọi hoán vị** thứ tự event đều hội tụ về cùng một trạng thái được kiểm chứng bằng test. Đây là cùng tư duy với [bài 5](/blog/kafka-topic-partition): thay vì cố ép thứ tự, làm cho thứ tự không còn quan trọng.
+Vì hàm là thuần, việc **mọi hoán vị** thứ tự event đều hội tụ về cùng một trạng thái được kiểm chứng bằng test. Đây là cùng tư duy với [bài 8](/blog/kafka-topic-partition): thay vì cố ép thứ tự, làm cho thứ tự không còn quan trọng.
 
 ### Khi webhook không bao giờ đến
 
@@ -192,15 +192,15 @@ Webhook có thể mất hẳn. Nếu chỉ chờ webhook, tiền đã thu mà or
 
 ## Credit chỉ sinh ra từ một event
 
-Khi order thành `PAID`, `payment-service` ghi `PaymentConfirmed` vào outbox trong cùng transaction ([bài 6](/blog/su-kien-khong-that-lac)). Event tồn tại khi và chỉ khi order thật sự `PAID`.
+Khi order thành `PAID`, `payment-service` ghi `PaymentConfirmed` vào outbox trong cùng transaction ([bài 9](/blog/su-kien-khong-that-lac)). Event tồn tại khi và chỉ khi order thật sự `PAID`.
 
-`credit-service` có đúng **một** cách tăng số dư: tiêu thụ `PaymentConfirmed` và ghi một dòng `GRANT` vào ledger, với `reference = 'payment:' + order_id`. Unique constraint `(entry_type, reference)` khiến event đến bao nhiêu lần cũng chỉ cấp credit một lần ([bài 4](/blog/bam-hai-lan-tinh-mot-lan)). Không có API nào để "cộng credit bằng tay". Mỗi credit trong hệ thống truy ngược được về đúng một order đã thanh toán; đó là lời hứa "tiền không thất thoát" của [bài 0](/blog/mot-nut-vote) ở dạng một ràng buộc database.
+`credit-service` có đúng **một** cách tăng số dư: tiêu thụ `PaymentConfirmed` và ghi một dòng `GRANT` vào ledger, với `reference = 'payment:' + order_id`. Unique constraint `(entry_type, reference)` khiến event đến bao nhiêu lần cũng chỉ cấp credit một lần ([bài 6](/blog/bam-hai-lan-tinh-mot-lan)). Không có API nào để "cộng credit bằng tay". Mỗi credit trong hệ thống truy ngược được về đúng một order đã thanh toán; đó là lời hứa "tiền không thất thoát" của [bài 2](/blog/mot-nut-vote) ở dạng một ràng buộc database.
 
 ## Hoàn tiền và chargeback
 
-**Hoàn tiền chỉ phần chưa dùng** ([C14](/docs/business/credit#c14)). An mua 20 credit, đã dùng 12, xin hoàn tiền. `payment-service` gọi `credit-service` (`POST /internal/v1/refunds`, idempotent theo `order_id`), và `credit-service` trừ **tối đa** số credit còn lại bằng một câu lệnh có điều kiện (`debitUpTo` ở [bài 2](/blog/hexagonal-architecture)). Số dư không bao giờ âm, và hai yêu cầu hoàn tiền đồng thời cho cùng một order chỉ trừ một lần.
+**Hoàn tiền chỉ phần chưa dùng** ([C14](/docs/business/credit#c14)). An mua 20 credit, đã dùng 12, xin hoàn tiền. `payment-service` gọi `credit-service` (`POST /internal/v1/refunds`, idempotent theo `order_id`), và `credit-service` trừ **tối đa** số credit còn lại bằng một câu lệnh có điều kiện (`debitUpTo` ở [bài 4](/blog/hexagonal-architecture)). Số dư không bao giờ âm, và hai yêu cầu hoàn tiền đồng thời cho cùng một order chỉ trừ một lần.
 
-**Chargeback trở thành nợ** ([C15](/docs/business/payment#c15)). Ngân hàng của An đòi lại tiền sau khi credit đã tiêu hết; merchant không có quyền từ chối. Hai cách ngây thơ đều sai: thu hồi credit thì số dư âm (và vote đã chấp nhận thì sao?), bỏ qua thì mất tiền. Votee ghi một dòng `payment_debt` cho cặp (tài khoản, campaign) và **chặn mua tiếp** ở campaign đó cho tới khi An tất toán. Việc tất toán dùng một order riêng đúng bằng số nợ, không cấp credit. Lý do: nếu cho trả nợ bằng cách mua gói thường, An sẽ giữ credit mới mua mà chưa thực sự trả nợ. Credit đã cấp và vote đã chấp nhận giữ nguyên.
+**Chargeback trở thành nợ** ([C15](/docs/business/payment#c15)). Ngân hàng của An đòi lại tiền sau khi credit đã tiêu hết; merchant không có quyền từ chối. Hai cách ngây thơ đều sai. Thu hồi credit đã cấp có thể làm số dư âm, và đòi huỷ những vote đã được tính, mâu thuẫn với nguyên tắc vote chỉ ghi thêm, không sửa ([bài 7](/blog/de-database-giu-luat)). Bỏ qua thì An vừa được vote vừa lấy lại tiền. Votee ghi một dòng `payment_debt` cho cặp (tài khoản, campaign) và **chặn mua tiếp** ở campaign đó cho tới khi An tất toán. Việc tất toán dùng một order riêng đúng bằng số nợ, không cấp credit. Lý do: nếu cho trả nợ bằng cách mua gói thường, An sẽ giữ credit mới mua mà chưa thực sự trả nợ. Credit đã cấp và vote đã chấp nhận giữ nguyên.
 
 ## Cái giá
 
@@ -241,4 +241,4 @@ Tiền thật đòi hỏi mọi quyết định đã đưa ra phải được **
 
 ## Bài tiếp theo
 
-[Bài 9 — Hai database, một vote](/blog/saga-hai-database) dùng số credit vừa mua: paid vote phải trừ credit ở `credit-service` và ghi vote ở Voting Core, hai database, không có transaction chung.
+[Bài 12 — Hai database, một vote](/blog/saga-hai-database) dùng số credit vừa mua: paid vote phải trừ credit ở `credit-service` và ghi vote ở Voting Core, hai database, không có transaction chung.

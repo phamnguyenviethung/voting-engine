@@ -30,7 +30,7 @@ Một trang đạt khi người đọc tìm ra nhanh: hành vi của thành ph�
 
 ## 2. Liên kết với blog
 
-Khung Tóm tắt đầu trang có dòng **Diễn giải** liên kết tới bài blog giải thích thiết kế (đường dẫn `/blog/<slug>`). Trang không có bài tương ứng thì bỏ dòng này.
+Khung Tóm tắt đầu trang có dòng **Diễn giải** liên kết tới bài blog giải thích thiết kế. Chữ của liên kết là tựa ngắn của bài, không phải số bài, để chèn hoặc đánh số lại bài không phải sửa docs: `[Để database giữ luật](/blog/de-database-giu-luat)`. Trang không có bài tương ứng thì bỏ dòng này.
 
 ## 3. Diagram
 

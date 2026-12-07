@@ -10,7 +10,7 @@ description: "Schema của credit-service: số dư theo (account, campaign), re
 - **Ai ghi:** credit-service, role `credit_service`, migration bằng Flyway.
 - **Ràng buộc quan trọng nhất:** `available >= 0` và `reserved >= 0` (`CHECK`), và `UNIQUE (entry_type, reference)` trên ledger làm mỗi thao tác chỉ áp dụng một lần.
 - **Case:** [C11](../../business/credit#c11), [C12](../../business/credit#c12), [C14](../../business/credit#c14).
-- **Diễn giải:** [Bài 9](/blog/saga-hai-database)
+- **Diễn giải:** [Hai database, một vote](/blog/saga-hai-database)
 :::
 
 ## Vai trò

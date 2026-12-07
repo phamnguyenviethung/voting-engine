@@ -7,7 +7,7 @@ description: "Dùng SELECT now() của PostgreSQL làm DB Clock duy nhất và c
 
 Mọi kiểm tra khung giờ và chuyển trạng thái campaign dùng đồng hồ `SELECT now()` của PostgreSQL kết hợp **Closing Barrier** `ends_at + 10s > transaction_timeout 5s` ([C6](../../business/campaign#c6), [C17](../../business/results#c17)).
 
-Diễn giải: [Bài 11](/blog/thoi-gian-la-dependency).
+Diễn giải: [Thời gian cũng là một dependency](/blog/thoi-gian-la-dependency).
 
 ## Single Time Source (DB Clock)
 

@@ -7,7 +7,7 @@ description: Mạng ba tầng, khoá KMS, Secrets Manager, IAM theo từng workl
 - **Trách nhiệm:** dựng phần nền mà mọi workload dùng chung: mạng, khoá mã hoá, nơi giữ secret, quyền truy cập, và các kho dữ liệu.
 - **Điều luôn đúng:** tầng data không có route ra internet; kho dữ liệu chỉ nhận kết nối từ security group của cluster; mỗi IAM role chỉ đọc secret của một workload.
 - **Code:** `deploy/aws/terraform/modules/network`, `deploy/aws/terraform/modules/kms`, `deploy/aws/terraform/modules/secrets`, `deploy/aws/terraform/modules/iam`, `deploy/aws/terraform/modules/postgres`, `deploy/aws/terraform/modules/redis`, `deploy/aws/terraform/modules/kafka`.
-- **Diễn giải:** [Bài 13](/blog/tu-laptop-len-aws)
+- **Diễn giải:** [Từ laptop lên AWS](/blog/tu-laptop-len-aws)
 :::
 
 ## Bối cảnh

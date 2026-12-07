@@ -1,0 +1,167 @@
+---
+slug: kiem-thu-tren-ha-tang-that
+title: 'Bài 16 — Kiểm thử trên hạ tầng thật'
+description: 'Votee chứng minh các bảo đảm của mình thế nào: test trên PostgreSQL, Kafka và Redis thật thay vì mock, fake ở ranh giới mạng, barrier để tối đa tranh chấp, kiểm invariant trên dữ liệu, chạy với giá trị production, và các tầng từ unit tới chaos.'
+authors: [viethung]
+tags: [series, concurrency, infrastructure]
+date: 2026-12-07T08:16
+---
+
+Mười lăm bài trước đưa ra nhiều lời hứa: 40 yêu cầu cùng lúc không vượt quota, bấm 100 lần chỉ ra một vote, 50 reservation song song không làm số dư âm, giết relay giữa chừng không mất event. Một lời hứa chỉ đáng tin khi có test chứng minh nó, và test đó phải có khả năng thất bại khi lời hứa bị phá.
+
+Bài này nói về cách Votee viết những test như vậy: chạy trên hạ tầng nào, giả lập gì và không giả lập gì, và kiểm tra cái gì sau mỗi test.
+
+{/* truncate */}
+
+## Bug nằm ở đâu
+
+Các bài trước cho thấy đúng đắn của Votee nằm ở đâu:
+
+- câu lệnh có điều kiện dưới `READ COMMITTED` ([bài 5](/blog/trong-tai-duy-nhat));
+- unique index buộc yêu cầu thứ hai chờ ([bài 6](/blog/bam-hai-lan-tinh-mot-lan));
+- `CHECK` và trigger ([bài 7](/blog/de-database-giu-luat));
+- offset commit sau side effect ([bài 9](/blog/su-kien-khong-that-lac)).
+
+Tất cả là hành vi của **PostgreSQL và Kafka thật**: cách khoá, cách đánh giá lại điều kiện, cách giao lại tin nhắn.
+
+Một mock database trả về đúng thứ test bảo nó trả. Nó không khoá dòng, không bắt yêu cầu thứ hai chờ, không đánh giá lại `WHERE used + n <= limit` sau khi yêu cầu thứ nhất commit. Test trên mock vì thế chỉ chứng minh rằng code gọi đúng hàm, không chứng minh rằng 40 yêu cầu song song dừng đúng ở 10. Những lỗi nguy hiểm nhất của Votee, vượt quota, đếm trùng, số dư âm, nằm đúng ở phần mà mock không có.
+
+Vì vậy nguyên tắc đầu tiên: **integration test chạy trên hạ tầng thật**.
+
+## Mỗi package một database mới
+
+Hạ tầng thật dễ làm test chậm và giẫm chân nhau. Votee giải bằng một fixture nhỏ:
+
+- **Go:** `voting-service/internal/platform/testdb` tạo một database tên ngẫu nhiên cho mỗi test package trên PostgreSQL của `deploy/docker-compose.yml`, chạy toàn bộ migration, rồi xoá khi xong. Các package chạy song song mà không đụng dữ liệu của nhau.
+- **Java:** `platform-common` cung cấp `DatabaseFixture` theo cùng cách, cùng với topic Kafka tên duy nhất cho mỗi test.
+
+Mỗi lần chạy test cũng là một lần chạy lại toàn bộ migration từ đầu, nên một migration hỏng bị phát hiện ngay.
+
+Votee không dùng Testcontainers. `docs/architecture.md` ghi lý do: dùng chung một PostgreSQL đang chạy và tạo database riêng cho mỗi package nhanh hơn và ít phụ thuộc hơn; CI dùng service container cho cùng mục đích. Cái giá: phải chạy `make infra-up` trước `make test`.
+
+## Fake ở ranh giới mạng
+
+Không phải mọi thứ đều chạy thật. Khi test paid vote, Voting Core gọi `credit-service` qua HTTP, và test cần những tình huống khó tạo bằng một service thật:
+
+- reserve timeout sau khi `credit-service` đã giữ credit;
+- không đủ credit;
+- trạng thái reservation đổi giữa chừng.
+
+Votee giả lập ở **ranh giới mạng**: `fakeCredit` trong `voting-service/internal/voting/pgstore/paid_test.go` thay cho client credit, và `httptest` dựng một HTTP server giả khi cần kiểm tra cả lớp HTTP. PostgreSQL phía Voting Core vẫn là thật.
+
+Phương án khác là một công cụ gây lỗi mạng như Toxiproxy, đứng giữa hai service thật và chèn độ trễ hoặc cắt kết nối. Cách đó sát thực tế hơn, nhưng test khó điều khiển chính xác **khi nào** lỗi xảy ra. `docs/architecture.md` ghi lựa chọn của Votee: lỗi của `credit-service` được tiêm bằng fake trong tiến trình và một HTTP test server. Với fake, test quyết định chính xác lời gọi thứ mấy timeout và kết quả luôn lặp lại được. Phần hành vi mạng thật để cho tầng smoke và chaos.
+
+Đường ranh rất rõ: thứ chứa **luật đúng đắn** (database, Kafka) chạy thật; thứ chỉ là **bên kia của một lời gọi mạng** thì fake.
+
+## Barrier: ép mọi yêu cầu đến cùng lúc
+
+Một test concurrency viết ngây thơ khởi động 100 goroutine trong vòng lặp. Goroutine đầu có thể xong trước khi goroutine cuối bắt đầu, và test chẳng tạo ra tranh chấp nào. Votee dùng một **barrier**: mọi goroutine chờ trên cùng một channel, và channel được đóng khi tất cả đã sẵn sàng.
+
+```go title="voting-service/internal/voting/pgstore/store_test.go"
+func TestConcurrentRetriesWithSameKeyAcceptExactlyOnce(t *testing.T) {
+	f := newFixture(t, nil)
+	const n = 100
+
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	results := make([]voting.CastResult, n)
+	errs := make([]error, n)
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			results[i], errs[i] = f.votes.CastVote(context.Background(), f.cmd("alice", "same-key", 0, 1))
+		}()
+	}
+	close(start)
+	wg.Wait()
+	// ...
+}
+```
+
+`close(start)` thả cả 100 goroutine cùng lúc, tạo tranh chấp tối đa trên cùng một idempotency key. Test sau đó kiểm tra: đúng một phản hồi là vote mới, mọi phản hồi mang cùng `vote_id`, và database có đúng một dòng vote. Cùng mẫu này chạy cho quota (5 actor × 40 yêu cầu, quota 10) và cho credit (`concurrentReservationsNeverOverdraw` ở `credit-service`).
+
+Mọi test Go chạy với `-race` (`make test` gọi `go test -race -count=1 ./...`), để data race trong chính code Go cũng bị bắt.
+
+## Kiểm invariant trên dữ liệu, không chỉ trên phản hồi
+
+Một phản hồi `201` đúng chưa nói gì về dữ liệu. Vote có thể được ghi mà ledger thiếu, hoặc event không vào outbox. Vì vậy integration test của Voting Core kết thúc bằng `assertInvariants`, một truy vấn đối chiếu chính dữ liệu trong database:
+
+- tổng điểm vote bằng tổng `points_delta` trong ledger;
+- số event `VoteAccepted` trong outbox bằng số vote;
+- số bản ghi idempotency `ACCEPTED` bằng số vote;
+- quota `used` của mỗi actor bằng tổng `vote_count` free của actor đó.
+
+Phía credit, `assertLedgerConsistent` kiểm tra số dư `available` và `reserved` bằng tổng delta trong credit ledger. Phía ranking, `ranking-reconcile` đo "0 entry chưa cộng, 0 lệch". Load test ở `docs/performance.md` kết thúc bằng cùng loại đối chiếu: `votes = ledger entries = idempotency ACCEPTED`, outbox không còn dòng chưa gửi.
+
+Invariant là thứ biến một test thành bằng chứng: nó không hỏi "code trả lời gì", mà hỏi "thế giới sau đó có còn nhất quán không".
+
+## Chạy với giá trị production
+
+Một test chỉ có ích nếu nó có thể thất bại trong điều kiện production. Client JWKS của `voting-api` ([bài 10](/blog/cong-vao-va-danh-tinh)) giới hạn tần suất tải lại khoá bằng một khoảng tối thiểu 10 giây. Test xoay khoá `TestJWKSClientAcceptsARotatedKeyRightAfterTheFirstRead` chạy với đúng khoảng tối thiểu đó, không đặt về 0 cho nhanh. Một test đặt giới hạn bằng 0 sẽ luôn qua, kể cả khi client từ chối khoá mới trong 10 giây sau lần đọc đầu.
+
+Nguyên tắc chung: cấu hình làm thay đổi hành vi về thời gian hoặc giới hạn thì test giữ giá trị production.
+
+## Các tầng test
+
+![Kim tự tháp kiểm thử từ dưới lên: unit, integration, e2e, smoke, load và chaos; càng lên cao càng chậm, càng ít và càng gần môi trường production.](/img/diagrams/testing-pyramid.svg)
+
+*Hình 1. Các tầng kiểm thử. Nguồn: `website/diagrams/testing-pyramid.drawio`.*
+
+**Cách đọc.** Đi từ dưới lên, test càng chậm, càng ít và càng gần production.
+
+| Tầng | Chứng minh | Ví dụ |
+|---|---|---|
+| Unit | Luật nghiệp vụ, biên thời gian, state machine | `TestDecideRejections`, `TestAcceptsVotesAtWindowBoundaries` |
+| Integration | SQL và khoá đúng dưới đồng thời | `TestConcurrentVotesNeverExceedQuota`, `concurrentReservationsNeverOverdraw` |
+| E2E | HTTP, relay, Kafka và projector lắp ráp đúng | `TestPipelineSurvivesDuplicatesPoisonAndReplay` |
+| Smoke | Gateway, các service và worker phối hợp đúng | `make smoke` trong mạng của stack |
+| Load | Thông lượng, độ trễ, invariant dưới tải | `voting-load`, ba kịch bản |
+| Chaos | Không mất dữ liệu, hội tụ sau sự cố | `kill -9` projector và relay, dừng Redis |
+
+Tầng unit nhanh được nhờ thiết kế ở [bài 4](/blog/hexagonal-architecture): domain thuần nhận thời gian làm tham số, nên `Decide` hay `Campaign.advance` kiểm tra được biên `[giờ mở, giờ đóng)` mà không cần database hay đồng hồ thật.
+
+Hai tầng trên cùng cho ra số liệu mà các bài trước dùng làm bằng chứng. Kịch bản contention có 200 actor, quota 20, hơn 67 nghìn yêu cầu, và kết quả là đúng 4.000 vote được chấp nhận, không deadlock. Kịch bản chaos giết projector, giết relay và dừng Redis trong khi tải vẫn chạy; vote API vẫn chấp nhận 100%, và sau khi hồi phục, ranking khớp từng điểm với PostgreSQL (91.801 và 91.801), với 221 bản trùng bị projector bỏ qua.
+
+## Mỗi case có một test
+
+[Danh mục case](/docs/business/cases) đặt tên 20 tình huống `C1…C20`. Mỗi case có ít nhất một test chứng minh, và trang [Test suites](/docs/testing/suites) liệt kê test theo package kèm case mà nó bảo vệ. Khi một case thay đổi, có sẵn một danh sách test phải đọc lại; khi một test thất bại, có sẵn câu trả lời cho câu hỏi "lời hứa nào vừa bị phá".
+
+## Cái giá
+
+- **Test cần hạ tầng.** `make test` và `make java-test` cần `make infra-up`; chỉ tầng unit (`make test-unit`) chạy được mà không có gì.
+- **Test chậm hơn mock.** Mỗi package tạo database và chạy migration.
+- **Fake có thể lệch khỏi service thật.** `fakeCredit` phải hành xử như `credit-service`; phần lệch chỉ lộ ra ở smoke test.
+- **Chaos chạy tay.** Kịch bản chaos và load là lệnh chạy có chủ đích, không nằm trong CI.
+
+## Nếu bỏ cơ chế này thì
+
+- Mock database: test quota qua, nhưng 40 yêu cầu thật vẫn vượt quota.
+- Bỏ barrier: test concurrency chạy gần như tuần tự và không bao giờ thấy race.
+- Chỉ kiểm phản hồi: vote trả `201` nhưng thiếu event trong outbox vẫn qua test, và ranking lệch mãi.
+- Hạ giới hạn về 0 trong test: test qua, production nhận `401` sau một lần xoay khoá.
+
+## Rút ra
+
+Votee kiểm thử ở đúng chỗ đúng đắn nằm: trên PostgreSQL và Kafka thật, với tranh chấp tối đa, và kết thúc bằng câu hỏi về dữ liệu chứ không chỉ về phản hồi. Thứ gì là luật thì chạy thật; thứ gì chỉ là bên kia của một lời gọi mạng thì fake để điều khiển được. Và một test chỉ đáng tin khi nó có thể thất bại trong điều kiện production.
+
+| Từ khoá | Nghĩa một câu |
+|---|---|
+| `integration test` | Test chạy trên PostgreSQL, Kafka, Redis thật |
+| `barrier` | Điểm chờ chung để mọi goroutine xuất phát cùng lúc |
+| `invariant check` | Sau test, kiểm điều luôn đúng trên chính dữ liệu |
+| `fake` | Bản thay thế trong tiến trình cho một service ở bên kia mạng |
+| `race detector` | Cờ `-race` của Go bắt data race |
+| `chaos drill` | Cố ý làm hỏng một thành phần để xem hệ thống hội tụ |
+
+## Đọc sâu trong docs
+
+- [Testing strategy](/docs/testing/strategy): các tầng, nguyên tắc và invariant ở dạng tra cứu.
+- [Fixtures & commands](/docs/testing/fixtures): cách dựng database, topic và Redis tạm.
+- [Test suites](/docs/testing/suites): test nào chứng minh case nào.
+- [Performance](/docs/operations/performance): số đo load và chaos.
+
+## Bài tiếp theo
+
+[Bài 17 — Từ laptop lên AWS](/blog/tu-laptop-len-aws) đưa hệ thống đã được kiểm chứng ra khỏi một máy: EKS, quyền theo từng workload, cô lập mạng và chịu mất pod.

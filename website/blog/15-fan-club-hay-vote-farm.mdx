@@ -1,10 +1,10 @@
 ---
 slug: fan-club-hay-vote-farm
-title: 'Bài 12 — Fan club hay vote farm? Máy phát hiện, người quyết định'
+title: 'Bài 15 — Fan club hay vote farm? Máy phát hiện, người quyết định'
 description: 'Phòng thủ nhiều lớp của Votee trước vote gian lận, từ tài khoản và số điện thoại tới proof of work và integrity review sau khi vote. Vì sao detector chỉ mở case mà không tự huỷ vote, vì sao không có shadow ban, và vì sao kết quả chỉ được chứng nhận khi không còn case nào chưa quyết.'
 authors: [viethung]
 tags: [series, anti-fraud, business]
-date: 2026-12-07T08:12
+date: 2026-12-07T08:15
 ---
 
 Hai mươi phút trước giờ đóng, hơn ba mươi tài khoản được tạo trong cùng mười phút và cùng dồn vote cho Mai. Mỗi vote riêng lẻ đều hợp lệ: tài khoản thật, còn quota, đúng giờ. Ở một góc khác của thành phố, câu lạc bộ người hâm mộ của Nam tụ tập trong một quán cà phê, ba mươi người cùng một mạng Wi-Fi, cùng vote cho Nam.
@@ -21,7 +21,7 @@ Gian lận trong bình chọn có nhiều dạng: một người tạo nhiều t
 |---|---|---|
 | Trước khi có tài khoản | Xác minh email, chuẩn hoá alias, giới hạn gửi mã | Một hộp thư tạo nhiều tài khoản |
 | Khi gắn danh tính | Mỗi số điện thoại một tài khoản, vĩnh viễn | Một SIM nuôi nhiều tài khoản đã xác minh |
-| Ở biên | Giới hạn tốc độ theo dải IP ([bài 7](/blog/cong-vao-va-danh-tinh)) | Dồn yêu cầu từ một nguồn |
+| Ở biên | Giới hạn tốc độ theo dải IP ([bài 10](/blog/cong-vao-va-danh-tinh)) | Dồn yêu cầu từ một nguồn |
 | Khi vote | Tuổi tài khoản, OTP còn mới, proof of work cho mạng rủi ro | Tài khoản vừa tạo, máy chủ thuê |
 | Sau khi vote | Integrity review: detector, review case, quyết định của người | Mẫu hình chỉ lộ ra khi nhìn nhiều vote |
 | Trước khi công bố chính thức | Certification chỉ khi không còn case chưa quyết | Kết quả chính thức chứa vote đang bị nghi |
@@ -30,15 +30,31 @@ Mỗi lớp nhắm vào một chỗ khác nhau của chuỗi tấn công, và m�
 
 ## Lớp danh tính: một người, một quota
 
-Quota 10 vote mỗi ngày chỉ có ý nghĩa nếu "mỗi người" thực sự là mỗi người. Lịch sử git cho thấy Votee siết dần chuyện này.
+Quota 10 vote mỗi ngày chỉ có ý nghĩa nếu "mỗi người" thực sự là mỗi người. Lớp danh tính trả lời câu hỏi đó.
 
-**Bắt buộc tài khoản.** Ban đầu có chế độ vote ẩn danh theo cookie; commit "Require account authentication for voting and remove guest identity" bỏ nó. `docs/architecture.md` ghi rõ: mọi vote, free hay paid, cần một tài khoản đã đăng nhập. Docs nêu lý do: không còn phải giải quyết lỗ hổng xoá cookie để vượt quota ([Tổng quan](/docs/getting-started/overview)).
+**Một voter là một tài khoản.** `docs/architecture.md` quy định mọi vote, free hay paid, cần một tài khoản đã đăng nhập. Các cách định danh rẻ hơn đều có lỗ:
 
-**Một hộp thư, một tài khoản.** Gmail coi `a.b+1@gmail.com` và `ab@gmail.com` là cùng một hộp thư. Một ràng buộc `UNIQUE (lower(email))` thì coi chúng là hai tài khoản, hai quota. `identity-service` chuẩn hoá email theo quy tắc của từng provider (`Email.canonical()`), đặt unique trên email đã chuẩn hoá, và chặn domain mail rác ([Identity Service](/docs/identity-service/overview)).
+- Cookie: xoá cookie là có quota mới.
+- Email thô: một người có nhiều email.
+- Thẻ thanh toán: không xác định được người, và chỉ có ở paid vote.
 
-**Một số điện thoại, một tài khoản, vĩnh viễn.** Xác minh số điện thoại nâng tài khoản lên `VERIFIED_ACCOUNT`, và campaign có thể đòi mức này (`min_identity`). Commit gần nhất trong lịch sử, "Make a verified phone permanent on its account", giải thích vì sao gắn số là vĩnh viễn: trước đó, gỡ hoặc thay số cho phép một SIM xác minh tài khoản thứ hai sau thời gian cách ly, và có thêm một quota. Endpoint gỡ số đã bị xoá.
+Tài khoản đòi thêm một bước đăng ký và xác minh hộp thư. Đổi lại, quota gắn với thứ mà các lớp dưới đây có thể siết thêm.
 
-**Tài khoản phải đủ tuổi, OTP phải còn mới.** Campaign có thể đặt `min_account_age_seconds` và `otp_max_age_seconds`. Cả hai được `voting-api` kiểm tra tại chỗ từ claim trong token (`acct_created_at`, `otp_verified_at`), không gọi `identity-service` ([bài 7](/blog/cong-vao-va-danh-tinh)). Thiếu claim thì từ chối (fail closed).
+**Một hộp thư, một tài khoản.** Gmail coi `a.b+1@gmail.com` và `ab@gmail.com` là cùng một hộp thư. Một ràng buộc `UNIQUE (lower(email))` thì coi chúng là hai tài khoản, hai quota. `identity-service` chuẩn hoá email theo quy tắc của từng provider (`Email.canonical()`), đặt unique trên email đã chuẩn hoá, và chặn domain mail rác ([Identity Service](/docs/identity-service/overview)). Tài khoản chỉ đăng nhập được sau khi chứng minh đọc được hộp thư, bằng OTP hoặc bằng Google với `email_verified = true`.
+
+**Không ai giữ chỗ hộp thư của người khác.** Kẻ gian có thể đăng ký trước bằng email của nạn nhân và một mật khẩu tự đặt, không xác minh, rồi chờ nạn nhân đăng nhập bằng Google (pre-account takeover). Nếu `identity-service` tự gắn Google vào tài khoản chưa xác minh đó, mật khẩu của kẻ giữ chỗ vẫn đăng nhập được. Vì vậy khi chủ hộp thư thật đăng nhập bằng Google, tài khoản chưa xác minh bị xoá sạch và tài khoản mới được tạo. Tài khoản đặc quyền (`ADMIN`, `AUDITOR`) không bao giờ tự liên kết ngầm.
+
+**Một số điện thoại, một tài khoản, vĩnh viễn.** Xác minh số điện thoại nâng tài khoản lên `VERIFIED_ACCOUNT`, và campaign có thể đòi mức này (`min_identity`). Số đã xác minh gắn vĩnh viễn với tài khoản: không có API gỡ hay đổi số. Nếu gỡ được, một SIM xác minh được tài khoản thứ hai sau thời gian cách ly, và có thêm một quota. Cái giá: người dùng đổi số thật cũng không chuyển được.
+
+**OTP không thành vũ khí.** API gửi OTP là chỗ dễ bị lạm dụng để đánh bom hộp thư hoặc đốt tiền SMS. Ba chi tiết thiết kế chặn việc nhân lượng gửi:
+
+- Thời gian chờ gửi lại **tăng dần** theo cấp số nhân cho mỗi cặp (tài khoản, mục đích), thay vì một khoảng chờ cố định.
+- Giới hạn theo giờ và theo ngày tính trên **kênh và địa chỉ nhận**, dùng chung cho mọi mục đích (xác minh email, đặt lại mật khẩu, đăng nhập OTP). Javadoc của `VerificationCodes` nêu mục tiêu: nhiều mục đích email không được nhân hạn mức thư. Nếu mỗi tính năng có quota riêng, kẻ gian xen kẽ ba endpoint để nhân ba lượng thư rác.
+- Mã OTP vẫn tách theo mục đích (`purpose`), nên mã của luồng đặt lại mật khẩu không dùng được cho luồng khác.
+
+**Đếm lần đoán sai trước khi so mật khẩu.** Khoá đăng nhập sau nhiều lần sai chỉ có tác dụng nếu bộ đếm tăng **trước** khi so. Đếm sau khi so thì 100 yêu cầu song song đều qua bước kiểm tra trước khi bộ đếm kịp tăng, và kẻ gian đoán vượt xa giới hạn. Javadoc của `AuthenticationService` ghi đúng quy tắc này: lượt đoán được chiếm trước khi kiểm tra mật khẩu. Đây lại là lỗi check-then-act của [bài 2](/blog/mot-nut-vote), giải bằng cùng cách: chiếm lượt trước, làm việc sau.
+
+**Tài khoản phải đủ tuổi, OTP phải còn mới.** Campaign có thể đặt `min_account_age_seconds` và `otp_max_age_seconds`. Cả hai được `voting-api` kiểm tra tại chỗ từ claim trong token (`acct_created_at`, `otp_verified_at`), không gọi `identity-service` ([bài 10](/blog/cong-vao-va-danh-tinh)). Thiếu claim thì từ chối (fail closed).
 
 ## Proof of work: làm cho vote từ máy chủ đắt hơn
 
@@ -60,9 +76,9 @@ Ba chi tiết thiết kế đáng chú ý:
 
 - **Challenge không lưu trạng thái.** Nó gồm 16 byte ngẫu nhiên, thời điểm hết hạn và độ khó, ký bằng HMAC. Server không cần nhớ đã phát challenge nào; chữ ký chứng minh challenge do chính server phát.
 - **Không tra cứu dịch vụ ngoài.** Mạng hosting được nhận diện bằng ASN, tra trong một bảng ip2asn (nguồn iptoasn.com) nạp vào bộ nhớ và tìm bằng tìm kiếm nhị phân.
-- **Fail open.** Redis chết thì không đếm được mạng đông, và challenge có thể bị dùng lại cho tới khi hết hạn. Proof of work là lớp làm chậm, không phải trọng tài; đúng sai của vote vẫn nằm ở PostgreSQL ([bài 3](/blog/trong-tai-duy-nhat)).
+- **Fail open.** Redis chết thì không đếm được mạng đông, và challenge có thể bị dùng lại cho tới khi hết hạn. Proof of work là lớp làm chậm, không phải trọng tài; đúng sai của vote vẫn nằm ở PostgreSQL ([bài 5](/blog/trong-tai-duy-nhat)).
 
-Kiểm tra proof of work chạy **trước** transaction vote và không được lưu dưới idempotency key, vì đây là sự cố có thể sửa bằng cách gửi lại, không phải quyết định nghiệp vụ ([bài 4](/blog/bam-hai-lan-tinh-mot-lan)).
+Kiểm tra proof of work chạy **trước** transaction vote và không được lưu dưới idempotency key, vì đây là sự cố có thể sửa bằng cách gửi lại, không phải quyết định nghiệp vụ ([bài 6](/blog/bam-hai-lan-tinh-mot-lan)).
 
 ## Integrity review: nhìn nhiều vote cùng lúc
 
@@ -79,7 +95,7 @@ Ba mươi tài khoản ở cảnh mở bài vượt qua mọi lớp trên: tài 
 3. `integrity-scan` chạy định kỳ các detector và mở hoặc cập nhật review case.
 4. Operator xem case và quyết định `CONFIRM` hoặc `DISMISS`; auditor chỉ xem.
 
-Toàn bộ đường này nằm ngoài đường nhận vote: nó chậm hay dừng cũng không ảnh hưởng việc nhận vote ([bài 1](/blog/chia-he-thong-o-dau)).
+Toàn bộ đường này nằm ngoài đường nhận vote: nó chậm hay dừng cũng không ảnh hưởng việc nhận vote ([bài 3](/blog/chia-he-thong-o-dau)).
 
 ### Tín hiệu ẩn danh
 
@@ -127,7 +143,7 @@ Hai phương án bị loại:
 
 **Tự huỷ vote khi điểm vượt ngưỡng.** Nhanh, nhưng điểm chưa được hiệu chuẩn. Một lần báo nhầm là huỷ vote của fan thật, và huỷ một cách công khai. Câu lạc bộ của Nam sẽ thấy vote của mình biến mất.
 
-**Shadow ban**: vẫn trả `201` nhưng âm thầm không tính. Bị loại vì ba lý do: nó phá lời hứa "thành công nghĩa là vote đã được lưu và tính" ([bài 3](/blog/trong-tai-duy-nhat)); nó làm API quota và lịch sử vote nói dối; và với paid vote, nó lấy tiền mà không giao.
+**Shadow ban**: vẫn trả `201` nhưng âm thầm không tính. Bị loại vì ba lý do: nó phá lời hứa "thành công nghĩa là vote đã được lưu và tính" ([bài 5](/blog/trong-tai-duy-nhat)); nó làm API quota và lịch sử vote nói dối; và với paid vote, nó lấy tiền mà không giao.
 
 Vì vậy detector chỉ **mở case**, mỗi case có mã lý do và điểm từ 0 đến 100 để xếp hàng đợi. Detector mặc định nghiêng về ít case nhưng chắc, vì mỗi case tốn thời gian của người xem. Quét lại chỉ cập nhật case đang `OPEN`; case đã có quyết định không bao giờ bị mở lại.
 
@@ -135,11 +151,11 @@ Vì vậy detector chỉ **mở case**, mỗi case có mã lý do và điểm t�
 
 Một quyết định `CONFIRM` làm hai việc, theo đúng thứ tự:
 
-**1. Chặn tài khoản khỏi campaign.** `(campaign, actor)` được ghi vào `voting.campaign_actor_block`; mọi vote sau đó bị từ chối `ACTOR_BLOCKED`. Đây là kiểm tra trong transaction vote mà [bài 3](/blog/trong-tai-duy-nhat) có nhắc tới. Bước này cần thiết vì nếu chỉ huỷ vote đã có, cùng tài khoản đó vote lại bằng quota còn lại, và không lần quét nào báo lại vì case đã có quyết định. Khoá tài khoản ở `identity-service` cũng không đúng: một case của một campaign sẽ cấm người đó khỏi mọi campaign, và access token còn hạn vẫn vote được.
+**1. Chặn tài khoản khỏi campaign.** `(campaign, actor)` được ghi vào `voting.campaign_actor_block`; mọi vote sau đó bị từ chối `ACTOR_BLOCKED`. Đây là kiểm tra trong transaction vote mà [bài 5](/blog/trong-tai-duy-nhat) có nhắc tới. Bước này cần thiết vì nếu chỉ huỷ vote đã có, cùng tài khoản đó vote lại bằng quota còn lại, và không lần quét nào báo lại vì case đã có quyết định. Khoá tài khoản ở `identity-service` cũng không đúng: một case của một campaign sẽ cấm người đó khỏi mọi campaign, và access token còn hạn vẫn vote được.
 
-**2. Huỷ mọi vote của các tài khoản đó trong campaign**, theo lô tối đa 500 vote, qua đúng đường invalidation có audit của [bài 11](/blog/thoi-gian-la-dependency). Mỗi lô tạo một phiên bản final tally mới nếu kết quả đã được chốt.
+**2. Huỷ mọi vote của các tài khoản đó trong campaign**, theo lô tối đa 500 vote, qua đúng đường invalidation có audit của [bài 14](/blog/thoi-gian-la-dependency). Mỗi lô tạo một phiên bản final tally mới nếu kết quả đã được chốt. Huỷ theo lô thay vì từng vote để một vụ hàng trăm vote không thành hàng trăm phiên bản kết quả mà auditor phải đọc; giới hạn 500 giữ mỗi lô trong `transaction_timeout` 5 giây của transaction vote (comment của `invalidationBatch` trong `voting-service/internal/voting/pgstore/final.go`).
 
-Thứ tự này kết hợp với mẫu advisory lock shared/exclusive ở [bài 10](/blog/ranking-khong-lui): mỗi transaction vote giữ lock **shared** trên `(campaign, actor)`, việc chặn giữ lock **exclusive**. Việc chặn vì thế chờ mọi vote đang chạy của tài khoản đó commit xong, và danh sách vote cần huỷ đọc ngay sau đó không sót vote nào.
+Thứ tự này kết hợp với mẫu advisory lock shared/exclusive ở [bài 13](/blog/ranking-khong-lui): mỗi transaction vote giữ lock **shared** trên `(campaign, actor)`, việc chặn giữ lock **exclusive**. Việc chặn vì thế chờ mọi vote đang chạy của tài khoản đó commit xong, và danh sách vote cần huỷ đọc ngay sau đó không sót vote nào.
 
 Quyết định cũng được thiết kế để làm lại an toàn: chặn và huỷ chạy **trước** khi đóng case, nên một quyết định hỏng giữa chừng để case vẫn `OPEN` và có thể gửi lại; quyết định lần hai cho case đã đóng nhận `409 CASE_ALREADY_DECIDED`.
 
@@ -147,13 +163,13 @@ Cái giá: không có API gỡ chặn, giống huỷ vote không có API hoàn t
 
 ## Certification: kết quả chính thức chỉ khi không còn nghi vấn
 
-Nếu người quyết định, thì phải có thời gian để quyết định. Campaign có thể đặt `review_period_seconds`, và vòng đời có thêm một bước sau `FINALIZED`: **`CERTIFIED`**. Cơ chế là một cuộc bắt tay thứ hai, giống handshake ở [bài 11](/blog/thoi-gian-la-dependency) (`docs/architecture.md`):
+Nếu người quyết định, thì phải có thời gian để quyết định. Công bố ngay khi chốt thì mọi phát hiện sau đó thành một lần đính chính công khai. Campaign có thể đặt `review_period_seconds`: trong khoảng đó kết quả là tạm thời và công chúng chưa thấy, và vòng đời có thêm một bước sau `FINALIZED`: **`CERTIFIED`**. Cơ chế là một cuộc bắt tay thứ hai, giống handshake ở [bài 14](/blog/thoi-gian-la-dependency) (`docs/architecture.md`):
 
 1. Hết thời gian xem xét, `integrity-scan` chạy lại các detector.
 2. Nếu không còn case `OPEN` nào gắn tài khoản, nó ghi `voting.review_clearance` và phát `ReviewCleared` kèm `tally_version`, trong một transaction.
 3. `campaign-service` chỉ chuyển sang `CERTIFIED` khi phiên bản được xác nhận **bằng đúng** phiên bản kết quả nó đang giữ.
 
-Cơ chế này **fail closed**: một case chưa quyết định, hay một `integrity-scan` đã dừng, đều giữ kết quả ở trạng thái tạm thời. Một hiệu chỉnh tạo phiên bản mới, và phiên bản mới cần được xác nhận lại. Commit "Certify a result only after the integrity review has cleared its tally" là thay đổi đưa quy tắc này vào hệ thống.
+Cơ chế này **fail closed**: một case chưa quyết định, hay một `integrity-scan` đã dừng, đều giữ kết quả ở trạng thái tạm thời. Một hiệu chỉnh tạo phiên bản mới, và phiên bản mới cần được xác nhận lại.
 
 Đến đây có thể so sánh hai cách xử lý lỗi ngược nhau trong cùng một hệ thống. Rate limit và proof of work **fail open**, vì chúng chỉ làm chậm kẻ gian và không được chặn người thật khi Redis chết. Certification **fail closed**, vì chứng nhận một kết quả còn nghi vấn là sai lầm không sửa được. Chọn fail open hay fail closed là hỏi: nếu thành phần này hỏng, sai về phía nào thì rẻ hơn?
 
@@ -161,6 +177,8 @@ Cơ chế này **fail closed**: một case chưa quyết định, hay một `int
 
 - Cho vote ẩn danh theo cookie: xoá cookie là có quota mới.
 - Cho gỡ số điện thoại: một SIM nuôi nhiều tài khoản đã xác minh.
+- Tự gắn Google vào tài khoản chưa xác minh: kẻ giữ chỗ vẫn đăng nhập bằng mật khẩu của mình.
+- Quota OTP riêng cho từng tính năng: xen kẽ endpoint để nhân lượng thư rác.
 - Chặn hẳn mạng hosting: người dùng VPN bị chặn, trại vote chuyển sang proxy dân cư.
 - Detector tự huỷ vote: câu lạc bộ người hâm mộ mất vote công khai.
 - Shadow ban: `201` không còn đáng tin, paid vote lấy tiền mà không giao.
@@ -191,4 +209,4 @@ Phòng chống gian lận trong Votee là một chuỗi lớp, mỗi lớp rẻ 
 
 ## Bài tiếp theo
 
-[Bài 13 — Từ laptop lên AWS](/blog/tu-laptop-len-aws) mở phần cuối: toàn bộ kiến trúc của mười hai bài trước được đóng gói và chạy trên hạ tầng thật như thế nào, và chaos test đã dạy gì.
+[Bài 16 — Kiểm thử trên hạ tầng thật](/blog/kiem-thu-tren-ha-tang-that) mở phần cuối: mọi lời hứa của các bài trước được chứng minh bằng test như thế nào.

@@ -7,7 +7,7 @@ description: Ánh xạ từng thành phần của Votee sang dịch vụ AWS, ki
 - **Trách nhiệm:** mô tả cách Votee chạy trên AWS (EKS, RDS, MSK, ElastiCache, CloudFront, WAF, Secrets Manager, SES) và cách toàn bộ hạ tầng được dựng bằng Terraform rồi kiểm chứng trên LocalStack.
 - **Điều luôn đúng:** năm bounded context giữ năm RDS instance riêng; mọi secret nằm trong Secrets Manager; mỗi workload có một IAM role riêng chỉ đọc được secret của chính nó; pod không mang access key dài hạn.
 - **Code:** `deploy/aws/terraform` (hạ tầng), `deploy/k8s/votee` (Helm chart), `deploy/k8s/values-local.yaml`, `deploy/k8s/values-aws.yaml`, `Makefile` (target `aws-*` và `k8s-*`).
-- **Diễn giải:** [Bài 13](/blog/tu-laptop-len-aws)
+- **Diễn giải:** [Từ laptop lên AWS](/blog/tu-laptop-len-aws)
 :::
 
 ## Bối cảnh

@@ -1,10 +1,10 @@
 ---
 slug: bam-hai-lan-tinh-mot-lan
-title: 'Bài 4 — Bấm hai lần, tính một lần'
+title: 'Bài 6 — Bấm hai lần, tính một lần'
 description: 'Idempotency trong Votee, từ nút Vote tới webhook thanh toán. Vì sao Votee lưu kết quả của một lần bấm thay vì lưu response, vì sao mọi lời từ chối là cuối cùng, và vì sao chặn trùng phải dựa vào danh tính của sự thật chứ không dựa vào id của tin nhắn.'
 authors: [viethung]
 tags: [series, idempotency, architecture]
-date: 2026-12-07T08:04
+date: 2026-12-07T08:06
 ---
 
 An bấm Vote cho Mai trên một chuyến xe buýt. Vòng xoay tải chạy mười giây rồi báo lỗi mạng. An bấm lại. Lần này thành công. Câu hỏi: Mai được một vote hay hai?
@@ -38,7 +38,7 @@ Mỗi yêu cầu vote mang header `Idempotency-Key`. Votee coi key đó là danh
 
 ### Chiếm key ngay đầu transaction
 
-Bước đầu tiên của transaction nhận vote ở [bài 3](/blog/trong-tai-duy-nhat) là chiếm key bằng `INSERT ... ON CONFLICT DO NOTHING`, với trạng thái `IN_PROGRESS`. Không có bước "đọc trước".
+Bước đầu tiên của transaction nhận vote ở [bài 5](/blog/trong-tai-duy-nhat) là chiếm key bằng `INSERT ... ON CONFLICT DO NOTHING`, với trạng thái `IN_PROGRESS`. Không có bước "đọc trước".
 
 ![Biểu đồ sequence minh hoạ hai request A và B cùng gửi idempotency key k vào PostgreSQL: A chèn bản ghi IN_PROGRESS và thực hiện vote; B chèn với ON CONFLICT DO NOTHING và phải chờ trên unique index cho tới khi A COMMIT với trạng thái COMPLETED/ACCEPTED, lúc đó B nhận 0 row và đọc lại bản ghi để replay vote của A.](/img/diagrams/voting-idempotency-race.svg)
 
@@ -80,12 +80,12 @@ Lý do ([Idempotency](/docs/voting-service/idempotency)): một lần bấm khô
 Ngược lại, ba loại lỗi **không** được lưu, nên gửi lại cùng key vẫn có cơ hội thành công:
 
 - `400`: yêu cầu sai định dạng, chưa từng được xử lý;
-- `404`: campaign hoặc candidate chưa có, có thể vì snapshot chưa kịp tới Voting ([bài 6](/blog/su-kien-khong-that-lac));
+- `404`: campaign hoặc candidate chưa có, có thể vì snapshot chưa kịp tới Voting ([bài 9](/blog/su-kien-khong-that-lac));
 - `503`: lỗi hạ tầng.
 
 Ranh giới rất rõ: lưu những gì là **quyết định nghiệp vụ**, không lưu những gì là **sự cố**.
 
-Một chi tiết kỹ thuật cho phép lưu lời từ chối giữa chừng: nếu quota thứ nhất đã trừ mà quota thứ hai từ chối, `ROLLBACK TO SAVEPOINT` chỉ huỷ phần quota ([bài 3](/blog/trong-tai-duy-nhat)), còn bản ghi idempotency vẫn ở trong transaction để được cập nhật thành `REJECTED`.
+Một chi tiết kỹ thuật cho phép lưu lời từ chối giữa chừng: nếu quota thứ nhất đã trừ mà quota thứ hai từ chối, `ROLLBACK TO SAVEPOINT` chỉ huỷ phần quota ([bài 5](/blog/trong-tai-duy-nhat)), còn bản ghi idempotency vẫn ở trong transaction để được cập nhật thành `REJECTED`.
 
 ### Dọn dẹp
 
@@ -93,7 +93,7 @@ Bản ghi hết hạn sau 7 ngày và được worker `idempotency-cleanup` xoá
 
 ## Ý tưởng lớn hơn: chặn trùng theo danh tính của sự thật
 
-Nút Vote chỉ là chỗ đầu tiên gặp bài toán gửi lại. Khi các service nói chuyện qua Kafka ([bài 6](/blog/su-kien-khong-that-lac)), event có thể được giao **hơn một lần**: relay sập sau khi gửi nhưng trước khi đánh dấu đã gửi, consumer sập trước khi commit offset, hoặc chủ động phát lại để dựng lại dữ liệu.
+Nút Vote chỉ là chỗ đầu tiên gặp bài toán gửi lại. Khi các service nói chuyện qua Kafka ([bài 9](/blog/su-kien-khong-that-lac)), event có thể được giao **hơn một lần**: relay sập sau khi gửi nhưng trước khi đánh dấu đã gửi, consumer sập trước khi commit offset, hoặc chủ động phát lại để dựng lại dữ liệu.
 
 Cách ngây thơ là chặn trùng theo `event_id` của tin nhắn. Votee cố ý không làm vậy. `docs/architecture.md` ghi nguyên tắc: chặn trùng theo **danh tính của sự thật** (the identity of the fact), không theo id của tin nhắn. Một sự thật có thể được mang bởi nhiều tin nhắn khác nhau (phát lại, phát lại sau khi dựng lại, sinh lại event), nhưng bản thân sự thật thì chỉ có một.
 
@@ -119,7 +119,7 @@ Trong Votee, mọi consumer đều idempotent, và hầu hết dựa vào một 
 
 ## Paid vote: khi lần thử kéo dài qua hai transaction
 
-Với free vote, mọi thứ gói gọn trong một transaction. Paid vote thì khác: giữa hai transaction có một lời gọi sang `credit-service` ([bài 9](/blog/saga-hai-database)). Bản ghi idempotency khi đó có thêm trạng thái `PENDING` gắn với một `attempt_id`, và chính `attempt_id` được dùng làm khoá idempotency của lời gọi giữ credit (`reservation_key`). Nếu ứng dụng gửi lại khi lần thử đang dở, Votee **tiếp tục** đúng lần thử đó với cùng `attempt_id`, thay vì bắt đầu một lần mới và giữ credit hai lần. Idempotency được nối thành chuỗi: key của An dẫn tới attempt, attempt dẫn tới reservation.
+Với free vote, mọi thứ gói gọn trong một transaction. Paid vote thì khác: giữa hai transaction có một lời gọi sang `credit-service` ([bài 12](/blog/saga-hai-database)). Bản ghi idempotency khi đó có thêm trạng thái `PENDING` gắn với một `attempt_id`, và chính `attempt_id` được dùng làm khoá idempotency của lời gọi giữ credit (`reservation_key`). Nếu ứng dụng gửi lại khi lần thử đang dở, Votee **tiếp tục** đúng lần thử đó với cùng `attempt_id`, thay vì bắt đầu một lần mới và giữ credit hai lần. Idempotency được nối thành chuỗi: key của An dẫn tới attempt, attempt dẫn tới reservation.
 
 ## Cái giá
 
@@ -156,4 +156,4 @@ Trong hệ thống phân tán, gửi lại là điều chắc chắn xảy ra, n
 
 ## Bài tiếp theo
 
-[Bài 5 — Kafka trong Votee](/blog/kafka-topic-partition) mở phần III của series: các service nói chuyện với nhau qua Kafka như thế nào, và vì sao chọn `candidate_id` làm partition key cho vote là một quyết định đáng mổ xẻ.
+[Bài 7 — Để database giữ luật](/blog/de-database-giu-luat) nhìn rộng hơn unique constraint: Votee giao cho schema những luật nào, chọn kiểu dữ liệu ra sao, và thay đổi schema mà không phá những luật đó.

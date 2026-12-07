@@ -10,7 +10,7 @@ description: Capture/release theo vote events và reservation expiry chỉ settl
 - **Invariant chính:** credit **không bao giờ** được release khi kết cục của vote còn chưa rõ.
 - **Code:** `credit-service/src/main/java/io/votee/credit/infrastructure/messaging/VoteEventsListener.java`, `application/ReservationExpiryService.java`, `infrastructure/scheduling/ReservationExpiryJob.java`, `infrastructure/client/VotingResolutionClient.java` (port `AttemptResolutionPort`).
 - **Case:** [C12](../business/credit#c12), [C10](../business/credit#c10).
-- **Diễn giải:** [Bài 9](/blog/saga-hai-database)
+- **Diễn giải:** [Hai database, một vote](/blog/saga-hai-database)
 :::
 
 ## Phạm vi & case

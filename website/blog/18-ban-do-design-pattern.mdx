@@ -1,10 +1,10 @@
 ---
 slug: ban-do-design-pattern
-title: 'Bài 14 — Bản đồ design pattern của Votee'
+title: 'Bài 18 — Bản đồ design pattern của Votee'
 description: 'Bài tổng hợp gom mọi pattern đã gặp trong series thành một tấm bản đồ, theo bài toán mà chúng giải. Mỗi pattern có chỗ dùng trong code và bài giải thích chi tiết; kèm các cặp pattern dễ nhầm và những pattern Votee cố ý không dùng.'
 authors: [viethung]
 tags: [series, architecture]
-date: 2026-12-07T08:14
+date: 2026-12-07T08:18
 ---
 
 Mười ba bài trước đi theo câu chuyện: một vote, một lần mua credit, một lần chốt kết quả. Pattern xuất hiện rải rác, đúng lúc câu chuyện cần. Bài này đi theo chiều ngược lại: gom tất cả lại, xếp theo bài toán mà chúng giải, để khi gặp một bài toán tương tự ở hệ thống khác, có thể tra ngược lại.
@@ -126,13 +126,13 @@ Fail open và fail closed cùng tồn tại trong một hệ thống, và cách 
 
 **Append-only ledger và event sourcing.** Cả hai đều chỉ ghi thêm, nhưng khác nhau ở chỗ cái gì là nguồn sự thật. Trong event sourcing, trạng thái của mọi thực thể được dựng lại từ chuỗi event. Trong Votee, ledger chỉ giữ **điểm** (mỗi vote một dòng cộng, mỗi lần huỷ một dòng trừ); còn campaign, order, attempt là các dòng dữ liệu bình thường có trạng thái hiện tại, và event được **sinh ra** từ chúng qua outbox. Votee dùng tư duy ledger ở đúng chỗ cần giải trình (điểm và credit), không áp cho cả hệ thống.
 
-**Orchestration và choreography.** Paid vote là orchestration: Voting Core giữ state machine của attempt và ra lệnh từng bước ([bài 9](/blog/saga-hai-database)). Mua credit thì gần với choreography hơn: `payment-service` phát `PaymentConfirmed` mà không biết ai nghe, và `credit-service` tự phản ứng ([bài 8](/blog/thanh-toan-nhieu-provider)). Suy luận từ code: khác biệt nằm ở chỗ có cần **quyết định chung** hay không. Paid vote cần một bên quyết định "vote này thành hay bại" cho cả hai database; mua credit chỉ là một sự thật đã xảy ra mà bên khác cần biết.
+**Orchestration và choreography.** Paid vote là orchestration: Voting Core giữ state machine của attempt và ra lệnh từng bước ([bài 12](/blog/saga-hai-database)). Mua credit thì gần với choreography hơn: `payment-service` phát `PaymentConfirmed` mà không biết ai nghe, và `credit-service` tự phản ứng ([bài 11](/blog/thanh-toan-nhieu-provider)). Suy luận từ code: khác biệt nằm ở chỗ có cần **quyết định chung** hay không. Paid vote cần một bên quyết định "vote này thành hay bại" cho cả hai database; mua credit chỉ là một sự thật đã xảy ra mà bên khác cần biết.
 
-**Outbox và CDC.** Change data capture (ví dụ đọc WAL của PostgreSQL bằng Debezium) là cách phổ biến khác để giải dual write. Docs của Votee không phân tích phương án này; chưa có ghi chép về lý do không chọn. Điều quan sát được: outbox của Votee là bảng thường, relay là code của chính dự án, và Go lẫn Java dùng cùng một thuật toán ([bài 6](/blog/su-kien-khong-that-lac)).
+**Outbox và CDC.** Change data capture (ví dụ đọc WAL của PostgreSQL bằng Debezium) là cách phổ biến khác để giải dual write. Votee chọn polling relay: chỉ cần PostgreSQL, relay là code của chính dự án và Go lẫn Java dùng cùng một thuật toán, trong khi Debezium cần thêm Kafka Connect, nặng so với quy mô hiện tại ([bài 9](/blog/su-kien-khong-that-lac)).
 
-**Idempotency key và dedup theo sự thật.** Idempotency key do **client** sinh ra để định danh một lần thử. Dedup theo sự thật dùng một định danh **có sẵn trong dữ liệu** (`ledger_entry_id`, `order_id`). Votee dùng cái đầu ở biên với người dùng, cái sau ở mọi consumer ([bài 4](/blog/bam-hai-lan-tinh-mot-lan)).
+**Idempotency key và dedup theo sự thật.** Idempotency key do **client** sinh ra để định danh một lần thử. Dedup theo sự thật dùng một định danh **có sẵn trong dữ liệu** (`ledger_entry_id`, `order_id`). Votee dùng cái đầu ở biên với người dùng, cái sau ở mọi consumer ([bài 6](/blog/bam-hai-lan-tinh-mot-lan)).
 
-**Optimistic locking và câu lệnh có điều kiện.** Cả hai đều kiểm tra lúc ghi. Optimistic locking để xung đột **thất bại** và người dùng thử lại; câu lệnh có điều kiện **giải quyết** xung đột ngay trong database. Votee dùng cái đầu khi xung đột hiếm và cần báo cho người (admin sửa campaign), cái sau khi xung đột là chuyện thường (quota, số dư) ([bài 2](/blog/hexagonal-architecture)).
+**Optimistic locking và câu lệnh có điều kiện.** Cả hai đều kiểm tra lúc ghi. Optimistic locking để xung đột **thất bại** và người dùng thử lại; câu lệnh có điều kiện **giải quyết** xung đột ngay trong database. Votee dùng cái đầu khi xung đột hiếm và cần báo cho người (admin sửa campaign), cái sau khi xung đột là chuyện thường (quota, số dư) ([bài 4](/blog/hexagonal-architecture)).
 
 **Snapshot và cache.** Cả hai đều là bản sao. Snapshot là bản sao **có chủ đích được đóng băng** (giá trên order, số credit trên attempt) và không bao giờ được làm mới. Cache là bản sao **muốn càng mới càng tốt** và có thể vứt đi. Nhầm hai thứ là nguồn của nhiều lỗi tính tiền.
 
@@ -152,7 +152,7 @@ Một bản đồ đầy đủ cũng ghi những con đường không đi. Đây
 | Tự huỷ vote theo ngưỡng, shadow ban | Báo nhầm huỷ vote thật; phá lời hứa `201` | [12](/blog/fan-club-hay-vote-farm) |
 | Rule engine / DSL cho luật vote | `docs/architecture.md`: cố ý chưa dùng, luật Go chia thành hàm thuần và quota | [2](/blog/hexagonal-architecture) |
 
-Bảng này quan trọng không kém bảng pattern đã dùng. Mỗi dòng là một lần đội ngũ đã cân nhắc một lựa chọn phổ biến và có lý do cụ thể để không chọn nó **trong bối cảnh này**. Ở bối cảnh khác, với tải khác hay yêu cầu khác, nhiều dòng trong số này có thể là lựa chọn đúng; [bài 15](/blog/nhin-lai) bàn chuyện đó.
+Bảng này quan trọng không kém bảng pattern đã dùng. Mỗi dòng là một lần đội ngũ đã cân nhắc một lựa chọn phổ biến và có lý do cụ thể để không chọn nó **trong bối cảnh này**. Ở bối cảnh khác, với tải khác hay yêu cầu khác, nhiều dòng trong số này có thể là lựa chọn đúng; [bài 19](/blog/nhin-lai) bàn chuyện đó.
 
 ## Rút ra
 
@@ -173,4 +173,4 @@ Nắm năm ý tưởng này thì phần lớn pattern trong bản đồ có th�
 
 ## Bài tiếp theo
 
-[Bài 15 — Nhìn lại](/blog/nhin-lai) khép series: những gì Votee cố ý đơn giản hoá, giới hạn hiện tại, và chỗ nào phải thiết kế lại nếu tải tăng gấp mười lần.
+[Bài 19 — Nhìn lại](/blog/nhin-lai) khép series: những gì Votee cố ý đơn giản hoá, giới hạn hiện tại, và chỗ nào phải thiết kế lại nếu tải tăng gấp mười lần.

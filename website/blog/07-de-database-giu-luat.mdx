@@ -1,0 +1,200 @@
+---
+slug: de-database-giu-luat
+title: 'Bài 7 — Để database giữ luật'
+description: 'Data modeling trong Votee: invariant khai báo bằng constraint, trigger insert-only, ba kiểu id, đồng hồ database, text kèm CHECK thay cho ENUM, jsonb và json, tiền là bigint, index một phần, không có khoá ngoại xuyên schema, và cách migration thay đổi schema mà không bịa dữ liệu.'
+authors: [viethung]
+tags: [series, postgresql, architecture]
+date: 2026-12-07T08:07
+---
+
+Một đêm, Dũng mở psql để sửa nhanh một số liệu: `UPDATE voting.vote SET candidate_id = ... WHERE ...`. PostgreSQL trả lỗi: `table voting.vote is append-only (UPDATE is not allowed)`. Câu lệnh không chạy, và lịch sử vote của Mai vẫn nguyên.
+
+[Bài 5](/blog/trong-tai-duy-nhat) và [bài 6](/blog/bam-hai-lan-tinh-mot-lan) cho thấy PostgreSQL là trọng tài, và unique constraint là khoá chống trùng. Bài này nhìn rộng hơn: Votee giao cho schema những luật nào, chọn kiểu dữ liệu ra sao, và thay đổi schema thế nào mà không làm hỏng những luật đó.
+
+{/* truncate */}
+
+## Luật nằm ở đâu
+
+Một luật như "vote đã ghi thì không bị sửa" có thể nằm ở hai chỗ: trong code (mọi đường ghi đều nhớ không gọi `UPDATE`), hoặc trong database (database từ chối `UPDATE`).
+
+Luật chỉ nằm trong code thì đúng đến chừng nào mọi đường ghi đều đúng. Votee có năm service, hai ngôn ngữ, chín worker nền, các lệnh vận hành chạy tay, và những câu SQL mà operator gõ trực tiếp. Mỗi đường đó là một chỗ có thể quên. Comment trong migration `voting-service/migrations/00002_append_only_audit.sql` nói thẳng mục tiêu: chặn trong database để **một lỗi hoặc một câu truy vấn tay** không thể âm thầm viết lại lịch sử.
+
+Nguyên tắc của Votee: điều gì **luôn phải đúng** thì khai báo trong schema; code vẫn kiểm tra để trả lỗi dễ hiểu, nhưng không phải tuyến phòng thủ cuối cùng.
+
+:::info[Khái niệm: Constraint và trigger]
+**Constraint** là điều kiện database tự kiểm tra trên mỗi dòng, ví dụ `CHECK (points > 0)` hay `UNIQUE (vote_id, entry_type)`; dòng vi phạm không ghi được. **Trigger** là một hàm database tự chạy trước hoặc sau một thao tác, ví dụ chặn mọi `UPDATE` trên một bảng. Giống khoá cửa so với tấm biển "xin đừng vào": biển chỉ có tác dụng với người đọc và tuân theo.
+:::
+
+### Bốn loại luật trong schema
+
+| Loại | Ví dụ trong Votee | Bảo đảm |
+|---|---|---|
+| `CHECK` theo trạng thái | `idempotency_record`: `COMPLETED` luôn có `outcome`; vote `PAID` luôn có `attempt_id` và `credit_reservation_id` | Dòng không ở trạng thái mâu thuẫn |
+| `CHECK` giá trị | `used >= 0`, `available >= 0`, `points > 0` | Không có số âm vô lý |
+| `UNIQUE` làm khoá chống trùng | `(vote_id, entry_type)` trên ledger, `(entry_type, reference)` trên credit ledger, `(provider, event_id)` trên webhook | Thao tác chạy lại không áp dụng hai lần |
+| Unique có điều kiện | `signing_key_one_active ON ((true)) WHERE status = 'ACTIVE'` | Luôn đúng một khoá ký đang hoạt động |
+
+Loại đầu đáng chú ý nhất. Bảng `idempotency_record` có nhiều cột tồn tại chủ yếu để `CHECK` kiểm tra tổ hợp: bản ghi `ACCEPTED` phải có `vote_id`, bản ghi `REJECTED` phải có `rejection_code`, bản ghi `PENDING` phải có `attempt_id`. Một bug ở code có thể cố ghi tổ hợp sai; database từ chối, và transaction rollback thay vì để lại một dòng không ai hiểu.
+
+### Insert-only bằng trigger
+
+Hàm `forbid_mutation()` được gắn làm trigger `BEFORE UPDATE OR DELETE` và `BEFORE TRUNCATE` trên những bảng là bằng chứng: `vote`, `vote_ledger_entry`, `final_tally_run`, `final_tally`, `frozen_ranking_run`, `frozen_ranking` và `credit_ledger_entry`.
+
+```sql title="voting-service/migrations/00002_append_only_audit.sql"
+CREATE FUNCTION voting.forbid_mutation() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'table %.% is append-only (% is not allowed)', TG_TABLE_SCHEMA, TG_TABLE_NAME, TG_OP
+        USING ERRCODE = 'restrict_violation';
+END;
+$$;
+```
+
+Sửa sai trên các bảng này là **ghi thêm** một dòng đối ứng: huỷ vote là một ledger entry `VOTE_INVALIDATED` với điểm âm và lý do ([bài 14](/blog/thoi-gian-la-dependency)). Đây là luận điểm "ghi thêm, không sửa" của [bài 2](/blog/mot-nut-vote), được ép ở tầng database.
+
+Trigger không áp cho mọi bảng. `ranking.*` là dữ liệu tính ra, xoá và dựng lại được. `outbox_event` cần cập nhật `published_at`. `review_case` đổi trạng thái khi có quyết định. Ranh giới rất rõ: bảng nào là bằng chứng thì insert-only, bảng nào là trạng thái làm việc thì không.
+
+Giới hạn của cách này cũng được migration ghi lại: superuser vẫn tắt được trigger. Trigger không chống được người có toàn quyền; nó biến việc sửa lịch sử từ một câu `UPDATE` lỡ tay thành một hành động tường minh, để lại dấu vết.
+
+## Chọn kiểu theo vai trò
+
+### Ba kiểu id
+
+| Kiểu | Dùng cho |
+|---|---|
+| `uuid` do ứng dụng sinh (UUIDv7) | Thực thể: `vote_id`, `campaign_id`, `candidate_id`, `order_id`, `attempt_id` |
+| `bigint GENERATED ALWAYS AS IDENTITY` | `entry_id` của ledger, `id` của outbox, `id` của `campaign_transition` |
+| `text` | `actor_id`, `account_id` ở voting, credit, payment |
+
+Mỗi kiểu trả lời một nhu cầu khác nhau.
+
+- **`uuid` cho thực thể.** Một id cần biết **trước khi ghi**, và đi qua nhiều service.
+  - `attempt_id` của paid vote được sinh ở `voting-api`, gửi sang `credit-service` và trở thành `reservation_key` ở đó trước khi Voting Core ghi bất cứ gì ([bài 12](/blog/saga-hai-database)).
+  - `campaign_id` sinh ở `campaign-service` và xuất hiện ở bốn schema.
+  - Một `bigint` tự tăng chỉ có sau khi chèn, và chỉ duy nhất trong một bảng của một database.
+  - UUIDv7 sắp theo thời gian; `platform-common/src/main/java/io/votee/platform/Uuid7.java` sinh cùng loại với phía Go.
+  - Suy luận từ code: id không tăng liên tục nên không cho người ngoài đoán số lượng order hay vote.
+- **`bigint` identity cho thứ cần thứ tự.**
+  - `entry_id` của ledger là **watermark**: final tally ghi lại entry cuối cùng đã tính, và projector đánh dấu từng entry đã cộng.
+  - Relay đọc outbox theo `id` tăng dần.
+  - `ALWAYS` cấm gán tay, nên thứ tự chỉ đến từ database.
+- **`text` cho danh tính người dùng.** `actor_id` là `sub` của token. Cái giá: database không kiểm tra được dạng của nó.
+
+### Thời gian: `timestamptz` và đồng hồ database
+
+Mọi mốc thời gian là `timestamptz`, tức thời điểm tuyệt đối, không phụ thuộc múi giờ của máy ghi. Giờ hiện tại lấy từ `now()` của PostgreSQL, không từ đồng hồ của tiến trình: `docs/architecture.md` quy định campaign nhận vote khi `starts_at <= now() < ends_at`, với `now()` là thời điểm của transaction. Múi giờ campaign nằm ở cột `timezone`, chỉ dùng để tính "một ngày" của quota.
+
+Kết quả: mọi service đồng ý về biên của khung giờ, vì chỉ có một đồng hồ. Cái giá: mọi quyết định theo thời gian phải đi qua database. [Bài 14](/blog/thoi-gian-la-dependency) đi sâu vào chuyện này.
+
+### Enum: `text` kèm `CHECK`
+
+Các tập giá trị đóng như `status`, `state`, `vote_type` là cột `text` với `CHECK (col IN (...))`, không dùng kiểu `ENUM` của PostgreSQL. Thêm một giá trị là một migration thay constraint (xoá rồi thêm lại cùng tên):
+
+```sql title="voting-service/migrations/00004_paid_vote_attempts.sql"
+ALTER TABLE voting.idempotency_record DROP CONSTRAINT idempotency_record_status_check;
+ALTER TABLE voting.idempotency_record ADD CONSTRAINT idempotency_record_status_check
+    CHECK (status IN ('IN_PROGRESS', 'PENDING', 'COMPLETED'));
+ALTER TABLE voting.idempotency_record ADD CONSTRAINT idempotency_record_pending_has_attempt
+    CHECK (status <> 'PENDING' OR attempt_id IS NOT NULL);
+```
+
+Suy luận từ code: cách này cho phép thêm giá trị cùng lúc với các `CHECK` ghép mới trong một migration thuần SQL, và tên constraint tường minh làm lỗi vi phạm dễ đọc. Kiểu `ENUM` chặt hơn về kiểu nhưng đổi một enum đã có dữ liệu cần thao tác riêng. Cái giá của `text` + `CHECK`: danh sách giá trị lặp ở constraint và ở code Go, Java, nên hai nơi phải đổi cùng nhau.
+
+### `jsonb`, `json` và cột riêng
+
+- **`jsonb`** cho dữ liệu đọc và ghi nguyên khối: `rules` trong `campaign_snapshot`, `payload` của outbox, `evidence` của review case. Thêm một luật mới vào rule set không cần đổi schema ở Voting Core. Cái giá: nội dung không có constraint nào bảo vệ, code phải kiểm tra.
+- **Cột riêng** cho dữ liệu cần `CHECK`, index hoặc lọc. Ở `campaign-service`, các luật hiện hành (`free_votes_per_period`, `min_identity`, `review_period_seconds`…) là cột để database ràng buộc miền giá trị trực tiếp.
+- **`json`** ở đúng một chỗ: `payment_order.checkout_fields`. Comment trong `payment-service/src/main/resources/db/migration/V3__checkout_fields_keep_order.sql` giải thích: `jsonb` không giữ thứ tự khoá, mà một cổng thanh toán ký các trường theo đúng thứ tự; `json` giữ nguyên văn bản như khi ghi.
+
+### Tiền là `bigint`
+
+Số tiền là `bigint` theo đơn vị tiền tệ nhỏ nhất (giá vote package được kiểm tra "minor units" trong `campaign-service`), số credit và số dư cũng `bigint`, mã tiền tệ là `text` khớp `^[A-Z]{3}$`. Không có số thực ở đâu cả, nên không có sai số làm tròn. Cái giá duy nhất là người đọc phải nhớ đơn vị.
+
+## Index một phần cho việc còn dở
+
+Nhiều bảng chủ yếu chứa dòng đã xong: outbox đã gửi, paid vote đã có kết cục, reservation đã capture, order đã trả. Tác vụ nền chỉ quan tâm số ít dòng chưa xong.
+
+:::info[Khái niệm: Partial index]
+Index chỉ chứa những dòng thoả một điều kiện, ví dụ `WHERE published_at IS NULL`. Giống một danh sách "việc cần làm" thay vì cả cuốn sổ: danh sách luôn ngắn, dù sổ dày bao nhiêu.
+:::
+
+| Index | Điều kiện |
+|---|---|
+| `outbox_event_unpublished_idx` | `WHERE published_at IS NULL` |
+| `vote_attempt_pending_idx` | `WHERE state IN ('PENDING_RESERVATION', 'RESERVED')` |
+| `credit_reservation_due_idx` | `WHERE state = 'RESERVED'` |
+| `payment_order_pending_idx` | `WHERE state = 'PENDING'` |
+
+Index nhỏ và không phình khi dòng đã xong chất đống, nên vòng quét của relay hay sweeper giữ cùng tốc độ dù bảng lớn dần. Cái giá: câu truy vấn phải khớp đúng điều kiện của index thì planner mới dùng. Có một chi tiết về chi phí ghi: index dọn dẹp `outbox_event_published_idx` chỉ được cập nhật khi relay đánh dấu đã gửi, nên transaction nhận vote không trả thêm chi phí cho nó.
+
+## Khoá ngoại: chỉ trong một schema
+
+Khoá ngoại chỉ dùng khi cả hai bảng cùng một service sở hữu (`candidate` → `campaign`, `final_tally` → `final_tally_run`). Giữa các schema, quan hệ chỉ là một `uuid` không ràng buộc: `voting.vote.campaign_id` không trỏ tới bảng nào.
+
+- **Được:** mỗi schema là một khối độc lập. Chuyển một schema sang database riêng không cần đổi code. Đây là hệ quả trực tiếp của database-per-service ở [bài 3](/blog/chia-he-thong-o-dau).
+- **Mất:** database không chặn được một `campaign_id` không tồn tại ở voting. Thay vào đó, Voting Core kiểm tra với bản sao campaign của chính nó trong transaction nhận vote.
+
+Có một chỗ cố ý bỏ khoá ngoại ngay trong một schema. `credit_reservation` không có khoá ngoại tới `credit_account`. Comment trong `credit-service/src/main/resources/db/migration/V1__credit.sql` nêu lý do: dòng reservation được chèn **trước**, để các yêu cầu đồng thời mang cùng key xếp hàng trên unique index của nó trước khi bất kỳ số dư nào thay đổi. Đây là kỹ thuật "chiếm chỗ bằng unique index" của [bài 6](/blog/bam-hai-lan-tinh-mot-lan), áp cho tiền.
+
+## Dữ liệu nhạy cảm
+
+- **Chỉ lưu giá trị băm:** refresh token, mã xác minh và mã đăng nhập (`token_hash`, `code_hash`).
+- **Chỉ lưu HMAC:** địa chỉ mạng thành `network_key`.
+- **Chỉ ở schema `identity`:** email và số điện thoại.
+
+Lộ một bảng không lộ bí mật dùng được. Cái giá: không đọc lại được giá trị gốc, và mọi so khớp phải băm lại đầu vào.
+
+## Thay đổi schema mà không phá luật
+
+Mỗi service migrate schema của mình bằng công cụ của hệ sinh thái mình:
+
+| Service | Công cụ | Chạy |
+|---|---|---|
+| Voting Core | goose, file SQL có `Up` và `Down`, nhúng vào binary | `make migrate`, `voting-migrate`, `postgres.Migrate` trong test |
+| Bốn service Spring | Flyway | Khi service khởi động, chỉ trên schema của mình |
+
+Hai công cụ là hai quy ước phải nhớ. Đổi lại, mỗi service tự triển khai và tự migrate, không cần một bước migration trung tâm biết về mọi schema.
+
+Ba quy tắc giữ cho migration không phá luật:
+
+- **Migration không gán được dữ liệu cũ thì dừng, không đoán.** Migration `V2` của credit đổi khoá số dư sang (tài khoản, campaign). Dòng cũ không có campaign, và ledger thì insert-only nên không gán lại được. Migration kiểm tra: còn dòng credit nào thì báo lỗi và dừng, thay vì "phát minh" một campaign cho số dư cũ. Nâng cấp một database có dữ liệu thật cần con người quyết định trước; đổi lại không có số dư nào bị gán nhầm campaign.
+- **Backfill dùng chính hàm của code.** Để đặt `UNIQUE` lên `email_canonical`, tài khoản cũ phải có giá trị trước. `CanonicalEmailBackfill` là một Java migration gọi lại `Email.canonical()`, "để quy tắc nằm ở một nơi" (Javadoc của lớp này). Hai tài khoản cũ cùng trỏ một hộp thư thì migration dừng để operator quyết định. Thứ tự luôn là: thêm cột nullable, backfill, rồi mới đặt `NOT NULL` và `UNIQUE`.
+- **Migration đã chạy không bị sửa.** Flyway tính checksum cả nội dung file, kể cả comment; sửa một file đã chạy làm `flyway validate` thất bại trên mọi database đã migrate. Mọi thay đổi là migration mới.
+
+## Cái giá
+
+- **Migration khó hơn.** Constraint phức tạp và trigger nghĩa là mỗi thay đổi schema phải nghĩ tới dữ liệu đang có và các `CHECK` ghép.
+- **Dữ liệu chỉ lớn lên.** Bảng bằng chứng không bao giờ xoá dòng.
+- **Luật lặp ở hai nơi.** Danh sách trạng thái nằm ở constraint và ở code; code vẫn kiểm tra trước để trả lỗi rõ ràng.
+- **Ràng buộc xuyên service không có.** Tính đúng giữa các schema dựa vào event và đối soát, không vào khoá ngoại.
+
+## Nếu bỏ cơ chế này thì
+
+- Bỏ trigger insert-only: một câu `UPDATE` lỡ tay viết lại kết quả mà không để lại dấu vết.
+- Bỏ `CHECK` theo trạng thái: một bug để lại bản ghi idempotency `COMPLETED` không có `outcome`, và lần replay sau không biết trả gì.
+- Dùng `jsonb` cho `checkout_fields`: chữ ký của cổng thanh toán không khớp vì thứ tự trường bị đổi.
+- Thêm khoá ngoại xuyên schema: không tách được database của một service mà không sửa schema của service khác.
+
+## Rút ra
+
+Schema là tuyến phòng thủ cuối: những gì luôn phải đúng được khai báo bằng constraint và trigger, để đúng đắn không phụ thuộc vào việc mọi đường code đều nhớ kiểm tra. Kiểu dữ liệu chọn theo vai trò: id sinh ở đâu và có cần thứ tự không, thời gian theo đồng hồ nào, dữ liệu có cần ràng buộc không. Và migration cũng tuân theo cùng tinh thần: không gán được thì dừng, không đoán.
+
+| Từ khoá | Nghĩa một câu |
+|---|---|
+| `CHECK constraint` | Điều kiện database tự kiểm tra trên mỗi dòng |
+| `append-only trigger` | Trigger chặn sửa và xoá dòng |
+| `identity column` | Cột `bigint` tự tăng, dùng làm thứ tự và watermark |
+| `timestamptz` | Thời điểm tuyệt đối, không phụ thuộc múi giờ máy |
+| `partial index` | Index chỉ chứa các dòng thoả điều kiện |
+| `backfill` | Điền dữ liệu cho dòng cũ trước khi đặt ràng buộc |
+
+## Đọc sâu trong docs
+
+- [Quy ước schema](/docs/database/principles): toàn bộ quy ước ở dạng tra cứu.
+- [Migrations](/docs/database/migrations): công cụ và quy ước migration.
+- [Schemas & ownership](/docs/database/schemas) và [Schema voting](/docs/database/schemas/voting): từng bảng, từng ràng buộc.
+- [Concurrency patterns](/docs/database/concurrency-patterns): các mẫu câu lệnh đi cùng các constraint này.
+
+## Bài tiếp theo
+
+[Bài 8 — Kafka trong Votee](/blog/kafka-topic-partition) mở phần IV của series, rời khỏi một database để nhìn sang đường event nối các service: topic, partition key, và vì sao chọn `candidate_id` làm partition key cho vote là một quyết định đáng mổ xẻ.

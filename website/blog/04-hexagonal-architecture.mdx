@@ -1,15 +1,15 @@
 ---
 slug: hexagonal-architecture
-title: 'Bài 2 — Bên trong một service: Hexagonal architecture'
+title: 'Bài 4 — Bên trong một service: Hexagonal architecture'
 description: 'Mỗi service của Votee, Go hay Java, được chia thành domain, application và infrastructure theo Ports & Adapters. Bài này giải thích vì sao luật nghiệp vụ được giữ thuần, vì sao các phép trừ tranh chấp lại nằm trong SQL, và cách kiến trúc được kiểm tra tự động trong CI.'
 authors: [viethung]
 tags: [series, architecture]
-date: 2026-12-07T08:02
+date: 2026-12-07T08:04
 ---
 
 Một luật nghe rất đơn giản: free vote chỉ được tính khi campaign đang mở, và quota "10 vote mỗi ngày" reset lúc nửa đêm theo giờ Việt Nam. Muốn kiểm thử luật đó với một vote đến lúc 23:59:59 ngày 31/12, cần gì? Nếu luật nằm lẫn trong controller, gọi thẳng đồng hồ hệ thống và đọc database, câu trả lời là: dựng database, chèn dữ liệu, và bằng cách nào đó làm đồng hồ chỉ đúng 23:59:59.
 
-[Bài 1](/blog/chia-he-thong-o-dau) vẽ ranh giới giữa các service. Bài này đi vào bên trong một service, nơi câu hỏi tương tự xuất hiện ở tầng code: luật nghiệp vụ nằm ở đâu, và cái gì được phép phụ thuộc vào cái gì.
+[Bài 3](/blog/chia-he-thong-o-dau) vẽ ranh giới giữa các service. Bài này đi vào bên trong một service, nơi câu hỏi tương tự xuất hiện ở tầng code: luật nghiệp vụ nằm ở đâu, và cái gì được phép phụ thuộc vào cái gì.
 
 {/* truncate */}
 
@@ -55,7 +55,7 @@ func Decide(campaign CampaignSnapshot, candidate CandidateSnapshot, cmd CastVote
 
 Hàm nhận campaign, candidate, yêu cầu và **thời điểm** qua tham số, trả về quyết định. Nó không gọi `time.Now()`, không đọc database, không gọi mạng. Các class domain bên Java (`Campaign`, `OrderPlan`, `Reservation`) theo cùng quy tắc: không gọi `Instant.now()`, không import hạ tầng.
 
-Hệ quả là kiểm thử vote lúc 23:59:59 ngày 31/12 chỉ là gọi hàm với `now` là 23:59:59 ngày 31/12. Các unit test biên thời gian kiểu này chạy trong vài mili giây. Giá trị `now` thật đến từ đâu? Từ `now()` của PostgreSQL, lấy ở đầu transaction ([bài 3](/blog/trong-tai-duy-nhat)). Domain không biết điều đó, và không cần biết.
+Hệ quả là kiểm thử vote lúc 23:59:59 ngày 31/12 chỉ là gọi hàm với `now` là 23:59:59 ngày 31/12. Các unit test biên thời gian kiểu này chạy trong vài mili giây. Giá trị `now` thật đến từ đâu? Từ `now()` của PostgreSQL, lấy ở đầu transaction ([bài 5](/blog/trong-tai-duy-nhat)). Domain không biết điều đó, và không cần biết.
 
 Để ý chú thích của `Decide`: những luật **có trạng thái**, như còn bao nhiêu quota, không được kiểm tra trong hàm này mà được biểu diễn thành `Claims`, tức "cần trừ quota nào, bao nhiêu". Việc trừ thật xảy ra ở chỗ khác. Lý do nằm ở phần tiếp theo.
 
@@ -63,7 +63,7 @@ Hệ quả là kiểm thử vote lúc 23:59:59 ngày 31/12 chỉ là gọi hàm 
 
 Cách làm hexagonal phổ biến cho một phép trừ số dư là **load-modify-save**: repository nạp aggregate `CreditAccount` lên bộ nhớ, domain kiểm tra `available >= amount` rồi trừ, repository lưu lại. Luật nằm gọn trong domain, rất đẹp.
 
-Dưới READ COMMITTED và tải đồng thời, cách đó **sai**. Hai yêu cầu cùng nạp số dư 20, cùng thấy đủ để trừ 20, cùng lưu: số dư bị tiêu hai lần. Đây đúng là lỗi check-then-act ở [bài 0](/blog/mot-nut-vote), chỉ được bọc trong một lớp kiến trúc gọn gàng hơn.
+Dưới READ COMMITTED và tải đồng thời, cách đó **sai**. Hai yêu cầu cùng nạp số dư 20, cùng thấy đủ để trừ 20, cùng lưu: số dư bị tiêu hai lần. Đây đúng là lỗi check-then-act ở [bài 2](/blog/mot-nut-vote), chỉ được bọc trong một lớp kiến trúc gọn gàng hơn.
 
 Votee giải quyết bằng một quy ước mà docs gọi là **atomic SQL behind port**: những phép thay đổi có tranh chấp không đi theo load-modify-save. Chúng được khai báo thành một method nghiệp vụ cụ thể trên port, và adapter hiện thực method đó bằng **một câu SQL có điều kiện**:
 
@@ -129,7 +129,7 @@ func TestDomainIsPure(t *testing.T) {
 }
 ```
 
-Cùng file còn có `TestUseCasesDependOnlyOnDomainAndContracts` (lớp application không được import `pgx` hay `net/http`) và `TestAdaptersDoNotDependOnEachOther`: adapter SQL không được gọi sang HTTP client, HTTP client không được gọi sang adapter SQL. Luật cuối quan trọng hơn vẻ ngoài: nếu `creditclient` gọi thẳng `pgstore`, thì lời gọi sang `credit-service` có thể lặng lẽ chui vào bên trong transaction, phá quy tắc "không gọi mạng trong transaction" của [bài 3](/blog/trong-tai-duy-nhat).
+Cùng file còn có `TestUseCasesDependOnlyOnDomainAndContracts` (lớp application không được import `pgx` hay `net/http`) và `TestAdaptersDoNotDependOnEachOther`: adapter SQL không được gọi sang HTTP client, HTTP client không được gọi sang adapter SQL. Luật cuối quan trọng hơn vẻ ngoài: nếu `creditclient` gọi thẳng `pgstore`, thì lời gọi sang `credit-service` có thể lặng lẽ chui vào bên trong transaction, phá quy tắc "không gọi mạng trong transaction" của [bài 5](/blog/trong-tai-duy-nhat).
 
 Bên Java, mỗi service có một `ArchitectureTest` viết bằng ArchUnit:
 
@@ -149,13 +149,13 @@ Bốn service Java có nhiều code hạ tầng giống nhau: outbox, định d�
 - Chỉ có hạ tầng: `outbox`, `events`, `kafka`, `internal`, `auth`, `web`.
 - **Không có domain model.** Không có class `Campaign`, `Vote` hay `Credit` dùng chung.
 
-Lý do: không chia sẻ domain model để giữ khả năng triển khai độc lập. Nếu `Campaign` là một class dùng chung, mỗi lần sửa nó buộc mọi service phải build và deploy lại cùng nhau, và ranh giới ở [bài 1](/blog/chia-he-thong-o-dau) chỉ còn trên giấy.
+Lý do: không chia sẻ domain model để giữ khả năng triển khai độc lập. Nếu `Campaign` là một class dùng chung, mỗi lần sửa nó buộc mọi service phải build và deploy lại cùng nhau, và ranh giới ở [bài 3](/blog/chia-he-thong-o-dau) chỉ còn trên giấy.
 
 ### Hợp đồng thay cho code dùng chung
 
 Không chia sẻ code domain, thì làm sao hai service hiểu nhau? Votee dùng **hợp đồng** trong thư mục `contracts/`:
 
-- `contracts/events/*.schema.json`: JSON Schema cho envelope và từng loại event ([bài 5](/blog/kafka-topic-partition)).
+- `contracts/events/*.schema.json`: JSON Schema cho envelope và từng loại event ([bài 8](/blog/kafka-topic-partition)).
 - `contracts/rules/rules-validation.json`: bộ test vector dùng chung cho luật validate rule set.
 
 Ví dụ thứ hai cho thấy vì sao hợp đồng cần được *thực thi*, không chỉ được *viết ra*. `campaign-service` (Java) validate rule set khi admin tạo campaign; Voting Core (Go) validate lại khi nhận snapshot. Nếu hai bên lệch nhau, một snapshot Java chấp nhận sẽ bị Go từ chối, trở thành poison message và rơi vào hàng đợi lỗi (DLQ), và campaign đó không bao giờ đến được Voting. Bộ 39 vector dùng chung buộc cả `campaign-service/src/test/java/io/votee/campaign/domain/model/RulesVectorsTest.java` và `voting-service/internal/voting/rules_vectors_test.go` trả lỗi trên đúng cùng tập field trong CI.
@@ -195,4 +195,4 @@ Hexagonal architecture trong Votee là một bộ quy tắc phụ thuộc đư�
 
 ## Bài tiếp theo
 
-[Bài 3 — Ai được quyền nói "vote này được tính"?](/blog/trong-tai-duy-nhat) đi vào service quan trọng nhất trên bản đồ, Voting Core, và mổ xẻ transaction quyết định số phận của mỗi vote.
+[Bài 5 — Ai được quyền nói "vote này được tính"?](/blog/trong-tai-duy-nhat) đi vào service quan trọng nhất trên bản đồ, Voting Core, và mổ xẻ transaction quyết định số phận của mỗi vote.

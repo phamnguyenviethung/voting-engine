@@ -7,7 +7,7 @@ description: "Cơ chế Transactional Outbox loại bỏ Dual-Write failure và 
 
 Voting Core, `campaign-service` và `payment-service` ghi bản tin sự kiện vào bảng `outbox_event` trong **cùng transaction PostgreSQL** với thay đổi dữ liệu nghiệp vụ. Event tồn tại khi và chỉ khi thay đổi nghiệp vụ được commit; giao nhận là **at-least-once**.
 
-Diễn giải: [Bài 6](/blog/su-kien-khong-that-lac).
+Diễn giải: [Sự kiện không được phép thất lạc](/blog/su-kien-khong-that-lac).
 
 ## Relay Lifecycle (Go & Java)
 

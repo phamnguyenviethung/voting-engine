@@ -7,7 +7,7 @@ description: "Luồng xử lý free vote qua Envoy, JWKS, PoW/Rate Limit và m�
 
 Toàn bộ đường ghi quyết định của free vote hoàn tất trong **một transaction PostgreSQL giới hạn `5s`**, sau đó phát sự kiện bất đồng bộ sang `ranking-projector` và `integrity-ingest` ([C1](../../business/voting#c1) đến [C8](../../business/identity#c8), [C16](../../business/results#c16)).
 
-Diễn giải: [Bài 3](/blog/trong-tai-duy-nhat), [Bài 4](/blog/bam-hai-lan-tinh-mot-lan).
+Diễn giải: [Ai được quyền nói "vote này được tính"?](/blog/trong-tai-duy-nhat), [Bấm hai lần, tính một lần](/blog/bam-hai-lan-tinh-mot-lan).
 
 ## Sequence
 

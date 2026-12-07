@@ -1,10 +1,10 @@
 ---
 slug: ranking-khong-lui
-title: 'Bài 10 — Ranking chạy sau nhưng không bao giờ lùi'
+title: 'Bài 13 — Ranking chạy sau nhưng không bao giờ lùi'
 description: 'Live ranking của Votee là một projection tính từ ledger, cập nhật theo batch, cache trong Redis bằng một Lua script có version, và dựng lại được bất cứ lúc nào. Bài này giải thích CQRS trong Votee, cách tránh deadlock giữa nhiều projector, và cách đóng băng bảng công khai mà không sót vote.'
 authors: [viethung]
 tags: [series, ranking, architecture]
-date: 2026-12-07T08:10
+date: 2026-12-07T08:13
 ---
 
 An vote xong và mở bảng xếp hạng. Mai đang dẫn. An tải lại trang: Mai tụt xuống thứ hai. Tải lại lần nữa: Mai dẫn trở lại. Không ai vote thêm; bảng điểm chỉ đang "nhảy" vì hai server trả về hai phiên bản cache khác nhau.
@@ -15,16 +15,16 @@ Với một cuộc bình chọn có tiền thật, một bảng điểm nhảy l
 
 ## Tách đường ghi khỏi đường đọc
 
-[Bài 3](/blog/trong-tai-duy-nhat) đã giải thích vì sao Votee không cập nhật tổng điểm của Mai trong transaction nhận vote: dòng tổng sẽ thành hot row. Thay vào đó, đường ghi chỉ ghi vào **ledger** (`voting.vote_ledger_entry`), còn đường đọc dùng một mô hình riêng được tính ra từ ledger.
+[Bài 5](/blog/trong-tai-duy-nhat) đã giải thích vì sao Votee không cập nhật tổng điểm của Mai trong transaction nhận vote: dòng tổng sẽ thành hot row. Thay vào đó, đường ghi chỉ ghi vào **ledger** (`voting.vote_ledger_entry`), còn đường đọc dùng một mô hình riêng được tính ra từ ledger.
 
 :::info[Khái niệm: CQRS và projection]
 **CQRS** (Command Query Responsibility Segregation) là việc tách mô hình dữ liệu cho việc ghi khỏi mô hình cho việc đọc. **Projection** (hay read model, materialized view) là dữ liệu được tính ra từ nguồn sự thật để phục vụ việc đọc, có thể xoá và tính lại. Giống sổ cái kế toán và báo cáo tổng hợp: kế toán chỉ ghi sổ cái; báo cáo được lập từ sổ cái và lập lại được bất cứ lúc nào.
 Trong Votee, ledger là mô hình ghi; `ranking.candidate_tally` và Redis là mô hình đọc.
 :::
 
-Nhãn "derived" ở [bài 1](/blog/chia-he-thong-o-dau) áp dụng ở đây: bảng tally và Redis có thể mất sạch mà không mất sự thật nào. Điều đó cho phép thiết kế ranking theo tốc độ và độ đơn giản, vì mọi sai lầm đều sửa được bằng cách tính lại.
+Nhãn "derived" ở [bài 3](/blog/chia-he-thong-o-dau) áp dụng ở đây: bảng tally và Redis có thể mất sạch mà không mất sự thật nào. Điều đó cho phép thiết kế ranking theo tốc độ và độ đơn giản, vì mọi sai lầm đều sửa được bằng cách tính lại.
 
-Kết quả cuối cùng thì **không** đọc từ projection. Final tally được tính thẳng từ ledger ([bài 11](/blog/thoi-gian-la-dependency)). Projection chỉ phục vụ live ranking.
+Kết quả cuối cùng thì **không** đọc từ projection. Final tally được tính thẳng từ ledger ([bài 14](/blog/thoi-gian-la-dependency)). Projection chỉ phục vụ live ranking.
 
 ## Projector: một transaction cho mỗi batch
 
@@ -32,7 +32,7 @@ Kết quả cuối cùng thì **không** đọc từ projection. Final tally đ�
 
 *Hình 1. `ranking-projector` và `ranking-rebuild`. Nguồn: `website/diagrams/voting-ranking-projector.html`.*
 
-**Cách đọc.** Event từ topic `vote-events` đi qua vòng lặp consumer của [bài 6](/blog/su-kien-khong-that-lac), rồi vào `Apply(batch)`. Mỗi batch là **một** transaction gồm ba bước:
+**Cách đọc.** Event từ topic `vote-events` đi qua vòng lặp consumer của [bài 9](/blog/su-kien-khong-that-lac), rồi vào `Apply(batch)`. Mỗi batch là **một** transaction gồm ba bước:
 
 1. Lấy advisory lock dạng **shared** theo campaign.
 2. Chèn các `entry_id` vào `applied_ledger_entry` theo thứ tự tăng dần, với `ON CONFLICT DO NOTHING RETURNING`. Chỉ những entry chưa từng được áp mới đi tiếp.
@@ -42,11 +42,11 @@ Sau khi commit, projector ghi điểm tuyệt đối vào Redis. Ở nhánh dư�
 
 Bốn chi tiết đáng mổ xẻ trong hình này.
 
-**Chặn trùng theo entry, không theo tin nhắn.** Bước 2 là nguyên tắc "danh tính của sự thật" ở [bài 4](/blog/bam-hai-lan-tinh-mot-lan). Bảng `applied_ledger_entry` ghi lại những dòng ledger nào đã được đếm. Một event phát lại, giao trùng hay sinh lại đều mang `ledger_entry_id` cũ và bị bỏ qua.
+**Chặn trùng theo entry, không theo tin nhắn.** Bước 2 là nguyên tắc "danh tính của sự thật" ở [bài 6](/blog/bam-hai-lan-tinh-mot-lan). Bảng `applied_ledger_entry` ghi lại những dòng ledger nào đã được đếm. Một event phát lại, giao trùng hay sinh lại đều mang `ledger_entry_id` cũ và bị bỏ qua.
 
 **Gộp theo batch.** Delta được gộp theo candidate trước khi ghi, nên mỗi dòng tally chỉ được cập nhật tối đa một lần cho mỗi batch. `docs/performance.md` cho thấy hiệu quả: projector xử lý trung bình khoảng 380 entry mỗi batch, nên 61.741 vote chỉ tốn 164 transaction projection. Hot candidate (90% vote) chỉ làm batch to hơn, không làm số lần ghi dòng tally tăng theo số vote.
 
-**Thứ tự cố định để tránh deadlock.** Đây là một bài học có thật. `docs/architecture.md` ghi: test đồng thời đã tìm ra một deadlock khi hai projector (như trong lúc rebalance) chèn các entry chồng nhau theo **thứ tự của map** trong Go, vốn ngẫu nhiên. Projector A khoá entry 5 rồi chờ entry 3; projector B khoá entry 3 rồi chờ entry 5. Bản sửa rất ngắn: chèn entry theo thứ tự tăng dần và cập nhật tally theo thứ tự cố định. Khi mọi transaction khoá theo cùng một thứ tự, vòng chờ không thể hình thành.
+**Thứ tự cố định để tránh deadlock.** Hai projector có thể xử lý các entry chồng nhau, ví dụ trong lúc Kafka chia lại partition. Nếu mỗi bên chèn entry theo thứ tự tuỳ ý (thứ tự duyệt map trong Go là ngẫu nhiên), projector A có thể khoá entry 5 rồi chờ entry 3 trong khi projector B khoá entry 3 rồi chờ entry 5. Projector vì thế chèn entry theo thứ tự tăng dần và cập nhật tally theo thứ tự candidate cố định (`docs/architecture.md`). Khi mọi transaction khoá theo cùng một thứ tự, vòng chờ không thể hình thành. Test đồng thời với hai projector chồng lấn giữ quy tắc này ([bài 16](/blog/kiem-thu-tren-ha-tang-that)).
 
 :::info[Khái niệm: Deadlock]
 Hai transaction mỗi bên giữ một khoá mà bên kia cần, nên cả hai chờ nhau mãi; database phát hiện và huỷ một bên. Giống hai xe đối đầu trên cây cầu một làn. Cách phòng phổ biến nhất là buộc mọi transaction lấy khoá theo cùng một thứ tự.
@@ -58,7 +58,7 @@ Hai transaction mỗi bên giữ một khoá mà bên kia cần, nên cả hai c
 Khoá do ứng dụng tự đặt tên (bằng một số nguyên), không gắn với dòng hay bảng nào. PostgreSQL chỉ giữ hộ và trả về khi transaction kết thúc. Dùng khi cần loại trừ nhau theo một khái niệm nghiệp vụ, ví dụ "campaign X đang được dựng lại".
 :::
 
-Cùng mẫu shared/exclusive còn xuất hiện ở chỗ khác: mỗi transaction vote lấy lock shared trên cặp (campaign, actor), còn việc chặn một tài khoản lấy lock exclusive, để danh sách vote cần huỷ là đầy đủ ([bài 12](/blog/fan-club-hay-vote-farm)).
+Cùng mẫu shared/exclusive còn xuất hiện ở chỗ khác: mỗi transaction vote lấy lock shared trên cặp (campaign, actor), còn việc chặn một tài khoản lấy lock exclusive, để danh sách vote cần huỷ là đầy đủ ([bài 15](/blog/fan-club-hay-vote-farm)).
 
 ## Redis: cache không được phép lùi
 
@@ -88,7 +88,9 @@ end
 `)
 ```
 
-Đây là phiên bản Redis của mẫu "câu lệnh có điều kiện" ở [bài 3](/blog/trong-tai-duy-nhat): kiểm tra và ghi trong một bước nguyên tử, nên không có khe hở cho ghi đè sai thứ tự. Comment còn nhắc một chi tiết vận hành: hai key dùng chung hash tag nên script vẫn chạy được trên Redis Cluster.
+Đây là phiên bản Redis của mẫu "câu lệnh có điều kiện" ở [bài 5](/blog/trong-tai-duy-nhat): kiểm tra và ghi trong một bước nguyên tử, nên không có khe hở cho ghi đè sai thứ tự. Comment còn nhắc một chi tiết vận hành: hai key dùng chung hash tag nên script vẫn chạy được trên Redis Cluster.
+
+Một phương án gọn hơn bị loại: bỏ hẳn bảng tally trong PostgreSQL, để Redis tự chặn trùng bằng Lua (`SADD event_id` rồi `ZINCRBY`). Ít thành phần hơn, nhưng tập `event_id` đã thấy phình vô hạn theo số vote, và khi Redis mất dữ liệu thì không có gì để dựng lại hay đối chiếu. Giữ tally và danh sách entry đã áp trong PostgreSQL để Redis chỉ là bản sao, xoá đi lúc nào cũng được.
 
 Đường đọc đi theo kiểu **fail open**: đọc từ Redis; nếu key không có hoặc Redis chết, đọc từ PostgreSQL và làm nóng lại cache. Ghi cache thất bại không bao giờ làm một batch projection thất bại. Response ghi rõ `source` là `redis` hay `postgres`, nên khi điều tra có thể biết ngay dữ liệu đến từ đâu. Trong kịch bản chaos ở `docs/performance.md`, Redis bị tắt 6 giây giữa lúc đang vote; sau khi bật lại, Redis phục vụ đúng 91.801 điểm, khớp từng vote trong PostgreSQL.
 
@@ -96,7 +98,7 @@ end
 
 Vì projection là dữ liệu tính ra, Votee có hai lệnh vận hành cho nó ([Ranking](/docs/voting-service/ranking)):
 
-**`voting-worker ranking-rebuild`** tính lại tally của một campaign từ ledger. Việc đánh dấu entry đã áp và tính tally nằm trong **một câu lệnh** (writable CTE), tức là từ cùng một snapshot, nên không thể có entry được đếm mà chưa đánh dấu hay ngược lại. Phát lại Kafka sau khi rebuild không thay đổi gì, vì mọi entry đã được đánh dấu. Đây là lý do ba schema `voting`, `ranking`, `integrity` nằm chung một instance ([bài 1](/blog/chia-he-thong-o-dau)).
+**`voting-worker ranking-rebuild`** tính lại tally của một campaign từ ledger. Việc đánh dấu entry đã áp và tính tally nằm trong **một câu lệnh** (writable CTE), tức là từ cùng một snapshot, nên không thể có entry được đếm mà chưa đánh dấu hay ngược lại. Phát lại Kafka sau khi rebuild không thay đổi gì, vì mọi entry đã được đánh dấu. Đây là lý do ba schema `voting`, `ranking`, `integrity` nằm chung một instance ([bài 3](/blog/chia-he-thong-o-dau)).
 
 **`voting-worker ranking-reconcile`** so projection với ledger và báo hai con số riêng biệt:
 
@@ -117,14 +119,14 @@ Cách ngây thơ là chụp projection đúng thời điểm đóng băng. Nhưn
 
 **Cách đọc.** Trong 10 giây đầu sau thời điểm đóng băng, người đọc nhận `503 RANKING_FREEZING` kèm `Retry-After`. Lần đọc đầu tiên sau mốc đó tính ranking thẳng từ **ledger**, chỉ lấy entry trước thời điểm đóng băng, lưu vào bảng append-only `voting.frozen_ranking`, rồi trả về `FROZEN`. Mọi lần đọc sau dùng lại bản đã lưu.
 
-Vì sao chờ 10 giây? Vì transaction vote sống tối đa 5 giây (`transaction_timeout`, [bài 3](/blog/trong-tai-duy-nhat)). Sau 10 giây, mọi vote có thời điểm trước mốc đóng băng chắc chắn đã commit hoặc đã bị huỷ. Đây là **closing barrier**, cùng cơ chế mà việc chốt kết quả cuối dùng, và [bài 11](/blog/thoi-gian-la-dependency) giải thích kỹ. Auditor vẫn thấy bảng `LIVE` trong lúc đóng băng.
+Vì sao chờ 10 giây? Vì transaction vote sống tối đa 5 giây (`transaction_timeout`, [bài 5](/blog/trong-tai-duy-nhat)). Sau 10 giây, mọi vote có thời điểm trước mốc đóng băng chắc chắn đã commit hoặc đã bị huỷ. Đây là **closing barrier**, cùng cơ chế mà việc chốt kết quả cuối dùng, và [bài 14](/blog/thoi-gian-la-dependency) giải thích kỹ. Auditor vẫn thấy bảng `LIVE` trong lúc đóng băng.
 
 ## Cái giá
 
 - **Ranking trễ vài giây** so với vote. Với bình chọn, chấp nhận được; với một hệ thống cần số liệu tức thời, có thể không.
 - **Thêm thành phần để vận hành**: projector, rebuild, reconcile, cache warm.
 - **`applied_ledger_entry` chỉ lớn lên.** `docs/architecture.md` ghi đây là việc chưa làm: xoá các dòng cũ thì một lần phát lại event Kafka cũ có thể đếm lại chúng.
-- **Hot partition** khi một candidate chiếm đa số vote ([bài 5](/blog/kafka-topic-partition)), dù batch làm giảm số lần ghi.
+- **Hot partition** khi một candidate chiếm đa số vote ([bài 8](/blog/kafka-topic-partition)), dù batch làm giảm số lần ghi.
 
 ## Nếu bỏ cơ chế này thì
 
@@ -157,4 +159,4 @@ Khi dữ liệu đọc có thể tính lại từ nguồn, nó trở thành mộ
 
 ## Bài tiếp theo
 
-[Bài 11 — Thời gian cũng là một dependency](/blog/thoi-gian-la-dependency) đi vào khoảnh khắc khó nhất của một campaign: lúc đóng, lúc chốt, và lúc phải sửa một kết quả đã công bố.
+[Bài 14 — Thời gian cũng là một dependency](/blog/thoi-gian-la-dependency) đi vào khoảnh khắc khó nhất của một campaign: lúc đóng, lúc chốt, và lúc phải sửa một kết quả đã công bố.

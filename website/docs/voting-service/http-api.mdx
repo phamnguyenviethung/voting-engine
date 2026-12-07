@@ -10,7 +10,7 @@ description: Router public/internal, mapping lỗi domain ra HTTP, header idempo
 - **Invariant chính:** mọi lỗi mà client có thể retry an toàn đều trả `503` kèm thông điệp "retrying with the same Idempotency-Key is safe"; rejection nghiệp vụ là `409` và được replay.
 - **Code:** `voting-service/internal/httpapi/` (`router.go`, `votes.go`, `ranking.go`), `voting-service/internal/ratelimit/ratelimit.go`.
 - **Case:** [C8](../business/identity#c8), [C19](../business/identity#c19), [C1](../business/voting#c1).
-- **Diễn giải:** [Bài 7](/blog/cong-vao-va-danh-tinh)
+- **Diễn giải:** [Cổng vào và danh tính](/blog/cong-vao-va-danh-tinh)
 :::
 
 ## Phạm vi & case

@@ -10,7 +10,7 @@ description: "Schema của payment-service: order với giá chụp lúc tạo, 
 - **Ai ghi:** payment-service, role `payment_service`, migration bằng Flyway.
 - **Ràng buộc quan trọng nhất:** khoá chính `(provider, event_id)` của `webhook_event` làm thông báo giao lại không có tác dụng; `CHECK` ghép chặn một order ở tổ hợp trạng thái vô lý.
 - **Case:** [C13](../../business/payment#c13), [C15](../../business/payment#c15).
-- **Diễn giải:** [Bài 8](/blog/thanh-toan-nhieu-provider)
+- **Diễn giải:** [Thanh toán nhiều provider](/blog/thanh-toan-nhieu-provider)
 :::
 
 ## Vai trò

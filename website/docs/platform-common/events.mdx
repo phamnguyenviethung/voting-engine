@@ -8,7 +8,7 @@ description: EventEnvelope, EventReader và cách biến input hỏng thành Poi
 - **Trách nhiệm:** `EventReader.envelope(json)` parse envelope; `EventReader.payload(env, version, type)` kiểm `schema_version` rồi map payload sang record của service.
 - **Invariant chính:** mọi input không bao giờ xử lý được (JSON hỏng, thiếu field, version lạ) đều thành `PoisonEventException` ⇒ DLQ, không bao giờ retry vô hạn.
 - **Code:** `platform-common/src/main/java/io/votee/platform/events/`.
-- **Diễn giải:** [Bài 2](/blog/hexagonal-architecture), [Bài 6](/blog/su-kien-khong-that-lac)
+- **Diễn giải:** [Bên trong một service](/blog/hexagonal-architecture), [Sự kiện không được phép thất lạc](/blog/su-kien-khong-that-lac)
 :::
 
 ## Phạm vi

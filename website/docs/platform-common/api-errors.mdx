@@ -8,7 +8,7 @@ description: Error format chung giữa Go và Java, ApiException và ApiExceptio
 - **Trách nhiệm:** mọi service trả lỗi dạng `{"error": {"code": "…", "message": "…"}}` với `code` ổn định để client switch.
 - **Invariant chính:** client không cần biết service viết bằng ngôn ngữ nào để xử lý lỗi.
 - **Code:** `platform-common/src/main/java/io/votee/platform/web/` (`ApiException`, `ApiExceptionHandler`); Go: `writeError` trong `voting-service/internal/httpapi/router.go`.
-- **Diễn giải:** [Bài 2](/blog/hexagonal-architecture), [Bài 6](/blog/su-kien-khong-that-lac)
+- **Diễn giải:** [Bên trong một service](/blog/hexagonal-architecture), [Sự kiện không được phép thất lạc](/blog/su-kien-khong-that-lac)
 :::
 
 ## Phạm vi

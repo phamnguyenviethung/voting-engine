@@ -42,39 +42,45 @@ Vì docs không còn rationale, bài blog không viện dẫn docs làm nguồn 
 - **Mổ xẻ một quyết định:** chọn các góc nhìn hợp với nội dung: vấn đề và cách ngây thơ, phương án đã xét và vì sao không chọn, lựa chọn và vì sao hợp, đánh đổi, nơi pattern được dùng lại, điều rút ra. Bảng chỉ chứa dữ kiện so sánh; lý do viết thành văn xuôi.
 - **Diagram:** ưu tiên dùng lại SVG trong `website/static/img/diagrams/`. Mermaid cho sequence/flow đơn giản viết riêng cho blog. Sơ đồ phức tạp vẽ bằng `archify`, nguồn ở `website/diagrams/`. Chữ trong diagram bằng tiếng Anh; chú thích `Hình N.`, alt text và đoạn **Cách đọc** bằng tiếng Việt.
 - **Code và số liệu:** trích nguyên văn từ code hiện tại, phần lược đánh dấu `// ...`, có `title=` là đường dẫn từ gốc repo. Số đo lấy từ `docs/performance.md` kèm ngữ cảnh đo (laptop, tương đối). Số minh hoạ ghi rõ là ví dụ.
+- **Viết về thiết kế hiện tại, không kể lịch sử thay đổi.** Bài nói hệ thống hiện được gì và đánh đổi gì. Không kể "trước đây làm X, gặp lỗi, đổi sang Y", không trích commit để kể chuyện sửa lỗi. Phương án ngây thơ và phương án đã xét chỉ dùng để so với thiết kế hiện tại. Một sự cố hay kết quả chaos test chỉ nhắc như bằng chứng cho một invariant đang đúng, gói trong một câu.
 - **Không nhắc ADR.**
 - **Backlog:** khi viết bài mới hoặc mở rộng bài cũ, xem `_rationale-backlog.md` và xoá các mục đã được phủ.
 
 ## 4. Outline series
 
-Sáu phần, 16 bài. Phần I dựng khung kiến trúc trước; các phần sau đi vào từng kỹ thuật bên trong khung đó. Mỗi bài nêu rõ pattern và công nghệ chính nó giải thích.
+Bảy phần, 20 bài. Phần I giới thiệu sản phẩm và kiến trúc, chỉ mô tả, không phân tích. Từ phần II, mỗi bài lấy một câu hỏi thiết kế và nêu rõ pattern, công nghệ chính nó giải thích.
 
 | # | Slug | Tựa | Trọng tâm |
 |---|---|---|---|
-| | | **I. Bài toán và kiến trúc tổng thể** | |
-| 0 | `mot-nut-vote` | Một nút Vote khó hơn ta tưởng | Ba lời hứa với business, năm lực, bản đồ series |
-| 1 | `chia-he-thong-o-dau` | Chia hệ thống ở đâu? | Bounded context, database-per-service, phân loại dữ liệu, HTTP hay event |
-| 2 | `hexagonal-architecture` | Bên trong một service | Ports & Adapters, domain thuần, atomic SQL behind port, test kiến trúc, contract |
-| | | **II. Lõi đúng đắn** | |
-| 3 | `trong-tai-duy-nhat` | Ai được quyền nói "vote này được tính"? | Source of truth, transaction, READ COMMITTED, hot row |
-| 4 | `bam-hai-lan-tinh-mot-lan` | Bấm hai lần, tính một lần | Idempotency key, dedup theo danh tính của sự thật |
-| | | **III. Giao tiếp giữa các service** | |
-| 5 | `kafka-topic-partition` | Kafka trong Votee | Topic, partition key, thứ tự, envelope, schema evolution |
-| 6 | `su-kien-khong-that-lac` | Sự kiện không được phép thất lạc | Outbox, at-least-once, DLQ, retry, event-carried state transfer |
-| 7 | `cong-vao-va-danh-tinh` | Cổng vào và danh tính | Envoy gateway, defense in depth, JWT/JWKS, token rotation |
-| | | **IV. Tiền và quy trình nhiều bước** | |
-| 8 | `thanh-toan-nhieu-provider` | Thanh toán nhiều provider | Ports & adapters, registry, snapshot, hàm chuyển trạng thái thuần, chargeback |
-| 9 | `saga-hai-database` | Hai database, một vote | Saga orchestration, reservation, resolution, bulkhead, circuit breaker |
-| | | **V. Đọc, đóng và sửa kết quả** | |
-| 10 | `ranking-khong-lui` | Ranking chạy sau nhưng không bao giờ lùi | CQRS, projection, Lua có version, rebuild, freeze |
-| 11 | `thoi-gian-la-dependency` | Thời gian cũng là một dependency | DB clock, state machine, closing barrier, handshake, ghi thêm để sửa |
-| 12 | `fan-club-hay-vote-farm` | Fan club hay vote farm? | Phòng thủ nhiều lớp, proof of work, integrity review, certification |
-| | | **VI. Vận hành và tổng kết** | |
-| 13 | `tu-laptop-len-aws` | Từ laptop lên AWS | EKS, Helm, IRSA, NetworkPolicy, chaos test, mức kiểm chứng |
-| 14 | `ban-do-design-pattern` | Bản đồ design pattern | Pattern theo bài toán, cặp dễ nhầm, pattern không dùng |
-| 15 | `nhin-lai` | Nhìn lại | Đơn giản hoá có chủ đích, giới hạn, tải gấp mười lần |
+| | | **I. Làm quen với Votee** | |
+| 0 | `votee-la-gi` | Votee là gì | Sản phẩm, actor, vòng đời campaign, free/paid vote, kết quả, phạm vi |
+| 1 | `kien-truc-tong-quan` | Kiến trúc tổng quan | Thành phần, công nghệ, đường đi của vote và của credit, triển khai, lộ trình series |
+| | | **II. Bài toán và khung kiến trúc** | |
+| 2 | `mot-nut-vote` | Một nút Vote khó hơn ta tưởng | Ba lời hứa, năm lực, ba nguyên tắc |
+| 3 | `chia-he-thong-o-dau` | Chia hệ thống ở đâu? | Bounded context, database-per-service, phân loại dữ liệu, HTTP hay event |
+| 4 | `hexagonal-architecture` | Bên trong một service | Ports & Adapters, domain thuần, atomic SQL behind port, test kiến trúc, contract |
+| | | **III. Lõi đúng đắn** | |
+| 5 | `trong-tai-duy-nhat` | Ai được quyền nói "vote này được tính"? | Source of truth, transaction, READ COMMITTED, quota, hot row |
+| 6 | `bam-hai-lan-tinh-mot-lan` | Bấm hai lần, tính một lần | Idempotency key, dedup theo danh tính của sự thật |
+| 7 | `de-database-giu-luat` | Để database giữ luật | Constraint, trigger insert-only, kiểu dữ liệu, index một phần, khoá ngoại, migration |
+| | | **IV. Giao tiếp giữa các service** | |
+| 8 | `kafka-topic-partition` | Kafka trong Votee | Topic, partition key, thứ tự, envelope, schema evolution |
+| 9 | `su-kien-khong-that-lac` | Sự kiện không được phép thất lạc | Outbox, polling relay, at-least-once, DLQ, retry, event-carried state transfer |
+| 10 | `cong-vao-va-danh-tinh` | Cổng vào và danh tính | Envoy gateway, retry policy, defense in depth, JWT/JWKS, token rotation |
+| | | **V. Tiền và quy trình nhiều bước** | |
+| 11 | `thanh-toan-nhieu-provider` | Thanh toán nhiều provider | Ports & adapters, registry, snapshot, hàm chuyển trạng thái thuần, chargeback |
+| 12 | `saga-hai-database` | Hai database, một vote | Saga orchestration, reservation, resolution, bulkhead, circuit breaker |
+| | | **VI. Đọc, đóng và sửa kết quả** | |
+| 13 | `ranking-khong-lui` | Ranking chạy sau nhưng không bao giờ lùi | CQRS, projection, Lua có version, rebuild, freeze |
+| 14 | `thoi-gian-la-dependency` | Thời gian cũng là một dependency | DB clock, state machine, closing barrier, handshake, ghi thêm để sửa |
+| 15 | `fan-club-hay-vote-farm` | Fan club hay vote farm? | Phòng thủ nhiều lớp, danh tính, proof of work, integrity review, certification |
+| | | **VII. Kiểm chứng, vận hành và tổng kết** | |
+| 16 | `kiem-thu-tren-ha-tang-that` | Kiểm thử trên hạ tầng thật | Hạ tầng thật, fake ở ranh giới mạng, barrier, invariant, các tầng test |
+| 17 | `tu-laptop-len-aws` | Từ laptop lên AWS | Đóng gói, EKS, Helm, IRSA, NetworkPolicy, edge, chaos test, mức kiểm chứng |
+| 18 | `ban-do-design-pattern` | Bản đồ design pattern | Pattern theo bài toán, cặp dễ nhầm, pattern không dùng |
+| 19 | `nhin-lai` | Nhìn lại | Đơn giản hoá có chủ đích, giới hạn, tải gấp mười lần |
 
-`date` của bài N là `2026-12-07T08:NN` để `sortPosts: 'ascending'` xếp đúng thứ tự. Bài mới thêm sau dùng ngày đăng thật, lớn hơn mọi bài cũ.
+Tên file là `NN-<slug>.mdx` và `date` của bài N là `2026-12-07T08:NN` để `sortPosts: 'ascending'` xếp đúng thứ tự. Chèn bài vào giữa series thì đánh số lại tên file, `title` và `date`, và các liên kết `[bài N](/blog/<slug>)` trong blog; slug không bao giờ đổi. Docs liên kết bài bằng tựa, nên không phải sửa.
 
 ## 5. Kiểm tra trước khi báo hoàn thành
 

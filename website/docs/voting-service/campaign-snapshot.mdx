@@ -10,7 +10,7 @@ description: Read model campaign trong Voting Core, áp dụng snapshot theo ver
 - **Invariant chính:** vote được accept ⇔ status ∈ `SCHEDULED`/`ACTIVE` **và** `starts_at ≤ now() < ends_at` (clock của DB).
 - **Code:** `voting-service/internal/campaignsync/campaignsync.go`, `voting-service/internal/voting/pgstore/snapshot.go`, `AcceptsVotesAt` trong `voting-service/internal/voting/campaign.go`.
 - **Case:** [C6](../business/campaign#c6), [C7](../business/campaign#c7).
-- **Diễn giải:** [Bài 6](/blog/su-kien-khong-that-lac), [Bài 11](/blog/thoi-gian-la-dependency)
+- **Diễn giải:** [Sự kiện không được phép thất lạc](/blog/su-kien-khong-that-lac), [Thời gian cũng là một dependency](/blog/thoi-gian-la-dependency)
 :::
 
 ## Phạm vi & case

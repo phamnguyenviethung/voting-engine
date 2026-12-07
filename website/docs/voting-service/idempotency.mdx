@@ -9,7 +9,7 @@ description: Idempotency record commit cùng vote, fingerprint, replay theo outc
 - **Invariant chính:** cùng `(actor, campaign, operation, key)` ⇒ tối đa một vote, kể cả khi 100 request đến cùng lúc.
 - **Code:** `claimKey`, `replay` trong `voting-service/internal/voting/app/service.go` (quyết định); `ClaimIdempotencyKey`, `ReadIdempotency` trong `voting-service/internal/voting/pgstore/tx.go` (SQL); `Fingerprint`, `IdempotencyScope` trong `voting-service/internal/voting/vote.go`.
 - **Case:** [C1](../business/voting#c1), [C2](../business/voting#c2).
-- **Diễn giải:** [Bài 4](/blog/bam-hai-lan-tinh-mot-lan)
+- **Diễn giải:** [Bấm hai lần, tính một lần](/blog/bam-hai-lan-tinh-mot-lan)
 :::
 
 ## Phạm vi & case

@@ -7,7 +7,7 @@ description: CloudFront, WAF và ALB phía trước gateway, SES cho email của
 - **Trách nhiệm:** đặt các lớp chặn phía ngoài cluster, cấp đường gửi email thật, và cảnh báo khi hạ tầng có dấu hiệu quá tải.
 - **Điều luôn đúng:** ALB chỉ chuyển tiếp request mang header bí mật của CloudFront; không response nào của votee được cache ở CloudFront; mọi alarm coi dữ liệu thiếu là bình thường.
 - **Code:** `deploy/aws/terraform/modules/edge`, `deploy/aws/terraform/modules/mail`, `deploy/aws/terraform/modules/observability`.
-- **Diễn giải:** [Bài 13](/blog/tu-laptop-len-aws)
+- **Diễn giải:** [Từ laptop lên AWS](/blog/tu-laptop-len-aws)
 :::
 
 ## Edge: CloudFront, WAF và ALB

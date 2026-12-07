@@ -9,7 +9,7 @@ description: "Hạ tầng dùng chung của voting-service: BatchConsumer at-lea
 - **Trách nhiệm:** `internal/platform` gom hạ tầng mà mọi worker dùng: config từ env, pool Postgres (`transaction_timeout`), Kafka client + **`BatchConsumer[T]`** generic, Prometheus metrics, và helper test (DB/topic/Redis tạm).
 - **Invariant chính:** consumer commit offset **chỉ sau khi** side effect đã commit; poison ⇒ DLQ; lỗi tạm thời ⇒ retry vô hạn (không bao giờ bỏ qua).
 - **Code:** `voting-service/internal/platform/` (`config`, `postgres`, `kafka`, `metrics`, `testdb`, `testkafka`, `testredis`, `testfixture`).
-- **Diễn giải:** [Bài 6](/blog/su-kien-khong-that-lac)
+- **Diễn giải:** [Sự kiện không được phép thất lạc](/blog/su-kien-khong-that-lac)
 :::
 
 ## Phạm vi

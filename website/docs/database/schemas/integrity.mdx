@@ -10,7 +10,7 @@ description: "Schema hậu kiểm gian lận: signal ẩn danh của từng vote
 - **Ai ghi:** worker `integrity-ingest` và `integrity-scan` của Voting Core, role `voting_service`.
 - **Ràng buộc quan trọng nhất:** `UNIQUE (campaign_id, rule, subject_key)` để quét lại chỉ làm mới case; `CHECK ((status = 'OPEN') = (decided_at IS NULL))` giữ trạng thái và thời điểm quyết định khớp nhau.
 - **Case:** [C18](../../business/results#c18), [C20](../../business/identity#c20).
-- **Diễn giải:** [Bài 12](/blog/fan-club-hay-vote-farm)
+- **Diễn giải:** [Fan club hay vote farm?](/blog/fan-club-hay-vote-farm)
 :::
 
 ## Vai trò

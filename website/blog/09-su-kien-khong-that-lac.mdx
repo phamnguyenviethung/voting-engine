@@ -1,15 +1,15 @@
 ---
 slug: su-kien-khong-that-lac
-title: 'Bài 6 — Sự kiện không được phép thất lạc'
+title: 'Bài 9 — Sự kiện không được phép thất lạc'
 description: 'Transactional outbox, giao tin ít nhất một lần, poison message và DLQ, retry không bỏ qua, commit offset sau side effect, và cách Votee đồng bộ trạng thái campaign bằng event có phiên bản.'
 authors: [viethung]
 tags: [series, messaging, architecture]
-date: 2026-12-07T08:06
+date: 2026-12-07T08:09
 ---
 
 Vote của An đã commit. Dòng tiếp theo trong code gửi event `VoteAccepted` lên Kafka. Đúng lúc đó, tiến trình `voting-api` bị tắt để deploy bản mới. Vote nằm trong database, nhưng event chưa bao giờ rời đi. Ranking không bao giờ cộng điểm cho Mai, và nếu đây là paid vote, credit của An bị giữ mãi mà không được capture.
 
-Đảo thứ tự cũng không cứu được: gửi event trước rồi mới commit, và nếu commit thất bại, cả hệ thống tin vào một vote không tồn tại. [Bài 5](/blog/kafka-topic-partition) mô tả Kafka; bài này trả lời câu hỏi khó hơn: làm sao để event được gửi **khi và chỉ khi** transaction nghiệp vụ commit.
+Đảo thứ tự cũng không cứu được: gửi event trước rồi mới commit, và nếu commit thất bại, cả hệ thống tin vào một vote không tồn tại. [Bài 8](/blog/kafka-topic-partition) mô tả Kafka; bài này trả lời câu hỏi khó hơn: làm sao để event được gửi **khi và chỉ khi** transaction nghiệp vụ commit.
 
 {/* truncate */}
 
@@ -29,7 +29,7 @@ Thay vì gửi event thẳng lên Kafka, ứng dụng ghi event vào một bản
 Trong Votee, Voting Core, `campaign-service` và `payment-service` đều dùng outbox.
 :::
 
-Vì event và vote nằm chung một transaction, chúng có cùng số phận: cùng commit hoặc cùng bị huỷ. Ở [bài 3](/blog/trong-tai-duy-nhat), hàm `acceptVote` gọi `tx.AppendOutbox(...)` ngay sau khi ghi vote và ledger, trước khi commit. Lời hứa "thành công" và lời hứa "các nơi khác sẽ biết" giờ được ký cùng lúc.
+Vì event và vote nằm chung một transaction, chúng có cùng số phận: cùng commit hoặc cùng bị huỷ. Ở [bài 5](/blog/trong-tai-duy-nhat), hàm `acceptVote` gọi `tx.AppendOutbox(...)` ngay sau khi ghi vote và ledger, trước khi commit. Lời hứa "thành công" và lời hứa "các nơi khác sẽ biết" giờ được ký cùng lúc.
 
 ### Relay: bốn bước
 
@@ -70,16 +70,20 @@ Bốn chi tiết làm relay chạy đúng ([Outbox](/docs/voting-service/outbox)
 
 - **`FOR UPDATE SKIP LOCKED`** cho phép chạy nhiều relay song song: dòng nào relay A đang giữ thì relay B bỏ qua và lấy dòng khác, không chờ nhau, không gửi trùng cùng lúc.
 - **Producer gửi với `acks=all` và chế độ idempotent.** `acks=all` nghĩa là broker chỉ xác nhận khi mọi bản sao đồng bộ đã nhận; chế độ idempotent khiến broker tự bỏ bản trùng khi producer gửi lại do mạng.
-- **Relay có pool kết nối riêng với `transaction_timeout = 30s`.** Relay giữ khoá dòng trong lúc chờ Kafka, tức là một lời gọi mạng trong transaction, đúng thứ mà [bài 3](/blog/trong-tai-duy-nhat) cấm ở đường nhận vote. Ngoại lệ này được cô lập vào một pool riêng với giới hạn riêng; transaction vote vẫn giữ 5 giây.
+- **Relay có pool kết nối riêng với `transaction_timeout = 30s`.** Relay giữ khoá dòng trong lúc chờ Kafka, tức là một lời gọi mạng trong transaction, đúng thứ mà [bài 5](/blog/trong-tai-duy-nhat) cấm ở đường nhận vote. Ngoại lệ này được cô lập vào một pool riêng với giới hạn riêng; transaction vote vẫn giữ 5 giây.
 - **Dọn dẹp.** Worker `outbox-cleanup` (Go) và `OutboxCleanup` (Java) xoá các dòng đã gửi quá 7 ngày, để bảng không phình vô hạn.
 
 Phía Java dùng cùng thuật toán, đóng gói một lần trong `platform-common` (`OutboxWriter`, `OutboxRelay`) để ba service không tự viết lại ([Platform Common: Outbox](/docs/platform-common/outbox)).
+
+### Vì sao relay đọc bảng, không đọc WAL
+
+Một cách phổ biến khác để đưa thay đổi lên Kafka là change data capture (CDC): công cụ như Debezium đọc write-ahead log của PostgreSQL và phát mỗi dòng mới thành một tin nhắn, không cần polling. Votee chọn polling relay vì nó chỉ cần PostgreSQL: relay là code của chính dự án, Go và Java dùng cùng một thuật toán, và không có thêm thành phần nào để vận hành. Debezium cần Kafka Connect, một cụm tiến trình riêng, nặng so với quy mô hiện tại. Cái giá của polling: một khoảng trễ nhỏ giữa commit và lần quét kế tiếp, và một truy vấn chạy đều đặn trên database; index một phần `WHERE published_at IS NULL` ([bài 7](/blog/de-database-giu-luat)) giữ truy vấn đó rẻ dù bảng lớn.
 
 ### Cái giá của outbox: giao ít nhất một lần
 
 Relay vẫn có một khoảnh khắc nguy hiểm: Kafka đã xác nhận, nhưng relay sập trước khi commit `published_at`. Transaction bị huỷ, các dòng vẫn mang `published_at IS NULL`, và lần chạy sau gửi lại chúng. Event **không bao giờ mất**, nhưng **có thể đến hai lần**.
 
-Đây là đánh đổi cốt lõi: outbox đổi "có thể mất" lấy "có thể trùng". Trùng thì xử lý được, mất thì không. Đó là lý do [bài 4](/blog/bam-hai-lan-tinh-mot-lan) đòi mọi consumer phải idempotent. Số đo trong `docs/performance.md` cho thấy điều này xảy ra thật: trong kịch bản chaos, khi relay bị `kill -9` giữa chừng, nó gửi lại batch đang dở, và projector phát hiện và bỏ qua 221 bản trùng. Điểm cuối cùng vẫn khớp từng vote.
+Đây là đánh đổi cốt lõi: outbox đổi "có thể mất" lấy "có thể trùng". Trùng thì xử lý được, mất thì không. Đó là lý do [bài 6](/blog/bam-hai-lan-tinh-mot-lan) đòi mọi consumer phải idempotent. Số đo trong `docs/performance.md` cho thấy điều này xảy ra thật: trong kịch bản chaos, khi relay bị `kill -9` giữa chừng, nó gửi lại batch đang dở, và projector phát hiện và bỏ qua 221 bản trùng. Điểm cuối cùng vẫn khớp từng vote.
 
 :::info[Khái niệm: At-least-once delivery]
 Mỗi event được giao **ít nhất một lần**, có thể nhiều lần, không bao giờ không lần nào. Ba mức thường gặp: at-most-once (có thể mất, không trùng), at-least-once (không mất, có thể trùng), exactly-once (khó đạt được xuyên nhiều hệ thống). Votee chọn at-least-once và dồn việc chặn trùng xuống consumer.
@@ -138,11 +142,11 @@ Mọi lỗi **khác** được coi là tạm thời: mất kết nối PostgreSQ
 
 Khi một consumer mới tham gia hoặc một consumer chết, Kafka chia lại partition. Nếu việc chia lại xảy ra giữa một batch, consumer có thể commit offset cho một partition không còn là của nó. Votee chặn điều đó bằng `kgo.BlockRebalanceOnPoll()`: rebalance chỉ được phép sau khi batch đã xử lý và commit xong (`AllowRebalance()` ở cuối mỗi vòng).
 
-Cùng chỗ đó có một bài học vận hành ghi trong `docs/performance.md`. Khi một projector bị `kill -9`, Kafka vẫn coi nó là chủ của các partition cho tới khi phiên hết hạn, mặc định 45 giây của `franz-go`. Trong 45 giây đó, ranking đứng yên dù tiến trình mới đã khởi động lại. Session timeout được hạ xuống 15 giây. Một lần dừng bình thường (SIGTERM) thì rời group ngay lập tức.
+Consumer Go đặt session timeout 15 giây thay vì mặc định 45 giây của `franz-go`. Khi một worker chết đột ngột (`kill -9`), Kafka vẫn coi nó là chủ các partition cho tới khi phiên hết hạn, và trong khoảng đó partition không ai xử lý. Chaos test trong `docs/performance.md` cho thấy đúng hiện tượng này: với mặc định 45 giây, ranking đứng yên dù projector mới đã chạy. Một lần dừng bình thường (SIGTERM) thì rời group ngay, không phải chờ. Cái giá của timeout ngắn: một worker bị treo lâu hơn 15 giây (ví dụ GC dài) cũng bị coi là chết và kích hoạt một lần rebalance.
 
 ## Đồng bộ trạng thái bằng event: campaign snapshot
 
-Outbox và consumer idempotent cho phép Votee làm một việc quan trọng mà [bài 1](/blog/chia-he-thong-o-dau) đã nhắc: Voting Core không bao giờ gọi `campaign-service` khi nhận vote. Thay vào đó, `campaign-service` phát **toàn bộ trạng thái** của campaign mỗi khi nó thay đổi.
+Outbox và consumer idempotent cho phép Votee làm một việc quan trọng mà [bài 3](/blog/chia-he-thong-o-dau) đã nhắc: Voting Core không bao giờ gọi `campaign-service` khi nhận vote. Thay vào đó, `campaign-service` phát **toàn bộ trạng thái** của campaign mỗi khi nó thay đổi.
 
 ![Luồng tuần tự đồng bộ thay đổi campaign qua snapshot có phiên bản: Admin gọi POST /v1/campaigns/{id}/pause tới campaign-service, transaction ghi thay đổi cùng @Version và snapshot_version+1 vào PostgreSQL (campaign) và outbox, relay đẩy CampaignSnapshotPublished qua Kafka, campaign-sync upsert có điều kiện phiên bản vào PostgreSQL (voting) để vote tiếp theo đọc trạng thái PAUSED và từ chối.](/img/diagrams/flow-campaign-sync.svg)
 
@@ -160,13 +164,15 @@ Hai lựa chọn làm cơ chế này bền:
  WHERE voting.campaign_snapshot.snapshot_version < EXCLUDED.snapshot_version
 ```
 
-Snapshot cũ đến muộn, bị phát lại, hay đến lệch thứ tự đều không làm bản sao lùi lại. Đây là cùng ý tưởng "idempotent theo phiên bản" của [bài 4](/blog/bam-hai-lan-tinh-mot-lan).
+Snapshot cũ đến muộn, bị phát lại, hay đến lệch thứ tự đều không làm bản sao lùi lại. Đây là cùng ý tưởng "idempotent theo phiên bản" của [bài 6](/blog/bam-hai-lan-tinh-mot-lan).
+
+**Bản sao không được từ chối bản gốc.** Voting Core kiểm tra rule set khi nhận snapshot. Nếu `campaign-service` lưu một rule set mà Voting Core coi là sai, campaign bị kẹt: bên chủ sở hữu tin campaign hợp lệ, bên nhận vote không dùng được. Vì vậy `campaign-service` kiểm tra rule set **ngay khi lưu**, bằng cùng luật với Voting Core. Hai bên viết bằng hai ngôn ngữ nên luật được viết hai lần; `contracts/rules/rules-validation.json` là bộ vector test chung mà cả test Go lẫn test Java phải khớp từng trường, để hai bản không lệch nhau.
 
 ### Cái giá: vài giây trễ
 
-Event đi qua outbox, relay, Kafka và consumer nên có độ trễ. Docs ghi rõ hệ quả: lệnh tạm dừng hoặc kết thúc **bằng tay** mất vài giây mới có hiệu lực ở Voting ([Tổng quan](/docs/getting-started/overview)). Smoke test xuyên service đã ghi nhận điều này: một vote thăm dò gửi ngay sau lệnh END vẫn được chấp nhận, vì snapshot ENDED tới Voting Core sau đó vài trăm mili giây. Docs coi đó là một vote hợp lệ và nó được tính vào kết quả cuối (`docs/performance.md`).
+Event đi qua outbox, relay, Kafka và consumer nên có độ trễ. Hệ quả: lệnh tạm dừng hoặc kết thúc **bằng tay** mất vài giây mới có hiệu lực ở Voting ([Tổng quan](/docs/getting-started/overview)). Smoke test xuyên service đã ghi nhận điều này: một vote thăm dò gửi ngay sau lệnh END vẫn được chấp nhận, vì snapshot ENDED tới Voting Core sau đó vài trăm mili giây. Đó là một vote hợp lệ và được tính vào kết quả cuối (`docs/performance.md`).
 
-Giờ mở và giờ đóng campaign thì **không** bị trễ: chúng là dữ liệu trong snapshot, được so với đồng hồ của database ngay trong transaction nhận vote. Chỉ những thay đổi tức thời do con người bấm mới chịu độ trễ của event. [Bài 11](/blog/thoi-gian-la-dependency) đi sâu vào ranh giới này.
+Giờ mở và giờ đóng campaign thì **không** bị trễ: chúng là dữ liệu trong snapshot, được so với đồng hồ của database ngay trong transaction nhận vote. Chỉ những thay đổi tức thời do con người bấm mới chịu độ trễ của event. [Bài 14](/blog/thoi-gian-la-dependency) đi sâu vào ranh giới này.
 
 ## Nếu bỏ cơ chế này thì
 
@@ -199,4 +205,4 @@ Trong hệ thống không có transaction chung, độ tin cậy của event đ�
 
 ## Bài tiếp theo
 
-[Bài 7 — Cổng vào và danh tính](/blog/cong-vao-va-danh-tinh) chuyển từ giao tiếp bên trong sang biên ngoài của hệ thống: mọi yêu cầu đi vào qua đâu, ai kiểm tra người gọi là ai, và vì sao Voting Core không cần hỏi `identity-service` cho mỗi vote.
+[Bài 10 — Cổng vào và danh tính](/blog/cong-vao-va-danh-tinh) chuyển từ giao tiếp bên trong sang biên ngoài của hệ thống: mọi yêu cầu đi vào qua đâu, ai kiểm tra người gọi là ai, và vì sao Voting Core không cần hỏi `identity-service` cho mỗi vote.

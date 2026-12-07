@@ -9,7 +9,7 @@ description: Ghi event cùng transaction nghiệp vụ, relay publish lên Kafka
 - **Trách nhiệm:** event được INSERT vào `voting.outbox_event` trong cùng transaction với thay đổi nghiệp vụ; `outbox-relay` khoá batch bằng `FOR UPDATE SKIP LOCKED`, produce (`acks=all`), chờ ack, đánh dấu `published_at`, commit.
 - **Invariant chính:** mọi outbox row đã commit được publish **ít nhất một lần**; không có event cho thay đổi bị rollback.
 - **Code:** `voting-service/internal/outbox/relay.go`, `insertOutbox` trong `voting-service/internal/voting/pgstore/store.go` (sự kiện do use case trong `voting-service/internal/voting/app` dựng, ghi qua port `Tx.AppendOutbox`).
-- **Diễn giải:** [Bài 6](/blog/su-kien-khong-that-lac)
+- **Diễn giải:** [Sự kiện không được phép thất lạc](/blog/su-kien-khong-that-lac)
 :::
 
 ## Phạm vi

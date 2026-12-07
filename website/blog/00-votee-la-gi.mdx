@@ -1,0 +1,128 @@
+---
+slug: votee-la-gi
+title: 'Bài 0 — Votee là gì'
+description: 'Giới thiệu nhanh Votee bằng ngôn ngữ sản phẩm: ai dùng, một campaign sống thế nào, free vote, paid vote và credit, ranking, kết quả chính thức, và những gì Votee không làm. Bài mở đầu series "Votee từ bên trong".'
+authors: [viethung]
+tags: [series, business]
+date: 2026-12-07T08:00
+---
+
+Votee là một hệ thống bình chọn kiểu award show: khán giả vote cho thí sinh trong một khung giờ cố định, mỗi người có một số vote miễn phí mỗi ngày, và có thể mua thêm vote. Bài này giới thiệu Votee bằng ngôn ngữ sản phẩm, chưa đi vào kỹ thuật.
+
+Mục tiêu là sau khoảng mười phút đọc, chúng ta biết ai dùng hệ thống, họ làm được gì, và một cuộc bình chọn đi từ lúc tạo tới lúc có kết quả chính thức ra sao. Mọi bài sau đều dựa trên bức tranh này.
+
+{/* truncate */}
+
+## Một cuộc bình chọn trong ba câu
+
+Một **campaign** là một cuộc bình chọn, ví dụ **Giọng ca của năm**, với ba **candidate**: Mai, Nam, Oanh. Campaign mở lúc 20:00 và đóng lúc 21:00 theo lịch định sẵn. Trong khoảng đó, mỗi người có tài khoản được vote theo luật của campaign, và sau khi đóng, hệ thống chốt kết quả cuối.
+
+Toàn bộ series dùng ví dụ này với cùng bốn vai:
+
+- **An**, voter: vote, mua thêm vote, xin hoàn tiền.
+- **Chi**, admin campaign: tạo campaign, candidate, luật vote, gói vote.
+- **Dũng**, operator: xử lý sự cố, huỷ vote gian lận, xác nhận kết quả.
+- **Cổng thanh toán**, hệ thống bên ngoài: báo kết quả thanh toán, hoàn tiền, khiếu nại từ ngân hàng.
+
+Ngoài bốn vai trên còn có **auditor**, người kiểm tra độc lập chỉ được đọc: xem lịch sử campaign, các phiên bản kết quả và danh sách vote bị huỷ kèm lý do.
+
+![Sơ đồ các actor và hệ thống bên ngoài gắn với năm nhóm năng lực của Votee: voter vote, xem ranking và mua vote package; payment provider gửi webhook thanh toán; admin quản lý campaign; operator huỷ vote gian lận và hoàn credit; auditor xem kết quả và lịch sử.](/img/diagrams/biz-scope-actors.svg)
+
+*Hình 1. Ai dùng Votee và dùng để làm gì. Nguồn: `website/diagrams/biz-scope-actors.html`.*
+
+**Cách đọc.** Mỗi vai ở bên trái nối tới nhóm năng lực mà vai đó dùng. Voter và cổng thanh toán là hai bên tạo ra phần lớn lưu lượng; admin, operator và auditor thao tác ít nhưng mỗi thao tác đều được ghi lại.
+
+## Hai loại vote
+
+Votee là hệ thống **multi-vote**: một người được vote nhiều lần, trong giới hạn.
+
+:::info[Khái niệm: Free vote, paid vote và credit]
+**Free vote** dùng **quota** mà campaign cấp cho mỗi người theo kỳ, ví dụ 10 vote mỗi ngày, giống vé xem phim tặng mỗi tuần. **Paid vote** dùng **credit**, đơn vị mua trước bằng tiền thông qua **vote package**, giống đổi tiền sang xu trong game. Hai loại có quota riêng nên mua thêm không làm mất lượt miễn phí. Bình chọn "mỗi người một vote" chỉ là trường hợp quota bằng 1.
+:::
+
+Trong ví dụ của series, An có 10 free vote mỗi ngày (ngày tính theo giờ Việt Nam) và có thể mua gói 20 vote. Credit An mua cho Giọng ca của năm chỉ dùng được ở campaign đó: Votee không có ví chung cho mọi campaign. Mỗi paid vote tiêu một số credit cố định do campaign đặt.
+
+Mọi vote đều cần tài khoản đã đăng nhập. Campaign còn có thể đòi hỏi thêm: tài khoản đã xác minh số điện thoại, hoặc tài khoản đã tạo được một khoảng thời gian tối thiểu. Đó là những lớp đầu tiên chống tài khoản giả, và [bài 15](/blog/fan-club-hay-vote-farm) kể đủ các lớp còn lại.
+
+## Một campaign sống thế nào
+
+Campaign không chỉ có "mở" và "đóng". Vòng đời đầy đủ có chín trạng thái:
+
+![State machine vòng đời campaign gồm 9 trạng thái và 12 chuyển đổi: khởi tạo vào DRAFT; lên lịch sang SCHEDULED hoặc huỷ sang CANCELLED; SCHEDULED chuyển ACTIVE khi đến giờ mở hoặc CANCELLED trước giờ mở; ACTIVE chuyển qua lại với PAUSED bằng pause và resume; ACTIVE và PAUSED chuyển ENDED khi đến giờ đóng hoặc kết thúc sớm; ENDED chuyển FINALIZING sau khoảng chờ grace, FINALIZING chuyển FINALIZED khi tính xong final tally, và FINALIZED chuyển CERTIFIED khi hết thời gian xem xét.](/img/diagrams/biz-campaign-lifecycle.svg)
+
+*Hình 2. Vòng đời một campaign. Nguồn: `website/diagrams/biz-campaign-lifecycle.html`.*
+
+**Cách đọc.** Đi từ trái sang phải theo thời gian:
+
+1. **Chuẩn bị** (`DRAFT`, `SCHEDULED`): Chi tạo campaign, thêm candidate, đặt luật và lên lịch. Campaign chưa mở thì vẫn huỷ được.
+2. **Đang nhận vote** (`ACTIVE`, có thể `PAUSED`): campaign tự mở đúng giờ. Chi có thể tạm dừng, tiếp tục, kéo dài giờ đóng hoặc kết thúc sớm; khi đã nhận vote thì không thêm candidate được nữa.
+3. **Chốt kết quả** (`ENDED`, `FINALIZING`, `FINALIZED`): campaign tự đóng đúng giờ, chờ một khoảng ngắn để các vote đang xử lý dở kết thúc, rồi tính **final tally**, kết quả cuối có số phiên bản.
+4. **Chính thức** (`CERTIFIED`): nếu campaign đặt thời gian xem xét, kết quả chỉ thành chính thức khi hết thời gian đó và không còn nghi vấn gian lận nào chờ quyết định.
+
+Mọi thay đổi của campaign đều ghi lại ai làm, lúc nào và vì sao. Auditor đọc được toàn bộ lịch sử này.
+
+## Mua vote
+
+Khi hết free vote, An mua một vote package:
+
+1. An chọn gói 20 vote của Giọng ca của năm và tạo một **order**. Order chụp lại giá tại thời điểm mua, nên Chi đổi giá sau đó không ảnh hưởng order của An.
+2. An thanh toán ở cổng thanh toán.
+3. Cổng thanh toán báo kết quả về Votee. Khi thanh toán thành công, credit được cộng vào tài khoản của An trong campaign đó.
+4. An vote bằng credit như vote thường.
+
+Có hai trường hợp ngược chiều. An có thể xin **hoàn** phần credit chưa dùng. Và nếu ngân hàng của An khiếu nại giao dịch (**chargeback**) sau khi An đã tiêu credit, Votee không xoá các vote đã tính mà ghi một khoản nợ; An không mua thêm được ở campaign đó cho tới khi khoản nợ được xử lý.
+
+Votee hiện chạy với một cổng thanh toán giả lập và môi trường sandbox của SePay, chưa nhận tiền thật. Thêm một cổng thật không đổi luật nghiệp vụ.
+
+## Xem kết quả
+
+Có hai loại kết quả, phục vụ hai mục đích khác nhau:
+
+- **Live ranking**: bảng xếp hạng trong lúc campaign mở, chậm hơn vote vài giây. Campaign có thể **đóng băng** bảng công khai trong khoảng cuối trước giờ đóng.
+- **Final tally**: kết quả tính lại từ đầu sau khi campaign đóng, kèm checksum.
+
+Sau khi có kết quả, Dũng vẫn có thể phát hiện một nhóm tài khoản vote theo cùng một mẫu. Votee có các bộ phát hiện tự động mở **review case**, nhưng không tự huỷ vote: một người phải xác nhận. Khi Dũng xác nhận, các vote đó bị huỷ bằng cách ghi thêm một dòng trừ điểm kèm lý do, và kết quả có một phiên bản mới. Phiên bản cũ vẫn xem lại được. Không con số nào bị âm thầm ghi đè.
+
+## Votee hứa gì với nhà tổ chức
+
+Thứ Votee bán cho nhà tổ chức là **niềm tin vào kết quả**, gói trong ba lời hứa:
+
+1. **Đếm đúng.** Mỗi vote hợp lệ được tính đúng một lần; không ai vượt quota; vote đã báo "thành công" thì không biến mất.
+2. **Giải trình được.** Mọi con số trong kết quả cuối truy ngược được về từng vote, và mọi lần sửa đều để lại dấu vết.
+3. **Tiền không thất thoát.** Credit không tự sinh ra, không bị trừ hai lần, không mất khi một bước xử lý hỏng giữa chừng.
+
+Ba lời hứa này nghe hiển nhiên. [Bài 2](/blog/mot-nut-vote) cho thấy vì sao giữ chúng lại khó.
+
+## Votee không làm gì
+
+Phạm vi được giới hạn có chủ đích:
+
+- Không có giao diện quản trị hay CMS: admin thao tác qua API.
+- Không có eKYC: mức xác minh cao nhất là số điện thoại, chứng minh quyền điều khiển một số máy, không chứng minh danh tính thật.
+- Không nhận tiền thật, như đã nêu ở trên.
+- Tải mục tiêu khoảng 1.000 đến 5.000 vote mỗi giây, một region.
+
+## Series đọc thế nào
+
+Series có bảy phần. Phần I gồm bài này và [bài 1](/blog/kien-truc-tong-quan), một vòng tham quan kiến trúc: các service, công nghệ và đường đi của một vote. Từ [bài 2](/blog/mot-nut-vote) trở đi, mỗi bài lấy một câu hỏi thiết kế, xét các phương án và nói rõ Votee chọn gì, được gì và trả giá gì.
+
+Cuối mỗi bài có mục **Đọc sâu trong docs**. Docs là tài liệu tra cứu: mô tả chính xác hệ thống làm gì, contract, cấu hình và vị trí code. Blog giải thích vì sao.
+
+| Từ khoá | Nghĩa một câu |
+|---|---|
+| `campaign` | Một cuộc bình chọn có candidate, luật và khung giờ |
+| `free vote`, `paid vote` | Vote dùng quota miễn phí theo kỳ, hoặc dùng credit đã mua |
+| `vote package` | Gói credit bán theo từng campaign |
+| `live ranking` | Bảng xếp hạng trong lúc campaign mở, trễ vài giây |
+| `final tally` | Kết quả tính sau khi đóng, có phiên bản |
+| `review case` | Một nghi vấn gian lận chờ người quyết định |
+
+## Đọc sâu trong docs
+
+- [Phạm vi & các bên liên quan](/docs/business/scope-and-actors): actor, năng lực và giả định.
+- [Campaign và thời gian](/docs/business/campaign): vòng đời campaign và luật thay đổi.
+- [Quy tắc nghiệp vụ](/docs/business/rules): toàn bộ luật ở dạng tra cứu.
+
+## Bài tiếp theo
+
+[Bài 1 — Kiến trúc tổng quan](/blog/kien-truc-tong-quan) mở nắp hệ thống: năm service, năm PostgreSQL, Kafka, Redis, một gateway, và đường đi của vote mà An vừa bấm.
