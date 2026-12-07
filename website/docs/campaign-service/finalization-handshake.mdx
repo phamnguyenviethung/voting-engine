@@ -65,17 +65,26 @@ campaign-service không tự tính tally (dữ liệu vote nằm ở Voting Core
 
 **Đánh đổi.** Người đọc trạng thái campaign phải xem `final_tally_version` để biết đang ở bản nào.
 
+#### Quyết định: certify cần cả thời gian và clearance
+
+**Vấn đề.** Campaign có thời gian xem xét chỉ nên certify khi việc xem xét đã xong, còn dữ liệu về review case nằm ở Voting Core.
+
+**Lựa chọn.** `TallyListener` nhận thêm `voting.ReviewCleared` trên cùng topic và key, nên không đến trước tally mà nó clear. `Campaign.recordReviewClearance` lưu `review_cleared_tally_version` kèm audit; `advance` chỉ chuyển sang `CERTIFIED` khi thời gian xem xét đã qua và version đó bằng `final_tally_version`. Cơ chế phía Voting Core ở [Voting Service: finalization](../voting-service/finalization).
+
+**Đánh đổi.** Thiếu event thì campaign ở lại `FINALIZED` (fail closed). Clearance đến sau khi đã `CERTIFIED` bị bỏ qua.
+
 ## 3. Invariants
 
 | Invariant | Ai đảm bảo | Case |
 |---|---|---|
 | Version tally chỉ tăng | `tallyVersion <= finalTallyVersion` ⇒ không ghi event nào (no-op) | [C17](../business/results#c17) |
 | Chỉ `FINALIZING`/`FINALIZED` nhận tally | Guard trong `recordFinalTally` | [C17](../business/results#c17) |
+| `CERTIFIED` chỉ khi clearance trùng `final_tally_version` | Guard trong `advance` và query chọn campaign đến hạn | [C18](../business/results#c18) |
 | Mỗi ghi nhận ⇒ audit + snapshot mới | `CampaignTransitioned` ⇒ `CampaignCommandService.dispatch` | [C17](../business/results#c17), [C9](../business/campaign#c9) |
 
 ## 4. Data model / DB
 
-Cột `final_tally_version`, `final_tally_checksum` trên bảng `campaign`; audit trong `campaign_transition` (actor `voting-core`).
+Cột `final_tally_version`, `final_tally_checksum`, `review_cleared_tally_version` trên bảng `campaign`; audit trong `campaign_transition` (actor `voting-core`).
 
 ## 5. Code walkthrough
 

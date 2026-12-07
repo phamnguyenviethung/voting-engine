@@ -106,7 +106,8 @@ func TestPipelineSurvivesDuplicatesPoisonAndReplay(t *testing.T) {
 	// event type Voting Core writes is routed; the assertions below only look at this test's campaign.
 	side := testkafka.Topic(t, 1)
 	routes := map[string]string{events.TypeVoteAccepted: topic, events.TypeVoteInvalidated: topic,
-		events.TypeVoteSignalsRecorded: side, events.TypeFinalTallyComputed: side, events.TypeCreditReleaseRequested: side}
+		events.TypeVoteSignalsRecorded: side, events.TypeFinalTallyComputed: side, events.TypeCreditReleaseRequested: side,
+		events.TypeReviewCleared: side}
 
 	// 1. Relay crashes once after producing → the first batch is published twice.
 	relay := outbox.NewRelay(pool, &crashOnce{inner: publisher}, routes, 50, nil)

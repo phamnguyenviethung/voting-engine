@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -145,15 +146,84 @@ func TestIntegrityReviewAndCertificationOverHTTP(t *testing.T) {
 		t.Fatalf("invalidations name the case: %v", inv.body)
 	}
 
+	// Certification clearance: withheld until the review period has passed and no case with actors is open.
+	certifier := integrity.NewCertifier(integritystore.New(pool), store, integrity.DefaultThresholds())
+	awaiting := func() bool {
+		t.Helper()
+		ids, err := certifier.Awaiting(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.Contains(ids, campaign)
+	}
+	if awaiting() {
+		t.Fatal("the review period has not passed")
+	}
+	if _, err := pool.Exec(ctx, `UPDATE voting.campaign_snapshot SET finalized_seen_at = now() - interval '2 hours'
+		WHERE campaign_id = $1`, campaign); err != nil {
+		t.Fatal(err)
+	}
+	if !awaiting() {
+		t.Fatal("the campaign should await clearance")
+	}
+	var blocker uuid.UUID
+	if err := pool.QueryRow(ctx, `
+		WITH c AS (
+		    INSERT INTO integrity.review_case (case_id, campaign_id, rule, subject_key, score, evidence, status, created_at, updated_at)
+		    VALUES (gen_random_uuid(), $1, 'REGULAR_INTERVAL', 'ACTOR:late', 50, '{}', 'OPEN', now(), now()) RETURNING case_id
+		)
+		INSERT INTO integrity.review_case_member (case_id, actor_id) SELECT case_id, 'late' FROM c RETURNING case_id`,
+		campaign).Scan(&blocker); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := certifier.Clear(ctx, campaign); err != nil || out.Cleared || out.BlockingCases != 1 {
+		t.Fatalf("an open case blocks: %+v %v", out, err)
+	}
+	if _, err := reviewer.Decide(ctx, blocker, integrity.Decision{Reason: "a fan", DecidedBy: "op-7"}); err != nil {
+		t.Fatal(err)
+	}
+	clear := func(version int) {
+		t.Helper()
+		out, err := certifier.Clear(ctx, campaign)
+		if err != nil || !out.Cleared || out.TallyVersion != version || out.Unscreened {
+			t.Fatalf("clear v%d: %+v %v", version, out, err)
+		}
+		if awaiting() {
+			t.Fatalf("v%d is cleared", version)
+		}
+		if again, err := certifier.Clear(ctx, campaign); err != nil || again.Cleared {
+			t.Fatalf("v%d must be announced once: %+v %v", version, again, err)
+		}
+	}
+	clear(2)
+	// A later correction supersedes the clearance.
+	var fanVote uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT vote_id FROM voting.vote WHERE campaign_id = $1 AND candidate_id = $2 LIMIT 1`,
+		campaign, beta).Scan(&fanVote); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.InvalidateVote(ctx, fanVote, "correction after clearance"); err != nil {
+		t.Fatal(err)
+	}
+	if !awaiting() {
+		t.Fatal("a corrected tally needs its own clearance")
+	}
+	clear(3)
+	var announced int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM voting.outbox_event WHERE event_type = $1 AND partition_key = $2`,
+		events.TypeReviewCleared, campaign.String()).Scan(&announced); err != nil || announced != 2 {
+		t.Fatalf("ReviewCleared events = %d (%v)", announced, err)
+	}
+
 	// Certified: the corrected result is official and public.
 	put(4, "CERTIFIED", time.Now().Add(-20*time.Second))
 	official := c.do(http.MethodGet, final, "", nil)
-	if official.status != 200 || official.body["official"] != true || official.body["tally_version"] != float64(2) {
+	if official.status != 200 || official.body["official"] != true || official.body["tally_version"] != float64(3) {
 		t.Fatalf("official result: %d %v", official.status, official.body)
 	}
 	standings, _ := official.body["standings"].([]any)
 	top := standings[0].(map[string]any)
-	if top["candidate_id"] != beta.String() || top["points"] != float64(3) {
+	if top["candidate_id"] != beta.String() || top["points"] != float64(2) {
 		t.Fatalf("beta leads once the farm is removed: %v", standings)
 	}
 }

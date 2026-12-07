@@ -78,6 +78,10 @@ type CaseStore interface {
 	// touched. Decided cases are never changed by a scan.
 	Scan(ctx context.Context, campaignID uuid.UUID, t Thresholds) (int, error)
 	ListCases(ctx context.Context, campaignID uuid.UUID, status CaseStatus) ([]Case, error)
+	// CountBlockingCases counts the open cases that name actors: the ones that keep a result from certification.
+	CountBlockingCases(ctx context.Context, campaignID uuid.UUID) (int, error)
+	// HasSignals reports whether the campaign has any signal for the detectors to judge by.
+	HasSignals(ctx context.Context, campaignID uuid.UUID) (bool, error)
 	// GetCase returns the case with its members; ErrCaseNotFound if absent.
 	GetCase(ctx context.Context, caseID uuid.UUID) (Case, error)
 	// CloseCase records the decision if the case is still OPEN; ErrCaseAlreadyDecided otherwise.

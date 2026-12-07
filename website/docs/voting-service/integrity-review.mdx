@@ -75,7 +75,7 @@ Detector so **tỷ trọng**, không so số đếm: một đợt truyền thôn
 
 **Lựa chọn.** Detector mặc định thiên về ít case nhưng mạnh, vì mỗi case tốn thời gian của người xem. `CONFIRM` huỷ mọi vote (miễn phí và trả phí) mà các thành viên của case đã gửi trong campaign, theo cùng đường invalidation có audit; huỷ theo lô tối đa 500 vote, mỗi lô một phiên bản final tally. Việc huỷ chạy **trước** khi đóng case, nên quyết định hỏng giữa chừng để case vẫn `OPEN` và lặp lại được; quyết định lần hai nhận `409 CASE_ALREADY_DECIDED`.
 
-**Đánh đổi.** Gian lận chỉ bị chặn sau khi người xem xong, nên cần thời gian xem xét trước khi kết quả chính thức (`review_period_seconds`, xem [Finalization](./finalization)). Một case lớn trên mạng đông có thể huỷ nhiều vote trong một quyết định, nên người xem phải thấy `member_count` và bằng chứng trước. Credit của paid vote bị huỷ không được hoàn, như mọi invalidation khác.
+**Đánh đổi.** Gian lận chỉ bị chặn sau khi người xem xong, nên cần thời gian xem xét trước khi kết quả chính thức. Case `OPEN` có actor giữ campaign ở `FINALIZED` cho tới khi được quyết định; case không có actor (`CANDIDATE_SHARE_SPIKE`) không chặn (`review_period_seconds`, xem [Finalization](./finalization)). Một case lớn trên mạng đông có thể huỷ nhiều vote trong một quyết định, nên người xem phải thấy `member_count` và bằng chứng trước. Credit của paid vote bị huỷ không được hoàn, như mọi invalidation khác.
 
 Quyết định được gửi tới cổng nội bộ của `voting-api` (không đi qua gateway):
 
@@ -86,6 +86,7 @@ curl -s -X POST localhost:8090/internal/v1/integrity/cases/<case_id>/decision \
 ```
 
 `decision` là `CONFIRM` hoặc `DISMISS`. Lặp lại một quyết định đã hỏng giữa chừng là an toàn; với case đã có quyết định, phản hồi `409 CASE_ALREADY_DECIDED` kèm trạng thái hiện tại của case.
+
 
 #### Quyết định: signal ẩn danh, ghi trong transaction, trên topic riêng
 
@@ -126,6 +127,7 @@ curl -s -X POST localhost:8090/internal/v1/integrity/cases/<case_id>/decision \
 | Một vote có đúng một signal | `vote_id` là khoá chính của `vote_signal`, ingest idempotent | [C18](../business/results#c18) |
 | Không có vote nào bị huỷ mà không có người xác nhận | Detector chỉ ghi `review_case`; chỉ `decideCase` gọi invalidation | [C18](../business/results#c18) |
 | Case đã có quyết định thì quét lại không đổi nó | Quét chỉ làm mới case `OPEN` | [C18](../business/results#c18) |
+| Case `OPEN` có actor chặn certification, không có hạn chót tự động | `Certifier.Clear` chạy trong `integrity-scan` | [C18](../business/results#c18) |
 | Mỗi challenge proof of work chỉ dùng một lần (khi có Redis) | `SET NX` theo id challenge tới khi hết hạn | [C20](../business/identity#c20) |
 
 ## 4. Data model
@@ -145,6 +147,7 @@ Schema `integrity` có ba bảng (migration `00009_integrity.sql`, thêm cột A
 | `voting-service/internal/integrity/signals.go` | Dẫn xuất `network_key` và `user_agent_family` từ request |
 | `voting-service/internal/integrity/thresholds.go` | Ngưỡng mặc định của detector, kèm lý do thiên về ít case mạnh |
 | `voting-service/internal/integrity/review.go` | Tên rule, trạng thái case, cấu trúc `Case` |
+| `voting-service/internal/integrity/clearance.go` | `Certifier`: quyết định kết quả đã được phép certify chưa |
 | `voting-service/internal/integrity/ingest/ingest.go` | Consumer của topic vote-signals |
 | `voting-service/internal/integrity/integritystore/detectors.go` | Các detector viết bằng SQL |
 | `voting-service/internal/integrity/integritystore/store.go` | Lưu signal, upsert case, xoá signal cũ, ghi quyết định |

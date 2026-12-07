@@ -168,12 +168,26 @@ class CampaignTest {
         assertThat(c.finalizedAt()).as("corrections do not restart the review").isEqualTo(finalized);
         c.pullEvents();
         c.advance(finalized.plusSeconds(3600), GRACE);
+        assertThat(c.status()).as("no clearance yet").isEqualTo(CampaignStatus.FINALIZED);
+        c.recordReviewClearance(1, finalized.plusSeconds(3600));
+        c.advance(finalized.plusSeconds(3600), GRACE);
+        assertThat(c.status()).as("the clearance is of a superseded version").isEqualTo(CampaignStatus.FINALIZED);
+        c.pullEvents();
+        c.recordReviewClearance(2, finalized.plusSeconds(3601));
+        assertThat(transitions(c)).containsExactly(CampaignStatus.FINALIZED); // audited
+        c.recordReviewClearance(2, finalized.plusSeconds(3601));
+        assertThat(c.pullEvents()).as("a duplicate clearance is a no-op").isEmpty();
+        c.advance(finalized.plusSeconds(3601), GRACE);
         assertThat(transitions(c)).containsExactly(CampaignStatus.CERTIFIED);
         assertThat(c.status().closed()).isTrue();
 
         c.recordFinalTally(3, "v3", finalized.plusSeconds(4000)); // a later correction keeps CERTIFIED
         assertThat(transitions(c)).containsExactly(CampaignStatus.CERTIFIED);
         assertThat(c.finalTallyVersion()).isEqualTo(3);
+        c.recordReviewClearance(3, finalized.plusSeconds(4001)); // late clearance after certification
+        assertThat(c.pullEvents()).isEmpty();
+        Campaign open = draft();
+        assertThatThrownBy(() -> open.recordReviewClearance(1, T0)).isInstanceOf(LifecycleException.class);
 
         Campaign plain = draft(); // no review period: FINALIZED is final
         plain.schedule(T0);

@@ -6,6 +6,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 import io.votee.campaign.domain.event.CampaignEvent;
@@ -42,6 +43,7 @@ public class Campaign {
     private Integer finalTallyVersion;
     private String finalTallyChecksum;
     private Instant finalizedAt;
+    private Integer reviewClearedTallyVersion;
     private final long version;
     private final Instant createdAt;
     private Instant updatedAt;
@@ -51,7 +53,8 @@ public class Campaign {
 
     private Campaign(UUID campaignId, String name, CampaignStatus status, Instant startsAt, Instant endsAt,
                      String timezone, long snapshotVersion, int ruleSetVersion, Rules rules,
-                     Integer finalTallyVersion, String finalTallyChecksum, Instant finalizedAt, long version,
+                     Integer finalTallyVersion, String finalTallyChecksum, Instant finalizedAt,
+                     Integer reviewClearedTallyVersion, long version,
                      Instant createdAt, Instant updatedAt, List<Candidate> candidates) {
         this.campaignId = campaignId;
         this.name = name;
@@ -65,6 +68,7 @@ public class Campaign {
         this.finalTallyVersion = finalTallyVersion;
         this.finalTallyChecksum = finalTallyChecksum;
         this.finalizedAt = finalizedAt;
+        this.reviewClearedTallyVersion = reviewClearedTallyVersion;
         this.version = version;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
@@ -79,7 +83,7 @@ public class Campaign {
         requireTimezone(timezone);
         requireRules(rules);
         var c = new Campaign(Uuid7.next(), requireName(name), CampaignStatus.DRAFT, startsAt, endsAt, timezone,
-                1, 1, rules, null, null, null, 0, now, now, List.of());
+                1, 1, rules, null, null, null, null, 0, now, now, List.of());
         for (String n : candidateNames) {
             c.addCandidateUnchecked(n);
         }
@@ -92,10 +96,11 @@ public class Campaign {
     public static Campaign rehydrate(UUID campaignId, String name, CampaignStatus status, Instant startsAt,
                                      Instant endsAt, String timezone, long snapshotVersion, int ruleSetVersion,
                                      Rules rules, Integer finalTallyVersion, String finalTallyChecksum,
-                                     Instant finalizedAt, long version, Instant createdAt, Instant updatedAt,
-                                     List<Candidate> candidates) {
+                                     Instant finalizedAt, Integer reviewClearedTallyVersion, long version,
+                                     Instant createdAt, Instant updatedAt, List<Candidate> candidates) {
         return new Campaign(campaignId, name, status, startsAt, endsAt, timezone, snapshotVersion, ruleSetVersion,
-                rules, finalTallyVersion, finalTallyChecksum, finalizedAt, version, createdAt, updatedAt, candidates);
+                rules, finalTallyVersion, finalTallyChecksum, finalizedAt, reviewClearedTallyVersion, version, createdAt,
+                updatedAt, candidates);
     }
 
     // ---- lifecycle commands -------------------------------------------------------------
@@ -139,7 +144,8 @@ public class Campaign {
      * Applies time-driven transitions that are due at {@code now}: SCHEDULED → ACTIVE at
      * starts_at, ACTIVE/PAUSED/SCHEDULED → ENDED at ends_at, ENDED → FINALIZING once
      * {@code grace} has passed (grace must exceed Voting Core's transaction timeout), and
-     * FINALIZED → CERTIFIED once the review period of the rules has passed since the first final tally.
+     * FINALIZED → CERTIFIED once the review period of the rules has passed since the first final tally and Voting
+     * Core has cleared the current tally version. Without a clearance the result stays provisional.
      */
     public void advance(Instant now, Duration grace) {
         if (status == CampaignStatus.SCHEDULED && !now.isBefore(startsAt) && now.isBefore(endsAt)) {
@@ -153,7 +159,8 @@ public class Campaign {
             move(CampaignStatus.FINALIZING, "closing barrier passed", now);
         }
         if (status == CampaignStatus.FINALIZED && rules.reviewPeriodSeconds() > 0 && finalizedAt != null
-                && !now.isBefore(finalizedAt.plusSeconds(rules.reviewPeriodSeconds()))) {
+                && !now.isBefore(finalizedAt.plusSeconds(rules.reviewPeriodSeconds()))
+                && Objects.equals(reviewClearedTallyVersion, finalTallyVersion)) {
             move(CampaignStatus.CERTIFIED, "review period passed: result v" + finalTallyVersion + " is official", now);
         }
     }
@@ -179,6 +186,25 @@ public class Campaign {
         touch(now);
         events.add(new CampaignTransitioned(campaignId, status, status,
                 "final tally corrected to v" + tallyVersion + " " + checksum));
+    }
+
+    /**
+     * Records that Voting Core's integrity review of a tally version is complete. Idempotent: an older or equal
+     * version is ignored, and so is anything on a CERTIFIED campaign. A correction publishes a newer tally version,
+     * which needs its own clearance.
+     */
+    public void recordReviewClearance(int tallyVersion, Instant now) {
+        if (status == CampaignStatus.CERTIFIED) return;
+        if (status != CampaignStatus.FINALIZED) {
+            throw new LifecycleException("review clearance received for campaign in status " + status);
+        }
+        if (reviewClearedTallyVersion != null && tallyVersion <= reviewClearedTallyVersion) {
+            return;
+        }
+        reviewClearedTallyVersion = tallyVersion;
+        touch(now);
+        events.add(new CampaignTransitioned(campaignId, status, status,
+                "integrity review cleared final tally v" + tallyVersion));
     }
 
     // ---- configuration changes ----------------------------------------------------------
@@ -308,6 +334,7 @@ public class Campaign {
     public Integer finalTallyVersion() { return finalTallyVersion; }
     public String finalTallyChecksum() { return finalTallyChecksum; }
     public Instant finalizedAt() { return finalizedAt; }
+    public Integer reviewClearedTallyVersion() { return reviewClearedTallyVersion; }
     public long version() { return version; }
     public Instant createdAt() { return createdAt; }
     public Instant updatedAt() { return updatedAt; }

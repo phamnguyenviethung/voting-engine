@@ -184,6 +184,23 @@ func (s *Store) ListCases(ctx context.Context, campaignID uuid.UUID, status inte
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (integrity.Case, error) { return scanCase(r) })
 }
 
+// CountBlockingCases counts the open cases of a campaign that name at least one actor.
+func (s *Store) CountBlockingCases(ctx context.Context, campaignID uuid.UUID) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `
+		SELECT count(*) FROM integrity.review_case c
+		 WHERE c.campaign_id = $1 AND c.status = 'OPEN'
+		   AND EXISTS (SELECT 1 FROM integrity.review_case_member m WHERE m.case_id = c.case_id)`, campaignID).Scan(&n)
+	return n, err
+}
+
+// HasSignals reports whether any signal of the campaign is stored.
+func (s *Store) HasSignals(ctx context.Context, campaignID uuid.UUID) (bool, error) {
+	var found bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM integrity.vote_signal WHERE campaign_id = $1)`, campaignID).Scan(&found)
+	return found, err
+}
+
 // GetCase returns a case with its members.
 func (s *Store) GetCase(ctx context.Context, caseID uuid.UUID) (integrity.Case, error) {
 	c, err := scanCase(s.pool.QueryRow(ctx, `SELECT `+caseColumns+` FROM integrity.review_case c WHERE c.case_id = $1`, caseID))

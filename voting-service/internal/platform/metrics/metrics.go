@@ -58,6 +58,12 @@ var (
 		Name: "votee_ranking_entries_total", Help: "Ledger entries seen by the projector (applied or duplicate).",
 	}, []string{"result"})
 
+	// CertificationBlocked is how many campaigns past their review period still have open review cases, as of the
+	// last integrity scan.
+	CertificationBlocked = promauto.NewGauge(prometheus.GaugeOpts{
+		Name: "votee_certification_blocked_campaigns", Help: "Campaigns whose certification waits for open review cases.",
+	})
+
 	AttemptsAbandoned = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "votee_paid_attempts_abandoned_total", Help: "Paid vote attempts abandoned by the sweeper.",
 	})

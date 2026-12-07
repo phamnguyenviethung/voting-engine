@@ -16,7 +16,7 @@ Toàn bộ giao tiếp bất đồng bộ giữa các Bounded Context chạy qua
 |---|---|---|---|---|
 | `votee.voting.vote-events.v1` | `voting-worker kafka-topics`, `credit-service` | `voting.VoteAccepted`, `voting.VoteInvalidated`, `voting.CreditReleaseRequested` | `votee-ranking-projector`, `votee-credit-service` | [C10](../business/credit#c10), [C12](../business/credit#c12), [C16](../business/results#c16) |
 | `votee.campaign.campaign-events.v1` | `voting-worker kafka-topics`, `campaign-service` | `campaign.CampaignSnapshotPublished`, `campaign.FinalizationRequested` | `votee-voting-campaign-sync`, `votee-voting-finalizer` | [C7](../business/campaign#c7), [C17](../business/results#c17) |
-| `votee.voting.tally-events.v1` | `voting-worker kafka-topics`, `campaign-service` | `voting.FinalTallyComputed` | `votee-campaign-service` | [C17](../business/results#c17), [C18](../business/results#c18) |
+| `votee.voting.tally-events.v1` | `voting-worker kafka-topics`, `campaign-service` | `voting.FinalTallyComputed`, `voting.ReviewCleared` | `votee-campaign-service` | [C17](../business/results#c17), [C18](../business/results#c18) |
 | `votee.payment.payment-events.v1` | `payment-service`, `credit-service` | `payment.PaymentConfirmed` | `votee-credit-service-payments` | [C13](../business/payment#c13) |
 | `votee.voting.vote-signals.v1` | `voting-worker kafka-topics` | `voting.VoteSignalsRecorded` | `votee-voting-integrity-ingest` | [C18](../business/results#c18) |
 
@@ -67,6 +67,13 @@ type Envelope struct {
 <summary><code>voting.FinalTallyComputed</code> v1 (<code>contracts/events/voting.FinalTallyComputed.v1.schema.json</code>)</summary>
 
 `campaign_id`, `tally_version`, `checksum` (MD5 theo thứ tự `candidate_id`), `ledger_watermark`, `entry_count`, `reason`, `computed_at`, `standings[]` (`rank`, `candidate_id`, `points`, `vote_count`).
+
+</details>
+
+<details>
+<summary><code>voting.ReviewCleared</code> v1 (<code>contracts/events/voting.ReviewCleared.v1.schema.json</code>)</summary>
+
+`campaign_id`, `tally_version`, `cleared_at`: integrity review của version này đã xong, campaign-service được phép certify.
 
 </details>
 

@@ -44,7 +44,7 @@ Thứ tự khởi động (process chạy trên host): `make infra-up` (gồm ga
 | `idempotency-cleanup` | 10 phút, batch 1000 | Xoá record quá 7 ngày | [C1](../business/voting#c1) |
 | `attempt-sweeper` | 30 s, batch 100 | Attempt pending > 2 phút ⇒ `ABANDONED` + release | [C10](../business/credit#c10), [C12](../business/credit#c12) |
 | Reservation expiry (credit) | 5 s, batch 50 | Hỏi resolution cho reservation quá TTL | [C12](../business/credit#c12) |
-| `integrity-scan` | 1 phút (cấu hình của stack) | Chạy detector, mở hoặc làm mới review case, xoá signal cũ hơn 90 ngày | [C18](../business/results#c18) |
+| `integrity-scan` | 1 phút (cấu hình của stack) | Chạy detector, mở hoặc làm mới review case, clear certification cho kết quả đã qua thời gian xem xét, xoá signal cũ hơn 90 ngày | [C18](../business/results#c18) |
 | `outbox-cleanup` | định kỳ | Xoá outbox row đã publish quá 7 ngày | |
 | `ranking-reconcile -campaign ID \| -all` | tay / cron | Lag vs drift; exit 1 khi drift | [C16](../business/results#c16) |
 | Outbox lag | liên tục | `votee_outbox_lag_seconds` |  |
@@ -63,6 +63,7 @@ Thứ tự khởi động (process chạy trên host): `make infra-up` (gồm ga
 | **`401 INTERNAL_TOKEN_REQUIRED`** | Lời gọi `/internal/**` thiếu hoặc sai `X-Votee-Internal-Token`; service không khởi động khi thiếu `VOTEE_INTERNAL_TOKEN` | Đặt cùng một giá trị cho mọi service | |
 | **Có message trong `.dlq`** | Header `dlq_error`, `dlq_original_*` (Go) hoặc `kafka_dlt-*` (Spring) | Sửa producer/thêm hỗ trợ version, re-publish về topic gốc (consumer idempotent); với projection có thể rebuild thay vì re-publish |  |
 | **Có review case `OPEN` chờ xem** | Detector của `integrity-scan` mở case; auditor đọc ở `GET /v1/audit/campaigns/{id}/cases` | Operator xem bằng chứng rồi `POST /internal/v1/integrity/cases/{id}/decision` với `CONFIRM` hoặc `DISMISS`; quyết định hỏng giữa chừng lặp lại được | [C18](../business/results#c18) |
+| **Campaign ở mãi `FINALIZED` sau thời gian xem xét** | `votee_certification_blocked_campaigns`, log `certification waits for review` của `integrity-scan` | Quyết định hết case `OPEN` có actor (`DISMISS` nếu báo nhầm); nếu không có case thì kiểm tra `integrity-scan`, `outbox-relay`. Khi cần tin vào clearance, kiểm tra lag của `votee-voting-integrity-ingest` và `.dlq` | [C18](../business/results#c18) |
 | **Client nhận `428 POW_REQUIRED`** | Vote đến từ mạng hosting hoặc mạng gửi quá nhiều vote trong phút; metric `votee_pow_requests_total` | Bình thường: client giải challenge và gửi lại. Chỉ cần xem nếu số lượng bất thường hoặc file ASN cũ (`make asn-download`) | [C20](../business/identity#c20) |
 | **Outbox lag tăng** | Relay down hoặc Kafka không khả dụng | Khởi động lại relay; có thể chạy nhiều relay. Không mất gì |  |
 | **Paid vote trả 503** | credit-service không truy cập được | Attempt giữ pending; client retry cùng key sẽ resume. Sau 2 phút sweeper abandon + release | [C10](../business/credit#c10) |

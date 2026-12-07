@@ -59,7 +59,7 @@ Rule set là các quy tắc của campaign: quota free vote, giá paid vote, ide
 
 *Hình 1. State machine vòng đời của campaign từ lúc tạo đến khi kết quả được chứng thực (`CERTIFIED`). Nguồn: `website/diagrams/biz-campaign-lifecycle.html`.*
 
-**Cách đọc.** Đường chính là `DRAFT`, `SCHEDULED`, `ACTIVE`, `ENDED`, `FINALIZING`, `FINALIZED`. Chi tạo nháp, thêm candidate, đặt rule set rồi lên lịch. Bộ hẹn giờ tự chuyển sang `ACTIVE` khi đến giờ mở và sang `ENDED` khi đến giờ đóng. Sau một khoảng chờ an toàn, hệ thống chuyển sang `FINALIZING` rồi `FINALIZED` khi final tally được tính. `CERTIFIED` chỉ có ở campaign đặt thời gian xem xét: kết quả chỉ chính thức sau khi thời gian đó trôi qua. `PAUSED` và `CANCELLED` là các nhánh quản trị.
+**Cách đọc.** Đường chính là `DRAFT`, `SCHEDULED`, `ACTIVE`, `ENDED`, `FINALIZING`, `FINALIZED`. Chi tạo nháp, thêm candidate, đặt rule set rồi lên lịch. Bộ hẹn giờ tự chuyển sang `ACTIVE` khi đến giờ mở và sang `ENDED` khi đến giờ đóng. Sau một khoảng chờ an toàn, hệ thống chuyển sang `FINALIZING` rồi `FINALIZED` khi final tally được tính. `CERTIFIED` chỉ có ở campaign đặt thời gian xem xét: kết quả chỉ chính thức sau khi thời gian đó trôi qua và không còn hồ sơ gian lận nào chờ quyết định. `PAUSED` và `CANCELLED` là các nhánh quản trị.
 
 **Sơ đồ không cho thấy:** điều kiện của từng lệnh (ví dụ chỉ kéo dài được, không rút ngắn), và cách các thay đổi này đến Voting Core.
 

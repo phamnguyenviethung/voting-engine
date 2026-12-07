@@ -113,6 +113,7 @@ added to `envoy.yaml`. The address rate limit is kept per gateway instance.
 | `votee_consumer_retries_total{consumer}` | transient failures | sustained increase |
 | `votee_ranking_entries_total{result}` | applied / duplicate | — |
 | `votee_paid_attempts_abandoned_total` | sweeper abandonments | > 0 means credit-service or voting-api trouble |
+| `votee_certification_blocked_campaigns` | campaigns past their review period with open cases | > 0 for longer than the review team's response time |
 | `votee_rate_limited_total`, `votee_rate_limiter_errors_total` | rate limiting | limiter errors > 0 (Redis down, failing open) |
 
 Kafka consumer lag per group is visible with `kafka-consumer-groups.sh --describe --group <g>`.
@@ -160,8 +161,15 @@ nothing is invalidated until a person confirms one.
 3. `POST …/integrity/cases/{case_id}/decision {"decision": "CONFIRM" | "DISMISS", "reason": "…", "decided_by": "…"}`.
    CONFIRM invalidates every vote of the members in that campaign, with one tally version per 500 votes; paid credit
    is not refunded. If it fails halfway the case stays OPEN: repeat the same call.
-4. Decide within the campaign's `review_period_seconds`: after that the result is CERTIFIED, and a confirmation becomes
-   a public correction.
+4. A campaign with `review_period_seconds` is not CERTIFIED while an `OPEN` case names actors, however long that takes:
+   decide every such case (DISMISS with a reason is the way to unblock a false positive). Cases without actors
+   (`CANDIDATE_SHARE_SPIKE`) do not block. After CERTIFIED, a confirmation becomes a public correction.
+
+**Campaign stays FINALIZED after its review period.** Check `votee_certification_blocked_campaigns` and the
+`certification waits for review` log of `integrity-scan` for open cases; otherwise check that `integrity-scan` and
+`outbox-relay` run. `integrity-scan` does not check that `integrity-ingest` has caught up: before relying on a clearance
+check the lag of `votee-voting-integrity-ingest` and its `.dlq`. The warning `cleared without any integrity signal` means
+no detector had data (`VOTEE_SIGNALS_KEY` unset on voting-api, or ingest down).
 
 **Existing development volume and the `integrity` schema.** `deploy/postgres/init/voting` creates it only for a new volume.
 Once, before `make migrate` or `make stack-up`:

@@ -16,6 +16,7 @@ const (
 	TypeVoteInvalidated        = "voting.VoteInvalidated"
 	TypeFinalTallyComputed     = "voting.FinalTallyComputed"
 	TypeVoteSignalsRecorded    = "voting.VoteSignalsRecorded"
+	TypeReviewCleared          = "voting.ReviewCleared"
 
 	TypeCampaignSnapshotPublished = "campaign.CampaignSnapshotPublished"
 	TypeFinalizationRequested     = "campaign.FinalizationRequested"
@@ -106,6 +107,14 @@ type FinalTallyComputedV1 struct {
 	Reason          string          `json:"reason"`
 	ComputedAt      time.Time       `json:"computed_at"`
 	Standings       []FinalStanding `json:"standings"`
+}
+
+// ReviewClearedV1 announces that the integrity review of a final tally version is complete, so campaign-service may
+// certify it. Published on the tally topic, partition key campaign_id, so it never overtakes the tally it clears.
+type ReviewClearedV1 struct {
+	CampaignID   uuid.UUID `json:"campaign_id"`
+	TallyVersion int       `json:"tally_version"`
+	ClearedAt    time.Time `json:"cleared_at"`
 }
 
 // VoteSignalsRecordedV1 is the payload of voting.VoteSignalsRecorded, schema version 1: where an accepted

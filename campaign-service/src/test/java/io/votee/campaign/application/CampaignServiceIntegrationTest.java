@@ -478,6 +478,17 @@ class CampaignServiceIntegrationTest {
         jdbc.sql("UPDATE campaign SET review_period_seconds = 1, finalized_at = now() - interval '2 seconds' WHERE campaign_id = :id")
                 .param("id", id).update();
         service.advanceDueCampaigns();
+        assertThat(status(id)).isEqualTo("FINALIZED"); // the review period passed, the integrity review has not cleared it
+        String cleared = """
+                {"event_id":"%s","event_type":"voting.ReviewCleared","schema_version":1,"aggregate_id":"%s",
+                 "occurred_at":"%s","payload":{"campaign_id":"%s","tally_version":1,"cleared_at":"%s"}}
+                """.formatted(UUID.randomUUID(), id, Instant.now(), id, Instant.now());
+        kafka.send(new ProducerRecord<>(TALLY_TOPIC, id.toString(), cleared)).get();
+        deadline = System.currentTimeMillis() + 30_000;
+        while (!status(id).equals("CERTIFIED") && System.currentTimeMillis() < deadline) {
+            service.advanceDueCampaigns();
+            Thread.sleep(200);
+        }
         assertThat(status(id)).isEqualTo("CERTIFIED");
         assertThat(jdbc.sql("""
                 SELECT count(*) FROM outbox_event WHERE aggregate_id = :id AND event_type = 'campaign.CampaignSnapshotPublished'

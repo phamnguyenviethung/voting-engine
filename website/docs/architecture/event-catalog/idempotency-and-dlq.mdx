@@ -17,6 +17,7 @@ Votee không dùng bảng chung `processed_events(event_id)` vì hai hạn chế
 | `voting.VoteInvalidated` | `ranking-projector` | `ranking.applied_ledger_entry(ledger_entry_id)` (`ON CONFLICT DO NOTHING`) | [C16](../../business/results#c16), [C18](../../business/results#c18) |
 | `voting.CreditReleaseRequested` | `credit-service` | `UPDATE credit_reservation ... WHERE reservation_key = ? AND state = 'RESERVED'` (`NOT_FOUND` bỏ qua) | [C12](../../business/credit#c12) |
 | `voting.FinalTallyComputed` | `campaign-service` | Bỏ qua nếu `tally_version` nhỏ hơn hoặc bằng phiên bản đang lưu | [C17](../../business/results#c17), [C18](../../business/results#c18) |
+| `voting.ReviewCleared` | `campaign-service` | Bỏ qua nếu `tally_version` không lớn hơn version đã clear, hoặc campaign đã `CERTIFIED` | [C18](../../business/results#c18) |
 | `campaign.CampaignSnapshotPublished` | `campaign-sync` | Upsert có điều kiện `EXCLUDED.snapshot_version > existing.snapshot_version` | [C7](../../business/campaign#c7) |
 | `campaign.FinalizationRequested` | `finalizer` | Kiểm tra `snapshot_version` cục bộ và bỏ qua nếu `ledger_watermark` không đổi | [C17](../../business/results#c17) |
 | `voting.VoteSignalsRecorded` | `integrity-ingest` | Khoá chính `vote_id` (`ON CONFLICT DO NOTHING`) | [C18](../../business/results#c18) |

@@ -47,6 +47,7 @@ campaign-service sở hữu campaign và rule set. Schema này vừa là nơi c�
 | `min_account_age_seconds`, `otp_max_age_seconds`, `ranking_freeze_seconds`, `review_period_seconds` | `integer` | Rule chống tài khoản tạo hàng loạt, yêu cầu step-up Email OTP khi vote, đóng băng ranking, thời gian xem xét; mặc định 0 là tắt | có trần (1 năm cho tuổi tài khoản; 30 ngày cho ba rule còn lại) |
 | `final_tally_version`, `final_tally_checksum` | `integer`, `text` | Đối chiếu với kết quả của Voting Core | nullable cho tới khi có kết quả |
 | `finalized_at` | `timestamptz` | Mốc bắt đầu thời gian xem xét | nullable |
+| `review_cleared_tally_version` | `integer` | Tally version mà Voting Core đã clear cho certification | nullable; certify cần bằng `final_tally_version` |
 | `version` | `bigint` | Cột khoá lạc quan (`@Version`) | không null |
 
 - **Index:** `campaign_due_idx` một phần chỉ chứa campaign còn sống (`SCHEDULED`, `ACTIVE`, `PAUSED`, `ENDED`) cho bộ hẹn giờ; `campaign_public_idx` một phần loại `DRAFT` và `CANCELLED` và sắp theo `(starts_at DESC, campaign_id DESC)` cho trang công khai phân trang theo keyset; `campaign_review_due_idx` chỉ chứa campaign `FINALIZED` có thời gian xem xét.

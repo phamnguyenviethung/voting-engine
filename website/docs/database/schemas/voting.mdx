@@ -114,6 +114,10 @@ Phần lớn các cột này tồn tại để `CHECK` kiểm tra tổ hợp tr�
 
 Cả bốn bảng có trigger append-only; khoá ngoại ghép nối dòng kết quả với lần tính của nó.
 
+### `review_clearance`
+
+- **Vai trò:** ghi nhận integrity review của một final tally version đã xong, để `ReviewCleared` chỉ được phát một lần cho mỗi version. Khoá chính `(campaign_id, tally_version)`, khoá ngoại tới `final_tally_run`, chỉ thêm. Cột `campaign_snapshot.finalized_seen_at` giữ thời điểm snapshot `FINALIZED` đầu tiên đến, là mốc tính thời gian xem xét phía Voting Core.
+
 ### `campaign_snapshot` và `candidate_snapshot`
 
 - **Vai trò:** bản sao campaign để quyết định vote tại chỗ. `rules` là `jsonb` vì rule set đổi hình dạng theo phiên bản và Voting Core chỉ đọc nguyên khối. `snapshot_version` chỉ tăng: chỉ áp dụng bản có phiên bản lớn hơn bản đang lưu. `CHECK (ends_at > starts_at)` và `CHECK` trạng thái khớp với campaign-service. `candidate_snapshot` có khoá ngoại tới `campaign_snapshot` kèm `ON DELETE CASCADE`: nó là một phần của cùng bản sao.

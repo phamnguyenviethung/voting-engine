@@ -39,6 +39,7 @@ class CampaignJpaEntity {
     Integer finalTallyVersion;
     String finalTallyChecksum;
     Instant finalizedAt;
+    Integer reviewClearedTallyVersion;
     @Version
     long version;
     Instant createdAt;

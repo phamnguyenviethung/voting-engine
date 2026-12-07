@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://votee.local/contracts/events/voting.ReviewCleared.v1.schema.json",
+  "title": "voting.ReviewCleared v1 payload",
+  "description": "The integrity review of a final tally version is complete and the result may be certified. Topic votee.voting.tally-events.v1, partition key: campaign_id.",
+  "type": "object",
+  "required": [
+    "campaign_id",
+    "tally_version",
+    "cleared_at"
+  ],
+  "properties": {
+    "campaign_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "tally_version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "cleared_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  },
+  "additionalProperties": false
+}

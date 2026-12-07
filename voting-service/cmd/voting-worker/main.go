@@ -152,6 +152,7 @@ func outboxRoutes(cfg config.Config) map[string]string {
 		events.TypeVoteInvalidated:        cfg.TopicVoteEvents,
 		events.TypeCreditReleaseRequested: cfg.TopicVoteEvents,
 		events.TypeFinalTallyComputed:     cfg.TopicTally,
+		events.TypeReviewCleared:          cfg.TopicTally,
 		events.TypeVoteSignalsRecorded:    cfg.TopicVoteSignals,
 	}
 }
@@ -445,8 +446,9 @@ func runIntegrityIngest(ctx context.Context, log *slog.Logger, cfg config.Config
 	return ingest.NewConsumer(client, integritystore.New(pool), kafka.NewPublisher(client), log).Run(ctx)
 }
 
-// runIntegrityScan runs the detectors over every campaign that received votes within -lookback, every -interval, and
-// purges signals older than -retention. Detectors only open cases; operators decide them.
+// runIntegrityScan runs the detectors over every campaign that received votes within -lookback, every -interval,
+// clears for certification the results whose review period has passed and that no case blocks, and purges signals older
+// than -retention. Detectors only open cases; operators decide them. A campaign that fails does not stop the others.
 func runIntegrityScan(ctx context.Context, log *slog.Logger, cfg config.Config, args []string) error {
 	fs := flag.NewFlagSet("integrity-scan", flag.ExitOnError)
 	interval := fs.Duration("interval", 5*time.Minute, "time between passes")
@@ -462,34 +464,40 @@ func runIntegrityScan(ctx context.Context, log *slog.Logger, cfg config.Config, 
 	}
 	defer pool.Close()
 	store := integritystore.New(pool)
-	reviewer := integrity.NewReviewer(store, pgstore.New(pool), integrity.DefaultThresholds())
+	votes := pgstore.New(pool)
+	reviewer := integrity.NewReviewer(store, votes, integrity.DefaultThresholds())
+	certifier := integrity.NewCertifier(store, votes, integrity.DefaultThresholds())
 
 	pass := func() error {
 		var campaigns []uuid.UUID
+		var only uuid.UUID
 		if *campaign != "" {
 			id, err := uuid.Parse(*campaign)
 			if err != nil {
 				return fmt.Errorf("invalid -campaign: %w", err)
 			}
-			campaigns = []uuid.UUID{id}
+			only, campaigns = id, []uuid.UUID{id}
 		} else if campaigns, err = store.CampaignsWithSignalsSince(ctx, time.Now().Add(-*lookback)); err != nil {
 			return err
 		}
+		var errs []error
 		for _, id := range campaigns {
 			n, err := reviewer.Scan(ctx, id)
 			if err != nil {
-				return fmt.Errorf("scan %s: %w", id, err)
+				errs = append(errs, fmt.Errorf("scan %s: %w", id, err))
+				continue
 			}
 			log.Info("integrity scan", "campaign", id, "open_cases_touched", n)
 		}
+		errs = append(errs, clearForCertification(ctx, log, certifier, only))
 		purged, err := store.PurgeSignals(ctx, time.Now().Add(-*retention), 1000)
 		if err != nil {
-			return err
+			errs = append(errs, err)
 		}
 		if purged > 0 {
 			log.Info("integrity signals purged", "deleted", purged)
 		}
-		return nil
+		return errors.Join(errs...)
 	}
 	if *once {
 		return pass()
@@ -506,6 +514,36 @@ func runIntegrityScan(ctx context.Context, log *slog.Logger, cfg config.Config, 
 		case <-ticker.C:
 		}
 	}
+}
+
+// clearForCertification tries every campaign awaiting a review clearance, or only that one if it is set.
+func clearForCertification(ctx context.Context, log *slog.Logger, certifier *integrity.Certifier, only uuid.UUID) error {
+	awaiting, err := certifier.Awaiting(ctx)
+	if err != nil {
+		return fmt.Errorf("campaigns awaiting clearance: %w", err)
+	}
+	var errs []error
+	blocked := 0
+	for _, id := range awaiting {
+		if only != uuid.Nil && id != only {
+			continue
+		}
+		out, err := certifier.Clear(ctx, id)
+		switch {
+		case err != nil:
+			errs = append(errs, fmt.Errorf("clear %s: %w", id, err))
+		case out.BlockingCases > 0:
+			blocked++
+			log.Info("certification waits for review", "campaign", id, "open_cases", out.BlockingCases)
+		case out.Cleared:
+			if out.Unscreened {
+				log.Warn("cleared without any integrity signal; is VOTEE_SIGNALS_KEY set?", "campaign", id)
+			}
+			log.Info("cleared for certification", "campaign", id, "tally_version", out.TallyVersion)
+		}
+	}
+	metrics.CertificationBlocked.Set(float64(blocked))
+	return errors.Join(errs...)
 }
 
 // kafkaSecurity maps the connection settings of the configuration to the Kafka client.

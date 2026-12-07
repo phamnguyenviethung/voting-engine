@@ -178,7 +178,8 @@ transaction timeout, so every vote accepted before `frozen_at` has committed). U
 Extending `ends_at` moves the freeze; a new frozen ranking is computed for the new instant.
 
 `GET /v1/campaigns/{id}/ranking?kind=final` — latest final tally version, `404 NOT_FINALIZED`
-before finalization. With a `review_period_seconds` the result is provisional until the campaign is `CERTIFIED`: the
+before finalization. With a `review_period_seconds` the result is provisional until the campaign is `CERTIFIED`, which
+needs both the period to pass and no open review case that names actors: the
 public then gets `409 RESULT_UNDER_REVIEW`, and auditors and administrators get it with `"official": false`. A ranking
 freeze lasts until the result is official.
 
@@ -284,7 +285,7 @@ Rules: `free_votes_per_period`, `free_votes_per_candidate_per_period` (optional)
 (optional cap), `min_identity` (optional access policy), `min_account_age_seconds` (optional, 0–31536000: how old
 an account must be to vote), `otp_max_age_seconds` (optional, 0–2592000: maximum age of `otp_verified_at` to vote),
 `ranking_freeze_seconds` (optional, 0–2592000: the public ranking freezes that long before `ends_at`), `review_period_seconds` (optional, 0–2592000: the final result
-stays provisional that long after the first final tally, then the scheduler moves the campaign to `CERTIFIED`).
+stays provisional that long after the first final tally; the scheduler moves the campaign to `CERTIFIED` once the period has passed and voting-service has cleared the current tally version).
 Every endpoint needs an access token with the `ADMIN`
 role (`401 UNAUTHENTICATED`, `403 ADMIN_REQUIRED`), except that a token with the `AUDITOR` role may make `GET`
 requests; the token subject is recorded in the audit trail.
@@ -309,6 +310,7 @@ Only a campaign with `paid_vote_price > 0` sells packages. The admin endpoints n
 
 Balances are per **(account, campaign)**; credit bought
 for one campaign can never be spent in another. `available >= 0` and `reserved >= 0` always hold.
+
 
 | Endpoint | Effect |
 |---|---|

@@ -59,7 +59,7 @@ DRAFT → SCHEDULED → ACTIVE ⇄ PAUSED → ENDED → FINALIZING → FINALIZED
 DRAFT hoặc SCHEDULED → CANCELLED
 ```
 
-`CERTIFIED` chỉ có ở campaign đặt thời gian xem xét (`review_period_seconds`).
+`CERTIFIED` chỉ có ở campaign đặt thời gian xem xét (`review_period_seconds`). Campaign chuyển sang `CERTIFIED` khi thời gian đó đã qua **và** không còn hồ sơ gian lận nào chờ quyết định.
 
 | Quy tắc | Mô tả |
 |---|---|
@@ -114,7 +114,7 @@ Chi tiết: [Payment Service](../payment-service/overview), [Credit Service](../
 | Vote không bị sửa | Vote và các ledger entry điểm không bao giờ bị sửa hoặc xoá |
 | Huỷ một vote | Ghi thêm một ledger entry trừ điểm, mỗi vote chỉ huỷ được một lần. Nếu final tally đã công bố, hệ thống tính một phiên bản kết quả mới kèm lý do |
 | Đồng điểm | Các candidate cùng điểm có cùng thứ hạng |
-| Thời gian xem xét | Với `review_period_seconds > 0`, final tally là tạm thời cho tới khi campaign chuyển `CERTIFIED`; công chúng chỉ thấy kết quả chính thức |
+| Thời gian xem xét | Với `review_period_seconds > 0`, final tally là tạm thời cho tới khi campaign chuyển `CERTIFIED`; công chúng chỉ thấy kết quả chính thức. Hết thời gian mà còn review case `OPEN` có actor thì campaign vẫn chưa được certify |
 
 Chi tiết: [Ranking](../voting-service/ranking), [Finalization & corrections](../voting-service/finalization).
 

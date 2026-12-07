@@ -29,6 +29,7 @@ description: Metric Prometheus, log có cấu trúc và gợi ý alert.
 | `votee_consumer_retries_total` | `consumer` | Lỗi transient | Tăng liên tục |
 | `votee_ranking_entries_total` | `result` | applied / duplicate | — |
 | `votee_paid_attempts_abandoned_total` | — | Sweeper abandon | > 0 |
+| `votee_certification_blocked_campaigns` | — | Campaign qua thời gian xem xét nhưng còn case `OPEN` | > 0 kéo dài |
 
 Nguồn: `voting-service/internal/platform/metrics/metrics.go`.
 

@@ -116,6 +116,14 @@ public class CampaignCommandService {
         }
     }
 
+    /** Records Voting Core's integrity review clearance. Idempotent by tally version. */
+    @Transactional
+    public void recordReviewClearance(UUID campaignId, int tallyVersion) {
+        if (apply(campaignId, VOTING_CORE_ACTOR, (c, now) -> c.recordReviewClearance(tallyVersion, now)).changed()) {
+            log.info("review clearance recorded campaign={} version={}", campaignId, tallyVersion);
+        }
+    }
+
     /**
      * Applies time-driven transitions to due campaigns. Rows are locked with SKIP LOCKED, so
      * several instances can run the scheduler without double-processing a campaign.

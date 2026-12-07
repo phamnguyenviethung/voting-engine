@@ -20,8 +20,9 @@ func (s *Store) ApplyCampaignSnapshot(ctx context.Context, snap voting.CampaignS
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO voting.campaign_snapshot
-			    (campaign_id, status, starts_at, ends_at, timezone, snapshot_version, rule_set_version, rules, name, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+			    (campaign_id, status, starts_at, ends_at, timezone, snapshot_version, rule_set_version, rules, name, updated_at,
+			     finalized_seen_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now(), CASE WHEN $2::text = 'FINALIZED' THEN now() END)
 			ON CONFLICT (campaign_id) DO UPDATE
 			   SET status = EXCLUDED.status,
 			       starts_at = EXCLUDED.starts_at,
@@ -31,7 +32,8 @@ func (s *Store) ApplyCampaignSnapshot(ctx context.Context, snap voting.CampaignS
 			       rule_set_version = EXCLUDED.rule_set_version,
 			       rules = EXCLUDED.rules,
 			       name = EXCLUDED.name,
-			       updated_at = EXCLUDED.updated_at
+			       updated_at = EXCLUDED.updated_at,
+			       finalized_seen_at = coalesce(voting.campaign_snapshot.finalized_seen_at, EXCLUDED.finalized_seen_at)
 			 WHERE voting.campaign_snapshot.snapshot_version < EXCLUDED.snapshot_version`,
 			snap.CampaignID, string(snap.Status), snap.StartsAt, snap.EndsAt, snap.Timezone,
 			snap.SnapshotVersion, snap.RuleSetVersion, snap.Rules, nullable(snap.Name))

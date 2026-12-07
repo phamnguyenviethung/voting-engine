@@ -217,6 +217,11 @@ DRAFT | SCHEDULED → CANCELLED
    `voting.FinalTallyComputed`. Duplicate requests return the existing version.
 4. campaign-service consumes it: FINALIZING → FINALIZED; a newer version on a FINALIZED campaign
    is recorded as a correction.
+5. With a `review_period_seconds`, certification is a second handshake. Once the period has passed, `integrity-scan`
+   runs the detectors again and, if no `OPEN` review case names an actor, records `voting.review_clearance` and publishes
+   `voting.ReviewCleared{campaign_id, tally_version}` in one transaction. campaign-service moves FINALIZED → CERTIFIED
+   only when the cleared version equals its `final_tally_version`. It fails closed: an undecided case, or a stopped
+   `integrity-scan`, leaves the result provisional. A correction publishes a new version, which needs its own clearance.
 
 ### 5.5 Voting rules
 
@@ -372,7 +377,7 @@ reservations`. Capture of a released reservation (or the reverse) is refused and
 - Topics: `votee.voting.vote-events.v1` (VoteAccepted, VoteInvalidated, CreditReleaseRequested;
   key `candidate_id`, or `attempt_id` for releases), `votee.campaign.campaign-events.v1`
   (snapshots, finalization requests; key `campaign_id`), `votee.voting.tally-events.v1`
-  (FinalTallyComputed; key `campaign_id`), `votee.payment.payment-events.v1` (PaymentConfirmed; key `campaign_id`; contract
+  (FinalTallyComputed, ReviewCleared; key `campaign_id`), `votee.payment.payment-events.v1` (PaymentConfirmed; key `campaign_id`; contract
   `contracts/events/payment.PaymentConfirmed.v1.schema.json`). Go and Java use the same murmur2 key partitioner.
 - `votee.voting.vote-signals.v1` (VoteSignalsRecorded; key `campaign_id`) carries the pseudonymous request
   signals of accepted votes, written in the vote's transaction, to `voting-worker integrity-ingest`.
