@@ -1,0 +1,90 @@
+---
+slug: bulkhead-circuit-breaker
+title: '5.5 — Bulkhead và circuit breaker cho lời gọi đồng bộ'
+description: 'Cách voting-api cô lập free vote khỏi lỗi của credit-service: bulkhead 128 lời gọi đồng thời bằng buffered channel, circuit breaker mở 10 giây sau 5 lỗi liên tiếp với một lời gọi thăm dò, timeout 3 giây và retry idempotent theo reservation_key, và vì sao cần bulkhead dù đã có timeout.'
+authors: [viethung]
+tags: [series, phan-5, architecture]
+date: 2026-12-07T05:25
+---
+
+Paid vote phụ thuộc `credit-service`; free vote thì không. Một `credit-service` chậm không được phép kéo free vote chậm theo, và không được làm cạn tài nguyên của `voting-api`. Bài này mô tả ba lớp bảo vệ quanh lời gọi reserve trong `voting-service/internal/creditclient/`.
+
+{/* truncate */}
+
+## Hai làn trong voting-api
+
+Paid vote phụ thuộc `credit-service`; free vote thì không. Một `credit-service` chậm không được phép kéo free vote chậm theo.
+
+![Cơ chế cô lập lỗi trong voting-api với hai làn độc lập: làn trên dành cho free vote đi thẳng vào postgres-voting và trả 201 hoàn toàn không chạm credit-service; làn dưới dành cho paid vote đi qua Bulkhead tối đa 128 lượt đồng thời, Circuit Breaker mở 10 giây sau 5 lỗi liên tiếp với 1 lần thăm dò half-open, và timeout 2 lần nhân 3 giây; khi bulkhead đầy hoặc cầu dao mở sẽ trả ngay 503 CREDIT_UNAVAILABLE kèm Retry-After 5.](/img/diagrams/arch-bulkhead-breaker.svg)
+
+*Hình 1. Hai làn tách biệt trong `voting-api`. Nguồn: `website/diagrams/arch-bulkhead-breaker.html`.*
+
+**Cách đọc.** Làn trên là free vote: đi thẳng vào PostgreSQL, không chạm `credit-service`. Làn dưới là paid vote, đi qua ba lớp bảo vệ trước khi tới `credit-service`. Khi một lớp từ chối, paid vote nhận ngay `503` thay vì treo.
+
+:::info[Khái niệm: Bulkhead và circuit breaker]
+**Bulkhead** giới hạn số lời gọi đồng thời tới một dependency, để dependency chậm chỉ chiếm được một phần tài nguyên cố định. **Circuit breaker** đếm lỗi; lỗi liên tiếp vượt ngưỡng thì chuyển sang **open**, từ chối ngay mọi lời gọi trong một khoảng, rồi chuyển sang **half-open** và cho một lời gọi thăm dò. Thăm dò thành công thì về **closed**.
+:::
+
+Các con số nằm trong `voting-service/internal/creditclient/` ([Sync HTTP Resilience](/docs/architecture/communication/sync-resilience)):
+
+- **Bulkhead 128**: tối đa 128 lời gọi tới `credit-service` cùng lúc, cài bằng buffered channel của Go. Yêu cầu thứ 129 nhận ngay `503 CREDIT_UNAVAILABLE` kèm `Retry-After: 5`.
+- **Circuit breaker**: 5 lỗi liên tiếp thì mở trong 10 giây, sau đó cho đúng 1 yêu cầu thăm dò. Chỉ lỗi `5xx`, timeout hoặc JSON hỏng mới được đếm; một lỗi nghiệp vụ như `409 INSUFFICIENT_CREDIT` chứng tỏ `credit-service` vẫn khoẻ, nên đưa bộ đếm về 0.
+- **Timeout và retry**: 3 giây mỗi lần, tối đa 2 lần, nghỉ 100 ms, cùng một `reservation_key`. Retry an toàn chính vì key là `attempt_id`.
+
+Vì sao bulkhead quan trọng ngay cả khi đã có timeout? Không có bulkhead, một `credit-service` chậm sẽ khiến hàng trăm goroutine của `voting-api` cùng chờ 3 giây, và tài nguyên của tiến trình (bộ nhớ, socket) bị chiếm bởi paid vote. Bulkhead đặt trần cho thiệt hại đó. Lời gọi reserve cũng không giữ kết nối database nào trong pool 20 kết nối của `voting-api`, vì nó nằm giữa hai transaction.
+
+Kết quả (bài [HTTP và event giữa các service](/blog/giao-tiep-giua-service)): khi `credit-service` chết, paid vote nhận `503`, **free vote chạy bình thường**.
+
+## Trạng thái của circuit breaker
+
+```mermaid
+stateDiagram-v2
+    [*] --> Closed
+    Closed --> Open: 5 consecutive failures (5xx, timeout, bad JSON)
+    Open --> HalfOpen: after 10s
+    HalfOpen --> Closed: probe succeeds
+    HalfOpen --> Open: probe fails
+    Closed --> Closed: business error (409) resets the counter
+```
+
+*Hình 2. Circuit breaker của `creditclient`.*
+
+**Cách đọc.**
+
+1. **Closed:** mọi lời gọi đi qua; lỗi kỹ thuật tăng bộ đếm, lỗi nghiệp vụ đưa bộ đếm về 0.
+2. **Open:** sau 5 lỗi liên tiếp, mọi lời gọi nhận ngay `503 CREDIT_UNAVAILABLE` trong 10 giây.
+3. **Half-open:** cho đúng một lời gọi thăm dò; thành công thì về closed, thất bại thì mở lại.
+
+## Cái giá
+
+- Paid vote bị từ chối nhanh (`503`) trong lúc breaker mở, kể cả khi `credit-service` vừa hồi phục.
+- Ngưỡng (128, 5 lỗi, 10 giây) là cấu hình phải chỉnh theo tải thật.
+- Retry chỉ an toàn vì `reservation_key = attempt_id`; lời gọi không idempotent không được retry.
+
+## Nếu bỏ cơ chế này thì
+
+- Không có bulkhead: `credit-service` chậm làm hàng trăm goroutine cùng chờ, chiếm bộ nhớ và socket của cả `voting-api`.
+- Không có circuit breaker: mỗi paid vote chờ đủ timeout rồi mới lỗi, trong khi `credit-service` đang chết.
+- Đếm lỗi nghiệp vụ vào breaker: voter hết credit làm breaker mở cho mọi người.
+
+## Tóm tắt
+
+- Free vote và paid vote là hai làn; chỉ làn paid chạm `credit-service`.
+- Bulkhead đặt trần cho số lời gọi đồng thời; breaker từ chối nhanh khi dependency đang lỗi.
+- Timeout 3 giây, tối đa 2 lần, cùng `reservation_key`.
+
+| Từ khoá | Nghĩa |
+|---|---|
+| `bulkhead` | Giới hạn lời gọi đồng thời tới một dependency |
+| `circuit breaker` | Ngắt lời gọi tới dependency đang lỗi, thăm dò để mở lại |
+| `half-open` | Trạng thái cho một lời gọi thăm dò |
+| `fail fast` | Từ chối ngay thay vì chờ timeout |
+
+## Đọc sâu trong docs
+
+- [Sync HTTP Resilience](/docs/architecture/communication/sync-resilience): bulkhead, breaker, timeout.
+- [Paid vote saga](/docs/voting-service/paid-vote-saga): hành vi của attempt khi reserve trả `503`.
+
+## Bài tiếp theo
+
+[Live ranking và CQRS](/blog/ranking-khong-lui) mở Phần 6: vote đã được chấp nhận xuất hiện trên bảng xếp hạng thế nào.

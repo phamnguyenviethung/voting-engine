@@ -81,19 +81,19 @@ Ba dòng đầu và dòng cuối là nền móng: một trọng tài, một đ�
 | Reservation | Không được trừ hẳn trước khi chắc chắn | `reserve`, `capture`, `release` ở `credit-service` | [Saga cho paid vote](/blog/saga-hai-database) |
 | Resolution query | Bên tham gia không có thông tin để tự quyết | `credit-service` hỏi `/resolution` thay vì release khi hết hạn | [Saga cho paid vote](/blog/saga-hai-database) |
 | State machine | Chuyển trạng thái sai thứ tự hoặc không hợp lệ | `vote_attempt`, `payment_order`, vòng đời campaign | [Payment nhiều provider](/blog/thanh-toan-nhieu-provider), [Saga cho paid vote](/blog/saga-hai-database), [Database clock và closing barrier](/blog/thoi-gian-la-dependency) |
-| Pure transition function | Event đến trùng, trễ, lệch thứ tự | `OrderPlan.of`, `voting.Decide`, `Attempt.Resolve` | [Payment nhiều provider](/blog/thanh-toan-nhieu-provider), [Hexagonal architecture](/blog/hexagonal-architecture) |
+| Pure transition function | Event đến trùng, trễ, lệch thứ tự | `OrderPlan.of`, `voting.Decide`, `Attempt.Resolve` | [Webhook thanh toán](/blog/webhook-refund-chargeback), [Hexagonal architecture](/blog/hexagonal-architecture) |
 | Handshake qua event | Hai service cùng phải đồng ý một mốc | `FinalizationRequested` / `FinalTallyComputed`; `ReviewCleared` | [Database clock và closing barrier](/blog/thoi-gian-la-dependency), [Chống gian lận](/blog/fan-club-hay-vote-farm) |
 | Closing barrier | Chốt khi còn transaction có thể commit | Grace 10 giây lớn hơn transaction timeout 5 giây | [Database clock và closing barrier](/blog/thoi-gian-la-dependency) |
-| Reconciliation | Một bước bị mất mà không ai báo | Đối soát payment, `ranking-reconcile`, `attempt-sweeper` | [Payment nhiều provider](/blog/thanh-toan-nhieu-provider), [Live ranking và CQRS](/blog/ranking-khong-lui) |
+| Reconciliation | Một bước bị mất mà không ai báo | Đối soát payment, `ranking-reconcile`, `attempt-sweeper` | [Webhook thanh toán](/blog/webhook-refund-chargeback), [Live ranking và CQRS](/blog/ranking-khong-lui) |
 
 ## 5. Chịu lỗi của dependency
 
 | Pattern | Bài toán nó giải | Ở đâu trong Votee | Bài |
 |---|---|---|---|
 | Không gọi mạng trong transaction | Khoá bị giữ trong lúc chờ mạng | Đường nhận vote; reserve nằm giữa hai transaction | [Transaction ghi vote](/blog/trong-tai-duy-nhat), [Saga cho paid vote](/blog/saga-hai-database) |
-| Timeout + retry idempotent | Lời gọi treo, kết quả không rõ | Reserve 3 giây × 2 với cùng `reservation_key` | [Saga cho paid vote](/blog/saga-hai-database) |
-| Bulkhead | Một dependency chậm chiếm hết tài nguyên | Tối đa 128 lời gọi tới `credit-service` | [Saga cho paid vote](/blog/saga-hai-database) |
-| Circuit breaker | Tiếp tục gọi một dependency đang chết | 5 lỗi thì mở 10 giây, một lần thăm dò | [Saga cho paid vote](/blog/saga-hai-database) |
+| Timeout + retry idempotent | Lời gọi treo, kết quả không rõ | Reserve 3 giây × 2 với cùng `reservation_key` | [Bulkhead và circuit breaker](/blog/bulkhead-circuit-breaker) |
+| Bulkhead | Một dependency chậm chiếm hết tài nguyên | Tối đa 128 lời gọi tới `credit-service` | [Bulkhead và circuit breaker](/blog/bulkhead-circuit-breaker) |
+| Circuit breaker | Tiếp tục gọi một dependency đang chết | 5 lỗi thì mở 10 giây, một lần thăm dò | [Bulkhead và circuit breaker](/blog/bulkhead-circuit-breaker) |
 | Fail open | Thành phần phụ hỏng không được chặn người thật | Rate limit Redis, proof of work, cache ranking | [Transaction ghi vote](/blog/trong-tai-duy-nhat), [Chống gian lận](/blog/fan-club-hay-vote-farm) |
 | Fail closed | Thành phần quan trọng hỏng không được đoán | `503` khi PostgreSQL chết; certification; thiếu secret thì không khởi động | [Bounded context và database-per-service](/blog/chia-he-thong-o-dau), [JWT và JWKS](/blog/cong-vao-va-danh-tinh), [Chống gian lận](/blog/fan-club-hay-vote-farm) |
 

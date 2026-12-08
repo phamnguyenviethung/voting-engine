@@ -1,0 +1,112 @@
+---
+slug: webhook-refund-chargeback
+title: '5.3 — Webhook thanh toán, refund và chargeback'
+description: 'Webhook từ payment provider đến trùng, trễ hoặc sai thứ tự vẫn hội tụ nhờ chặn trùng theo (provider, event_id) và hàm chuyển trạng thái thuần OrderPlan.of; đối soát đi chung đường với webhook; credit chỉ sinh ra từ PaymentConfirmed; refund trừ tối đa phần chưa dùng; chargeback thành khoản nợ.'
+authors: [viethung]
+tags: [series, phan-5, payment, idempotency]
+date: 2026-12-07T05:15
+---
+
+Payment provider báo kết quả qua webhook, và webhook có thể đến hai lần, đến trễ, sai thứ tự, hoặc không đến. Bài này mô tả cách `payment-service` giữ trạng thái order đúng bất kể thứ tự đến, cách credit được sinh ra đúng một lần, và cách xử lý tiền đi ngược chiều: refund và chargeback.
+
+{/* truncate */}
+
+## Webhook trùng, trễ, sai thứ tự
+
+Payment provider gửi webhook ít nhất một lần và không bảo đảm thứ tự ([C13](/docs/business/payment#c13)): "thành công" đến hai lần, "thất bại" đến sau "thành công", "khiếu nại" đến **trước** "thành công". Áp dụng theo thứ tự đến thì "thất bại" ghi đè "thành công", và hai lần "thành công" cấp credit hai lần.
+
+Votee xử lý bằng hai lớp ([Payment Service](/docs/payment-service/overview)).
+
+**Lớp 1: chặn trùng.** Mỗi webhook được ghi vào `webhook_event` với khoá chính `(provider, event_id)` trước tiên, trong cùng transaction với việc khoá order. Webhook giao lại hay giao đồng thời xếp hàng trên khoá chính, đúng công thức của bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan).
+
+**Lớp 2: chuyển trạng thái bằng một hàm thuần.** Trạng thái mới của order được tính từ (trạng thái hiện tại, loại event):
+
+```java title="payment-service/src/main/java/io/votee/payment/domain/model/OrderPlan.java"
+    /**
+     * The pure transition function. Delivery is at least once and unordered, so every event type is
+     * handled in every state and the result is the same whatever the arrival order:
+     * a dispute that arrives before the success first confirms the payment, then opens the debt, and
+     * the late success is a no-op; a failure after a success is ignored; a success after a failure
+     * repairs it. Empty when the event changes nothing.
+     */
+    public static Optional<OrderPlan> of(OrderState current, ProviderEventType event) {
+        return Optional.ofNullable(switch (event) {
+            case SUCCEEDED -> switch (current) {
+                case PENDING, FAILED -> new OrderPlan(OrderState.PAID, true, false);
+                default -> null;
+            };
+            case FAILED -> current == OrderState.PENDING ? new OrderPlan(OrderState.FAILED, false, false) : null;
+            case DISPUTED -> switch (current) {
+                case PENDING, FAILED -> new OrderPlan(OrderState.DISPUTED, true, true);
+                case PAID, REFUNDED -> new OrderPlan(OrderState.DISPUTED, false, true);
+                case DISPUTED -> null;
+            };
+        });
+    }
+```
+
+![State machine của payment_order: POST /v1/orders tạo order ở trạng thái PENDING với snapshot giá; PENDING chuyển PAID khi succeeded (+ PaymentConfirmed), FAILED khi failed, hoặc DISPUTED nếu disputed đến trước succeeded (xác nhận thanh toán rồi mở nợ); FAILED chuyển PAID khi succeeded sửa lỗi trước đó; PAID chuyển REFUNDED khi operator hoàn credit chưa dùng hoặc DISPUTED khi có tranh chấp và mở nợ.](/img/diagrams/payment-order-states.svg)
+
+*Hình 1. Vòng đời của `payment_order`. Nguồn: `website/diagrams/payment-order-states.html`.*
+
+**Cách đọc.** Mọi order bắt đầu ở `PENDING` với giá đã chụp. Mỗi mũi tên là một event:
+
+- "Thành công" đưa `PENDING` hoặc `FAILED` sang `PAID` và phát `PaymentConfirmed`.
+- "Thất bại" chỉ có tác dụng khi order còn `PENDING`.
+- "Khiếu nại" đến trước "thành công" thì vừa xác nhận thanh toán vừa mở nợ.
+- Mũi tên nào không có trên hình là event không thay đổi gì.
+
+Vì hàm là thuần, việc **mọi hoán vị** thứ tự event đều hội tụ về cùng một trạng thái được kiểm chứng bằng test. Cùng cách tiếp cận với bài [Partition key và thứ tự event](/blog/kafka-topic-partition): thay vì cố ép thứ tự, làm cho thứ tự không còn quan trọng.
+
+### Khi webhook không bao giờ đến
+
+Webhook có thể mất hẳn. Nếu chỉ chờ webhook, tiền đã thu mà order nằm `PENDING` mãi. `payment-service` chạy **đối soát** (reconciliation): định kỳ hỏi provider qua `status(orderId)`. Kết quả đối soát đi qua **cùng đường** với webhook, dưới dạng một event với id tổng hợp. Nó cũng được chặn trùng và cũng đi qua `OrderPlan`, nên không thể mâu thuẫn với một webhook đến muộn. Đối soát chỉ quét order của những provider đang chạy.
+
+## Credit chỉ sinh ra từ một event
+
+Khi order thành `PAID`, `payment-service` ghi `PaymentConfirmed` vào outbox trong cùng transaction (bài [Transactional outbox](/blog/su-kien-khong-that-lac)). Event tồn tại khi và chỉ khi order thật sự `PAID`.
+
+`credit-service` có đúng **một** cách tăng số dư: tiêu thụ `PaymentConfirmed` và ghi một dòng `GRANT` vào ledger, với `reference = 'payment:' + order_id`. Unique constraint `(entry_type, reference)` khiến event đến bao nhiêu lần cũng chỉ cấp credit một lần (bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan)). Không có API nào để "cộng credit bằng tay". Mỗi credit trong hệ thống truy ngược được về đúng một order đã thanh toán; đó là lời hứa "tiền không thất thoát" của bài [Yêu cầu phi chức năng](/blog/mot-nut-vote) ở dạng một ràng buộc database.
+
+## Refund và chargeback
+
+**Hoàn tiền chỉ phần chưa dùng** ([C14](/docs/business/credit#c14)). Ví dụ: voter mua 20 credit, đã dùng 12, xin hoàn tiền. `payment-service` gọi `credit-service` (`POST /internal/v1/refunds`, idempotent theo `order_id`), và `credit-service` trừ **tối đa** số credit còn lại bằng một câu lệnh có điều kiện (`debitUpTo` ở bài [Hexagonal architecture](/blog/hexagonal-architecture)). Số dư không bao giờ âm, và hai yêu cầu hoàn tiền đồng thời cho cùng một order chỉ trừ một lần.
+
+**Chargeback trở thành nợ** ([C15](/docs/business/payment#c15)). Ngân hàng của voter đòi lại tiền sau khi credit đã tiêu hết; merchant không có quyền từ chối. Hai cách đơn giản đều sai. Thu hồi credit đã cấp có thể làm số dư âm, và đòi huỷ những vote đã được tính, mâu thuẫn với nguyên tắc vote chỉ ghi thêm, không sửa (bài [Data modeling](/blog/de-database-giu-luat)). Bỏ qua thì voter vừa được vote vừa lấy lại tiền. Votee ghi một dòng `payment_debt` cho cặp (tài khoản, campaign) và **chặn mua tiếp** ở campaign đó cho tới khi tất toán. Việc tất toán dùng một order riêng đúng bằng số nợ, không cấp credit. Lý do: nếu cho trả nợ bằng cách mua gói thường, voter giữ credit mới mua mà chưa thực sự trả nợ. Credit đã cấp và vote đã chấp nhận giữ nguyên.
+
+## Cái giá
+
+- **Order `PAID` chưa dùng được ngay.** Credit chỉ có sau khi `credit-service` commit `GRANT`; `docs/architecture.md` ghi rõ khoảng trễ này.
+- **Mọi loại event phải được liệt kê trong hàm thuần.** Thêm loại event mới là sửa `OrderPlan` và bộ test hoán vị.
+- **Chargeback chặn mua tiếp** ở campaign đó cho tới khi tất toán.
+
+## Nếu bỏ cơ chế này thì
+
+- Áp webhook theo thứ tự đến: "thất bại" đến muộn xoá một thanh toán thành công.
+- Không đối soát: webhook mất là tiền đã thu mà order nằm `PENDING` mãi.
+- Cho cộng credit qua API: credit không còn truy ngược được về tiền.
+- Thu hồi credit khi chargeback: số dư âm, vote đã tính trở nên mập mờ.
+
+## Tóm tắt
+
+- Chặn trùng theo `(provider, event_id)`; trạng thái mới là hàm thuần của trạng thái cũ và loại event.
+- Mọi hoán vị thứ tự event hội tụ về cùng trạng thái, kiểm chứng bằng test.
+- Đối soát đi chung đường với webhook nên không mâu thuẫn.
+- Credit chỉ sinh từ `PaymentConfirmed`, một lần cho mỗi order nhờ unique constraint.
+- Refund trừ tối đa phần còn lại; chargeback thành nợ.
+
+| Từ khoá | Nghĩa |
+|---|---|
+| `webhook signature (HMAC)` | Chữ ký trên body gốc chứng minh webhook đến từ provider |
+| `pure state transition` | Trạng thái mới là hàm thuần của trạng thái cũ và event |
+| `reconciliation` | Chủ động hỏi provider để bù webhook bị mất |
+| `chargeback debt` | Khiếu nại ngân hàng thành khoản nợ chặn mua tiếp |
+
+## Đọc sâu trong docs
+
+- [Payment Service](/docs/payment-service/overview): webhook, đối soát, chargeback.
+- [Accounts, ledger & reservations](/docs/credit-service/accounts-ledger-reservations): ledger credit, refund.
+
+## Bài tiếp theo
+
+[Saga cho paid vote](/blog/saga-hai-database): dùng credit vừa mua để vote, khi việc trừ credit và ghi vote nằm ở hai database.

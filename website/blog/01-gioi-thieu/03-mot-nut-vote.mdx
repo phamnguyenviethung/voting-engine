@@ -77,7 +77,7 @@ Payment provider báo kết quả qua webhook, và webhook có thể đến **ha
 
 Hai luồng ngược chiều thêm độ khó: refund phần credit chưa dùng ([C14](/docs/business/credit#c14)), và chargeback sau khi credit đã tiêu hết ([C15](/docs/business/payment#c15)). Số dư không được âm, nhưng khoản nợ không được mất.
 
-**Yêu cầu:** trạng thái order hội tụ về cùng một kết quả bất kể webhook đến trùng hay sai thứ tự; credit chỉ sinh ra một lần cho mỗi order. Cơ chế: bài [Payment nhiều provider](/blog/thanh-toan-nhieu-provider).
+**Yêu cầu:** trạng thái order hội tụ về cùng một kết quả bất kể webhook đến trùng hay sai thứ tự; credit chỉ sinh ra một lần cho mỗi order. Cơ chế: bài [Payment nhiều provider](/blog/thanh-toan-nhieu-provider) và [Webhook thanh toán](/blog/webhook-refund-chargeback).
 
 ## 5. Thời gian và gian lận
 
