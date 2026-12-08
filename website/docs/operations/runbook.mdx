@@ -9,7 +9,7 @@ description: Process, thứ tự khởi động, job định kỳ và cách xử
 - Sự cố Redis/Kafka/credit-service **không** làm sai dữ liệu vote. Hệ quả chỉ là lag hoặc paid vote tạm thời trả `503`.
 - Công cụ chính: `ranking-reconcile`, `ranking-rebuild`, `ranking-cache-warm`, endpoint invalidate.
 - **Case:** [C10](../business/credit#c10), [C12](../business/credit#c12), [C13](../business/payment#c13), [C16](../business/results#c16), [C17](../business/results#c17), [C19](../business/identity#c19).
-- **Diễn giải:** [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws)
+- **Diễn giải:** [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws), [EKS và chaos test](/blog/eks-va-chaos-test)
 :::
 
 ## Process & scale

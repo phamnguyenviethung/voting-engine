@@ -47,7 +47,7 @@ Ngoài các đơn giản hoá có chủ đích, có những giới hạn đượ
 
 - **`applied_ledger_entry` chỉ lớn lên.** Xoá dòng cũ thì một lần phát lại event Kafka cũ có thể đếm lại chúng (bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan), bài [Live ranking và CQRS](/blog/ranking-khong-lui)). Một hướng xử lý cần đảm bảo event cũ hơn mốc xoá không bao giờ được phát lại.
 - **Một số job đối soát mới ở dạng kế hoạch.** Bảng đối soát trong `docs/architecture.md` đánh dấu *(planned)* cho việc kiểm tra order `PAID` mà chưa có `GRANT` tương ứng, và cho job theo dõi nợ chargeback. Bất biến "số dư bằng tổng ledger" hiện được kiểm tra trong test, chưa có job chạy định kỳ.
-- **Egress của pod chưa bị khoá** trên Kubernetes, vì kho dữ liệu nằm ngoài cluster (bài [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws)).
+- **Egress của pod chưa bị khoá** trên Kubernetes, vì kho dữ liệu nằm ngoài cluster (bài [EKS và chaos test](/blog/eks-va-chaos-test)).
 - **Edge AWS mới được kiểm chứng ở mức API** trên LocalStack: CloudFront, WAF, ALB chưa có lưu lượng thật đi qua.
 - **Thu hồi quyền trễ tối đa một vòng đời token** (15 phút mặc định), và `identity_level` mới chỉ có hiệu lực sau lần làm mới token (bài [JWT và JWKS](/blog/cong-vao-va-danh-tinh)).
 - **Quyết định `CONFIRM` không đảo ngược được**, và tài khoản mới của cùng người không bị chặn (bài [Integrity review](/blog/integrity-review)).

@@ -1,0 +1,103 @@
+---
+slug: eks-va-chaos-test
+title: '7.3 — EKS: IRSA, NetworkPolicy, chịu mất pod và chaos test'
+description: 'Votee trên EKS: một Helm chart cho local và AWS, Helm hook ép thứ tự migration và topic, HPA là chủ duy nhất của số replica, IRSA cho mỗi workload một IAM role, NetworkPolicy viết lại context map, Pod Security restricted, preStop và PodDisruptionBudget, và chaos test xoá pod mà không mất request.'
+authors: [viethung]
+tags: [series, phan-7, infrastructure]
+date: 2026-12-07T07:15
+---
+
+Bài [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws) ánh xạ từng thành phần sang dịch vụ AWS. Bài này đi vào phần chạy workload trên EKS: cấu hình triển khai, quyền của từng workload, cô lập mạng, và cách một pod bị thay thế không làm rơi request.
+
+{/* truncate */}
+
+## EKS và một Helm chart cho mọi môi trường
+
+Hai lựa chọn được cân nhắc: ECS Fargate (không có node và lớp Kubernetes phải vận hành) và EKS (cùng một mô hình Deployment, HPA, PDB, Helm chạy được cả ngoài AWS, nhưng cần thêm controller). Chủ hệ thống chọn EKS, **chưa có ghi chép về lý do**. Đánh đổi: chi phí vận hành cluster tăng (add-on, phiên bản Kubernetes, quyền của controller), đổi lại quyền AWS của từng workload gắn vào service account của nó, và toàn bộ cấu hình triển khai là **một** Helm chart dùng chung cho local và AWS, khác nhau ở file values (`deploy/k8s/values-local.yaml`, `deploy/k8s/values-aws.yaml`).
+
+### Thứ tự khởi động bằng Helm hook
+
+Bất biến của chart ([Kubernetes trên EKS](/docs/infra/kubernetes-eks)): workload chỉ khởi động sau khi database có role và schema, migration đã áp, và topic đã được tạo. Chart dùng hook `pre-install` và `pre-upgrade` chạy theo trọng số tăng dần, và Helm chờ các job xong trước khi tạo Deployment. Đây là phiên bản Kubernetes của quy tắc ở bài [Kafka cơ bản](/blog/kafka-co-ban): topic được tạo tường minh bằng `voting-worker kafka-topics`, không để broker tự tạo.
+
+### Số replica có đúng một chủ
+
+Workload có HPA thì template không đặt `spec.replicas`: HPA là bên duy nhất quyết định số replica. Nếu Helm cũng ghi trường này, hai bên giành nhau, và một lần nâng cấp xung đột với giá trị HPA vừa đặt. Đây là nguyên tắc "một chủ sở hữu cho mỗi sự thật" của bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau), áp ở tầng hạ tầng.
+
+## Mỗi workload một danh tính
+
+Trên AWS, câu hỏi "ai được đọc secret nào" có câu trả lời cụ thể.
+
+:::info[Khái niệm: IRSA]
+IAM Roles for Service Accounts: gắn một IAM role của AWS với một service account của Kubernetes. Pod dùng service account đó nhận được quyền AWS tạm thời, không cần access key dài hạn nằm trong cấu hình.
+:::
+
+Mỗi workload có service account, SecretStore, ExternalSecret và IAM role cùng tên. Role của workload quyết định secret nào đọc được: `payment-service` không đọc được mật khẩu database của `credit-service`. Tám worker dùng chung một danh tính `voting-worker`, vì chúng dùng cùng image và cùng role database `voting_worker` với giới hạn 40 kết nối (bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau)). Lệnh `make aws-verify-iam` kiểm tra quyền của 8 role trên 19 secret.
+
+Khi secret được xoay, Stakater Reloader thấy Secret đổi và khởi động lại các Deployment liên quan, nên không pod nào chạy với mật khẩu cũ.
+
+## Cô lập mạng và quyền của pod
+
+- **NetworkPolicy** chặn mọi ingress trong namespace rồi mở đúng những đường gọi có thật: gateway nhận từ ngoài; `voting-api` nhận từ gateway ở cổng 8080, từ `credit-service` và các worker ở cổng nội bộ 8090; `identity-service` nhận từ mọi service vì tất cả đọc JWKS. Danh sách này là context map của bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) viết bằng YAML. Giới hạn: chỉ ingress bị khoá; egress chưa khoá vì kho dữ liệu nằm ngoài cluster ở địa chỉ thay đổi.
+- **Pod Security `restricted`**: không chạy root, không leo thang đặc quyền, bỏ mọi capability, kể cả gateway và các pod test.
+- **`values.schema.json`** từ chối cấu hình sai ngay lúc cài: thiếu endpoint database, sai dải cổng, sai registry.
+- **Image gắn tag bằng git SHA**, thêm hậu tố `-dirty` nếu cây làm việc có thay đổi, khớp với tag bất biến của ECR.
+
+Ở tầng dữ liệu, các commit hardening bật TLS cho Redis và TLS kèm SASL/SCRAM cho Kafka trong môi trường AWS, và Terraform state nằm trong một S3 bucket được mã hoá và bật versioning.
+
+## Chịu mất pod
+
+Một pod bị thay thế (deploy, node bị thu hồi, crash) không được làm mất request. Votee dùng ba cơ chế:
+
+- `preStop: sleep 5` với `terminationGracePeriodSeconds: 30`: Service gỡ pod khỏi danh sách endpoint **trong lúc** pod vẫn còn trả lời, rồi pod mới tắt.
+- `topologySpreadConstraints` theo zone: các replica không dồn vào một vùng.
+- PodDisruptionBudget `maxUnavailable: 1`: bảo trì cluster không gỡ quá một replica cùng lúc.
+
+`make k8s-chaos` kiểm chứng điều này: một pod trong cluster gọi API mỗi 100 ms, trong khi script xoá lần lượt pod của gateway, `voting-api` và `identity-service`, cách nhau 10 giây. Lần chạy được ghi lại, với NetworkPolicy và Pod Security đã bật: 1.088 request, 0 request lỗi.
+
+## Chaos test kiểm chứng điều gì
+
+Gom các lần chaos test trong series, chúng kiểm chứng ba điều:
+
+- **Một source of truth đúng trong thực tế.** Giết projector, giết relay, tắt Redis giữa lúc vote: 100% vote được nhận, và mọi thứ hội tụ về đúng ledger (bài [Transaction ghi vote](/blog/trong-tai-duy-nhat)).
+- **Giá trị mặc định của thư viện là một quyết định.** Session timeout của consumer Go là 15 giây thay vì 45 giây mặc định của `franz-go`, vì một worker bị `kill -9` giữ partition cho tới hết phiên (bài [Kafka consumer và DLQ](/blog/kafka-consumer-retry-dlq)).
+- **`kill -9` khác SIGTERM.** Dừng bình thường thì consumer rời group ngay; giết đột ngột thì Kafka phải chờ hết phiên. Kịch bản chaos có cả hai.
+
+Bài [Kiểm thử trên hạ tầng thật](/blog/kiem-thu-tren-ha-tang-that) đặt chaos test vào toàn bộ chiến lược kiểm thử.
+
+## Cái giá
+
+- **Vận hành cluster**: add-on, phiên bản Kubernetes, controller, và lớp cấu hình Helm, values, hook mà Compose không cần.
+- **Egress chưa bị khoá**, vì kho dữ liệu nằm ngoài cluster.
+- **Session timeout ngắn**: worker bị treo quá 15 giây cũng bị coi là chết và gây rebalance.
+
+## Nếu bỏ cơ chế này thì
+
+- Để Helm và HPA cùng giữ số replica: nâng cấp xung đột với số replica HPA đã đặt.
+- Workload khởi động trước migration: lỗi ngẫu nhiên tuỳ thứ tự pod lên.
+- Dùng chung một IAM role: một service bị chiếm là mọi secret bị lộ.
+- Không có `preStop`: mỗi lần deploy làm rơi request đang xử lý.
+
+## Tóm tắt
+
+- Một Helm chart cho mọi môi trường; hook ép thứ tự migration và topic; HPA là chủ duy nhất của số replica.
+- IRSA: mỗi workload một IAM role, chỉ đọc được secret của mình.
+- NetworkPolicy mở đúng các đường gọi có thật; Pod Security `restricted`.
+- `preStop`, topology spread và PDB giữ request khi pod bị thay; chaos test xác nhận 0 request lỗi.
+
+| Từ khoá | Nghĩa |
+|---|---|
+| `Helm hook` | Job chạy trước khi cài hoặc nâng cấp workload |
+| `HPA` / `PodDisruptionBudget` | Tự co giãn replica / giới hạn số pod bị gỡ cùng lúc |
+| `IRSA` | Gắn IAM role vào service account của Kubernetes |
+| `External Secrets Operator` | Đồng bộ secret từ Secrets Manager vào Kubernetes |
+| `NetworkPolicy` | Luật pod nào được gọi pod nào |
+| `preStop` | Hành động chạy trước khi pod bị tắt |
+
+## Đọc sâu trong docs
+
+- [Kubernetes trên EKS](/docs/infra/kubernetes-eks): chart, hook, IRSA, NetworkPolicy.
+- [Runbook](/docs/operations/runbook) và [Performance](/docs/operations/performance).
+
+## Bài tiếp theo
+
+[Danh mục design pattern](/blog/ban-do-design-pattern): mọi pattern trong series theo bài toán chúng giải.

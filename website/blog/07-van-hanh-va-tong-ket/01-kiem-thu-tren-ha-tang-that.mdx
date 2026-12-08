@@ -7,9 +7,7 @@ tags: [series, phan-7, concurrency, infrastructure]
 date: 2026-12-07T07:05
 ---
 
-Mười lăm bài trước đưa ra nhiều lời hứa: 40 yêu cầu cùng lúc không vượt quota, bấm 100 lần chỉ ra một vote, 50 reservation song song không làm số dư âm, giết relay giữa chừng không mất event. Một lời hứa chỉ đáng tin khi có test chứng minh nó, và test đó phải có khả năng thất bại khi lời hứa bị phá.
-
-Bài này nói về cách Votee viết những test như vậy: chạy trên hạ tầng nào, giả lập gì và không giả lập gì, và kiểm tra cái gì sau mỗi test.
+Các bài trước đưa ra nhiều bảo đảm: 40 request đồng thời không vượt quota, gửi lại 100 lần chỉ ra một vote, 50 reservation song song không làm số dư âm, giết relay giữa chừng không mất event. Một bảo đảm chỉ đáng tin khi có test chứng minh nó, và test đó phải có khả năng thất bại khi bảo đảm bị phá. Bài này mô tả cách Votee viết các test như vậy: chạy trên hạ tầng nào, fake gì và không fake gì, kiểm tra gì sau mỗi test.
 
 {/* truncate */}
 
@@ -55,7 +53,7 @@ Phương án khác là một công cụ gây lỗi mạng như Toxiproxy, đứn
 
 ## Barrier: ép mọi yêu cầu đến cùng lúc
 
-Một test concurrency viết ngây thơ khởi động 100 goroutine trong vòng lặp. Goroutine đầu có thể xong trước khi goroutine cuối bắt đầu, và test chẳng tạo ra tranh chấp nào. Votee dùng một **barrier**: mọi goroutine chờ trên cùng một channel, và channel được đóng khi tất cả đã sẵn sàng.
+Một test concurrency viết đơn giản khởi động 100 goroutine trong vòng lặp. Goroutine đầu có thể xong trước khi goroutine cuối bắt đầu, và test chẳng tạo ra tranh chấp nào. Votee dùng một **barrier**: mọi goroutine chờ trên cùng một channel, và channel được đóng khi tất cả đã sẵn sàng.
 
 ```go title="voting-service/internal/voting/pgstore/store_test.go"
 func TestConcurrentRetriesWithSameKeyAcceptExactlyOnce(t *testing.T) {
@@ -142,9 +140,13 @@ Hai tầng trên cùng cho ra số liệu mà các bài trước dùng làm bằ
 - Chỉ kiểm phản hồi: vote trả `201` nhưng thiếu event trong outbox vẫn qua test, và ranking lệch mãi.
 - Hạ giới hạn về 0 trong test: test qua, production nhận `401` sau một lần xoay khoá.
 
-## Rút ra
+## Tóm tắt
 
-Votee kiểm thử ở đúng chỗ đúng đắn nằm: trên PostgreSQL và Kafka thật, với tranh chấp tối đa, và kết thúc bằng câu hỏi về dữ liệu chứ không chỉ về phản hồi. Thứ gì là luật thì chạy thật; thứ gì chỉ là bên kia của một lời gọi mạng thì fake để điều khiển được. Và một test chỉ đáng tin khi nó có thể thất bại trong điều kiện production.
+- Test chạy trên PostgreSQL, Kafka và Redis thật, mỗi package một database mới.
+- Service ở bên kia mạng được fake; luật thì chạy thật.
+- Barrier ép mọi goroutine xuất phát cùng lúc để tối đa tranh chấp.
+- Sau mỗi test, kiểm invariant trên dữ liệu, không chỉ trên response.
+- Chạy với giá trị production để test có thể thất bại như production.
 
 | Từ khoá | Nghĩa một câu |
 |---|---|
@@ -164,4 +166,4 @@ Votee kiểm thử ở đúng chỗ đúng đắn nằm: trên PostgreSQL và Ka
 
 ## Bài tiếp theo
 
-[Triển khai: từ Docker Compose lên AWS](/blog/tu-laptop-len-aws) đưa hệ thống đã được kiểm chứng ra khỏi một máy: EKS, quyền theo từng workload, cô lập mạng và chịu mất pod.
+[Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws): đóng gói và ánh xạ hệ thống sang dịch vụ AWS.

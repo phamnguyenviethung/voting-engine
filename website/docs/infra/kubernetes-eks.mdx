@@ -7,7 +7,7 @@ description: Cluster EKS, một Helm chart cho mọi workload, thứ tự job tr
 - **Trách nhiệm:** chạy 5 service, 8 worker và gateway trên EKS bằng một Helm chart; chart dùng cho cả local và AWS, chỉ khác file values.
 - **Điều luôn đúng:** workload chỉ khởi động sau khi database có role và schema, migration đã áp và topic đã tạo; mỗi workload dùng service account, secret store và IAM role của riêng nó.
 - **Code:** `deploy/k8s/votee` (chart), `deploy/k8s/votee/values.yaml`, `deploy/k8s/values-local.yaml`, `deploy/k8s/values-aws.yaml`, `deploy/aws/terraform/modules/eks`, `deploy/k8s/scripts/smoke.sh`, `deploy/k8s/scripts/chaos.sh`.
-- **Diễn giải:** [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws)
+- **Diễn giải:** [EKS và chaos test](/blog/eks-va-chaos-test)
 :::
 
 ## Bối cảnh
