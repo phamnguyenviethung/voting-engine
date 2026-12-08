@@ -78,7 +78,7 @@ Năm topic Kafka mang các sự thật đã commit:
 Hai quy tắc phía phát và phía nhận:
 
 - **Phía phát:** event được ghi vào bảng outbox trong cùng transaction với thay đổi nghiệp vụ, rồi một worker đẩy lên Kafka. Event không bao giờ được gửi thẳng từ code nghiệp vụ. Bài [Transactional outbox](/blog/su-kien-khong-that-lac) giải thích vì sao.
-- **Phía nhận:** Kafka giao at-least-once, nên mọi consumer phải xử lý trùng an toàn, chống trùng bằng khoá nghiệp vụ (`ledger_entry_id`, `snapshot_version`, `payment:<order_id>`). Bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan) đi vào chi tiết.
+- **Phía nhận:** Kafka giao at-least-once, nên mọi consumer phải xử lý trùng an toàn, chống trùng bằng khoá nghiệp vụ (`ledger_entry_id`, `snapshot_version`, `payment:<order_id>`). Bài [Idempotent consumer](/blog/idempotent-consumer) đi vào chi tiết.
 
 ## Event-carried state transfer
 

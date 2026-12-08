@@ -97,7 +97,7 @@ end
 
 **Vì sao đúng.** Projector ghi điểm **tuyệt đối** kèm version `entries_applied`, không ghi delta. Lua script chạy nguyên tử trong Redis, nên so sánh và ghi không bị chen. Thứ tự ghi không còn quan trọng: version lớn nhất luôn thắng. Đây là phiên bản Redis của kỹ thuật 1.
 
-Chi tiết: bài [Live ranking và CQRS](/blog/ranking-khong-lui).
+Chi tiết: bài [Cache ranking và đóng băng](/blog/ranking-cache-va-dong-bang).
 
 ## 5. Bất đẳng thức timeout
 
@@ -163,7 +163,7 @@ if abandon {
 
 **Vì sao đúng.** Attempt bị khoá, chuyển sang trạng thái kết thúc `ABANDONED`, rồi mới trả `RELEASE`, trong cùng transaction. Txn B đến sau khoá attempt và thấy nó đã kết thúc. Câu trả lời phủ định chỉ được đưa ra sau khi mọi khả năng ngược lại đã bị đóng.
 
-Chi tiết: bài [Saga cho paid vote](/blog/saga-hai-database).
+Chi tiết: bài [Resolution thay cho TTL](/blog/resolution-thay-cho-ttl).
 
 ## 8. Advisory lock shared/exclusive
 
@@ -246,7 +246,7 @@ raw, err := os.ReadFile("../../../contracts/rules/rules-validation.json")
 
 **Vì sao đúng.** Một file JSON chứa các rule set mẫu kèm danh sách field lỗi mong đợi. Cả `voting-service/internal/voting/rules_vectors_test.go` và `campaign-service/src/test/java/io/votee/campaign/domain/model/RulesVectorsTest.java` đọc cùng file và phải trả lỗi trên đúng cùng tập field. Contract được kiểm thử ở cả hai phía thay vì chỉ được viết ra.
 
-Chi tiết: bài [Đồng bộ campaign bằng event](/blog/dong-bo-campaign-bang-event) và [Hexagonal architecture](/blog/hexagonal-architecture).
+Chi tiết: bài [Đồng bộ campaign bằng event](/blog/dong-bo-campaign-bang-event) và [Test kiến trúc và contract](/blog/test-kien-truc-va-contract).
 
 ## Điểm chung
 

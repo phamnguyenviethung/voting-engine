@@ -1,0 +1,69 @@
+---
+slug: idempotent-consumer
+title: '3.4 — Idempotent consumer: chặn trùng theo danh tính của sự thật'
+description: 'Event có thể đến nhiều lần vì relay, consumer hoặc việc phát lại. Votee chặn trùng theo danh tính của sự thật thay vì event_id: applied_ledger_entry ở ranking, unique (entry_type, reference) ở credit, (provider, event_id) ở webhook, cùng các biến thể theo version và theo trạng thái.'
+authors: [viethung]
+tags: [series, phan-3, idempotency, messaging]
+date: 2026-12-07T03:17
+---
+
+API vote chống gửi lại bằng `Idempotency-Key` (bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan)). Phía sau API, Kafka giao at-least-once (bài [Kafka cơ bản](/blog/kafka-co-ban)), nên mọi consumer đều có thể nhận một event nhiều lần. Bài này mô tả cách các consumer của Votee chặn trùng, và vì sao khoá chặn trùng là danh tính của sự thật chứ không phải id của message.
+
+{/* truncate */}
+
+## Vì sao không chặn theo event_id
+
+API vote chỉ là chỗ đầu tiên gặp bài toán gửi lại. Kafka giao at-least-once (bài [Kafka cơ bản](/blog/kafka-co-ban)), nên event có thể được giao **hơn một lần**: relay sập sau khi gửi nhưng trước khi đánh dấu đã gửi, consumer sập trước khi commit offset, hoặc chủ động phát lại để dựng lại dữ liệu.
+
+Cách đơn giản là chặn trùng theo `event_id` của message. Votee không làm vậy. `docs/architecture.md` ghi nguyên tắc: chặn trùng theo **danh tính của sự thật** (the identity of the fact), không theo id của tin nhắn. Một sự thật có thể được mang bởi nhiều tin nhắn khác nhau (phát lại, phát lại sau khi dựng lại, sinh lại event), nhưng bản thân sự thật thì chỉ có một.
+
+Bốn chỗ trong Votee áp dụng cùng ý tưởng:
+
+| Nơi | Sự thật | Khoá chặn trùng |
+|---|---|---|
+| Voting Core, nhận vote | Một request vote | `idempotency_record` theo `(actor, campaign, operation, key)` |
+| `ranking-projector` | Một dòng trong ledger của vote | `ranking.applied_ledger_entry(entry_id)` |
+| `credit-service`, cấp credit | Một order đã thanh toán | `UNIQUE (entry_type, reference)` với `reference = 'payment:' + order_id` |
+| `payment-service`, webhook | Một thông báo của payment provider | `webhook_event` theo `(provider, event_id)` của provider |
+
+Ví dụ của ranking cho thấy vì sao danh tính của sự thật mạnh hơn id tin nhắn. Khi chạy `ranking-rebuild`, bảng tally được tính lại từ ledger và các `entry_id` đã đếm được đánh dấu. Sau đó, nếu Kafka phát lại một event cũ, event đó mang `ledger_entry_id` đã được đánh dấu nên bị bỏ qua, dù `event_id` của nó chưa từng được projector nhìn thấy. Nếu chặn trùng theo `event_id`, điểm đó sẽ bị cộng hai lần.
+
+Ví dụ của credit cho thấy cùng ý tưởng ở chỗ có tiền. Comment trong `credit-service/src/main/resources/db/migration/V1__credit.sql` nói thẳng: `(entry_type, reference)` là duy nhất, nên mỗi thao tác là idempotent: một GRANT cho mỗi thanh toán, một RESERVE/CAPTURE/RELEASE cho mỗi reservation. Event `PaymentConfirmed` đến ba lần thì `INSERT` thứ hai và thứ ba vi phạm unique constraint; số dư chỉ tăng một lần.
+
+Các consumer khác dùng biến thể của cùng ý tưởng: bỏ qua nếu phiên bản không mới hơn (`snapshot_version` của campaign, `tally_version` của kết quả), hoặc chỉ chuyển trạng thái nếu đang ở đúng trạng thái trước đó (`WHERE state = 'RESERVED'`). Toàn bộ danh sách nằm ở [Idempotency & DLQ](/docs/architecture/event-catalog/idempotency-and-dlq).
+
+:::info[Khái niệm: Idempotent consumer]
+Consumer xử lý trùng một event mà kết quả không đổi. Bắt buộc khi message được giao at-least-once.
+Trong Votee, mọi consumer đều idempotent, và hầu hết dựa vào một unique constraint hoặc một điều kiện phiên bản trong database.
+:::
+
+## Cái giá
+
+- **`applied_ledger_entry` chỉ tăng.** Chưa có cơ chế dọn: xoá row cũ thì phát lại event Kafka cũ có thể đếm lại chúng.
+- Mỗi consumer phải xác định được danh tính của sự thật nó xử lý; không có cơ chế chung cho mọi consumer.
+
+## Nếu bỏ cơ chế này thì
+
+- Chặn trùng theo `event_id`: dựng lại ranking rồi phát lại Kafka là cộng điểm hai lần.
+- Không có unique constraint trên credit ledger: `PaymentConfirmed` đến hai lần là cấp credit hai lần.
+- Upsert snapshot không điều kiện version: event cũ đến muộn làm bản sao lùi.
+
+## Tóm tắt
+
+- Một sự thật có thể được mang bởi nhiều message; chặn trùng theo sự thật, không theo message.
+- Danh tính của sự thật thành một unique constraint hoặc một điều kiện version, trạng thái trong database.
+- Mọi consumer của Votee đều idempotent.
+
+| Từ khoá | Nghĩa |
+|---|---|
+| `idempotent consumer` | Consumer xử lý trùng mà kết quả không đổi |
+| `at-least-once delivery` | Message được giao ít nhất một lần, có thể nhiều lần |
+| `domain-fact deduplication` | Chặn trùng theo danh tính của sự thật, không theo id message |
+
+## Đọc sâu trong docs
+
+- [Idempotency & DLQ](/docs/architecture/event-catalog/idempotency-and-dlq): khoá chặn trùng của từng consumer.
+
+## Bài tiếp theo
+
+[Data modeling](/blog/de-database-giu-luat): những luật Votee giao cho schema thay vì chỉ cho code.

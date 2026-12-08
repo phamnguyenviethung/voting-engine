@@ -1,0 +1,94 @@
+---
+slug: test-kien-truc-va-contract
+title: '2.7 — Test kiến trúc và contract giữa các service'
+description: 'Quy tắc phụ thuộc của hexagonal architecture được kiểm tra trong CI bằng arch_test.go ở Go và ArchUnit ở Java; platform-common chỉ chứa hạ tầng, không có domain model; contracts/ giữ JSON Schema của event và bộ test vector rule set chạy ở cả Go và Java.'
+authors: [viethung]
+tags: [series, phan-2, architecture]
+date: 2026-12-07T02:32
+---
+
+Bài [Hexagonal architecture](/blog/hexagonal-architecture) đặt ra quy tắc phụ thuộc giữa các lớp. Quy tắc chỉ được viết trong tài liệu thì sớm muộn bị phá. Bài này mô tả cách Votee kiểm tra quy tắc bằng test, giới hạn code dùng chung giữa các service, và giữ các service hiểu nhau bằng contract có test ở cả hai phía.
+
+{/* truncate */}
+
+## Test kiến trúc
+
+Quy tắc "domain không import hạ tầng" bị phá chỉ bằng một dòng `import`, và không ai để ý cho tới khi domain không còn test được nếu thiếu database. Votee không dựa vào review; mỗi codebase có một bộ test kiến trúc chạy trong CI.
+
+Bên Go, `voting-service/internal/archtest/arch_test.go` đọc danh sách import của từng package và từ chối import sai chiều:
+
+```go title="voting-service/internal/archtest/arch_test.go"
+func TestDomainIsPure(t *testing.T) {
+	for path := range imports(t, "internal/voting") {
+		if isInternal(path) || strings.Contains(path, "pgx") || strings.Contains(path, "kgo") ||
+			strings.Contains(path, "redis") || path == "net/http" || path == "encoding/json" {
+			t.Errorf("internal/voting must not import %s", path)
+		}
+	}
+}
+```
+
+Cùng file còn có `TestUseCasesDependOnlyOnDomainAndContracts` (lớp application không được import `pgx` hay `net/http`) và `TestAdaptersDoNotDependOnEachOther`: adapter SQL không được gọi sang HTTP client, HTTP client không được gọi sang adapter SQL. Luật cuối giữ một quy tắc runtime: nếu `creditclient` gọi thẳng `pgstore`, thì lời gọi sang `credit-service` có thể lặng lẽ chui vào bên trong transaction, phá quy tắc "không gọi mạng trong transaction" của bài [Transaction ghi vote](/blog/trong-tai-duy-nhat).
+
+Bên Java, mỗi service có một `ArchitectureTest` viết bằng ArchUnit:
+
+```java title="campaign-service/src/test/java/io/votee/campaign/ArchitectureTest.java"
+    @ArchTest
+    static final ArchRule domainIsPlainJava = classes().that().resideInAPackage("io.votee.campaign.domain..")
+            .should().onlyDependOnClassesThat(resideInAnyPackage("java..", "io.votee.campaign.domain..")
+                    .or(equivalentTo(Uuid7.class)));
+```
+
+Domain chỉ được phụ thuộc vào `java..` và chính nó. Application chỉ được thêm annotation transaction của Spring. Lớp web và lớp messaging không được chạm thẳng vào lớp persistence.
+
+## Chia sẻ code giữa các service: chỉ hạ tầng
+
+Bốn service Java có nhiều code hạ tầng giống nhau: outbox, định dạng event, xử lý lỗi Kafka, kiểm tra token. Code đó nằm trong thư viện `platform-common`. Ranh giới của thư viện này được giữ chặt ([Shared Code & Contracts](/docs/architecture/bounded-contexts/shared-code-boundary)):
+
+- Chỉ có hạ tầng: `outbox`, `events`, `kafka`, `internal`, `auth`, `web`.
+- **Không có domain model.** Không có class `Campaign`, `Vote` hay `Credit` dùng chung.
+
+Lý do: không chia sẻ domain model để giữ khả năng triển khai độc lập. Nếu `Campaign` là một class dùng chung, mỗi lần sửa nó buộc mọi service phải build và deploy lại cùng nhau, và ranh giới ở bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) chỉ còn trên giấy.
+
+## Contract thay cho code dùng chung
+
+Không chia sẻ code domain, hai service hiểu nhau qua **contract** trong thư mục `contracts/`:
+
+- `contracts/events/*.schema.json`: JSON Schema cho envelope và từng loại event (bài [Partition key và thứ tự event](/blog/kafka-topic-partition)).
+- `contracts/rules/rules-validation.json`: bộ test vector dùng chung cho luật validate rule set.
+
+Contract phải được *kiểm thử*, không chỉ được *viết ra*. `campaign-service` (Java) validate rule set khi admin tạo campaign; Voting Core (Go) validate lại khi nhận snapshot. Nếu hai bên lệch nhau, một snapshot Java chấp nhận sẽ bị Go từ chối, trở thành poison message và rơi vào hàng đợi lỗi (DLQ), và campaign đó không bao giờ đến được Voting. Bộ 39 vector dùng chung buộc cả `campaign-service/src/test/java/io/votee/campaign/domain/model/RulesVectorsTest.java` và `voting-service/internal/voting/rules_vectors_test.go` trả lỗi trên đúng cùng tập field trong CI.
+
+## Cái giá
+
+- Thêm một lớp test phải bảo trì khi đổi cấu trúc package.
+- Code hạ tầng lặp giữa Go và Java vì `platform-common` chỉ dành cho Java.
+- Mỗi thay đổi contract phải sửa schema, test vector và cả hai bên cài đặt.
+
+## Nếu bỏ cơ chế này thì
+
+- Không có test kiến trúc: sau vài tháng, domain import HTTP client và không còn test được nếu thiếu mạng.
+- Adapter gọi lẫn nhau: lời gọi mạng chui vào bên trong transaction.
+- Chia sẻ domain model qua thư viện chung: mọi service phải deploy cùng lúc mỗi khi một class đổi.
+- Không có test vector chung: rule set hợp lệ ở Java thành poison message ở Go.
+
+## Tóm tắt
+
+- Quy tắc phụ thuộc được kiểm tra trong CI: `arch_test.go` ở Go, ArchUnit ở Java.
+- `platform-common` chỉ chứa hạ tầng; không có domain model dùng chung.
+- Contract là JSON Schema và test vector, chạy ở cả hai phía.
+
+| Từ khoá | Nghĩa |
+|---|---|
+| `architecture test` | Test kiểm tra quy tắc phụ thuộc giữa package |
+| `ArchUnit` | Thư viện Java viết luật kiến trúc thành unit test |
+| `contract test` / `shared test vectors` | Cùng một bộ dữ liệu test chạy ở cả hai phía của contract |
+
+## Đọc sâu trong docs
+
+- [Code Structure](/docs/architecture/code-structure): toàn bộ luật kiến trúc.
+- [Shared Code & Contracts](/docs/architecture/bounded-contexts/shared-code-boundary): `platform-common`, cô lập PII, rules parity.
+
+## Bài tiếp theo
+
+[Tải và bottleneck](/blog/tai-va-bottleneck): số đo thật của Votee, latency nằm ở đâu, và thành phần nào giới hạn thông lượng.

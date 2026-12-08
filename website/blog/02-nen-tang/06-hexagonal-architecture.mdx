@@ -1,13 +1,13 @@
 ---
 slug: hexagonal-architecture
 title: '2.6 — Hexagonal architecture: cấu trúc bên trong một service'
-description: 'Cách mỗi service của Votee, Go hay Java, chia code thành domain, application và infrastructure theo Ports & Adapters: domain thuần nhận thời gian qua tham số, phép trừ tranh chấp nằm trong SQL sau port, test kiến trúc trong CI, contract và test vector dùng chung.'
+description: 'Cách mỗi service của Votee, Go hay Java, chia code thành domain, application và infrastructure theo Ports & Adapters: domain thuần nhận thời gian qua tham số, phép trừ tranh chấp nằm trong một câu SQL sau port đặt tên theo ý định nghiệp vụ, và mỗi service chọn pgx, JdbcClient hay JPA theo kiểu tranh chấp của nó.'
 authors: [viethung]
 tags: [series, phan-2, architecture]
 date: 2026-12-07T02:30
 ---
 
-Luật "free vote chỉ được tính khi campaign đang mở, quota 10 vote mỗi ngày reset lúc nửa đêm theo giờ Việt Nam" cần test với một vote lúc 23:59:59 ngày 31/12. Nếu luật nằm trong controller, gọi thẳng đồng hồ hệ thống và đọc database, test cần dựng database và giả đồng hồ. Bài này mô tả cách mỗi service của Votee chia code để luật nghiệp vụ test được độc lập, và cách quy tắc phụ thuộc được kiểm tra tự động.
+Luật "free vote chỉ được tính khi campaign đang mở, quota 10 vote mỗi ngày reset lúc nửa đêm theo giờ Việt Nam" cần test với một vote lúc 23:59:59 ngày 31/12. Nếu luật nằm trong controller, gọi thẳng đồng hồ hệ thống và đọc database, test cần dựng database và giả đồng hồ. Bài này mô tả cách mỗi service của Votee chia code để luật nghiệp vụ test được độc lập, và cách đặt các phép thay đổi có tranh chấp. Phần kiểm tra quy tắc phụ thuộc tự động nằm ở bài [Test kiến trúc và contract](/blog/test-kien-truc-va-contract).
 
 {/* truncate */}
 
@@ -43,7 +43,7 @@ Package được chia theo lớp trước, không theo tính năng. Lý do: mỗ
 
 ## Domain thuần: thời gian là một tham số
 
-Quay lại câu hỏi mở bài. Ở Votee, toàn bộ luật "vote này có hợp lệ không" nằm trong một hàm:
+Ở Votee, toàn bộ luật "vote này có hợp lệ không" nằm trong một hàm:
 
 ```go title="voting-service/internal/voting/decision.go"
 // Decide evaluates the stateless voting rules for cmd at instant now (the database
@@ -57,11 +57,11 @@ Hệ quả là kiểm thử vote lúc 23:59:59 ngày 31/12 chỉ là gọi hàm 
 
 Để ý chú thích của `Decide`: những luật **có trạng thái**, như còn bao nhiêu quota, không được kiểm tra trong hàm này mà được biểu diễn thành `Claims`, tức "cần trừ quota nào, bao nhiêu". Việc trừ thật xảy ra ở chỗ khác. Lý do nằm ở phần tiếp theo.
 
-## Chỗ hexagonal "sách vở" không đủ: tranh chấp dữ liệu
+## Atomic SQL behind port
 
-Cách làm hexagonal phổ biến cho một phép trừ số dư là **load-modify-save**: repository nạp aggregate `CreditAccount` lên bộ nhớ, domain kiểm tra `available >= amount` rồi trừ, repository lưu lại. Luật nằm gọn trong domain, rất đẹp.
+Cách làm hexagonal phổ biến cho một phép trừ số dư là **load-modify-save**: repository nạp aggregate `CreditAccount` lên bộ nhớ, domain kiểm tra `available >= amount` rồi trừ, repository lưu lại. Luật nằm gọn trong domain.
 
-Dưới READ COMMITTED và tải đồng thời, cách đó **sai**. Hai yêu cầu cùng nạp số dư 20, cùng thấy đủ để trừ 20, cùng lưu: số dư bị tiêu hai lần. Đây đúng là lỗi check-then-act ở bài [Yêu cầu phi chức năng](/blog/mot-nut-vote), chỉ được bọc trong một lớp kiến trúc gọn gàng hơn.
+Dưới READ COMMITTED và tải đồng thời, cách đó **sai**. Hai yêu cầu cùng nạp số dư 20, cùng thấy đủ để trừ 20, cùng lưu: số dư bị tiêu hai lần. Đây là lỗi check-then-act ở bài [Yêu cầu phi chức năng](/blog/mot-nut-vote), bọc trong một lớp kiến trúc.
 
 Votee giải quyết bằng một quy ước mà docs gọi là **atomic SQL behind port**: những phép thay đổi có tranh chấp không đi theo load-modify-save. Chúng được khai báo thành một method nghiệp vụ cụ thể trên port, và adapter hiện thực method đó bằng **một câu SQL có điều kiện**:
 
@@ -91,7 +91,7 @@ Votee giải quyết bằng một quy ước mà docs gọi là **atomic SQL beh
 
 Quy ước này có một cái giá: một bất biến nghiệp vụ (`available >= amount`) nằm trong câu SQL của adapter chứ không nằm trong domain. Votee giảm rủi ro bằng hai cách. Port được đặt tên theo **ý định nghiệp vụ** (`tryMoveToReserved`, `ClaimQuotas`, `debitUpTo`) thay vì `save`, nên đọc interface là biết bất biến nào được giữ. Và các bất biến này được kiểm chứng bằng integration test chạy đồng thời trên PostgreSQL thật, ví dụ `concurrentReservationsNeverOverdraw` ([Bài toán & các case](/docs/business/cases)).
 
-Đây là một điểm đáng nhớ: một pattern kiến trúc đúng không tự động đúng dưới đồng thời. Hexagonal quy định *phụ thuộc* đi chiều nào; nó không nói gì về *khoá* hay *isolation level*.
+Hexagonal quy định *phụ thuộc* đi chiều nào; nó không nói gì về *lock* hay *isolation level*. Tính đúng dưới concurrency phải được thiết kế riêng.
 
 ## Mỗi service chọn cách nói chuyện với database
 
@@ -110,90 +110,38 @@ Campaign là chỗ duy nhất có kiểu tranh chấp này: hai admin cùng gử
 
 Vì sao không dùng optimistic locking cho credit? Suy luận từ code: số dư credit là điểm nóng của nhiều yêu cầu từ cùng một người; optimistic locking sẽ biến mỗi xung đột thành một lần thất bại phải thử lại, trong khi một câu `UPDATE ... WHERE available >= :amount` giải quyết xung đột ngay trong database. Campaign thì ngược lại: xung đột hiếm, và khi xảy ra, báo cho admin "dữ liệu đã đổi" là hành vi đúng.
 
-## Kiến trúc được kiểm tra như code
-
-Quy tắc "domain không import hạ tầng" rất dễ bị phá: một dòng `import` tiện tay là đủ, và không ai để ý cho tới khi domain không còn test được nếu thiếu database. Votee không dựa vào trí nhớ của người review; mỗi codebase có một bộ test kiến trúc chạy trong CI.
-
-Bên Go, `voting-service/internal/archtest/arch_test.go` đọc danh sách import của từng package và từ chối import sai chiều:
-
-```go title="voting-service/internal/archtest/arch_test.go"
-func TestDomainIsPure(t *testing.T) {
-	for path := range imports(t, "internal/voting") {
-		if isInternal(path) || strings.Contains(path, "pgx") || strings.Contains(path, "kgo") ||
-			strings.Contains(path, "redis") || path == "net/http" || path == "encoding/json" {
-			t.Errorf("internal/voting must not import %s", path)
-		}
-	}
-}
-```
-
-Cùng file còn có `TestUseCasesDependOnlyOnDomainAndContracts` (lớp application không được import `pgx` hay `net/http`) và `TestAdaptersDoNotDependOnEachOther`: adapter SQL không được gọi sang HTTP client, HTTP client không được gọi sang adapter SQL. Luật cuối quan trọng hơn vẻ ngoài: nếu `creditclient` gọi thẳng `pgstore`, thì lời gọi sang `credit-service` có thể lặng lẽ chui vào bên trong transaction, phá quy tắc "không gọi mạng trong transaction" của bài [Transaction ghi vote](/blog/trong-tai-duy-nhat).
-
-Bên Java, mỗi service có một `ArchitectureTest` viết bằng ArchUnit:
-
-```java title="campaign-service/src/test/java/io/votee/campaign/ArchitectureTest.java"
-    @ArchTest
-    static final ArchRule domainIsPlainJava = classes().that().resideInAPackage("io.votee.campaign.domain..")
-            .should().onlyDependOnClassesThat(resideInAnyPackage("java..", "io.votee.campaign.domain..")
-                    .or(equivalentTo(Uuid7.class)));
-```
-
-Domain chỉ được phụ thuộc vào `java..` và chính nó. Application chỉ được thêm annotation transaction của Spring. Lớp web và lớp messaging không được chạm thẳng vào lớp persistence.
-
-## Chia sẻ code giữa các service: chỉ hạ tầng
-
-Bốn service Java có nhiều code hạ tầng giống nhau: outbox, định dạng event, xử lý lỗi Kafka, kiểm tra token. Code đó nằm trong thư viện `platform-common`. Ranh giới của thư viện này được giữ chặt ([Shared Code & Contracts](/docs/architecture/bounded-contexts/shared-code-boundary)):
-
-- Chỉ có hạ tầng: `outbox`, `events`, `kafka`, `internal`, `auth`, `web`.
-- **Không có domain model.** Không có class `Campaign`, `Vote` hay `Credit` dùng chung.
-
-Lý do: không chia sẻ domain model để giữ khả năng triển khai độc lập. Nếu `Campaign` là một class dùng chung, mỗi lần sửa nó buộc mọi service phải build và deploy lại cùng nhau, và ranh giới ở bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) chỉ còn trên giấy.
-
-### Hợp đồng thay cho code dùng chung
-
-Không chia sẻ code domain, thì làm sao hai service hiểu nhau? Votee dùng **hợp đồng** trong thư mục `contracts/`:
-
-- `contracts/events/*.schema.json`: JSON Schema cho envelope và từng loại event (bài [Partition key và thứ tự event](/blog/kafka-topic-partition)).
-- `contracts/rules/rules-validation.json`: bộ test vector dùng chung cho luật validate rule set.
-
-Ví dụ thứ hai cho thấy vì sao hợp đồng cần được *thực thi*, không chỉ được *viết ra*. `campaign-service` (Java) validate rule set khi admin tạo campaign; Voting Core (Go) validate lại khi nhận snapshot. Nếu hai bên lệch nhau, một snapshot Java chấp nhận sẽ bị Go từ chối, trở thành poison message và rơi vào hàng đợi lỗi (DLQ), và campaign đó không bao giờ đến được Voting. Bộ 39 vector dùng chung buộc cả `campaign-service/src/test/java/io/votee/campaign/domain/model/RulesVectorsTest.java` và `voting-service/internal/voting/rules_vectors_test.go` trả lỗi trên đúng cùng tập field trong CI.
-
 ## Cái giá
 
-- **Nhiều file và interface hơn.** Một use case nhỏ đi qua controller, service, port và adapter. Với service vài trăm dòng, đó là chi phí thật.
-- **Bất biến nằm trong SQL.** Atomic SQL behind port đúng dưới đồng thời, nhưng một phần luật nghiệp vụ rời khỏi domain và chỉ được kiểm chứng bằng integration test.
-- **Hai lớp phải khớp nhau.** `Decide` sinh ra `Claims`, adapter thực hiện chúng; thay đổi luật quota phải sửa cả hai phía ([Vote acceptance](/docs/voting-service/vote-acceptance)).
+- **Nhiều file và interface hơn.** Một use case nhỏ đi qua controller, service, port và adapter.
+- **Bất biến nằm trong SQL.** Atomic SQL behind port đúng dưới concurrency, nhưng một phần luật nghiệp vụ rời khỏi domain và chỉ được kiểm chứng bằng integration test.
+- **Hai lớp phải khớp nhau.** `Decide` sinh `Claims`, adapter thực hiện chúng; đổi luật quota phải sửa cả hai phía ([Vote acceptance](/docs/voting-service/vote-acceptance)).
 
 ## Nếu bỏ cơ chế này thì
 
-- Luật gọi thẳng `time.Now()`: test biên nửa đêm phải chờ đồng hồ hoặc dùng mẹo, và mỗi instance có thể dùng một đồng hồ khác.
-- Dùng load-modify-save cho số dư: hai yêu cầu đồng thời tiêu cùng một khoản credit.
-- Không có test kiến trúc: sau vài tháng, domain import HTTP client và không còn test được nếu thiếu mạng.
-- Chia sẻ domain model qua thư viện chung: mọi service phải deploy cùng lúc mỗi khi một class đổi.
+- Luật gọi thẳng `time.Now()`: test biên nửa đêm phải chờ đồng hồ hoặc dùng mẹo, và mỗi instance dùng một đồng hồ khác.
+- Dùng load-modify-save cho số dư: hai request đồng thời tiêu cùng một khoản credit.
+- Dùng optimistic locking cho số dư: mỗi xung đột thành một lần thất bại phải retry.
 
 ## Tóm tắt
 
-- Ba lớp domain, application, infrastructure; phụ thuộc chỉ hướng vào trong, được kiểm tra bằng test kiến trúc.
+- Ba lớp domain, application, infrastructure; phụ thuộc chỉ hướng vào trong.
 - Luật không tranh chấp nằm trong domain thuần, nhận thời gian qua tham số.
 - Luật có tranh chấp nằm trong một câu SQL có điều kiện sau một port đặt tên theo ý định nghiệp vụ.
-- Code dùng chung chỉ là hạ tầng; giữa các service là contract có test vector chạy ở cả hai phía.
+- Optimistic locking chỉ dùng ở campaign, nơi xung đột hiếm và cần báo cho admin.
 
-| Từ khoá | Nghĩa một câu |
+| Từ khoá | Nghĩa |
 |---|---|
 | `hexagonal architecture` / `ports and adapters` | Luật ở trung tâm, công nghệ ở rìa, phụ thuộc hướng vào trong |
 | `dependency rule` | Lớp trong không bao giờ phụ thuộc lớp ngoài |
-| `pure function` | Hàm không đọc trạng thái bên ngoài, cùng đầu vào luôn cùng đầu ra |
+| `pure function` | Hàm không đọc trạng thái ngoài, cùng đầu vào cùng đầu ra |
 | `load-modify-save` | Nạp dữ liệu, sửa trong bộ nhớ, lưu lại; sai dưới tranh chấp |
-| `optimistic locking` | Lưu kèm điều kiện "phiên bản chưa đổi" |
-| `ArchUnit` | Thư viện Java viết luật kiến trúc thành unit test |
-| `contract test` / `shared test vectors` | Cùng một bộ dữ liệu kiểm thử chạy ở cả hai phía của hợp đồng |
+| `optimistic locking` | Lưu kèm điều kiện version chưa đổi |
 
 ## Đọc sâu trong docs
 
-- [Code Structure](/docs/architecture/code-structure): bảng lớp, persistence và toàn bộ luật kiến trúc.
-- [Shared Code & Contracts](/docs/architecture/bounded-contexts/shared-code-boundary): `platform-common`, cô lập PII, rules parity.
+- [Code Structure](/docs/architecture/code-structure): bảng lớp và persistence.
 - [Concurrency patterns](/docs/database/concurrency-patterns): các mẫu câu lệnh có điều kiện dùng sau port.
 
 ## Bài tiếp theo
 
-[Tải và bottleneck](/blog/tai-va-bottleneck): số đo thật của Votee, latency nằm ở đâu, và thành phần nào giới hạn thông lượng.
+[Test kiến trúc và contract](/blog/test-kien-truc-va-contract): quy tắc phụ thuộc được máy kiểm tra thế nào, và các service hiểu nhau mà không chia sẻ domain model.

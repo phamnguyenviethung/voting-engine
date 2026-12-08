@@ -104,7 +104,7 @@ Email, số điện thoại và mọi dữ liệu cá nhân chỉ nằm trong sc
 | Voting Core | Go, `pgx`, `franz-go` | Đường ghi có độ đồng thời cao, cần kiểm soát từng câu SQL và transaction (`SAVEPOINT`, `transaction_timeout`, câu lệnh có điều kiện); worker chạy bằng goroutine |
 | Bốn service còn lại | Spring Boot | State machine vòng đời, scheduling, quy trình admin, ledger và reservation với transaction khai báo, phát hành token, webhook |
 
-Hai ngôn ngữ kéo theo rủi ro một luật bị cài đặt lệch giữa Go và Java. Votee chặn bằng bộ test vector dùng chung trong `contracts/rules/rules-validation.json` mà cả hai bên đều chạy. Bài [Hexagonal architecture](/blog/hexagonal-architecture) quay lại chi tiết này.
+Hai ngôn ngữ kéo theo rủi ro một luật bị cài đặt lệch giữa Go và Java. Votee chặn bằng bộ test vector dùng chung trong `contracts/rules/rules-validation.json` mà cả hai bên đều chạy. Bài [Test kiến trúc và contract](/blog/test-kien-truc-va-contract) quay lại chi tiết này.
 
 ## Cái giá
 

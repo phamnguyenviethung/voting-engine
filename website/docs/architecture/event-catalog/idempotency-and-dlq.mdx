@@ -7,7 +7,7 @@ description: "Domain-Fact Idempotency theo khoá nghiệp vụ, phân loại Poi
 
 Consumer chống trùng bằng khoá nghiệp vụ của sự kiện (không có bảng `processed_events(event_id)`) và phân tách **Poison Message** (`.dlq`) với **Transient Error** (retry vô hạn kèm exponential backoff).
 
-Diễn giải: [Idempotency](/blog/bam-hai-lan-tinh-mot-lan), [Kafka consumer và DLQ](/blog/kafka-consumer-retry-dlq).
+Diễn giải: [Idempotent consumer](/blog/idempotent-consumer), [Kafka consumer và DLQ](/blog/kafka-consumer-retry-dlq).
 
 ## Domain-Fact Idempotency
 

@@ -59,7 +59,7 @@ Quy tắc tiến hoá schema được viết rõ:
 - Consumer kiểm tra `schema_version`; event mang phiên bản cao hơn mức nó hỗ trợ được chuyển sang `.dlq`, không bị xử lý sai.
 - Thay đổi phá vỡ tương thích bắt buộc tăng `schema_version` hoặc ra topic `.v2`.
 
-Đây là lý do bài [Hexagonal architecture](/blog/hexagonal-architecture) nói các service chia sẻ **hợp đồng** chứ không chia sẻ class: Go và Java mỗi bên có struct hoặc record riêng, cùng khớp với một file JSON Schema.
+Đây là lý do bài [Test kiến trúc và contract](/blog/test-kien-truc-va-contract) nói các service chia sẻ **hợp đồng** chứ không chia sẻ class: Go và Java mỗi bên có struct hoặc record riêng, cùng khớp với một file JSON Schema.
 
 ## Partition key của vote event
 

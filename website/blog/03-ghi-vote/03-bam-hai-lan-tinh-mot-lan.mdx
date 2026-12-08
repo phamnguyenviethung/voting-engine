@@ -1,13 +1,13 @@
 ---
 slug: bam-hai-lan-tinh-mot-lan
-title: '3.3 — Idempotency: từ API vote tới webhook và consumer'
-description: 'Idempotency trong Votee: Idempotency-Key cho API vote, claim bằng INSERT ON CONFLICT, lưu outcome thay vì response, fingerprint nội dung, mọi lời từ chối là cuối cùng, và chặn trùng theo danh tính của sự thật ở consumer, credit và webhook.'
+title: '3.3 — Idempotency key cho API vote'
+description: 'Idempotency-Key cho API vote: vì sao retry là không tránh được, ba cách đơn giản và chỗ hỏng, claim key bằng INSERT ON CONFLICT DO NOTHING, lưu outcome thay vì response, fingerprint nội dung, mọi lời từ chối nghiệp vụ là cuối cùng, và chuỗi key, attempt, reservation của paid vote.'
 authors: [viethung]
 tags: [series, phan-3, idempotency, architecture]
 date: 2026-12-07T03:15
 ---
 
-Client gửi request vote, chờ 10 giây, nhận lỗi mạng, gửi lại và thành công. Request đầu có thể chưa tới server, hoặc đã tới, đã commit, chỉ có response bị mất. Client không biết, server cũng không, trừ khi hai request mang chung một định danh. Bài này mô tả định danh đó cho API vote, và cùng cơ chế áp dụng ở consumer Kafka, credit và webhook thanh toán.
+Client gửi request vote, chờ 10 giây, nhận lỗi mạng, gửi lại và thành công. Request đầu có thể chưa tới server, hoặc đã tới, đã commit, chỉ có response bị mất. Client không biết, server cũng không, trừ khi hai request mang chung một định danh. Bài này mô tả định danh đó cho API vote. Cơ chế chống trùng ở consumer Kafka, credit và webhook nằm ở bài [Idempotent consumer](/blog/idempotent-consumer).
 
 {/* truncate */}
 
@@ -92,48 +92,20 @@ Một chi tiết kỹ thuật cho phép lưu lời từ chối giữa chừng: n
 
 Bản ghi hết hạn sau 7 ngày và được worker `idempotency-cleanup` xoá theo batch. Sau đó key cũ lại là một lần thử mới. Dấu vết không mất: cột `vote.idempotency_key` vẫn giữ key của mọi vote đã chấp nhận.
 
-## Chặn trùng theo danh tính của sự thật
-
-API vote chỉ là chỗ đầu tiên gặp bài toán gửi lại. Kafka giao at-least-once (bài [Kafka cơ bản](/blog/kafka-co-ban)), nên event có thể được giao **hơn một lần**: relay sập sau khi gửi nhưng trước khi đánh dấu đã gửi, consumer sập trước khi commit offset, hoặc chủ động phát lại để dựng lại dữ liệu.
-
-Cách đơn giản là chặn trùng theo `event_id` của message. Votee không làm vậy. `docs/architecture.md` ghi nguyên tắc: chặn trùng theo **danh tính của sự thật** (the identity of the fact), không theo id của tin nhắn. Một sự thật có thể được mang bởi nhiều tin nhắn khác nhau (phát lại, phát lại sau khi dựng lại, sinh lại event), nhưng bản thân sự thật thì chỉ có một.
-
-Bốn chỗ trong Votee áp dụng cùng ý tưởng:
-
-| Nơi | Sự thật | Khoá chặn trùng |
-|---|---|---|
-| Voting Core, nhận vote | Một request vote | `idempotency_record` theo `(actor, campaign, operation, key)` |
-| `ranking-projector` | Một dòng trong ledger của vote | `ranking.applied_ledger_entry(entry_id)` |
-| `credit-service`, cấp credit | Một order đã thanh toán | `UNIQUE (entry_type, reference)` với `reference = 'payment:' + order_id` |
-| `payment-service`, webhook | Một thông báo của payment provider | `webhook_event` theo `(provider, event_id)` của provider |
-
-Ví dụ của ranking cho thấy vì sao danh tính của sự thật mạnh hơn id tin nhắn. Khi chạy `ranking-rebuild`, bảng tally được tính lại từ ledger và các `entry_id` đã đếm được đánh dấu. Sau đó, nếu Kafka phát lại một event cũ, event đó mang `ledger_entry_id` đã được đánh dấu nên bị bỏ qua, dù `event_id` của nó chưa từng được projector nhìn thấy. Nếu chặn trùng theo `event_id`, điểm đó sẽ bị cộng hai lần.
-
-Ví dụ của credit cho thấy cùng ý tưởng ở chỗ có tiền. Comment trong `credit-service/src/main/resources/db/migration/V1__credit.sql` nói thẳng: `(entry_type, reference)` là duy nhất, nên mỗi thao tác là idempotent: một GRANT cho mỗi thanh toán, một RESERVE/CAPTURE/RELEASE cho mỗi reservation. Event `PaymentConfirmed` đến ba lần thì `INSERT` thứ hai và thứ ba vi phạm unique constraint; số dư chỉ tăng một lần.
-
-Các consumer khác dùng biến thể của cùng ý tưởng: bỏ qua nếu phiên bản không mới hơn (`snapshot_version` của campaign, `tally_version` của kết quả), hoặc chỉ chuyển trạng thái nếu đang ở đúng trạng thái trước đó (`WHERE state = 'RESERVED'`). Toàn bộ danh sách nằm ở [Idempotency & DLQ](/docs/architecture/event-catalog/idempotency-and-dlq).
-
-:::info[Khái niệm: Idempotent consumer]
-Consumer xử lý trùng một event mà kết quả không đổi. Bắt buộc khi message được giao at-least-once.
-Trong Votee, mọi consumer đều idempotent, và hầu hết dựa vào một unique constraint hoặc một điều kiện phiên bản trong database.
-:::
-
-## Paid vote: khi lần thử kéo dài qua hai transaction
+## Paid vote: lần thử kéo dài qua hai transaction
 
 Với free vote, mọi thứ gói gọn trong một transaction. Paid vote thì khác: giữa hai transaction có một lời gọi sang `credit-service` (bài [Saga cho paid vote](/blog/saga-hai-database)). Bản ghi idempotency khi đó có thêm trạng thái `PENDING` gắn với một `attempt_id`, và chính `attempt_id` được dùng làm khoá idempotency của lời gọi giữ credit (`reservation_key`). Nếu client gửi lại khi lần thử đang dở, Votee **tiếp tục** đúng lần thử đó với cùng `attempt_id`, thay vì bắt đầu một lần mới và giữ credit hai lần. Idempotency được nối thành chuỗi: key dẫn tới attempt, attempt dẫn tới reservation.
 
 ## Cái giá
 
-- **Một dòng ghi thêm cho mỗi vote**, cộng một câu `UPDATE` để hoàn tất. Số đo ở `docs/performance.md` cho thấy chiếm key trung bình khoảng 0,1 ms và hoàn tất khoảng 0,11 ms mỗi vote; trong kịch bản 1, đúng 6.147 yêu cầu gửi lại được replay, khớp chính xác số yêu cầu đã cố ý gửi lại.
+- **Một row ghi thêm cho mỗi vote**, cộng một `UPDATE` để hoàn tất. Theo `docs/performance.md`, claim trung bình khoảng 0,1 ms và hoàn tất khoảng 0,11 ms mỗi vote; trong kịch bản 1, đúng 6.147 request gửi lại được replay, khớp số request cố ý gửi lại.
 - **Client phải hiểu "key là một lần thử".** Sinh key mới cho mỗi lần user bấm, giữ nguyên key khi tự động gửi lại.
-- **`applied_ledger_entry` chỉ tăng.** Chưa có cơ chế dọn: xoá row cũ thì phát lại event Kafka cũ có thể đếm lại chúng.
 
 ## Nếu bỏ cơ chế này thì
 
 - Không có idempotency key: mỗi lần mạng chập chờn là một vote thừa và một lượt quota mất.
-- Đọc rồi mới chiếm key: hai bản gửi đồng thời cùng tạo vote.
+- Đọc rồi mới claim key: hai bản gửi đồng thời cùng tạo vote.
 - Xử lý lại lời từ chối khi gửi lại: một lần bấm có thể vừa bị từ chối hôm qua vừa được chấp nhận hôm nay.
-- Chặn trùng theo `event_id`: dựng lại ranking rồi phát lại Kafka là cộng điểm hai lần.
 
 ## Tóm tắt
 
@@ -141,24 +113,19 @@ Với free vote, mọi thứ gói gọn trong một transaction. Paid vote thì 
 - Key định danh một lần thử; claim bằng `INSERT ... ON CONFLICT DO NOTHING`, unique index xếp hàng các bản trùng.
 - Lưu outcome, không lưu response; fingerprint chặn cùng key khác nội dung.
 - Lời từ chối nghiệp vụ là cuối cùng; lỗi `400`, `404`, `503` không được lưu.
-- Consumer chặn trùng theo danh tính của sự thật, biến nó thành unique constraint.
 
-| Từ khoá | Nghĩa một câu |
+| Từ khoá | Nghĩa |
 |---|---|
 | `idempotency key` | Mã do client sinh ra để định danh một lần thử |
 | `replay` | Trả lại kết quả đã lưu cho một bản gửi lại |
-| `request fingerprint` | Băm nội dung yêu cầu để phát hiện cùng key khác nội dung |
-| `ON CONFLICT DO NOTHING` | Chèn nếu chưa có, không làm gì nếu đã có |
-| `idempotent consumer` | Consumer xử lý trùng mà kết quả không đổi |
-| `at-least-once delivery` | Tin nhắn được giao ít nhất một lần, có thể nhiều lần |
-| `domain-fact deduplication` | Chặn trùng theo danh tính của sự thật, không theo id tin nhắn |
+| `request fingerprint` | Băm nội dung request để phát hiện cùng key khác nội dung |
+| `ON CONFLICT DO NOTHING` | Insert nếu chưa có, không làm gì nếu đã có |
 
 ## Đọc sâu trong docs
 
 - [Idempotency](/docs/voting-service/idempotency): bảng, invariant, failure mode và test.
-- [Idempotency & DLQ](/docs/architecture/event-catalog/idempotency-and-dlq): khoá chặn trùng của từng consumer.
 - [Quy tắc nghiệp vụ](/docs/business/rules): quy tắc gửi lại từ góc nhìn sản phẩm.
 
 ## Bài tiếp theo
 
-[Data modeling: constraint, trigger insert-only và kiểu dữ liệu](/blog/de-database-giu-luat) nhìn rộng hơn unique constraint: Votee giao cho schema những luật nào, chọn kiểu dữ liệu ra sao, và thay đổi schema mà không phá những luật đó.
+[Idempotent consumer](/blog/idempotent-consumer): cùng bài toán ở phía consumer, nơi message có thể đến nhiều lần.

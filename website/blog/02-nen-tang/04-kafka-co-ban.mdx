@@ -157,7 +157,7 @@ func ConsumerGroupOpts(group string, topics ...string) []kgo.Opt {
 | `ConsumeResetOffset(AtStart)` | Group mới đọc từ đầu topic, không bỏ qua event cũ |
 | `SessionTimeout(15s)` | Instance chết bị loại khỏi group sau 15 giây thay vì 45 giây mặc định |
 
-At-least-once có nghĩa một record có thể được xử lý nhiều lần, nên **mọi handler phải idempotent**. Comment của `Handler` trong cùng file ghi rõ: "It must be idempotent." Cách Votee làm idempotent nằm ở bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan).
+At-least-once có nghĩa một record có thể được xử lý nhiều lần, nên **mọi handler phải idempotent**. Comment của `Handler` trong cùng file ghi rõ: "It must be idempotent." Cách Votee làm idempotent nằm ở bài [Idempotent consumer](/blog/idempotent-consumer).
 
 ## Rebalance
 

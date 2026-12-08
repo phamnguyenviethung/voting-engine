@@ -1,0 +1,108 @@
+---
+slug: ranking-cache-va-dong-bang
+title: '6.2 — Cache ranking trong Redis, rebuild và đóng băng'
+description: 'Phục vụ live ranking: Redis sorted set nhận điểm tuyệt đối kèm version qua Lua script nên không bao giờ lùi, rebuild trong một writable CTE, reconcile tách lag khỏi drift, và đóng băng bảng công khai bằng cách tính từ ledger sau closing barrier.'
+authors: [viethung]
+tags: [series, phan-6, ranking]
+date: 2026-12-07T06:07
+---
+
+Projector tính ranking vào PostgreSQL (bài [Live ranking và CQRS](/blog/ranking-khong-lui)). Bài này mô tả phần phục vụ đọc: cache trong Redis để hàng nghìn người cùng xem mà điểm không bao giờ lùi, các lệnh vận hành để sửa projection, và bảng công khai đóng băng trước giờ đóng.
+
+{/* truncate */}
+
+## Redis: cache không được phép lùi
+
+Đọc từ PostgreSQL mỗi lần ai đó mở bảng điểm là lãng phí khi hàng nghìn người cùng xem. Votee cache ranking trong một Redis sorted set. Nhiều projector và rebuild cùng ghi vào cache, theo thứ tự bất kỳ. Nếu projector chậm ghi điểm cũ **sau** khi projector nhanh đã ghi điểm mới, cache lùi lại.
+
+Votee giải bằng hai quyết định (`docs/architecture.md`):
+
+- **Ghi điểm tuyệt đối, không ghi delta.** Projector ghi "Mai có 1.250 điểm", không ghi "Mai thêm 3 điểm". Ghi lại một giá trị tuyệt đối là idempotent.
+- **Ghi kèm version, và chỉ ghi khi version không nhỏ hơn bản đang có.** Version là `entries_applied`, số entry đã áp, chỉ tăng. Việc so sánh và ghi nằm trong một Lua script, chạy nguyên tử trong Redis:
+
+```go title="voting-service/internal/ranking/cache.go"
+// putScript writes a member only if its version is >= the cached one, so concurrent projectors
+// and rebuilds can write in any order without moving the cache backwards. Both keys share a
+// hash tag, so the script also works on Redis Cluster.
+var putScript = redis.NewScript(`
+for i = 1, #ARGV - 1, 4 do
+  local member, points, version, meta = ARGV[i], ARGV[i+1], tonumber(ARGV[i+2]), ARGV[i+3]
+  local current = redis.call('HGET', KEYS[2], member)
+  local currentVersion = -1
+  if current then currentVersion = tonumber(string.match(current, '^(%d+)|')) end
+  if version >= currentVersion then
+    redis.call('ZADD', KEYS[1], points, member)
+    redis.call('HSET', KEYS[2], member, meta)
+  end
+end
+// ...
+`)
+```
+
+Đây là phiên bản Redis của mẫu "câu lệnh có điều kiện" ở bài [Transaction ghi vote](/blog/trong-tai-duy-nhat): kiểm tra và ghi trong một bước nguyên tử, nên không có khe hở cho ghi đè sai thứ tự. Comment còn nhắc một chi tiết vận hành: hai key dùng chung hash tag nên script vẫn chạy được trên Redis Cluster.
+
+Một phương án gọn hơn bị loại: bỏ hẳn bảng tally trong PostgreSQL, để Redis tự chặn trùng bằng Lua (`SADD event_id` rồi `ZINCRBY`). Ít thành phần hơn, nhưng tập `event_id` đã thấy phình vô hạn theo số vote, và khi Redis mất dữ liệu thì không có gì để dựng lại hay đối chiếu. Giữ tally và danh sách entry đã áp trong PostgreSQL để Redis chỉ là bản sao, xoá đi lúc nào cũng được.
+
+Đường đọc đi theo kiểu **fail open**: đọc từ Redis; nếu key không có hoặc Redis chết, đọc từ PostgreSQL và làm nóng lại cache. Ghi cache thất bại không bao giờ làm một batch projection thất bại. Response ghi rõ `source` là `redis` hay `postgres`, nên khi điều tra có thể biết ngay dữ liệu đến từ đâu. Trong kịch bản chaos ở `docs/performance.md`, Redis bị tắt 6 giây giữa lúc đang vote; sau khi bật lại, Redis phục vụ đúng 91.801 điểm, khớp từng vote trong PostgreSQL.
+
+## Dựng lại và đối soát
+
+Vì projection là dữ liệu tính ra, Votee có hai lệnh vận hành cho nó ([Ranking](/docs/voting-service/ranking)):
+
+**`voting-worker ranking-rebuild`** tính lại tally của một campaign từ ledger. Việc đánh dấu entry đã áp và tính tally nằm trong **một câu lệnh** (writable CTE), tức là từ cùng một snapshot, nên không thể có entry được đếm mà chưa đánh dấu hay ngược lại. Phát lại Kafka sau khi rebuild không thay đổi gì, vì mọi entry đã được đánh dấu. Đây là lý do ba schema `voting`, `ranking`, `integrity` nằm chung một instance (bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau)).
+
+**`voting-worker ranking-reconcile`** so projection với ledger và báo hai con số riêng biệt:
+
+- **Lag**: số entry trong ledger chưa được áp. Đây là trạng thái bình thường của một hệ thống bất đồng bộ.
+- **Drift**: tally khác tổng của những entry nó tuyên bố đã áp. Đây là lỗi, và cách sửa là rebuild.
+
+Lag và drift được báo riêng: nếu gộp chung, mọi lần projector chậm đều trông như lỗi dữ liệu.
+
+## Đóng băng bảng công khai
+
+Campaign có thể đặt `ranking_freeze_seconds`: trong khoảng thời gian cuối trước giờ đóng, bảng công khai đứng yên ở thời điểm đóng băng cho tới khi có final tally. Vote vẫn được nhận và vẫn được tính ([Quy tắc nghiệp vụ](/docs/business/rules)). Docs không ghi lý do business của tính năng này; nó là một quy tắc của campaign mà admin chọn bật.
+
+Cách đơn giản là chụp projection đúng thời điểm đóng băng. Nhưng lúc đó vẫn còn transaction vote chưa commit, và projection thì chậm vài giây, nên bảng đóng băng sẽ **thiếu** vote đã được chấp nhận trước thời điểm đó. Yêu cầu business thì rõ: bảng đóng băng chứa đúng mọi vote trước thời điểm đóng băng, không sót ([C16](/docs/business/results#c16)).
+
+![Biểu đồ tuần tự đọc live ranking trong khoảng đóng băng: Public reader gửi GET ranking kind=live tới voting-api; nếu trước mốc frozen_at + 10 s thì trả 503 RANKING_FREEZING kèm Retry-After; ở lần đọc đầu tiên sau closing barrier, voting-api tính ranking từ ledger tại thời điểm frozen_at, lưu append-only vào PostgreSQL rồi trả 200 kind FROZEN; các lần đọc sau đọc thẳng bản đã lưu và trả 200 kind FROZEN.](/img/diagrams/voting-ranking-freeze.svg)
+
+*Hình 1. Đọc ranking trong khoảng đóng băng. Nguồn: `website/diagrams/voting-ranking-freeze.html`.*
+
+**Cách đọc.** Trong 10 giây đầu sau thời điểm đóng băng, người đọc nhận `503 RANKING_FREEZING` kèm `Retry-After`. Lần đọc đầu tiên sau mốc đó tính ranking thẳng từ **ledger**, chỉ lấy entry trước thời điểm đóng băng, lưu vào bảng append-only `voting.frozen_ranking`, rồi trả về `FROZEN`. Mọi lần đọc sau dùng lại bản đã lưu.
+
+Vì sao chờ 10 giây? Vì transaction vote sống tối đa 5 giây (`transaction_timeout`, bài [Transaction và lock trong PostgreSQL](/blog/postgresql-transaction-lock)). Sau 10 giây, mọi vote có thời điểm trước mốc đóng băng chắc chắn đã commit hoặc đã bị huỷ. Đây là **closing barrier**, cùng cơ chế dùng khi chốt kết quả cuối (bài [Database clock và closing barrier](/blog/thoi-gian-la-dependency)). Auditor vẫn thấy bảng `LIVE` trong lúc đóng băng.
+
+## Cái giá
+
+- **Thêm lệnh vận hành**: rebuild, reconcile, cache warm.
+- **`applied_ledger_entry` chỉ tăng.** `docs/architecture.md` ghi đây là việc chưa làm.
+- **Đóng băng trả `503` trong 10 giây** sau mốc đóng băng.
+
+## Nếu bỏ cơ chế này thì
+
+- Ghi delta vào Redis, không có version: projector chậm làm bảng điểm lùi.
+- Gộp lag với drift: mọi lần projector chậm đều trông như lỗi dữ liệu.
+- Chụp projection lúc đóng băng: bảng đóng băng thiếu vote đã được chấp nhận.
+
+## Tóm tắt
+
+- Redis nhận điểm tuyệt đối kèm version; Lua script chỉ ghi khi version không nhỏ hơn.
+- Rebuild đánh dấu entry và tính tally trong một câu lệnh.
+- Reconcile báo lag và drift riêng.
+- Bảng đóng băng tính thẳng từ ledger sau closing barrier và lưu append-only.
+
+| Từ khoá | Nghĩa |
+|---|---|
+| `sorted set` (`ZADD`) | Cấu trúc Redis giữ phần tử theo điểm |
+| `monotonic write` | Chỉ ghi khi version không nhỏ hơn bản hiện có |
+| `lag` / `drift` | Chưa kịp áp / áp sai |
+| `closing barrier` | Chờ đủ lâu để mọi transaction trước mốc đã kết thúc |
+
+## Đọc sâu trong docs
+
+- [Ranking](/docs/voting-service/ranking): cache, rebuild, freeze.
+- [Ranking & final tally](/docs/business/results): yêu cầu business của live ranking.
+
+## Bài tiếp theo
+
+[Database clock và closing barrier](/blog/thoi-gian-la-dependency): nguồn thời gian duy nhất, vòng đời campaign, và chứng minh không sót vote khi đóng.

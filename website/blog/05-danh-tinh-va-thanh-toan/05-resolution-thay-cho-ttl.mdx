@@ -1,0 +1,89 @@
+---
+slug: resolution-thay-cho-ttl
+title: '5.5 — Resolution thay cho TTL: reservation mồ côi trong saga'
+description: 'Khi Voting Core chết giữa saga, reservation ở credit-service không ai capture hay release. Vì sao tự release theo TTL biến độ trễ của Kafka thành vote miễn phí, resolution endpoint trả CAPTURE, RELEASE hoặc PENDING, attempt chuyển sang ABANDONED trước khi trả RELEASE, và capture, release đến lệch partition.'
+authors: [viethung]
+tags: [series, phan-5, saga]
+date: 2026-12-07T05:22
+---
+
+Voting Core chết ngay sau khi reserve thành công, trước Txn B (bài [Saga cho paid vote](/blog/saga-hai-database)). Reservation nằm ở `credit-service`, không ai capture, không ai release. Bài này mô tả vì sao `credit-service` không được tự trả credit khi hết hạn, và cách nó hỏi Voting Core để có câu trả lời chắc chắn.
+
+{/* truncate */}
+
+## Release theo TTL sai ở đâu
+
+Giả sử Voting Core sập ngay sau khi reserve thành công, trước Txn B. Reservation nằm ở `credit-service`, không ai capture, không ai release. Cách tự nhiên nhất: cho reservation một thời hạn (TTL), hết hạn thì `credit-service` tự release.
+
+Votee không làm vậy. Dòng thời gian sau cho thấy lý do:
+
+```mermaid
+sequenceDiagram
+    participant V as Voting Core
+    participant K as Kafka
+    participant C as credit-service
+    V->>C: reserve(attempt A, 20 credits)
+    C-->>V: RESERVED
+    V->>V: Txn B commits, vote accepted
+    V->>K: VoteAccepted (via outbox)
+    Note over K: relay slow, event delayed
+    Note over C: TTL expires
+    C->>C: auto-release (naive)
+    K->>C: VoteAccepted arrives late
+    Note over C: nothing left to capture: the vote was free
+```
+
+*Hình 3. Nếu `credit-service` tự release khi hết hạn. Sơ đồ minh hoạ cho bài viết.*
+
+**Cách đọc.** Vote đã được chấp nhận, nhưng event `VoteAccepted` đến chậm (relay lag, Kafka chậm, consumer đang rebalance). Trong lúc đó TTL hết, `credit-service` tự trả credit. Khi event đến, không còn gì để capture: một vote hợp lệ không tốn credit nào. Mọi khoảng trễ của hệ thống event (bài [Transactional outbox](/blog/su-kien-khong-that-lac)) đều thành vote miễn phí.
+
+Gốc của vấn đề: `credit-service` không có thông tin để quyết định. Chỉ Voting Core biết vote đã được chấp nhận hay chưa. Vì vậy Votee đặt quy tắc ([Saga participant](/docs/credit-service/saga-participant)): **credit không bao giờ được release khi kết cục của vote còn chưa rõ.**
+
+Khi một reservation quá hạn, `credit-service` gọi `GET /internal/v1/vote-attempts/{key}/resolution` sang Voting Core, và Voting Core trả lời một trong ba:
+
+- **`CAPTURE`**: attempt đã được chấp nhận; trừ hẳn.
+- **`RELEASE`**: attempt đã bị từ chối hoặc bỏ dở; trả lại.
+- **`PENDING`**: attempt còn trẻ (dưới 2 phút); hỏi lại sau.
+
+Chi tiết làm câu trả lời `RELEASE` an toàn: với attempt quá 2 phút, Voting Core khoá nó và chuyển sang `ABANDONED` **trước**, rồi mới trả `RELEASE`. Vì `ABANDONED` là trạng thái kết thúc, một Txn B đến muộn sẽ thấy attempt đã kết thúc và không thể chấp nhận vote nữa. Câu trả lời `RELEASE` vì thế là **cuối cùng**: không có cuộc đua nào giữa một lần release và một lần chấp nhận muộn.
+
+Cái giá: một reservation mồ côi có thể giữ credit vài phút. Đổi lại, không bao giờ trả nhầm.
+
+## Event đến sai thứ tự giữa hai partition
+
+Bài [Partition key và thứ tự event](/blog/kafka-topic-partition) đã nhắc: `VoteAccepted` (key `candidate_id`) và `CreditReleaseRequested` (key `attempt_id`) có thể nằm ở hai partition và đến theo thứ tự bất kỳ. Phía `credit-service`, capture và release đều là `UPDATE ... WHERE state = 'RESERVED'`: lệnh nào tới trước thắng, lệnh sau không đổi được gì. Phía Voting Core, khoá attempt bảo đảm hai lệnh mâu thuẫn không bao giờ cùng được phát cho một attempt.
+
+Còn một trường hợp lạ: `CreditReleaseRequested` đến **trước** khi reservation được ghi (attempt bị bỏ dở trong lúc lời gọi reserve còn đang bay). `credit-service` coi `NOT_FOUND` trong trường hợp này là bình thường, không đẩy vào DLQ; reservation đến muộn sẽ được đường resolution giải quyết. Ngược lại, `VoteAccepted` cho paid vote mà không tìm thấy reservation thì là lỗi thật và đi vào DLQ: paid vote bắt buộc phải có reservation.
+
+## Cái giá
+
+- **Credit có thể bị giữ vài phút** khi Voting Core chết giữa chừng.
+- **Thêm endpoint nội bộ** `/resolution` và một job quét reservation quá hạn ở `credit-service`.
+- **Nhiều trường hợp lỗi phải test**: `TestUnknownReservationOutcomeIsResumedWithSameKey`, `expiredReservationsAreOnlySettledOnADefinitiveAnswer` ([Bài toán & các case](/docs/business/cases)).
+
+## Nếu bỏ cơ chế này thì
+
+- Tự release khi hết TTL: mọi độ trễ của Kafka thành vote miễn phí.
+- Trả `RELEASE` trước khi chuyển attempt sang `ABANDONED`: Txn B muộn vẫn chấp nhận vote sau khi credit đã trả.
+- Đẩy `CreditReleaseRequested` không tìm thấy reservation vào DLQ: một tình huống hợp lệ thành lỗi cần người xử lý.
+
+## Tóm tắt
+
+- Chỉ bên có thông tin mới quyết định: `credit-service` hỏi Voting Core, không tự suy ra từ thời gian.
+- Resolution trả `CAPTURE`, `RELEASE` hoặc `PENDING`; `RELEASE` là cuối cùng vì attempt đã ở trạng thái kết thúc.
+- Capture và release là `UPDATE ... WHERE state = 'RESERVED'`, nên thứ tự giữa hai partition không quan trọng.
+
+| Từ khoá | Nghĩa |
+|---|---|
+| `TTL` | Thời hạn sống của một reservation |
+| `resolution endpoint` | Nơi bên tham gia hỏi bên điều phối kết cục chắc chắn |
+| `orphaned reservation` | Reservation không còn ai xác nhận kết cục |
+
+## Đọc sâu trong docs
+
+- [Saga participant](/docs/credit-service/saga-participant): job hết hạn và resolution.
+- [Paid vote saga](/docs/voting-service/paid-vote-saga): `ResolveAttempt` và `attempt-sweeper`.
+
+## Bài tiếp theo
+
+[Bulkhead và circuit breaker](/blog/bulkhead-circuit-breaker): giữ cho `credit-service` chậm không kéo free vote chậm theo.

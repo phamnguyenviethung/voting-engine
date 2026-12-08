@@ -37,7 +37,7 @@ Ba quy tắc giữ cơ chế này đúng:
  WHERE voting.campaign_snapshot.snapshot_version < EXCLUDED.snapshot_version
 ```
 
-Snapshot cũ đến muộn, bị phát lại, hay đến lệch thứ tự đều không làm bản sao lùi lại. Đây là cùng ý tưởng "idempotent theo phiên bản" của bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan).
+Snapshot cũ đến muộn, bị phát lại, hay đến lệch thứ tự đều không làm bản sao lùi lại. Đây là cùng ý tưởng "idempotent theo phiên bản" của bài [Idempotent consumer](/blog/idempotent-consumer).
 
 **Bên nhận không được từ chối dữ liệu bên gốc đã chấp nhận.** Voting Core kiểm tra rule set khi nhận snapshot. Nếu `campaign-service` lưu một rule set mà Voting Core coi là sai, campaign bị kẹt: bên chủ sở hữu tin campaign hợp lệ, bên nhận vote không dùng được. Vì vậy `campaign-service` kiểm tra rule set **ngay khi lưu**, bằng cùng luật với Voting Core. Hai bên viết bằng hai ngôn ngữ nên luật được viết hai lần; `contracts/rules/rules-validation.json` là bộ vector test chung mà cả test Go lẫn test Java phải khớp từng trường, để hai bản không lệch nhau.
 

@@ -10,7 +10,7 @@ description: Live ranking là projection idempotent, rebuild được, cache Red
 - **Invariant chính:** mỗi ledger entry được đếm **đúng một lần**; tally = Σ các entry nó khai là đã áp dụng; cache không bao giờ lùi version.
 - **Code:** `voting-service/internal/ranking/` (`projector.go`, `maintenance.go`, `cache.go`, `query.go`, `consumer.go`).
 - **Case:** [C16](../business/results#c16).
-- **Diễn giải:** [Live ranking và CQRS](/blog/ranking-khong-lui)
+- **Diễn giải:** [Live ranking và CQRS](/blog/ranking-khong-lui), [Cache ranking và đóng băng](/blog/ranking-cache-va-dong-bang)
 :::
 
 ## Phạm vi & case

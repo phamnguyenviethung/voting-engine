@@ -81,7 +81,7 @@ Một cách phổ biến khác để đưa thay đổi lên Kafka là change dat
 
 Relay vẫn có một thời điểm rủi ro: Kafka đã xác nhận, nhưng relay sập trước khi commit `published_at`. Transaction bị huỷ, các dòng vẫn mang `published_at IS NULL`, và lần chạy sau gửi lại chúng. Event **không bao giờ mất**, nhưng **có thể đến hai lần**.
 
-Outbox đổi "có thể mất" lấy "có thể trùng". Trùng thì xử lý được, mất thì không. Đó là lý do bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan) đòi mọi consumer phải idempotent. Trong kịch bản chaos của `docs/performance.md`, khi relay bị `kill -9` giữa chừng, nó gửi lại batch đang dở, và projector phát hiện và bỏ qua 221 bản trùng. Điểm cuối cùng vẫn khớp từng vote.
+Outbox đổi "có thể mất" lấy "có thể trùng". Trùng thì xử lý được, mất thì không. Đó là lý do bài [Idempotent consumer](/blog/idempotent-consumer) đòi mọi consumer phải idempotent. Trong kịch bản chaos của `docs/performance.md`, khi relay bị `kill -9` giữa chừng, nó gửi lại batch đang dở, và projector phát hiện và bỏ qua 221 bản trùng. Điểm cuối cùng vẫn khớp từng vote.
 
 :::info[Khái niệm: At-least-once delivery]
 Mỗi event được giao **ít nhất một lần**, có thể nhiều lần. Ba mức thường gặp: at-most-once (có thể mất, không trùng), at-least-once (không mất, có thể trùng), exactly-once (khó đạt được xuyên nhiều hệ thống). Votee chọn at-least-once và dồn việc chặn trùng xuống consumer.

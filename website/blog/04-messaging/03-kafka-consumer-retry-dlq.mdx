@@ -31,7 +31,7 @@ Ba quyết định trong vòng lặp:
 
 ## 1. Commit offset sau side effect
 
-Consumer tắt auto-commit (`kgo.DisableAutoCommit()`) và chỉ commit offset sau khi handler đã ghi xong vào database. Nếu sập ở giữa, offset chưa được commit, và Kafka giao lại batch đó cho lần chạy sau. Không mất, có thể trùng; handler idempotent lo phần trùng (bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan)). Comment trong code nói thẳng: lỗi commit offset "không nghiêm trọng: batch được giao lại và xử lý idempotent".
+Consumer tắt auto-commit (`kgo.DisableAutoCommit()`) và chỉ commit offset sau khi handler đã ghi xong vào database. Nếu sập ở giữa, offset chưa được commit, và Kafka giao lại batch đó cho lần chạy sau. Không mất, có thể trùng; handler idempotent lo phần trùng (bài [Idempotent consumer](/blog/idempotent-consumer)). Comment trong code nói thẳng: lỗi commit offset "không nghiêm trọng: batch được giao lại và xử lý idempotent".
 
 ## 2. Poison message sang DLQ ngay
 

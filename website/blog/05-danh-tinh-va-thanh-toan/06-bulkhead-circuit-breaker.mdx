@@ -1,6 +1,6 @@
 ---
 slug: bulkhead-circuit-breaker
-title: '5.5 — Bulkhead và circuit breaker cho lời gọi đồng bộ'
+title: '5.6 — Bulkhead và circuit breaker cho lời gọi đồng bộ'
 description: 'Cách voting-api cô lập free vote khỏi lỗi của credit-service: bulkhead 128 lời gọi đồng thời bằng buffered channel, circuit breaker mở 10 giây sau 5 lỗi liên tiếp với một lời gọi thăm dò, timeout 3 giây và retry idempotent theo reservation_key, và vì sao cần bulkhead dù đã có timeout.'
 authors: [viethung]
 tags: [series, phan-5, architecture]

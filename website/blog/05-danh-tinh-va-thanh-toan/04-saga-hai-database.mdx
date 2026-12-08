@@ -1,13 +1,13 @@
 ---
 slug: saga-hai-database
 title: '5.4 — Saga cho paid vote: reserve, capture, release'
-description: 'Paid vote trừ credit ở credit-service và ghi vote ở Voting Core, hai database. Vì sao không dùng 2PC, saga orchestration do Voting Core điều phối, reserve/capture/release, state machine của vote_attempt, resolution endpoint thay cho release theo TTL, và event lệch partition.'
+description: 'Paid vote trừ credit ở credit-service và ghi vote ở Voting Core, hai database. Vì sao không dùng 2PC, saga orchestration do Voting Core điều phối, reserve/capture/release, các bước Txn A, reserve, Txn B, và state machine của vote_attempt với đúng một kết cục.'
 authors: [viethung]
 tags: [series, phan-5, saga, architecture]
 date: 2026-12-07T05:20
 ---
 
-Paid vote phải trừ credit ở `credit-service` và ghi vote ở Voting Core: hai service, hai database, không có transaction chung. Trừ credit rồi ghi vote, lỗi ở giữa thì voter mất credit. Ghi vote rồi trừ credit, lỗi ở giữa thì voter có vote miễn phí. Bài này mô tả saga giữ hai database đồng ý với nhau về một vote, kể cả khi mọi bước ở giữa có thể hỏng. Phần bảo vệ lời gọi đồng bộ sang `credit-service` nằm ở bài [Bulkhead và circuit breaker](/blog/bulkhead-circuit-breaker).
+Paid vote phải trừ credit ở `credit-service` và ghi vote ở Voting Core: hai service, hai database, không có transaction chung. Trừ credit rồi ghi vote, lỗi ở giữa thì voter mất credit. Ghi vote rồi trừ credit, lỗi ở giữa thì voter có vote miễn phí. Bài này mô tả saga giữ hai database đồng ý với nhau về một vote, kể cả khi mọi bước ở giữa có thể hỏng. Reservation mồ côi và resolution nằm ở bài [Resolution thay cho TTL](/blog/resolution-thay-cho-ttl); bảo vệ lời gọi đồng bộ nằm ở bài [Bulkhead và circuit breaker](/blog/bulkhead-circuit-breaker).
 
 {/* truncate */}
 
@@ -82,50 +82,6 @@ Comment ở nhánh lỗi: khi lời gọi reserve lỗi, kết quả là **khôn
 
 Bất biến quan trọng nhất: mỗi attempt có **đúng một** kết cục. Ba tác nhân có thể muốn quyết định kết cục cùng lúc (Txn B, sweeper, resolution), và cả ba đều phải khoá attempt trước. Ai khoá trước quyết định; hai bên còn lại thấy attempt đã kết thúc. Quy tắc chuyển trạng thái nằm trong domain (`voting-service/internal/voting/attempt.go`), còn adapter SQL chỉ khoá và ghi, nên saga được unit test bằng port giả trong bộ nhớ mà không cần PostgreSQL (bài [Hexagonal architecture](/blog/hexagonal-architecture)).
 
-## Không release credit vì hết TTL
-
-Giả sử Voting Core sập ngay sau khi reserve thành công, trước Txn B. Reservation nằm ở `credit-service`, không ai capture, không ai release. Cách tự nhiên nhất: cho reservation một thời hạn (TTL), hết hạn thì `credit-service` tự release.
-
-Votee không làm vậy. Dòng thời gian sau cho thấy lý do:
-
-```mermaid
-sequenceDiagram
-    participant V as Voting Core
-    participant K as Kafka
-    participant C as credit-service
-    V->>C: reserve(attempt A, 20 credits)
-    C-->>V: RESERVED
-    V->>V: Txn B commits, vote accepted
-    V->>K: VoteAccepted (via outbox)
-    Note over K: relay slow, event delayed
-    Note over C: TTL expires
-    C->>C: auto-release (naive)
-    K->>C: VoteAccepted arrives late
-    Note over C: nothing left to capture: the vote was free
-```
-
-*Hình 3. Nếu `credit-service` tự release khi hết hạn. Sơ đồ minh hoạ cho bài viết.*
-
-**Cách đọc.** Vote đã được chấp nhận, nhưng event `VoteAccepted` đến chậm (relay lag, Kafka chậm, consumer đang rebalance). Trong lúc đó TTL hết, `credit-service` tự trả credit. Khi event đến, không còn gì để capture: một vote hợp lệ không tốn credit nào. Mọi khoảng trễ của hệ thống event (bài [Transactional outbox](/blog/su-kien-khong-that-lac)) đều thành vote miễn phí.
-
-Gốc của vấn đề: `credit-service` không có thông tin để quyết định. Chỉ Voting Core biết vote đã được chấp nhận hay chưa. Vì vậy Votee đặt quy tắc ([Saga participant](/docs/credit-service/saga-participant)): **credit không bao giờ được release khi kết cục của vote còn chưa rõ.**
-
-Khi một reservation quá hạn, `credit-service` gọi `GET /internal/v1/vote-attempts/{key}/resolution` sang Voting Core, và Voting Core trả lời một trong ba:
-
-- **`CAPTURE`**: attempt đã được chấp nhận; trừ hẳn.
-- **`RELEASE`**: attempt đã bị từ chối hoặc bỏ dở; trả lại.
-- **`PENDING`**: attempt còn trẻ (dưới 2 phút); hỏi lại sau.
-
-Chi tiết làm câu trả lời `RELEASE` an toàn: với attempt quá 2 phút, Voting Core khoá nó và chuyển sang `ABANDONED` **trước**, rồi mới trả `RELEASE`. Vì `ABANDONED` là trạng thái kết thúc, một Txn B đến muộn sẽ thấy attempt đã kết thúc và không thể chấp nhận vote nữa. Câu trả lời `RELEASE` vì thế là **cuối cùng**: không có cuộc đua nào giữa một lần release và một lần chấp nhận muộn.
-
-Cái giá: một reservation mồ côi có thể giữ credit vài phút. Đổi lại, không bao giờ trả nhầm.
-
-### Event đến sai thứ tự giữa hai partition
-
-Bài [Partition key và thứ tự event](/blog/kafka-topic-partition) đã nhắc: `VoteAccepted` (key `candidate_id`) và `CreditReleaseRequested` (key `attempt_id`) có thể nằm ở hai partition và đến theo thứ tự bất kỳ. Phía `credit-service`, capture và release đều là `UPDATE ... WHERE state = 'RESERVED'`: lệnh nào tới trước thắng, lệnh sau không đổi được gì. Phía Voting Core, khoá attempt bảo đảm hai lệnh mâu thuẫn không bao giờ cùng được phát cho một attempt.
-
-Còn một trường hợp lạ: `CreditReleaseRequested` đến **trước** khi reservation được ghi (attempt bị bỏ dở trong lúc lời gọi reserve còn đang bay). `credit-service` coi `NOT_FOUND` trong trường hợp này là bình thường, không đẩy vào DLQ; reservation đến muộn sẽ được đường resolution giải quyết. Ngược lại, `VoteAccepted` cho paid vote mà không tìm thấy reservation thì là lỗi thật và đi vào DLQ: paid vote bắt buộc phải có reservation.
-
 ## Cái giá
 
 Docs liệt kê ([Paid vote saga](/docs/voting-service/paid-vote-saga)):
@@ -133,8 +89,6 @@ Docs liệt kê ([Paid vote saga](/docs/voting-service/paid-vote-saga)):
 - **Thêm trạng thái**: bảng `vote_attempt` năm trạng thái, trạng thái `PENDING` trong idempotency record.
 - **Thêm process**: worker `attempt-sweeper`, job hết hạn reservation ở `credit-service`, endpoint resolution.
 - **Capture là bất đồng bộ**, nên `reserved` chỉ về đúng sau một khoảng ngắn.
-- **Credit có thể bị giữ vài phút** khi Voting Core chết giữa chừng.
-- **Nhiều trường hợp lỗi phải test**: `TestUnknownReservationOutcomeIsResumedWithSameKey`, `expiredReservationsAreOnlySettledOnADefinitiveAnswer` ([Bài toán & các case](/docs/business/cases)).
 
 So với phương án credit cùng database với vote, tất cả những thứ trên là chi phí của ranh giới service.
 
@@ -143,15 +97,14 @@ So với phương án credit cùng database với vote, tất cả những thứ
 - Trừ credit rồi ghi vote không bù trừ: lỗi ở giữa là voter mất credit.
 - Gọi reserve bên trong transaction: `credit-service` chậm là row quota bị khoá theo.
 - Retry reserve với key mới: credit bị giữ hai lần.
-- Tự release khi hết TTL: mọi độ trễ của Kafka thành vote miễn phí.
+- Không chạy lại luật ở Txn B: campaign vừa đóng vẫn nhận paid vote.
 
 ## Tóm tắt
 
 - Saga orchestration: Voting Core giữ state machine của attempt; mỗi bước là một transaction cục bộ có idempotency key.
 - Bù trừ được dời ra sau một trạng thái trung gian: reserve, rồi capture hoặc release.
 - Reserve nằm giữa hai transaction; kết quả không rõ thì attempt chờ, gửi lại cùng key thì tiếp tục.
-- Chỉ bên có thông tin mới quyết định: `credit-service` hỏi resolution, không tự release theo TTL.
-- `RELEASE` chỉ được trả sau khi attempt đã chuyển sang trạng thái kết thúc `ABANDONED`.
+- Mỗi attempt có đúng một kết cục, quyết định dưới lock.
 
 | Từ khoá | Nghĩa |
 |---|---|
@@ -159,13 +112,13 @@ So với phương án credit cùng database với vote, tất cả những thứ
 | `saga` / `orchestration` | Chuỗi transaction cục bộ do một bên điều phối |
 | `compensation` | Hành động ngược để bù một bước đã xảy ra |
 | `reservation` / `capture` / `release` | Giữ chỗ, trừ hẳn, trả lại |
-| `resolution endpoint` | Nơi bên tham gia hỏi bên điều phối kết cục chắc chắn |
+| `state machine` | Tập trạng thái và chuyển trạng thái hợp lệ |
 
 ## Đọc sâu trong docs
 
-- [Paid vote saga](/docs/voting-service/paid-vote-saga) và [Saga participant](/docs/credit-service/saga-participant).
+- [Paid vote saga](/docs/voting-service/paid-vote-saga).
 - [Flow: paid vote](/docs/architecture/flows/paid-vote): luồng đầu cuối kèm đường phục hồi.
 
 ## Bài tiếp theo
 
-[Bulkhead và circuit breaker](/blog/bulkhead-circuit-breaker): giữ cho `credit-service` chậm không kéo free vote chậm theo.
+[Resolution thay cho TTL](/blog/resolution-thay-cho-ttl): reservation không ai xác nhận được giải quyết thế nào mà không trả nhầm credit.

@@ -32,9 +32,9 @@ Phần lớn pattern trong Votee làm một trong hai việc: **đặt quyết �
 | Bounded context | Ai có quyền thay đổi sự thật nào | Bảy context: Voting, Campaign, Identity, Payment, Credit, Ranking, Integrity | [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) |
 | Database per service | Tải của một bên làm chậm bên khác; ranh giới chỉ trên giấy | Năm PostgreSQL instance, năm RDS trên AWS | [Bounded context và database-per-service](/blog/chia-he-thong-o-dau), [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws) |
 | Hexagonal / Ports & Adapters | Luật nghiệp vụ dính vào HTTP, SQL, Kafka | Ba lớp domain/application/infrastructure ở cả năm codebase | [Hexagonal architecture](/blog/hexagonal-architecture) |
-| Architecture test | Quy tắc phụ thuộc bị phá âm thầm | `voting-service/internal/archtest`, `ArchitectureTest` (ArchUnit) | [Hexagonal architecture](/blog/hexagonal-architecture) |
-| Shared library chỉ cho hạ tầng | Chia sẻ code mà không khoá chặt các service vào nhau | `platform-common`: outbox, events, Kafka, auth; không có domain model | [Hexagonal architecture](/blog/hexagonal-architecture) |
-| Contract + shared test vectors | Go và Java hiểu lệch cùng một hợp đồng | `contracts/events/*.schema.json`, `contracts/rules/rules-validation.json` | [Hexagonal architecture](/blog/hexagonal-architecture), [Partition key và thứ tự event](/blog/kafka-topic-partition) |
+| Architecture test | Quy tắc phụ thuộc bị phá âm thầm | `voting-service/internal/archtest`, `ArchitectureTest` (ArchUnit) | [Test kiến trúc và contract](/blog/test-kien-truc-va-contract) |
+| Shared library chỉ cho hạ tầng | Chia sẻ code mà không khoá chặt các service vào nhau | `platform-common`: outbox, events, Kafka, auth; không có domain model | [Test kiến trúc và contract](/blog/test-kien-truc-va-contract) |
+| Contract + shared test vectors | Go và Java hiểu lệch cùng một hợp đồng | `contracts/events/*.schema.json`, `contracts/rules/rules-validation.json` | [Test kiến trúc và contract](/blog/test-kien-truc-va-contract), [Partition key và thứ tự event](/blog/kafka-topic-partition) |
 
 Điểm chung: ranh giới được **ép buộc bằng máy** (instance riêng, test kiến trúc, test vector chạy ở cả hai phía), không chỉ bằng quy ước.
 
@@ -63,7 +63,7 @@ Ba dòng đầu và dòng cuối là nền móng: một source of truth, một �
 | Transactional outbox | Dual write: commit database và gửi event không đi cùng nhau | `outbox_event` ở Voting, Campaign, Payment | [Transactional outbox](/blog/su-kien-khong-that-lac) |
 | Polling publisher | Đưa outbox lên broker, chạy được nhiều bản | `outbox-relay` với `FOR UPDATE SKIP LOCKED` | [Transactional outbox](/blog/su-kien-khong-that-lac) |
 | Idempotency key | Client gửi lại một lần bấm | `idempotency_record` | [Idempotency](/blog/bam-hai-lan-tinh-mot-lan) |
-| Idempotent consumer (dedup theo sự thật) | Event giao nhiều lần, phát lại, sinh lại | `applied_ledger_entry`, `payment:<order_id>`, `(provider, event_id)` | [Idempotency](/blog/bam-hai-lan-tinh-mot-lan) |
+| Idempotent consumer (dedup theo sự thật) | Event giao nhiều lần, phát lại, sinh lại | `applied_ledger_entry`, `payment:<order_id>`, `(provider, event_id)` | [Idempotent consumer](/blog/idempotent-consumer) |
 | Dead-letter queue | Một tin nhắn hỏng làm kẹt cả partition | `<topic>.dlq` kèm header chẩn đoán | [Kafka consumer và DLQ](/blog/kafka-consumer-retry-dlq) |
 | Retry không giới hạn cho lỗi tạm thời | Bỏ qua tin nhắn khi database chập chờn là mất dữ liệu | `BatchConsumer`, `KafkaErrorHandling` | [Kafka consumer và DLQ](/blog/kafka-consumer-retry-dlq) |
 | Partition key theo dòng sẽ ghi | Cân bằng giữa song song và tranh chấp | Vote event theo `candidate_id` | [Partition key và thứ tự event](/blog/kafka-topic-partition) |
@@ -78,7 +78,7 @@ Ba dòng đầu và dòng cuối là nền móng: một source of truth, một �
 |---|---|---|---|
 | Saga (orchestration) | Không có transaction chung giữa Credit và Voting | Paid vote: Txn A, reserve, Txn B, capture/release | [Saga cho paid vote](/blog/saga-hai-database) |
 | Reservation | Không được trừ hẳn trước khi chắc chắn | `reserve`, `capture`, `release` ở `credit-service` | [Saga cho paid vote](/blog/saga-hai-database) |
-| Resolution query | Bên tham gia không có thông tin để tự quyết | `credit-service` hỏi `/resolution` thay vì release khi hết hạn | [Saga cho paid vote](/blog/saga-hai-database) |
+| Resolution query | Bên tham gia không có thông tin để tự quyết | `credit-service` hỏi `/resolution` thay vì release khi hết hạn | [Resolution thay cho TTL](/blog/resolution-thay-cho-ttl) |
 | State machine | Chuyển trạng thái sai thứ tự hoặc không hợp lệ | `vote_attempt`, `payment_order`, vòng đời campaign | [Payment nhiều provider](/blog/thanh-toan-nhieu-provider), [Saga cho paid vote](/blog/saga-hai-database), [Database clock và closing barrier](/blog/thoi-gian-la-dependency) |
 | Pure transition function | Event đến trùng, trễ, lệch thứ tự | `OrderPlan.of`, `voting.Decide`, `Attempt.Resolve` | [Webhook thanh toán](/blog/webhook-refund-chargeback), [Hexagonal architecture](/blog/hexagonal-architecture) |
 | Handshake qua event | Hai service cùng phải đồng ý một mốc | `FinalizationRequested` / `FinalTallyComputed`; `ReviewCleared` | [Finalization và versioned result](/blog/finalization-va-versioned-result), [Chống gian lận](/blog/fan-club-hay-vote-farm) |
@@ -104,9 +104,9 @@ Fail open và fail closed cùng tồn tại trong một hệ thống, và cách 
 |---|---|---|---|
 | CQRS / projection | Tổng theo candidate thành hot row trên đường ghi | `ranking.candidate_tally` tính từ ledger | [Live ranking và CQRS](/blog/ranking-khong-lui) |
 | Batch aggregation | Mỗi vote một lần cập nhật dòng tally | Gộp delta theo candidate mỗi batch | [Live ranking và CQRS](/blog/ranking-khong-lui) |
-| Monotonic cache write | Nhiều bên ghi cache theo thứ tự bất kỳ làm cache lùi | Lua script so `entries_applied` | [Live ranking và CQRS](/blog/ranking-khong-lui) |
-| Rebuild + reconcile (lag vs drift) | Projection sai hoặc chậm mà không biết | `ranking-rebuild`, `ranking-reconcile` | [Live ranking và CQRS](/blog/ranking-khong-lui) |
-| Read-your-source cho kết quả quan trọng | Projection chậm làm thiếu dữ liệu | Final tally và bảng đóng băng tính thẳng từ ledger | [Live ranking và CQRS](/blog/ranking-khong-lui), [Database clock và closing barrier](/blog/thoi-gian-la-dependency) |
+| Monotonic cache write | Nhiều bên ghi cache theo thứ tự bất kỳ làm cache lùi | Lua script so `entries_applied` | [Cache ranking và đóng băng](/blog/ranking-cache-va-dong-bang) |
+| Rebuild + reconcile (lag vs drift) | Projection sai hoặc chậm mà không biết | `ranking-rebuild`, `ranking-reconcile` | [Cache ranking và đóng băng](/blog/ranking-cache-va-dong-bang) |
+| Read-your-source cho kết quả quan trọng | Projection chậm làm thiếu dữ liệu | Final tally và bảng đóng băng tính thẳng từ ledger | [Cache ranking và đóng băng](/blog/ranking-cache-va-dong-bang), [Database clock và closing barrier](/blog/thoi-gian-la-dependency) |
 
 ## 7. Biên ngoài
 
@@ -129,7 +129,7 @@ Fail open và fail closed cùng tồn tại trong một hệ thống, và cách 
 
 **Outbox và CDC.** Change data capture (ví dụ đọc WAL của PostgreSQL bằng Debezium) là cách phổ biến khác để giải dual write. Votee chọn polling relay: chỉ cần PostgreSQL, relay là code của chính dự án và Go lẫn Java dùng cùng một thuật toán, trong khi Debezium cần thêm Kafka Connect, nặng so với quy mô hiện tại (bài [Transactional outbox](/blog/su-kien-khong-that-lac)).
 
-**Idempotency key và dedup theo sự thật.** Idempotency key do **client** sinh ra để định danh một lần thử. Dedup theo sự thật dùng một định danh **có sẵn trong dữ liệu** (`ledger_entry_id`, `order_id`). Votee dùng cái đầu ở biên với người dùng, cái sau ở mọi consumer (bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan)).
+**Idempotency key và dedup theo sự thật.** Idempotency key do **client** sinh ra để định danh một lần thử. Dedup theo sự thật dùng một định danh **có sẵn trong dữ liệu** (`ledger_entry_id`, `order_id`). Votee dùng cái đầu ở biên với người dùng, cái sau ở mọi consumer (bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan), [Idempotent consumer](/blog/idempotent-consumer)).
 
 **Optimistic locking và câu lệnh có điều kiện.** Cả hai đều kiểm tra lúc ghi. Optimistic locking để xung đột **thất bại** và người dùng thử lại; câu lệnh có điều kiện **giải quyết** xung đột ngay trong database. Votee dùng cái đầu khi xung đột hiếm và cần báo cho người (admin sửa campaign), cái sau khi xung đột là chuyện thường (quota, số dư) (bài [Hexagonal architecture](/blog/hexagonal-architecture)).
 
@@ -145,9 +145,9 @@ Các pattern có trong series nhưng bị loại:
 | `SERIALIZABLE` | Huỷ transaction khi tranh chấp, buộc retry cả transaction | [Quota dưới concurrency](/blog/quota-duoi-concurrency) |
 | Redis làm source of truth của quota | Mất cache là mất vote, quota có thể bị vượt | [Transaction ghi vote](/blog/trong-tai-duy-nhat) |
 | Hàng đợi trước khi chấp nhận vote | Không trả lời dứt khoát được lúc yêu cầu; giữ saga đơn giản | [Transaction ghi vote](/blog/trong-tai-duy-nhat) |
-| Chia sẻ domain model qua thư viện | Mất khả năng triển khai độc lập | [Hexagonal architecture](/blog/hexagonal-architecture) |
+| Chia sẻ domain model qua thư viện | Mất khả năng triển khai độc lập | [Test kiến trúc và contract](/blog/test-kien-truc-va-contract) |
 | Kiểm tra JWT ở gateway | Quyền vote phụ thuộc campaign; gateway không trạng thái | [API gateway với Envoy](/blog/api-gateway-envoy) |
-| Tự release reservation khi hết hạn | Event chậm biến thành vote miễn phí | [Saga cho paid vote](/blog/saga-hai-database) |
+| Tự release reservation khi hết hạn | Event chậm biến thành vote miễn phí | [Resolution thay cho TTL](/blog/resolution-thay-cho-ttl) |
 | Tự huỷ vote theo ngưỡng, shadow ban | Báo nhầm huỷ vote thật; phá lời hứa `201` | [Integrity review](/blog/integrity-review) |
 | Rule engine / DSL cho luật vote | `docs/architecture.md`: cố ý chưa dùng, luật Go chia thành hàm thuần và quota | [Hexagonal architecture](/blog/hexagonal-architecture) |
 

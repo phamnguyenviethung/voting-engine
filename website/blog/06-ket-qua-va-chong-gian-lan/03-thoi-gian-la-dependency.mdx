@@ -1,6 +1,6 @@
 ---
 slug: thoi-gian-la-dependency
-title: '6.2 — Campaign state machine, database clock và closing barrier'
+title: '6.3 — Campaign state machine, database clock và closing barrier'
 description: 'Đồng hồ của PostgreSQL là nguồn thời gian duy nhất cho mọi quyết định theo giờ; campaign là state machine trong aggregate với optimistic locking và scheduler SKIP LOCKED; closing barrier chứng minh không sót vote nhờ grace 10 giây lớn hơn transaction_timeout 5 giây, được kiểm tra lúc khởi động.'
 authors: [viethung]
 tags: [series, phan-6, architecture, ranking]
@@ -74,7 +74,7 @@ Votee giải bằng một bất đẳng thức:
 
 Phía Java, `campaign-service` cũng từ chối khởi động nếu grace nhỏ hơn 6 giây. Một cấu hình phá vỡ bất đẳng thức không thể chạy được. Cái giá: final tally chỉ có sớm nhất 10 giây sau giờ đóng, đổi lấy bảo đảm không sót vote nào đã nhận `201`.
 
-Cùng rào chắn này được dùng lại cho việc đóng băng ranking ở bài [Live ranking và CQRS](/blog/ranking-khong-lui). 
+Cùng rào chắn này được dùng lại cho việc đóng băng ranking ở bài [Cache ranking và đóng băng](/blog/ranking-cache-va-dong-bang). 
 
 ## Cái giá
 

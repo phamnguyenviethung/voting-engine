@@ -64,7 +64,7 @@ Series chia thành bảy phần. Mỗi phần là một thư mục trong `websit
 | `slug` | Không bao giờ đổi. Khi tách bài, phần đầu giữ slug cũ, phần tách ra dùng slug mới |
 | Liên kết chéo | Bằng **tựa ngắn** trong bảng dưới, không bằng số: `[Transactional outbox](/blog/su-kien-khong-that-lac)`, `bài [Kafka cơ bản](/blog/kafka-co-ban)`. Docs liên kết blog theo cùng quy ước |
 
-Chèn một bài: tạo file trong thư mục phần, đổi `NN` trong tên file và số `N` trong `title` của các bài sau nó **trong phần đó**, thêm một dòng vào bảng dưới. Không phải sửa liên kết.
+Chèn một bài: tạo file trong thư mục phần với `date` nằm giữa hai bài kề (ví dụ `03:17` giữa `03:15` và `03:20`), đổi `NN` trong tên file và số `N` trong `title` của các bài sau nó **trong phần đó**, thêm một dòng vào bảng dưới. Không phải sửa liên kết và `date` của bài khác.
 
 | # | Slug | Tựa | Tựa ngắn (dùng làm chữ liên kết) |
 |---|---|---|---|
@@ -79,13 +79,15 @@ Chèn một bài: tạo file trong thư mục phần, đổi `NN` trong tên fil
 | 2.4 | `kafka-co-ban` | Kafka cơ bản: topic, partition, consumer group, offset | Kafka cơ bản |
 | 2.5 | `postgresql-transaction-lock` | PostgreSQL: transaction, isolation level, lock và connection pool | Transaction và lock trong PostgreSQL |
 | 2.6 | `hexagonal-architecture` | Hexagonal architecture: cấu trúc bên trong một service | Hexagonal architecture |
-| 2.7 | `tai-va-bottleneck` | Tải, latency và bottleneck: đọc số đo của Votee | Tải và bottleneck |
+| 2.7 | `test-kien-truc-va-contract` | Test kiến trúc và contract giữa các service | Test kiến trúc và contract |
+| 2.8 | `tai-va-bottleneck` | Tải, latency và bottleneck: đọc số đo của Votee | Tải và bottleneck |
 | | | **Phần 3 · Ghi vote** (`03-ghi-vote`, `phan-3`) | |
 | 3.1 | `trong-tai-duy-nhat` | Transaction ghi vote: PostgreSQL là source of truth | Transaction ghi vote |
 | 3.2 | `quota-duoi-concurrency` | Quota dưới concurrency: conditional upsert, savepoint, lock ordering | Quota dưới concurrency |
-| 3.3 | `bam-hai-lan-tinh-mot-lan` | Idempotency: từ API vote tới webhook và consumer | Idempotency |
-| 3.4 | `de-database-giu-luat` | Data modeling: constraint, trigger insert-only và kiểu dữ liệu | Data modeling |
-| 3.5 | `index-khoa-ngoai-migration` | Partial index, foreign key và migration | Index và migration |
+| 3.3 | `bam-hai-lan-tinh-mot-lan` | Idempotency key cho API vote | Idempotency |
+| 3.4 | `idempotent-consumer` | Idempotent consumer: chặn trùng theo danh tính của sự thật | Idempotent consumer |
+| 3.5 | `de-database-giu-luat` | Data modeling: constraint, trigger insert-only và kiểu dữ liệu | Data modeling |
+| 3.6 | `index-khoa-ngoai-migration` | Partial index, foreign key và migration | Index và migration |
 | | | **Phần 4 · Messaging** (`04-messaging`, `phan-4`) | |
 | 4.1 | `kafka-topic-partition` | Topic, partition key và thứ tự event trong Votee | Partition key và thứ tự event |
 | 4.2 | `su-kien-khong-that-lac` | Transactional outbox và outbox relay | Transactional outbox |
@@ -96,13 +98,15 @@ Chèn một bài: tạo file trong thư mục phần, đổi `NN` trong tên fil
 | 5.2 | `thanh-toan-nhieu-provider` | Payment: ports & adapters cho nhiều provider | Payment nhiều provider |
 | 5.3 | `webhook-refund-chargeback` | Webhook thanh toán, refund và chargeback | Webhook thanh toán |
 | 5.4 | `saga-hai-database` | Saga cho paid vote: reserve, capture, release | Saga cho paid vote |
-| 5.5 | `bulkhead-circuit-breaker` | Bulkhead và circuit breaker cho lời gọi đồng bộ | Bulkhead và circuit breaker |
+| 5.5 | `resolution-thay-cho-ttl` | Resolution thay cho TTL: reservation mồ côi trong saga | Resolution thay cho TTL |
+| 5.6 | `bulkhead-circuit-breaker` | Bulkhead và circuit breaker cho lời gọi đồng bộ | Bulkhead và circuit breaker |
 | | | **Phần 6 · Kết quả và chống gian lận** (`06-ket-qua-va-chong-gian-lan`, `phan-6`) | |
-| 6.1 | `ranking-khong-lui` | Live ranking: CQRS projection và cache Redis có version | Live ranking và CQRS |
-| 6.2 | `thoi-gian-la-dependency` | Campaign state machine, database clock và closing barrier | Database clock và closing barrier |
-| 6.3 | `finalization-va-versioned-result` | Finalization handshake và versioned result | Finalization và versioned result |
-| 6.4 | `fan-club-hay-vote-farm` | Chống gian lận: danh tính, rate limit và proof of work | Chống gian lận |
-| 6.5 | `integrity-review` | Integrity review và certification | Integrity review |
+| 6.1 | `ranking-khong-lui` | Live ranking: CQRS và projector theo batch | Live ranking và CQRS |
+| 6.2 | `ranking-cache-va-dong-bang` | Cache ranking trong Redis, rebuild và đóng băng | Cache ranking và đóng băng |
+| 6.3 | `thoi-gian-la-dependency` | Campaign state machine, database clock và closing barrier | Database clock và closing barrier |
+| 6.4 | `finalization-va-versioned-result` | Finalization handshake và versioned result | Finalization và versioned result |
+| 6.5 | `fan-club-hay-vote-farm` | Chống gian lận: danh tính, rate limit và proof of work | Chống gian lận |
+| 6.6 | `integrity-review` | Integrity review và certification | Integrity review |
 | | | **Phần 7 · Vận hành và tổng kết** (`07-van-hanh-va-tong-ket`, `phan-7`) | |
 | 7.1 | `kiem-thu-tren-ha-tang-that` | Kiểm thử trên PostgreSQL, Kafka và Redis thật | Kiểm thử trên hạ tầng thật |
 | 7.2 | `tu-laptop-len-aws` | Triển khai: từ Docker Compose lên AWS | Từ Docker Compose lên AWS |
