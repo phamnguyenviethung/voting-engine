@@ -1,25 +1,26 @@
 ---
 slug: thoi-gian-la-dependency
 title: '6.2 — Campaign state machine, database clock và closing barrier'
-description: 'Campaign của Votee là một state machine theo thời gian. Bài này giải thích vì sao đồng hồ của database là đồng hồ duy nhất, closing barrier chứng minh không sót vote thế nào, hai service bắt tay để chốt kết quả ra sao, và vì sao sửa kết quả là ghi thêm chứ không sửa.'
+description: 'Đồng hồ của PostgreSQL là nguồn thời gian duy nhất cho mọi quyết định theo giờ; campaign là state machine trong aggregate với optimistic locking và scheduler SKIP LOCKED; closing barrier chứng minh không sót vote nhờ grace 10 giây lớn hơn transaction_timeout 5 giây, được kiểm tra lúc khởi động.'
 authors: [viethung]
 tags: [series, phan-6, architecture, ranking]
 date: 2026-12-07T06:10
 ---
 
-Campaign đóng lúc 21:00:00. An bấm Vote lúc 20:59:59.8. Yêu cầu đi qua gateway, vào `voting-api`, mở transaction lúc 20:59:59.9, và commit lúc 21:00:00.4. Vote này có được tính không? Và nếu finalizer bắt đầu đếm kết quả lúc 21:00:00.1, nó có thấy vote của An không?
-
-Thời gian là một dependency mà ít ai vẽ lên sơ đồ kiến trúc, nhưng nó có đủ tính chất của một dependency khó chịu: mỗi máy một bản, các bản lệch nhau, và lệch theo những cách không ai báo trước. Bài này đi qua cách Votee xử lý thời gian ở khoảnh khắc nhạy cảm nhất của một campaign: lúc đóng.
+Mỗi container có đồng hồ riêng, lệch nhau một khoảng không biết trước. Với một campaign đóng lúc 21:00:00, vote đến lúc 21:00:00.3 có thể được một instance nhận và instance khác từ chối. Bài này mô tả cách Votee chọn một nguồn thời gian, mô hình hoá vòng đời campaign, và chứng minh rằng final tally không bỏ sót vote nào đã nhận `201`.
 
 {/* truncate */}
 
 ## Một đồng hồ duy nhất
 
-Votee có nhiều tiến trình `voting-api`, nhiều instance `campaign-service`, viết bằng hai ngôn ngữ, chạy trên nhiều container. Mỗi container có đồng hồ riêng, đồng bộ qua NTP với sai số không biết trước. Nếu mỗi tiến trình so giờ đóng với đồng hồ của mình, hai instance có thể trả lời khác nhau cho cùng một vote đến sát 21:00.
+Votee có nhiều process `voting-api`, nhiều instance `campaign-service`, viết bằng hai ngôn ngữ, chạy trên nhiều container. Mỗi container có đồng hồ riêng, đồng bộ qua NTP với sai số không biết trước. Nếu mỗi process so giờ đóng với đồng hồ của mình, hai instance có thể trả lời khác nhau cho cùng một vote đến sát 21:00.
 
 Votee chọn một nguồn thời gian duy nhất: **`now()` của PostgreSQL**, tức thời điểm bắt đầu của transaction hiện tại ([DB Clock & Closing Barrier](/docs/architecture/consistency/time-and-closing-barrier)):
 
-- Ở Voting Core, `txNow` trong `voting-service/internal/voting/pgstore/store.go` cấp mốc thời gian để so với khung `[Hexagonal architecture](/blog/hexagonal-architecture) nhấn mạnh domain thuần nhận `now` qua tham số: luật không biết thời gian đến từ đâu, và adapter quyết định nó đến từ database.
+- Ở Voting Core, `txNow` trong `voting-service/internal/voting/pgstore/store.go` cấp mốc thời gian để so với khung `[starts_at, ends_at)`, tính ranh giới ngày của quota theo múi giờ campaign, và ghi `accepted_at` vào vote.
+- Ở `campaign-service`, `DbClock` cấp thời gian cho mọi bước chuyển trạng thái vòng đời.
+
+Bài [Hexagonal architecture](/blog/hexagonal-architecture) mô tả domain thuần nhận `now` qua tham số: luật không biết thời gian đến từ đâu, adapter quyết định nó đến từ database.
 
 Một vote được chấp nhận khi và chỉ khi trạng thái trong snapshot là `SCHEDULED` hoặc `ACTIVE`, **và** `starts_at <= now() < ends_at` (`docs/architecture.md`). Để ý `SCHEDULED` cũng được chấp nhận: nếu scheduler chậm vài giây chưa kịp chuyển campaign sang `ACTIVE`, một vote hợp lệ trong khung giờ không bị từ chối oan. Khung giờ là dữ liệu, không phụ thuộc scheduler chạy đúng giờ.
 
@@ -34,7 +35,7 @@ Một vote được chấp nhận khi và chỉ khi trạng thái trong snapshot
 **Cách đọc.** Campaign bắt đầu ở `DRAFT`, được lên lịch (`SCHEDULED`) khi có ít nhất một candidate và giờ đóng ở tương lai, mở (`ACTIVE`) theo `starts_at`, có thể tạm dừng và tiếp tục, rồi kết thúc (`ENDED`) khi hết giờ hoặc khi admin kết thúc sớm. Sau đó là hai trạng thái của việc chốt kết quả: `FINALIZING` và `FINALIZED`. Hình này không vẽ trạng thái cuối `CERTIFIED`, phần của bài [Chống gian lận](/blog/fan-club-hay-vote-farm).
 
 :::info[Khái niệm: State machine]
-Một tập trạng thái hữu hạn cùng danh sách các chuyển trạng thái được phép. Mọi thay đổi phải đi qua một mũi tên hợp lệ; không có mũi tên thì không có thay đổi. Giống đèn giao thông: từ xanh chỉ sang vàng, không bao giờ nhảy thẳng sang đỏ.
+Một tập trạng thái hữu hạn cùng danh sách các chuyển trạng thái được phép. Mọi thay đổi phải đi qua một mũi tên hợp lệ; không có mũi tên thì không có thay đổi.
 :::
 
 Trong `campaign-service`, state machine nằm trong aggregate `Campaign`: các method thuần nhận đồng hồ của database, unit test không cần Spring (`docs/architecture.md`). Bao quanh nó là ba cơ chế xử lý đồng thời:
@@ -43,23 +44,23 @@ Trong `campaign-service`, state machine nằm trong aggregate `Campaign`: các m
 - **Scheduler** chạy mỗi giây, khoá các campaign đến hạn bằng `FOR UPDATE SKIP LOCKED`, nên chạy nhiều instance `campaign-service` không chuyển trùng một campaign.
 - **Mỗi thay đổi đã commit** ghi một snapshot đầy đủ vào outbox (bài [Transactional outbox](/blog/su-kien-khong-that-lac)) và một dòng audit vào `campaign_transition`.
 
-Có một luật nghiệp vụ nhỏ nhưng có chủ đích: khi campaign đang `ACTIVE`, `ends_at` chỉ được **kéo dài**. Rút ngắn phải đi qua lệnh kết thúc sớm tường minh, có audit. Không ai có thể âm thầm sửa giờ đóng sớm lên để cắt bớt vote của một candidate. Cùng tinh thần đó, khi campaign đã bắt đầu nhận vote thì không thêm candidate được nữa (rút candidate thì vẫn được cho tới khi đóng). Nếu lịch và danh sách candidate sửa được tuỳ ý sau khi đã có vote, những vote đã nhận có thể nằm ngoài khung giờ mới, hoặc thuộc một danh sách candidate khác với lúc chúng được tính. Cái giá: Chi phải chốt danh sách trước giờ mở.
+Khi campaign đang `ACTIVE`, `ends_at` chỉ được **kéo dài**. Rút ngắn phải đi qua lệnh kết thúc sớm tường minh, có audit. Không ai có thể âm thầm sửa giờ đóng sớm lên để cắt bớt vote của một candidate. Cùng tinh thần đó, khi campaign đã bắt đầu nhận vote thì không thêm candidate được nữa (rút candidate thì vẫn được cho tới khi đóng). Nếu lịch và danh sách candidate sửa được tuỳ ý sau khi đã có vote, những vote đã nhận có thể nằm ngoài khung giờ mới, hoặc thuộc một danh sách candidate khác với lúc chúng được tính. Cái giá: admin phải chốt danh sách trước giờ mở.
 
-`ENDED` và `FINALIZED` cũng được tách riêng có chủ đích: `ENDED` nghĩa là không nhận thêm vote; `FINALIZED` nghĩa là kết quả cuối đã được tính và công bố. Giữa hai trạng thái là phần khó nhất của bài.
+`ENDED` và `FINALIZED` cũng được tách riêng có chủ đích: `ENDED` nghĩa là không nhận thêm vote; `FINALIZED` nghĩa là kết quả cuối đã được tính và công bố. Khoảng giữa hai trạng thái là nơi closing barrier hoạt động.
 
 ## Closing barrier: chứng minh không sót vote
 
-Quay lại câu hỏi mở bài. Transaction của An bắt đầu lúc 20:59:59.9, trước giờ đóng, nên vote hợp lệ. Nhưng nó commit lúc 21:00:00.4, **sau** giờ đóng. Nếu finalizer đếm lúc 21:00:00.1, nó không thấy vote của An. An nhận `201 Created` cho một vote không có trong kết quả cuối.
+Ví dụ: campaign đóng lúc 21:00:00. Một transaction vote bắt đầu lúc 20:59:59.9, trước giờ đóng, nên vote hợp lệ. Nó commit lúc 21:00:00.4, **sau** giờ đóng. Nếu finalizer đếm lúc 21:00:00.1, nó không thấy vote này: client nhận `201 Created` cho một vote không có trong kết quả cuối.
 
-Câu trả lời của Votee là một bất đẳng thức đơn giản:
+Votee giải bằng một bất đẳng thức:
 
 ![Biểu đồ tuần tự cơ chế closing barrier giữa Vote txn (bắt đầu trước ends_at), PostgreSQL và Scheduler / Finalizer: mọi vote transaction chịu transaction_timeout = 5s; giao dịch BEGIN khi now() nhỏ hơn ends_at được chấp nhận và COMMIT chậm nhất ở ends_at + 5s; sau mốc ends_at + grace (10s > 5s), Scheduler / Finalizer mới chạy FINALIZING / compute tally khi không còn transaction nào có thể commit một vote hợp lệ.](/img/diagrams/arch-closing-barrier.svg)
 
 *Hình 2. Grace 10 giây lớn hơn transaction timeout 5 giây. Nguồn: `website/diagrams/arch-closing-barrier.html`.*
 
-**Cách đọc.** Mọi transaction vote bị PostgreSQL giới hạn tối đa 5 giây (`transaction_timeout`, bài [Transaction ghi vote](/blog/trong-tai-duy-nhat)). Một transaction bắt đầu trước `ends_at` vì vậy chỉ có thể commit chậm nhất ở `ends_at + 5s`. Việc chốt kết quả chỉ bắt đầu khi `now() >= ends_at + 10s`. Giữa hai mốc có 5 giây trống; khi finalizer bắt đầu đếm, không còn transaction nào có thể commit một vote hợp lệ.
+**Cách đọc.** Mọi transaction vote bị PostgreSQL giới hạn tối đa 5 giây (`transaction_timeout`, bài [Transaction và lock trong PostgreSQL](/blog/postgresql-transaction-lock)). Một transaction bắt đầu trước `ends_at` vì vậy chỉ có thể commit chậm nhất ở `ends_at + 5s`. Việc chốt kết quả chỉ bắt đầu khi `now() >= ends_at + 10s`. Giữa hai mốc có 5 giây trống; khi finalizer bắt đầu đếm, không còn transaction nào có thể commit một vote hợp lệ.
 
-Đây là một bằng chứng, không phải một ước lượng. Nó dựa trên hai con số mà hệ thống **ép buộc** chứ không chỉ khuyến nghị: `transaction_timeout` được đặt trên mọi kết nối của `voting-api`, và grace được kiểm tra ngay lúc khởi động:
+Đây là chứng minh, không phải ước lượng. Nó dựa trên hai con số mà hệ thống **ép buộc** chứ không chỉ khuyến nghị: `transaction_timeout` được đặt trên mọi kết nối của `voting-api`, và grace được kiểm tra ngay lúc khởi động:
 
 ```go title="voting-service/internal/platform/config/config.go"
 	if raw := os.Getenv("VOTEE_FINALIZATION_GRACE"); raw != "" {
@@ -73,96 +74,39 @@ Câu trả lời của Votee là một bất đẳng thức đơn giản:
 
 Phía Java, `campaign-service` cũng từ chối khởi động nếu grace nhỏ hơn 6 giây. Một cấu hình phá vỡ bất đẳng thức không thể chạy được. Cái giá: final tally chỉ có sớm nhất 10 giây sau giờ đóng, đổi lấy bảo đảm không sót vote nào đã nhận `201`.
 
-Cùng rào chắn này được dùng lại cho việc đóng băng ranking ở bài [Live ranking và CQRS](/blog/ranking-khong-lui). Một ý tưởng, hai chỗ dùng.
-
-## Bắt tay giữa hai service để chốt kết quả
-
-Giờ đóng do `campaign-service` quản lý; ledger vote nằm ở Voting Core. Chốt kết quả cần cả hai, và hai bên phối hợp qua một cuộc **bắt tay** bằng event.
-
-![Finalization handshake: campaign-service chuyển ENDED sang FINALIZING và gửi FinalizationRequested qua Kafka; finalizer của Voting Core chờ snapshot của chính nó bắt kịp, tính tally từ ledger, rồi gửi FinalTallyComputed; campaign-service chuyển FINALIZING sang FINALIZED.](/img/diagrams/finalization-handshake.svg)
-
-*Hình 3. Handshake chốt kết quả. Nguồn: `website/diagrams/finalization-handshake.drawio`.*
-
-**Cách đọc.** Bốn bước ([Finalization handshake](/docs/campaign-service/finalization-handshake)):
-
-1. Khi `now >= ends_at + grace`, `campaign-service` chuyển campaign sang `FINALIZING` và phát `FinalizationRequested` kèm `snapshot_version` hiện tại.
-2. `finalizer` của Voting Core **chờ** cho tới khi snapshot của chính nó đạt ít nhất phiên bản đó và đã đóng.
-3. Finalizer tính kết quả từ ledger và phát `FinalTallyComputed`.
-4. `campaign-service` nhận event và chuyển sang `FINALIZED`.
-
-Bước 2 là chỗ tinh tế nhất. Nếu admin kết thúc sớm bằng tay, thay đổi đó tới Voting Core qua event, và cho tới khi nó tới, Voting Core **vẫn có thể nhận vote**. Nếu finalizer tính ngay khi nhận yêu cầu, nó có thể bỏ sót những vote đó. Vì vậy finalizer so `snapshot_version` của chính nó với phiên bản trong yêu cầu, và retry nếu chưa bắt kịp. `docs/performance.md` ghi lại rằng smoke test xuyên service gặp đúng cuộc đua này trong thực tế: finalizer nhận yêu cầu trước khi `campaign-sync` áp snapshot mới, và retry một lần (khoảng 100 ms) thay vì chốt quá sớm.
-
-### Kết quả được tính thế nào
-
-Final tally được tính **thẳng từ ledger** trong một câu lệnh, không đọc từ projection của ranking (`docs/architecture.md`). Kết quả ghi vào hai bảng append-only `final_tally_run` và `final_tally`, kèm:
-
-- **ledger watermark**: entry cuối cùng đã được tính, để biết kết quả bao phủ tới đâu;
-- **checksum MD5** trên các dòng kết quả, sắp theo `candidate_id`;
-- **số phiên bản** (`tally_version`).
-
-Các lần chạy được tuần tự hoá bằng advisory lock theo campaign; yêu cầu trùng trả về phiên bản đã có. Smoke test kiểm tra rằng checksum ở hai phía khớp nhau sau khi campaign chuyển sang `FINALIZED`.
-
-## Sửa kết quả bằng cách ghi thêm
-
-Kết quả đã công bố. Vài ngày sau, Dũng phát hiện một loạt vote gian lận và cần huỷ chúng ([C18](/docs/business/results#c18)). Ở bài [Yêu cầu phi chức năng](/blog/mot-nut-vote), phiên bản ngây thơ chỉ có `DELETE`. Votee thì không thể `DELETE`: trigger `forbid_mutation()` chặn mọi `UPDATE`, `DELETE`, `TRUNCATE` trên `voting.vote` và `voting.vote_ledger_entry` (bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau)).
-
-:::info[Khái niệm: Append-only ledger]
-Một sổ chỉ được ghi thêm, không bao giờ sửa hay xoá. Muốn đảo một bút toán thì ghi thêm một bút toán ngược. Giống sổ kế toán viết bằng mực: ghi sai thì gạch bằng một dòng điều chỉnh, không tẩy. Mọi con số hiện tại là tổng của toàn bộ lịch sử, và lịch sử luôn đọc lại được.
-:::
-
-![Luồng tuần tự huỷ vote và hiệu chỉnh kết quả: Operator gọi POST /internal/v1/votes/{id}/invalidate tới voting-api (internal), lấy advisory lock dùng chung với finalizer, ghi thêm dòng VOTE_INVALIDATED âm vào ledger với ON CONFLICT DO NOTHING và outbox VoteInvalidated; trong nhánh OPT khi campaign đã có final tally, ghi phiên bản tally mới kèm outbox FinalTallyComputed; Kafka đưa sự kiện tới projector trừ điểm và campaign-service ghi nhận hiệu chỉnh.](/img/diagrams/flow-correction.svg)
-
-*Hình 4. Huỷ một vote và hiệu chỉnh kết quả. Nguồn: `website/diagrams/flow-correction.html`.*
-
-**Cách đọc.** Dũng gọi endpoint nội bộ để huỷ một vote. Trong một transaction:
-
-- `voting-api` lấy cùng advisory lock với finalizer, để việc huỷ và việc chốt không chen nhau.
-- Nó ghi thêm một dòng ledger `VOTE_INVALIDATED` với điểm âm, kèm lý do. Dòng này idempotent theo vote, nên huỷ hai lần chỉ có một dòng.
-- Nó ghi event `VoteInvalidated` vào outbox.
-- Nếu campaign đã có final tally, nó tính luôn một **phiên bản kết quả mới** kèm lý do và phát `FinalTallyComputed`.
-
-Projector trừ điểm khỏi live ranking; `campaign-service` ghi nhận phiên bản mới là một **hiệu chỉnh**.
-
-Kết quả là lời hứa "giải trình được" của bài [Yêu cầu phi chức năng](/blog/mot-nut-vote): mỗi phiên bản kết quả vẫn xem lại được, và giữa hai phiên bản là những dòng ledger có lý do cụ thể. Auditor đọc được cả hai qua `/v1/audit/campaigns/{id}/{tallies,invalidations}`.
-
-Hai quy tắc business đi kèm (`docs/architecture.md`): quota đã dùng **không được hoàn** khi vote bị huỷ, và credit của paid vote **không tự trả lại**. Hoàn tiền là một quy trình business riêng (bài [Payment nhiều provider](/blog/thanh-toan-nhieu-provider)). Huỷ một vote là sửa kết quả, không phải giao dịch tài chính.
+Cùng rào chắn này được dùng lại cho việc đóng băng ranking ở bài [Live ranking và CQRS](/blog/ranking-khong-lui). 
 
 ## Cái giá
 
-- **Kết quả có trễ tối thiểu 10 giây** sau giờ đóng.
-- **Thao tác bằng tay có độ trễ vài giây**: tạm dừng hay kết thúc sớm phải chờ event tới Voting Core.
-- **Một vote đến ngay sau lệnh kết thúc sớm có thể vẫn được nhận.** Smoke test ghi nhận một trường hợp như vậy; đó là vote hợp lệ và được tính vào kết quả cuối (`docs/performance.md`).
-- **Dữ liệu chỉ lớn lên.** Mỗi hiệu chỉnh là thêm dòng ledger và thêm một phiên bản kết quả.
+- **Mọi quyết định theo giờ đi qua database.**
+- **Final tally có sớm nhất 10 giây sau giờ đóng.**
+- **Thao tác bằng tay trễ vài giây**: pause hay end phải chờ event tới Voting Core.
 
 ## Nếu bỏ cơ chế này thì
 
-- Mỗi instance dùng đồng hồ riêng: hai server trả lời khác nhau cho cùng một vote sát giờ đóng.
+- Mỗi instance dùng đồng hồ riêng: hai instance trả lời khác nhau cho cùng một vote sát giờ đóng.
 - Chỉ nhận vote khi trạng thái là `ACTIVE`: scheduler chậm vài giây là vote hợp lệ bị từ chối.
 - Chốt kết quả ngay lúc `ends_at`: vote đã nhận `201` nhưng commit muộn bị bỏ sót.
-- Finalizer không chờ snapshot của chính nó: kết thúc sớm bằng tay làm sót vote.
-- Sửa kết quả bằng `DELETE`: kết quả đổi mà không ai giải thích được từ đâu.
+- Cho rút ngắn `ends_at` tuỳ ý: giờ đóng bị sửa để cắt vote mà không có audit.
 
-## Rút ra
+## Tóm tắt
 
-Thời gian phải được đối xử như mọi dependency khác: chọn một nguồn duy nhất, biết giới hạn của nó, và thiết kế để đúng ngay cả khi nó lệch. Votee biến câu hỏi "đã an toàn để chốt chưa" thành một bất đẳng thức giữa hai con số được ép buộc lúc khởi động. Hai service phối hợp qua một cuộc bắt tay có phiên bản thay vì tin vào thời điểm đến của event. Và vì sổ chỉ được ghi thêm, sửa kết quả trở thành một phiên bản mới có lý do, không phải một lần ghi đè.
+- `now()` của PostgreSQL là đồng hồ duy nhất; khung giờ là dữ liệu trong snapshot.
+- Campaign là state machine; lệnh admin dùng optimistic locking, scheduler dùng `SKIP LOCKED`.
+- Closing barrier: `grace (10s) > transaction_timeout (5s)`, ép buộc lúc khởi động ở cả Go và Java.
 
-| Từ khoá | Nghĩa một câu |
+| Từ khoá | Nghĩa |
 |---|---|
 | `database clock` | Dùng `now()` của database làm đồng hồ duy nhất |
 | `state machine` | Trạng thái hữu hạn với các chuyển trạng thái hợp lệ |
 | `closing barrier` / `grace period` | Chờ đủ lâu để mọi transaction trước mốc đã kết thúc |
-| `transaction_timeout` | Giới hạn thời gian sống của một transaction |
-| `handshake` | Hai bên xác nhận qua lại bằng event có phiên bản |
-| `watermark` / `checksum` | Mốc dữ liệu đã bao phủ / dấu vân tay của kết quả |
-| `append-only ledger` | Sổ chỉ ghi thêm; đảo bút toán bằng bút toán ngược |
-| `versioned result` | Mỗi hiệu chỉnh là một phiên bản kết quả mới |
+| `optimistic locking` | Lưu kèm điều kiện version chưa đổi |
 
 ## Đọc sâu trong docs
 
 - [DB Clock & Closing Barrier](/docs/architecture/consistency/time-and-closing-barrier).
-- [Lifecycle & Rules](/docs/campaign-service/lifecycle) và [Finalization handshake](/docs/campaign-service/finalization-handshake).
-- [Finalization](/docs/voting-service/finalization) và [Flow: correction](/docs/architecture/flows/correction).
+- [Lifecycle & Rules](/docs/campaign-service/lifecycle).
 
 ## Bài tiếp theo
 
-[Chống gian lận: danh tính, rate limit và proof of work](/blog/fan-club-hay-vote-farm) trả lời câu hỏi bài này để ngỏ: Dũng biết vote nào là gian lận bằng cách nào, và vì sao máy không bao giờ được tự quyết định điều đó.
+[Finalization và versioned result](/blog/finalization-va-versioned-result): hai service bắt tay để chốt kết quả, và sửa kết quả đã công bố bằng một phiên bản mới.

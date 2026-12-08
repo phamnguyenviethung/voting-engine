@@ -1,0 +1,140 @@
+---
+slug: integrity-review
+title: '6.5 — Integrity review và certification'
+description: 'Đường xử lý gian lận sau khi vote: tín hiệu pseudonymized qua topic vote-signals, năm detector chỉ mở review case, vì sao không tự huỷ vote và không shadow ban, quyết định CONFIRM chặn tài khoản rồi huỷ vote theo lô, và certification fail closed khi còn case chưa quyết.'
+authors: [viethung]
+tags: [series, phan-6, anti-fraud]
+date: 2026-12-07T06:25
+---
+
+Một nhóm tài khoản thật, vote từ điện thoại, mỗi tài khoản vài lần, vượt qua mọi lớp kiểm tra trong lúc vote (bài [Chống gian lận](/blog/fan-club-hay-vote-farm)). Điều bất thường chỉ hiện ra khi nhìn nhiều vote cùng lúc. Bài này mô tả đường integrity review của Voting Core, và vì sao quyết định cuối cùng luôn thuộc về người.
+
+{/* truncate */}
+
+## Đường xử lý sau khi vote
+
+Votee xử lý các mẫu hình nhiều vote bằng một đường riêng, chạy **sau** khi vote đã được nhận.
+
+![Kiến trúc đường hậu kiểm gian lận sau vote: voting-api ghi sự kiện VoteSignalsRecorded trong cùng outbox transaction lên topic vote-signals, integrity-ingest lưu vào bảng integrity.vote_signal, integrity-scan quét định kỳ để mở review case trong integrity.review_case; Auditor chỉ đọc hàng đợi còn Operator quyết định CONFIRM hoặc DISMISS qua cổng nội bộ voting-api để chạy invalidation có audit.](/img/diagrams/voting-integrity-pipeline.svg)
+
+*Hình 1. Từ tín hiệu của vote tới quyết định của người. Nguồn: `website/diagrams/voting-integrity-pipeline.html`.*
+
+**Cách đọc.** Đi theo mũi tên:
+
+1. `voting-api` ghi event `VoteSignalsRecorded` vào outbox **cùng transaction** với vote, trên topic riêng `vote-signals`.
+2. `integrity-ingest` lưu tín hiệu vào `integrity.vote_signal`.
+3. `integrity-scan` chạy định kỳ các detector và mở hoặc cập nhật review case.
+4. Operator xem case và quyết định `CONFIRM` hoặc `DISMISS`; auditor chỉ xem.
+
+Toàn bộ đường này nằm ngoài đường nhận vote: nó chậm hay dừng cũng không ảnh hưởng việc nhận vote (bài [HTTP và event giữa các service](/blog/giao-tiep-giua-service)).
+
+### Tín hiệu ẩn danh
+
+Mỗi vote mang theo một ít tín hiệu, nhưng **không** mang địa chỉ IP gốc:
+
+- `network_key`: HMAC-SHA256 của dải IPv4 /24 hoặc IPv6 /64 bằng một khoá bí mật. Hai vote cùng mạng có cùng khoá, nhưng không ai đọc ngược ra địa chỉ.
+- Loại trình duyệt rút gọn (`chrome`, `safari`, `curl`, `script`…), tuổi tài khoản, ASN và cờ mạng hosting.
+
+Tín hiệu bị xoá sau 90 ngày (`docs/architecture.md`), và không bao giờ tham gia quyết định vote có hợp lệ hay không. Không có khoá ký thì `voting-api` không ghi tín hiệu nào. Đây là kỹ thuật **pseudonymization**: đủ để so sánh, không đủ để nhận diện.
+
+### Năm detector
+
+Comment đầu file `voting-service/internal/integrity/review.go` mô tả năm detector:
+
+```go title="voting-service/internal/integrity/review.go"
+// Rule names a detector. Each finding is a review case with a reason code, never an automatic invalidation: without
+// labeled data no rule is precise enough to cancel votes on its own, and fan clubs that vote together look a lot
+// like vote farms.
+type Rule string
+
+const (
+	// RuleNetworkConcentration: many actors on one network voting almost only for one candidate.
+	RuleNetworkConcentration Rule = "NETWORK_CONCENTRATION"
+	// RuleRegularInterval: an actor whose votes arrive at near-constant intervals (a scheduled script).
+	RuleRegularInterval Rule = "REGULAR_INTERVAL"
+	// RuleNewAccountCohort: many accounts registered within minutes of each other that vote soon after and almost
+	// only for one candidate.
+	RuleNewAccountCohort Rule = "NEW_ACCOUNT_COHORT"
+	// ...
+	RuleCandidateShareSpike Rule = "CANDIDATE_SHARE_SPIKE"
+	// ...
+	RuleHostingNetwork Rule = "HOSTING_NETWORK"
+)
+```
+
+Ví dụ: 30 tài khoản tạo trong cùng khoảng 10 phút, vote ngay sau khi đăng ký, dồn trên 90 % cho một candidate sẽ bị `NEW_ACCOUNT_COHORT` bắt. Một nhóm fan thật ngồi chung một mạng Wi-Fi, cùng vote một candidate, có thể bị `NETWORK_CONCENTRATION` bắt.
+
+`CANDIDATE_SHARE_SPIKE` so **tỷ trọng**, không so số đếm. Khi một chương trình truyền hình phát sóng, mọi candidate cùng tăng vote; số đếm vọt lên nhưng tỷ trọng giữ nguyên. Chỉ khi một candidate chiếm phần lớn hơn hẳn bình thường (đo bằng robust z-score) thì mới đáng chú ý. Detector này chỉ mang tính thông tin và không gắn tài khoản nào.
+
+## Vì sao máy không được tự quyết định
+
+Comment trong code nêu lý do: không có dữ liệu được gán nhãn, không ngưỡng nào đủ chính xác để tự huỷ vote, và **fan club vote cùng nhau trông rất giống vote farm**.
+
+Hai phương án bị loại:
+
+**Tự huỷ vote khi điểm vượt ngưỡng.** Nhanh, nhưng điểm chưa được hiệu chuẩn. Một lần báo nhầm là huỷ công khai vote của fan thật.
+
+**Shadow ban**: vẫn trả `201` nhưng âm thầm không tính. Bị loại vì ba lý do: nó phá lời hứa "thành công nghĩa là vote đã được lưu và tính" (bài [Transaction ghi vote](/blog/trong-tai-duy-nhat)); nó làm API quota và lịch sử vote nói dối; và với paid vote, nó lấy tiền mà không giao.
+
+Vì vậy detector chỉ **mở case**, mỗi case có mã lý do và điểm từ 0 đến 100 để xếp hàng đợi. Detector mặc định nghiêng về ít case nhưng chắc, vì mỗi case tốn thời gian của người xem. Quét lại chỉ cập nhật case đang `OPEN`; case đã có quyết định không bao giờ bị mở lại.
+
+## Quyết định CONFIRM
+
+Một quyết định `CONFIRM` làm hai việc, theo đúng thứ tự:
+
+**1. Chặn tài khoản khỏi campaign.** `(campaign, actor)` được ghi vào `voting.campaign_actor_block`; mọi vote sau đó bị từ chối `ACTOR_BLOCKED`. Đây là kiểm tra trong transaction vote mà bài [Transaction ghi vote](/blog/trong-tai-duy-nhat) có nhắc. Bước này cần thiết vì nếu chỉ huỷ vote đã có, cùng tài khoản đó vote lại bằng quota còn lại, và không lần quét nào báo lại vì case đã có quyết định. Khoá tài khoản ở `identity-service` cũng không đúng: một case của một campaign sẽ cấm người đó khỏi mọi campaign, và access token còn hạn vẫn vote được.
+
+**2. Huỷ mọi vote của các tài khoản đó trong campaign**, theo lô tối đa 500 vote, qua đúng đường invalidation có audit của bài [Finalization và versioned result](/blog/finalization-va-versioned-result). Mỗi lô tạo một phiên bản final tally mới nếu kết quả đã được chốt. Huỷ theo lô thay vì từng vote để một vụ hàng trăm vote không thành hàng trăm phiên bản kết quả mà auditor phải đọc; giới hạn 500 giữ mỗi lô trong `transaction_timeout` 5 giây của transaction vote (comment của `invalidationBatch` trong `voting-service/internal/voting/pgstore/final.go`).
+
+Thứ tự này kết hợp với mẫu advisory lock shared/exclusive ở bài [Live ranking và CQRS](/blog/ranking-khong-lui): mỗi transaction vote giữ lock **shared** trên `(campaign, actor)`, việc chặn giữ lock **exclusive**. Việc chặn vì thế chờ mọi vote đang chạy của tài khoản đó commit xong, và danh sách vote cần huỷ đọc ngay sau đó không sót vote nào.
+
+Quyết định cũng được thiết kế để làm lại an toàn: chặn và huỷ chạy **trước** khi đóng case, nên một quyết định hỏng giữa chừng để case vẫn `OPEN` và có thể gửi lại; quyết định lần hai cho case đã đóng nhận `409 CASE_ALREADY_DECIDED`.
+
+## Certification: kết quả chính thức chỉ khi không còn nghi vấn
+
+Nếu người quyết định, thì phải có thời gian để quyết định. Công bố ngay khi chốt thì mọi phát hiện sau đó thành một lần đính chính công khai. Campaign có thể đặt `review_period_seconds`: trong khoảng đó kết quả là tạm thời và công chúng chưa thấy, và vòng đời có thêm một bước sau `FINALIZED`: **`CERTIFIED`**. Cơ chế là một cuộc bắt tay thứ hai, giống handshake ở bài [Finalization và versioned result](/blog/finalization-va-versioned-result) (`docs/architecture.md`):
+
+1. Hết thời gian xem xét, `integrity-scan` chạy lại các detector.
+2. Nếu không còn case `OPEN` nào gắn tài khoản, nó ghi `voting.review_clearance` và phát `ReviewCleared` kèm `tally_version`, trong một transaction.
+3. `campaign-service` chỉ chuyển sang `CERTIFIED` khi phiên bản được xác nhận **bằng đúng** phiên bản kết quả nó đang giữ.
+
+Cơ chế này **fail closed**: một case chưa quyết định, hay một `integrity-scan` đã dừng, đều giữ kết quả ở trạng thái tạm thời. Một hiệu chỉnh tạo phiên bản mới, và phiên bản mới cần được xác nhận lại.
+
+Hai cách xử lý lỗi ngược nhau trong cùng một hệ thống: Rate limit và proof of work **fail open**, vì chúng chỉ làm chậm kẻ gian và không được chặn người thật khi Redis chết. Certification **fail closed**, vì chứng nhận một kết quả còn nghi vấn là sai lầm không sửa được. Chọn fail open hay fail closed là hỏi: nếu thành phần này hỏng, sai về phía nào thì rẻ hơn?
+
+## Cái giá
+
+- **Không có API gỡ chặn** và không hoàn tác huỷ vote: một `CONFIRM` nhầm không đảo ngược được.
+- **Tài khoản mới do cùng người tạo** không bị chặn.
+- **Credit của paid vote bị huỷ** không được hoàn tự động.
+- **Kết quả chính thức trễ** tới hết thời gian xem xét.
+
+## Nếu bỏ cơ chế này thì
+
+- Detector tự huỷ vote: nhóm fan thật mất vote công khai.
+- Shadow ban: `201` không còn đáng tin, paid vote lấy tiền mà không giao.
+- Chỉ huỷ vote, không chặn: tài khoản gian lận vote tiếp ngay sau quyết định.
+- Certification fail open: một `integrity-scan` đã chết lặng lẽ chứng nhận mọi kết quả.
+
+## Tóm tắt
+
+- Tín hiệu pseudonymized, xoá sau 90 ngày, không tham gia quyết định vote.
+- Detector chỉ mở case có mã lý do và điểm; người quyết định.
+- `CONFIRM` chặn tài khoản trước, huỷ vote theo lô sau, qua đường invalidation có audit.
+- Certification fail closed: chỉ chứng nhận khi không còn case `OPEN` và đúng `tally_version`.
+
+| Từ khoá | Nghĩa |
+|---|---|
+| `pseudonymization` | Băm định danh để so sánh được mà không đọc ngược được |
+| `detector` / `review case` | Luật tìm mẫu hình / nghi vấn chờ người quyết định |
+| `human-in-the-loop` | Máy đề xuất, người quyết định |
+| `shadow ban` | Âm thầm không tính mà vẫn báo thành công |
+| `fail closed` | Hỏng thì từ chối |
+
+## Đọc sâu trong docs
+
+- [Integrity review, ASN & proof of work](/docs/voting-service/integrity-review): detector, ngưỡng, quyết định.
+
+## Bài tiếp theo
+
+[Kiểm thử trên hạ tầng thật](/blog/kiem-thu-tren-ha-tang-that) mở Phần 7: các bảo đảm của những bài trước được chứng minh bằng test thế nào.

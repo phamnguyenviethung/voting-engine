@@ -48,7 +48,7 @@ END;
 $$;
 ```
 
-Sửa sai trên các bảng này là **ghi thêm** một dòng đối ứng: huỷ vote là một ledger entry `VOTE_INVALIDATED` với điểm âm và lý do (bài [Database clock và closing barrier](/blog/thoi-gian-la-dependency)). Đây là luận điểm "ghi thêm, không sửa" của bài [Yêu cầu phi chức năng](/blog/mot-nut-vote), được ép ở tầng database.
+Sửa sai trên các bảng này là **ghi thêm** một dòng đối ứng: huỷ vote là một ledger entry `VOTE_INVALIDATED` với điểm âm và lý do (bài [Finalization và versioned result](/blog/finalization-va-versioned-result)). Đây là luận điểm "ghi thêm, không sửa" của bài [Yêu cầu phi chức năng](/blog/mot-nut-vote), được ép ở tầng database.
 
 Trigger không áp cho mọi bảng. `ranking.*` là dữ liệu tính ra, xoá và dựng lại được. `outbox_event` cần cập nhật `published_at`. `review_case` đổi trạng thái khi có quyết định. Ranh giới rất rõ: bảng nào là bằng chứng thì insert-only, bảng nào là trạng thái làm việc thì không.
 

@@ -1,0 +1,100 @@
+---
+slug: finalization-va-versioned-result
+title: '6.3 — Finalization handshake và versioned result'
+description: 'campaign-service và Voting Core bắt tay bằng event để chốt kết quả: FinalizationRequested kèm snapshot_version, finalizer chờ snapshot của chính nó bắt kịp, tally tính thẳng từ ledger kèm watermark và checksum; sửa kết quả đã công bố bằng ledger entry âm và một phiên bản tally mới.'
+authors: [viethung]
+tags: [series, phan-6, architecture, ranking]
+date: 2026-12-07T06:15
+---
+
+Giờ đóng do `campaign-service` quản lý; ledger vote nằm ở Voting Core. Chốt kết quả cần cả hai, và kết quả đã công bố vẫn có thể phải sửa khi phát hiện gian lận. Bài này mô tả cuộc bắt tay giữa hai service và cách sửa kết quả mà không mất lịch sử.
+
+{/* truncate */}
+
+## Finalization handshake
+
+Giờ đóng do `campaign-service` quản lý; ledger vote nằm ở Voting Core. Chốt kết quả cần cả hai, và hai bên phối hợp qua một cuộc **bắt tay** bằng event.
+
+![Finalization handshake: campaign-service chuyển ENDED sang FINALIZING và gửi FinalizationRequested qua Kafka; finalizer của Voting Core chờ snapshot của chính nó bắt kịp, tính tally từ ledger, rồi gửi FinalTallyComputed; campaign-service chuyển FINALIZING sang FINALIZED.](/img/diagrams/finalization-handshake.svg)
+
+*Hình 1. Handshake chốt kết quả. Nguồn: `website/diagrams/finalization-handshake.drawio`.*
+
+**Cách đọc.** Bốn bước ([Finalization handshake](/docs/campaign-service/finalization-handshake)):
+
+1. Khi `now >= ends_at + grace`, `campaign-service` chuyển campaign sang `FINALIZING` và phát `FinalizationRequested` kèm `snapshot_version` hiện tại.
+2. `finalizer` của Voting Core **chờ** cho tới khi snapshot của chính nó đạt ít nhất phiên bản đó và đã đóng.
+3. Finalizer tính kết quả từ ledger và phát `FinalTallyComputed`.
+4. `campaign-service` nhận event và chuyển sang `FINALIZED`.
+
+Bước 2 cần giải thích. Nếu admin kết thúc sớm bằng tay, thay đổi đó tới Voting Core qua event, và cho tới khi nó tới, Voting Core **vẫn có thể nhận vote**. Nếu finalizer tính ngay khi nhận yêu cầu, nó có thể bỏ sót những vote đó. Vì vậy finalizer so `snapshot_version` của chính nó với phiên bản trong yêu cầu, và retry nếu chưa bắt kịp. `docs/performance.md` ghi lại rằng smoke test xuyên service gặp đúng cuộc đua này trong thực tế: finalizer nhận yêu cầu trước khi `campaign-sync` áp snapshot mới, và retry một lần (khoảng 100 ms) thay vì chốt quá sớm.
+
+### Kết quả được tính thế nào
+
+Final tally được tính **thẳng từ ledger** trong một câu lệnh, không đọc từ projection của ranking (`docs/architecture.md`). Kết quả ghi vào hai bảng append-only `final_tally_run` và `final_tally`, kèm:
+
+- **ledger watermark**: entry cuối cùng đã được tính, để biết kết quả bao phủ tới đâu;
+- **checksum MD5** trên các dòng kết quả, sắp theo `candidate_id`;
+- **số phiên bản** (`tally_version`).
+
+Các lần chạy được tuần tự hoá bằng advisory lock theo campaign; yêu cầu trùng trả về phiên bản đã có. Smoke test kiểm tra rằng checksum ở hai phía khớp nhau sau khi campaign chuyển sang `FINALIZED`.
+
+## Sửa kết quả bằng ghi thêm
+
+Sau khi kết quả đã công bố, operator cần huỷ một loạt vote gian lận ([C18](/docs/business/results#c18)). Votee không `DELETE` được: trigger `forbid_mutation()` chặn mọi `UPDATE`, `DELETE`, `TRUNCATE` trên `voting.vote` và `voting.vote_ledger_entry` (bài [Data modeling](/blog/de-database-giu-luat)).
+
+:::info[Khái niệm: Append-only ledger]
+Một sổ chỉ được ghi thêm, không bao giờ sửa hay xoá. Muốn đảo một bút toán thì ghi thêm một bút toán ngược. Mọi con số hiện tại là tổng của toàn bộ lịch sử, và lịch sử luôn đọc lại được.
+:::
+
+![Luồng tuần tự huỷ vote và hiệu chỉnh kết quả: Operator gọi POST /internal/v1/votes/{id}/invalidate tới voting-api (internal), lấy advisory lock dùng chung với finalizer, ghi thêm dòng VOTE_INVALIDATED âm vào ledger với ON CONFLICT DO NOTHING và outbox VoteInvalidated; trong nhánh OPT khi campaign đã có final tally, ghi phiên bản tally mới kèm outbox FinalTallyComputed; Kafka đưa sự kiện tới projector trừ điểm và campaign-service ghi nhận hiệu chỉnh.](/img/diagrams/flow-correction.svg)
+
+*Hình 2. Huỷ một vote và hiệu chỉnh kết quả. Nguồn: `website/diagrams/flow-correction.html`.*
+
+**Cách đọc.** Operator gọi endpoint nội bộ để huỷ một vote. Trong một transaction:
+
+- `voting-api` lấy cùng advisory lock với finalizer, để việc huỷ và việc chốt không chen nhau.
+- Nó ghi thêm một dòng ledger `VOTE_INVALIDATED` với điểm âm, kèm lý do. Dòng này idempotent theo vote, nên huỷ hai lần chỉ có một dòng.
+- Nó ghi event `VoteInvalidated` vào outbox.
+- Nếu campaign đã có final tally, nó tính luôn một **phiên bản kết quả mới** kèm lý do và phát `FinalTallyComputed`.
+
+Projector trừ điểm khỏi live ranking; `campaign-service` ghi nhận phiên bản mới là một **hiệu chỉnh**.
+
+Đây là bảo đảm "giải trình được" ở bài [Yêu cầu nghiệp vụ](/blog/votee-la-gi): mỗi phiên bản kết quả vẫn xem lại được, và giữa hai phiên bản là những dòng ledger có lý do cụ thể. Auditor đọc được cả hai qua `/v1/audit/campaigns/{id}/{tallies,invalidations}`.
+
+Hai quy tắc business đi kèm (`docs/architecture.md`): quota đã dùng **không được hoàn** khi vote bị huỷ, và credit của paid vote **không tự trả lại**. Hoàn tiền là một quy trình business riêng (bài [Webhook thanh toán](/blog/webhook-refund-chargeback)). Huỷ một vote là sửa kết quả, không phải giao dịch tài chính.
+
+## Cái giá
+
+- **Một vote đến ngay sau lệnh kết thúc sớm có thể vẫn được nhận.** Smoke test ghi nhận một trường hợp; đó là vote hợp lệ và được tính vào kết quả cuối (`docs/performance.md`).
+- **Dữ liệu chỉ tăng.** Mỗi hiệu chỉnh thêm dòng ledger và một phiên bản kết quả.
+- **Tally tính lại từ ledger** thay vì đọc projection, nên tốn hơn đọc bảng tổng.
+
+## Nếu bỏ cơ chế này thì
+
+- Finalizer không chờ snapshot của chính nó: kết thúc sớm bằng tay làm sót vote.
+- Tính final tally từ projection: projection trễ hoặc lệch làm kết quả chính thức sai.
+- Sửa kết quả bằng `DELETE`: kết quả đổi mà không giải thích được từ đâu.
+- Huỷ vote không lấy advisory lock chung với finalizer: việc huỷ và việc chốt chen nhau.
+
+## Tóm tắt
+
+- Handshake có version: finalizer chỉ tính khi snapshot của chính nó đã bắt kịp yêu cầu.
+- Final tally tính từ ledger, kèm watermark, checksum và `tally_version`.
+- Huỷ vote là ghi thêm entry âm có lý do; mỗi hiệu chỉnh là một phiên bản kết quả mới.
+
+| Từ khoá | Nghĩa |
+|---|---|
+| `handshake` | Hai bên xác nhận qua lại bằng event có version |
+| `watermark` | Entry cuối cùng mà kết quả đã bao phủ |
+| `checksum` | Dấu vân tay của kết quả để so giữa hai phía |
+| `append-only ledger` | Sổ chỉ ghi thêm; đảo bút toán bằng bút toán ngược |
+| `versioned result` | Mỗi hiệu chỉnh là một phiên bản kết quả mới |
+
+## Đọc sâu trong docs
+
+- [Finalization handshake](/docs/campaign-service/finalization-handshake) và [Finalization](/docs/voting-service/finalization).
+- [Flow: correction](/docs/architecture/flows/correction).
+
+## Bài tiếp theo
+
+[Chống gian lận](/blog/fan-club-hay-vote-farm): operator biết vote nào là gian lận bằng cách nào.

@@ -9,7 +9,7 @@ description: campaign-service yêu cầu finalize sau closing barrier và ghi nh
 - **Invariant chính:** ghi nhận tally idempotent: version ≤ version đã có bị bỏ qua; campaign chưa ở `FINALIZING`/`FINALIZED` thì event là poison.
 - **Code:** `campaign-service/src/main/java/io/votee/campaign/infrastructure/messaging/TallyListener.java`, `Campaign.recordFinalTally`, `CampaignCommandService.recordFinalTally`.
 - **Case:** [C17](../business/results#c17), [C18](../business/results#c18).
-- **Diễn giải:** [Database clock và closing barrier](/blog/thoi-gian-la-dependency)
+- **Diễn giải:** [Finalization và versioned result](/blog/finalization-va-versioned-result)
 :::
 
 ## Phạm vi & case

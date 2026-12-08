@@ -85,7 +85,7 @@ Campaign đóng lúc 21:00. Một vote đến lúc 21:00:00.3 trên một server
 
 Sau khi kết quả đã công bố, operator phát hiện một nhóm tài khoản vote theo cùng một mẫu ([C18](/docs/business/results#c18), [C20](/docs/business/identity#c20)). Cài đặt đơn giản chỉ có `DELETE FROM votes WHERE ...`: kết quả thay đổi mà không còn dấu vết về cái gì đã đổi và vì sao.
 
-**Yêu cầu:** một nguồn thời gian duy nhất cho mọi quyết định; mọi thay đổi kết quả là ghi thêm, có lý do và có phiên bản. Cơ chế: bài [Database clock và closing barrier](/blog/thoi-gian-la-dependency) và [Chống gian lận](/blog/fan-club-hay-vote-farm).
+**Yêu cầu:** một nguồn thời gian duy nhất cho mọi quyết định; mọi thay đổi kết quả là ghi thêm, có lý do và có phiên bản. Cơ chế: bài [Database clock và closing barrier](/blog/thoi-gian-la-dependency), [Finalization và versioned result](/blog/finalization-va-versioned-result) và [Integrity review](/blog/integrity-review).
 
 ## Tổng hợp yêu cầu
 
