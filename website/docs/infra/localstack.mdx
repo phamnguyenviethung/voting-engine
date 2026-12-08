@@ -7,7 +7,7 @@ description: Trình tự dựng lại toàn bộ hạ tầng AWS trên LocalStac
 - **Trách nhiệm:** dựng hạ tầng bằng Terraform và chạy cả hệ thống trên LocalStack Student, với EKS chạy trên một node k3d.
 - **Điều luôn đúng:** các kết quả ghi trong tài liệu AWS lấy từ lần chạy thật trên môi trường này; phần LocalStack không giả lập đủ được nêu rõ ở bảng giới hạn.
 - **Code:** `Makefile` (target `aws-*`, `k8s-*`), `deploy/aws/terraform/environments/local.tfvars`, `deploy/k8s/local/coredns-custom.yaml`, `deploy/k8s/values-local.yaml`.
-- **Diễn giải:** [Từ laptop lên AWS](/blog/tu-laptop-len-aws)
+- **Diễn giải:** [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws)
 :::
 
 ## Trình tự chạy

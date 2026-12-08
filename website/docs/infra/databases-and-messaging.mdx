@@ -7,7 +7,7 @@ description: Cách Votee cô lập năm PostgreSQL instance, phân quyền role,
 - **Trách nhiệm:** giữ cô lập dữ liệu cả ở tầng logic (role, schema) lẫn tầng vật lý (5 PostgreSQL container riêng) kết hợp Kafka KRaft tắt auto-create topic và Redis cache không lưu đĩa.
 - **Invariant chính:** không service nào ghi sang DB của service khác; worker nặng của Voting Core bị chặn trần ở `CONNECTION LIMIT 40` để không cướp kết nối của `voting-api`; mất Redis hoặc chậm Kafka không làm sai dữ liệu nguồn.
 - **Code & config:** `deploy/docker-compose.yml`, `deploy/postgres/init/voting/01-init.sql`, `campaign-service/src/main/resources/application.yml`, `voting-service/internal/platform/config/config.go`.
-- **Diễn giải:** [Từ laptop lên AWS](/blog/tu-laptop-len-aws)
+- **Diễn giải:** [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws)
 :::
 
 ## Bối cảnh

@@ -7,7 +7,7 @@ description: "Paid Vote Saga ba bước (Txn A, HTTP reserve, Txn B) giữa Voti
 
 Paid Vote điều phối hai database độc lập (`postgres-voting` và `postgres-credit`) theo mẫu **Saga** với `Voting Core` làm Orchestrator, kẹp lời gọi HTTP đồng bộ giữa hai transaction ngắn ([C10](../../business/credit#c10), [C11](../../business/credit#c11), [C12](../../business/credit#c12)).
 
-Diễn giải: [Hai database, một vote](/blog/saga-hai-database).
+Diễn giải: [Saga cho paid vote](/blog/saga-hai-database).
 
 ## Happy Path & Reject Flow
 

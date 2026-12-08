@@ -7,7 +7,7 @@ description: Cách Votee giữ monorepo nhưng tách độc lập Docker build c
 - **Trách nhiệm:** đóng gói image và chạy CI theo từng service.
 - **Invariant chính:** sửa một file trong service A không làm mất Docker cache của service B và không kích hoạt job CI của service B; chỉ khi sửa `platform-common`, `pom.xml` gốc hoặc `contracts` thì pipeline mới kiểm tra chéo các service phụ thuộc.
 - **Cấu hình:** `deploy/docker/spring.Dockerfile`, `deploy/docker/go.Dockerfile`, `.dockerignore`, `.github/workflows/ci.yml`, `pom.xml`.
-- **Diễn giải:** [Từ laptop lên AWS](/blog/tu-laptop-len-aws), [Kiểm thử trên hạ tầng thật](/blog/kiem-thu-tren-ha-tang-that)
+- **Diễn giải:** [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws), [Kiểm thử trên hạ tầng thật](/blog/kiem-thu-tren-ha-tang-that)
 :::
 
 ## Bối cảnh

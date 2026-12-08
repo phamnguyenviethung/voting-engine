@@ -1,13 +1,13 @@
 ---
 slug: saga-hai-database
-title: 'Bài 12 — Hai database, một vote: saga thay cho 2PC'
+title: '5.4 — Saga cho paid vote: reserve, capture, release'
 description: 'Paid vote phải trừ credit ở credit-service và ghi vote ở Voting Core, hai database không có transaction chung. Bài này đi qua saga do Voting Core điều phối, state machine của một lần thử, bulkhead và circuit breaker, và quy tắc quan trọng nhất: không bao giờ trả credit chỉ vì hết giờ chờ.'
 authors: [viethung]
-tags: [series, saga, architecture]
-date: 2026-12-07T08:12
+tags: [series, phan-5, saga, architecture]
+date: 2026-12-07T05:20
 ---
 
-An đã dùng hết 10 free vote hôm nay và có 20 credit vừa mua ở [bài 11](/blog/thanh-toan-nhieu-provider). An vote thêm 2 paid vote cho Mai, mỗi vote 10 credit. Credit nằm ở `credit-service`; vote nằm ở Voting Core. Hai service, hai database, và [bài 3](/blog/chia-he-thong-o-dau) đã nói rõ: không có transaction chung.
+An đã dùng hết 10 free vote hôm nay và có 20 credit vừa mua ở bài [Payment nhiều provider](/blog/thanh-toan-nhieu-provider). An vote thêm 2 paid vote cho Mai, mỗi vote 10 credit. Credit nằm ở `credit-service`; vote nằm ở Voting Core. Hai service, hai database, và bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) đã nói rõ: không có transaction chung.
 
 Nếu trừ credit rồi ghi vote, sập ở giữa thì An mất tiền. Nếu ghi vote rồi trừ credit, sập ở giữa thì An được vote miễn phí. Bài này là câu chuyện về cách Votee giữ cho hai database đồng ý với nhau về một vote, kể cả khi mọi thứ ở giữa đều có thể hỏng.
 
@@ -15,7 +15,7 @@ Nếu trừ credit rồi ghi vote, sập ở giữa thì An mất tiền. Nếu 
 
 ## Vì sao không dùng transaction phân tán
 
-Lời giải giáo khoa cho "một transaction trên hai database" là **two-phase commit (2PC)**: một bộ điều phối hỏi cả hai bên "sẵn sàng commit chưa?", cả hai khoá tài nguyên và trả lời, rồi bộ điều phối ra lệnh commit đồng loạt. Votee không dùng nó vì nó buộc mọi bên giữ khoá chờ bên chậm nhất. Một `credit-service` chậm sẽ giữ khoá trên dòng quota của An trong Voting Core, đúng thứ [bài 5](/blog/trong-tai-duy-nhat) cấm.
+Lời giải giáo khoa cho "một transaction trên hai database" là **two-phase commit (2PC)**: một bộ điều phối hỏi cả hai bên "sẵn sàng commit chưa?", cả hai khoá tài nguyên và trả lời, rồi bộ điều phối ra lệnh commit đồng loạt. Votee không dùng nó vì nó buộc mọi bên giữ khoá chờ bên chậm nhất. Một `credit-service` chậm sẽ giữ khoá trên dòng quota của An trong Voting Core, đúng thứ bài [Transaction ghi vote](/blog/trong-tai-duy-nhat) cấm.
 
 Có một phương án **đơn giản hơn**: đặt credit trong cùng database với vote, rồi trừ credit ngay trong transaction nhận vote. Không cần saga. Votee không chọn phương án này vì một yêu cầu đã xác nhận của sản phẩm: credit do một service Spring Boot riêng sở hữu và vận hành theo quy trình reservation (`docs/architecture.md`). Đây là một ví dụ trung thực về việc kiến trúc phục vụ ràng buộc tổ chức: cái giá của ranh giới service được trả bằng toàn bộ phần còn lại của bài này.
 
@@ -51,8 +51,8 @@ Mỗi chi tiết trong bảng bước này đều có lý do ([Paid vote saga](/
 
 - **Attempt commit trước khi reserve.** Nếu sau này `credit-service` hỏi về một reservation, Voting Core luôn tìm thấy attempt. Một mã lạ nghĩa là chắc chắn không có vote nào, nên trả credit là an toàn.
 - **Voting Core tính sẵn số credit.** Attempt khoá cứng `credit_amount = paid_vote_price × vote_count` lúc tạo, và gửi con số đó cho `credit-service`. `credit-service` vì thế không cần biết rule set của campaign: nó chỉ giữ, trừ hoặc trả một số credit cho trước. Giá đổi giữa lúc giữ và lúc ghi vote cũng không làm lệch số credit của một lần thử.
-- **`reservation_key = attempt_id`.** Gọi reserve lại (vì timeout, vì An bấm lại) không bao giờ tạo reservation thứ hai ([bài 6](/blog/bam-hai-lan-tinh-mot-lan)).
-- **Giá cố định trên attempt.** `credit-service` không cần biết luật vote hay giá; Chi đổi giá giữa chừng cũng không ảnh hưởng attempt đang chạy. Đây là pattern snapshot của [bài 11](/blog/thanh-toan-nhieu-provider), lần nữa.
+- **`reservation_key = attempt_id`.** Gọi reserve lại (vì timeout, vì An bấm lại) không bao giờ tạo reservation thứ hai (bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan)).
+- **Giá cố định trên attempt.** `credit-service` không cần biết luật vote hay giá; Chi đổi giá giữa chừng cũng không ảnh hưởng attempt đang chạy. Đây là pattern snapshot của bài [Payment nhiều provider](/blog/thanh-toan-nhieu-provider), lần nữa.
 - **Chạy lại luật ở Txn B.** Thời gian đã trôi giữa hai transaction; campaign có thể vừa đóng. Kết quả `Decide` của Txn A không được dùng lại.
 - **Lệnh release đi qua outbox, cùng transaction với lời từ chối.** Không bao giờ có lời từ chối mà quên trả credit.
 
@@ -82,7 +82,7 @@ Comment ở nhánh lỗi là chìa khoá: khi lời gọi reserve lỗi, kết q
 
 **Cách đọc.** Hai trạng thái chờ (`PENDING_RESERVATION`, `RESERVED`) và ba trạng thái kết thúc (`ACCEPTED`, `REJECTED`, `ABANDONED`). Mọi mũi tên rời trạng thái chờ đều đi qua một lần khoá attempt (`SELECT ... FOR UPDATE`). Attempt nằm chờ quá 2 phút sẽ bị chuyển sang `ABANDONED` bởi worker `attempt-sweeper` hoặc bởi một câu hỏi resolution. Không có mũi tên nào rời trạng thái kết thúc.
 
-Bất biến quan trọng nhất: mỗi attempt có **đúng một** kết cục. Ba tác nhân có thể muốn quyết định kết cục cùng lúc (Txn B, sweeper, resolution), và cả ba đều phải khoá attempt trước. Ai khoá trước quyết định; hai bên còn lại thấy attempt đã kết thúc. Quy tắc chuyển trạng thái nằm trong domain (`voting-service/internal/voting/attempt.go`), còn adapter SQL chỉ khoá và ghi, nên saga được unit test bằng port giả trong bộ nhớ mà không cần PostgreSQL ([bài 4](/blog/hexagonal-architecture)).
+Bất biến quan trọng nhất: mỗi attempt có **đúng một** kết cục. Ba tác nhân có thể muốn quyết định kết cục cùng lúc (Txn B, sweeper, resolution), và cả ba đều phải khoá attempt trước. Ai khoá trước quyết định; hai bên còn lại thấy attempt đã kết thúc. Quy tắc chuyển trạng thái nằm trong domain (`voting-service/internal/voting/attempt.go`), còn adapter SQL chỉ khoá và ghi, nên saga được unit test bằng port giả trong bộ nhớ mà không cần PostgreSQL (bài [Hexagonal architecture](/blog/hexagonal-architecture)).
 
 ## Quy tắc quan trọng nhất: không trả credit vì hết giờ chờ
 
@@ -108,7 +108,7 @@ sequenceDiagram
 
 *Hình 3. Nếu `credit-service` tự release khi hết hạn. Sơ đồ minh hoạ cho bài viết.*
 
-**Cách đọc.** Vote đã được chấp nhận, nhưng event `VoteAccepted` đến chậm (relay lag, Kafka chậm, consumer đang rebalance). Trong lúc đó TTL hết, `credit-service` tự trả credit. Khi event cuối cùng đến, không còn gì để capture. An có một vote hợp lệ và không mất credit nào. Mọi khoảng trễ của hệ thống event ([bài 9](/blog/su-kien-khong-that-lac)) đều biến thành vote miễn phí.
+**Cách đọc.** Vote đã được chấp nhận, nhưng event `VoteAccepted` đến chậm (relay lag, Kafka chậm, consumer đang rebalance). Trong lúc đó TTL hết, `credit-service` tự trả credit. Khi event cuối cùng đến, không còn gì để capture. An có một vote hợp lệ và không mất credit nào. Mọi khoảng trễ của hệ thống event (bài [Transactional outbox](/blog/su-kien-khong-that-lac)) đều biến thành vote miễn phí.
 
 Gốc của vấn đề: `credit-service` không có thông tin để quyết định. Chỉ Voting Core biết vote đã được chấp nhận hay chưa. Vì vậy Votee đặt quy tắc ([Saga participant](/docs/credit-service/saga-participant)): **credit không bao giờ được release khi kết cục của vote còn chưa rõ.**
 
@@ -124,7 +124,7 @@ Cái giá: một reservation mồ côi có thể giữ credit của An vài phú
 
 ### Event đến sai thứ tự giữa hai partition
 
-[Bài 8](/blog/kafka-topic-partition) đã nhắc: `VoteAccepted` (key `candidate_id`) và `CreditReleaseRequested` (key `attempt_id`) có thể nằm ở hai partition và đến theo thứ tự bất kỳ. Phía `credit-service`, capture và release đều là `UPDATE ... WHERE state = 'RESERVED'`: lệnh nào tới trước thắng, lệnh sau không đổi được gì. Phía Voting Core, khoá attempt bảo đảm hai lệnh mâu thuẫn không bao giờ cùng được phát cho một attempt.
+Bài [Partition key và thứ tự event](/blog/kafka-topic-partition) đã nhắc: `VoteAccepted` (key `candidate_id`) và `CreditReleaseRequested` (key `attempt_id`) có thể nằm ở hai partition và đến theo thứ tự bất kỳ. Phía `credit-service`, capture và release đều là `UPDATE ... WHERE state = 'RESERVED'`: lệnh nào tới trước thắng, lệnh sau không đổi được gì. Phía Voting Core, khoá attempt bảo đảm hai lệnh mâu thuẫn không bao giờ cùng được phát cho một attempt.
 
 Còn một trường hợp lạ: `CreditReleaseRequested` đến **trước** khi reservation được ghi (attempt bị bỏ dở trong lúc lời gọi reserve còn đang bay). `credit-service` coi `NOT_FOUND` trong trường hợp này là bình thường, không đẩy vào DLQ; reservation đến muộn sẽ được đường resolution giải quyết. Ngược lại, `VoteAccepted` cho paid vote mà không tìm thấy reservation thì là lỗi thật và đi vào DLQ: paid vote bắt buộc phải có reservation.
 
@@ -150,7 +150,7 @@ Các con số nằm trong `voting-service/internal/creditclient/` ([Sync HTTP Re
 
 Vì sao bulkhead quan trọng ngay cả khi đã có timeout? Không có bulkhead, một `credit-service` chậm sẽ khiến hàng trăm goroutine của `voting-api` cùng chờ 3 giây, và tài nguyên của tiến trình (bộ nhớ, socket) bị chiếm bởi paid vote. Bulkhead đặt trần cho thiệt hại đó. Lời gọi reserve cũng không giữ kết nối database nào trong pool 20 kết nối của `voting-api`, vì nó nằm giữa hai transaction.
 
-Kết quả đã nêu ở [bài 3](/blog/chia-he-thong-o-dau): khi `credit-service` chết, paid vote nhận `503`, **free vote chạy bình thường**.
+Kết quả đã nêu ở bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau): khi `credit-service` chết, paid vote nhận `503`, **free vote chạy bình thường**.
 
 ## Cái giá
 
@@ -195,4 +195,4 @@ Không có transaction chung thì sự đồng thuận giữa hai database phả
 
 ## Bài tiếp theo
 
-[Bài 13 — Ranking chạy sau nhưng không bao giờ lùi](/blog/ranking-khong-lui) mở phần VI: vote đã được chấp nhận, giờ là lúc nó xuất hiện trên bảng điểm.
+[Live ranking: CQRS projection và cache Redis có version](/blog/ranking-khong-lui) mở phần VI: vote đã được chấp nhận, giờ là lúc nó xuất hiện trên bảng điểm.

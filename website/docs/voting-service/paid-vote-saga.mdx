@@ -10,7 +10,7 @@ description: Điều phối reservation saga giữa Voting Core và credit-servi
 - **Invariant chính:** mỗi attempt có **đúng một** kết cục cuối (`ACCEPTED` / `REJECTED` / `ABANDONED`); `ABANDONED` là terminal nên **release không bao giờ đua với một acceptance muộn**.
 - **Code:** `voting-service/internal/voting/app/paid.go` (điều phối saga), `voting-service/internal/voting/attempt.go` (entity `Attempt`, `Resolve`), `voting-service/internal/voting/pgstore/paid.go` (SQL của `vote_attempt`), `voting-service/internal/creditclient/client.go`, `voting-service/internal/voting/credit.go`.
 - **Case:** [C10](../business/credit#c10), [C12](../business/credit#c12).
-- **Diễn giải:** [Hai database, một vote](/blog/saga-hai-database)
+- **Diễn giải:** [Saga cho paid vote](/blog/saga-hai-database)
 :::
 
 ## Phạm vi & case

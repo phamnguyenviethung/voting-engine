@@ -10,7 +10,7 @@ description: Một free vote được nhận trong đúng một PostgreSQL trans
 - **Invariant chính:** `201` chỉ trả sau `COMMIT`; vote, ledger entry, quota, idempotency record và outbox event cùng tồn tại hoặc cùng không tồn tại.
 - **Code:** `voting-service/internal/voting/app/service.go` (`CastVote`, `castFreeVote`: use case), `voting-service/internal/voting/pgstore/tx.go` (SQL adapter), `voting-service/internal/voting/decision.go` (`Decide`).
 - **Case:** [C5](../business/voting#c5), [C6](../business/campaign#c6).
-- **Diễn giải:** [Ai được quyền nói "vote này được tính"?](/blog/trong-tai-duy-nhat)
+- **Diễn giải:** [Transaction ghi vote](/blog/trong-tai-duy-nhat)
 :::
 
 ## Phạm vi & case

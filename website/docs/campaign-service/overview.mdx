@@ -10,7 +10,7 @@ description: Trách nhiệm, cấu trúc package, process, config và danh sách
 - Domain rules nằm trong **aggregate `Campaign`** (Java thuần, nhận `now` làm tham số) ⇒ unit test không cần Spring.
 - Concurrency: **optimistic lock** (`@Version`) cho lệnh admin, **`FOR UPDATE SKIP LOCKED`** cho scheduler chạy nhiều instance.
 - **Case:** [C6](../business/campaign#c6), [C7](../business/campaign#c7), [C9](../business/campaign#c9), [C17](../business/results#c17).
-- **Diễn giải:** [Thời gian cũng là một dependency](/blog/thoi-gian-la-dependency)
+- **Diễn giải:** [Database clock và closing barrier](/blog/thoi-gian-la-dependency)
 :::
 
 ## Trách nhiệm & ranh giới

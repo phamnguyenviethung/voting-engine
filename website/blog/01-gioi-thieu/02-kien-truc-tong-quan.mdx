@@ -1,15 +1,15 @@
 ---
 slug: kien-truc-tong-quan
-title: 'Bài 1 — Kiến trúc tổng quan'
+title: '1.2 — Kiến trúc tổng quan: thành phần và luồng chính'
 description: 'Một vòng tham quan kiến trúc Votee: năm service, năm PostgreSQL, Kafka, Redis, Envoy gateway, chín worker nền của Voting Core, công nghệ từng phần, đường đi của một vote và của một lần mua credit, và hệ thống chạy ở đâu. Bản đồ để đọc các bài phân tích phía sau.'
 authors: [viethung]
-tags: [series, architecture]
-date: 2026-12-07T08:01
+tags: [series, phan-1, architecture]
+date: 2026-12-07T01:10
 ---
 
 An bấm **Vote** cho Mai, và một giây sau màn hình báo thành công. Trong một giây đó, yêu cầu của An đi qua một gateway, tới một service viết bằng Go, chạm vào một PostgreSQL, và để lại một event mà vài worker khác sẽ nhặt lên sau.
 
-Bài này là một vòng tham quan: hệ thống có những thành phần nào, mỗi thành phần làm gì, viết bằng gì, và chúng nối với nhau ra sao. Bài chỉ mô tả; vì sao từng ranh giới được vẽ như vậy là việc của các bài từ [bài 2](/blog/mot-nut-vote) trở đi.
+Bài này là một vòng tham quan: hệ thống có những thành phần nào, mỗi thành phần làm gì, viết bằng gì, và chúng nối với nhau ra sao. Bài chỉ mô tả; vì sao từng ranh giới được vẽ như vậy là việc của các bài từ bài [Yêu cầu phi chức năng](/blog/mot-nut-vote) trở đi.
 
 {/* truncate */}
 
@@ -74,7 +74,7 @@ Ba công nghệ lưu trữ có ba vai khác nhau:
 | Hợp đồng | `contracts/events` (JSON Schema cho mọi event), `contracts/rules` (schema của rule set) |
 | Triển khai | Docker Compose, Helm, Terraform, LocalStack |
 
-Hai ngôn ngữ cho hai loại việc: Go cho đường nhận vote có độ đồng thời cao và cần kiểm soát từng câu SQL; Spring Boot cho các service nặng về vòng đời, lịch chạy và quy trình quản trị. [Bài 3](/blog/chia-he-thong-o-dau) phân tích lựa chọn này.
+Hai ngôn ngữ cho hai loại việc: Go cho đường nhận vote có độ đồng thời cao và cần kiểm soát từng câu SQL; Spring Boot cho các service nặng về vòng đời, lịch chạy và quy trình quản trị. Bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) phân tích lựa chọn này.
 
 ## Đường đi của một vote
 
@@ -114,7 +114,7 @@ Các service nói chuyện theo hai cách:
 - **HTTP đồng bộ** khi bên gọi cần câu trả lời ngay để quyết định: `voting-api` giữ credit ở `credit-service`, `payment-service` lấy giá vote package từ `campaign-service`. Lời gọi giữa các service đi trên mạng nội bộ, kèm một token nội bộ.
 - **Event qua Kafka** khi bên phát chỉ cần báo "việc này đã xảy ra" và không chờ ai: vote được chấp nhận, order được thanh toán, campaign đổi trạng thái.
 
-[Bài 3](/blog/chia-he-thong-o-dau) nêu quy tắc chọn giữa hai cách, và [bài 8](/blog/kafka-topic-partition) đi vào Kafka.
+Bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) nêu quy tắc chọn giữa hai cách, và bài [Partition key và thứ tự event](/blog/kafka-topic-partition) đi vào Kafka.
 
 ## Chạy ở đâu
 
@@ -125,7 +125,7 @@ Các service nói chuyện theo hai cách:
   - Toàn bộ hạ tầng dựng bằng Terraform và một Helm chart dùng chung cho mọi môi trường.
   - Hạ tầng được kiểm chứng trên LocalStack, chưa chạy trên tài khoản AWS thật.
 
-[Bài 17](/blog/tu-laptop-len-aws) đi qua phần triển khai.
+Bài [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws) đi qua phần triển khai.
 
 ## Quan sát hệ thống
 
@@ -156,29 +156,29 @@ Từ đây series chuyển sang phân tích. Mỗi bài lấy một câu hỏi t
 | # | Bài | Câu hỏi bài trả lời |
 |---|---|---|
 | | **II. Bài toán và khung kiến trúc** | |
-| 2 | [Một nút Vote khó hơn ta tưởng](/blog/mot-nut-vote) | Năm lực làm bài toán khó và ba nguyên tắc của thiết kế |
-| 3 | [Chia hệ thống ở đâu?](/blog/chia-he-thong-o-dau) | Bounded context, database-per-service, HTTP hay event |
-| 4 | [Bên trong một service](/blog/hexagonal-architecture) | Hexagonal architecture, domain thuần, kiểm tra kiến trúc tự động |
+| 2 | [Yêu cầu phi chức năng](/blog/mot-nut-vote) | Năm lực làm bài toán khó và ba nguyên tắc của thiết kế |
+| 3 | [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) | Bounded context, database-per-service, HTTP hay event |
+| 4 | [Hexagonal architecture](/blog/hexagonal-architecture) | Hexagonal architecture, domain thuần, kiểm tra kiến trúc tự động |
 | | **III. Lõi đúng đắn** | |
-| 5 | [Ai được quyền nói "vote này được tính"?](/blog/trong-tai-duy-nhat) | Một transaction PostgreSQL làm trọng tài, quota đúng dưới đồng thời |
-| 6 | [Bấm hai lần, tính một lần](/blog/bam-hai-lan-tinh-mot-lan) | Idempotency xuyên hệ thống |
-| 7 | [Để database giữ luật](/blog/de-database-giu-luat) | Constraint, insert-only, kiểu dữ liệu, migration |
+| 5 | [Transaction ghi vote](/blog/trong-tai-duy-nhat) | Một transaction PostgreSQL làm trọng tài, quota đúng dưới đồng thời |
+| 6 | [Idempotency](/blog/bam-hai-lan-tinh-mot-lan) | Idempotency xuyên hệ thống |
+| 7 | [Data modeling](/blog/de-database-giu-luat) | Constraint, insert-only, kiểu dữ liệu, migration |
 | | **IV. Giao tiếp giữa các service** | |
-| 8 | [Kafka trong Votee](/blog/kafka-topic-partition) | Topic, partition key, thứ tự, consumer group |
-| 9 | [Sự kiện không được phép thất lạc](/blog/su-kien-khong-that-lac) | Transactional outbox, at-least-once, DLQ |
-| 10 | [Cổng vào và danh tính](/blog/cong-vao-va-danh-tinh) | API gateway, JWT/JWKS, token nội bộ |
+| 8 | [Partition key và thứ tự event](/blog/kafka-topic-partition) | Topic, partition key, thứ tự, consumer group |
+| 9 | [Transactional outbox](/blog/su-kien-khong-that-lac) | Transactional outbox, at-least-once, DLQ |
+| 10 | [JWT và JWKS](/blog/cong-vao-va-danh-tinh) | API gateway, JWT/JWKS, token nội bộ |
 | | **V. Tiền và quy trình nhiều bước** | |
-| 11 | [Thanh toán nhiều provider](/blog/thanh-toan-nhieu-provider) | Order, webhook, credit, hoàn tiền, chargeback |
-| 12 | [Hai database, một vote](/blog/saga-hai-database) | Saga thay cho 2PC, bulkhead, circuit breaker |
+| 11 | [Payment nhiều provider](/blog/thanh-toan-nhieu-provider) | Order, webhook, credit, hoàn tiền, chargeback |
+| 12 | [Saga cho paid vote](/blog/saga-hai-database) | Saga thay cho 2PC, bulkhead, circuit breaker |
 | | **VI. Đọc, đóng và sửa kết quả** | |
-| 13 | [Ranking chạy sau nhưng không bao giờ lùi](/blog/ranking-khong-lui) | CQRS, projection, cache có version |
-| 14 | [Thời gian cũng là một dependency](/blog/thoi-gian-la-dependency) | Đồng hồ database, closing barrier, chốt và sửa kết quả |
-| 15 | [Fan club hay vote farm?](/blog/fan-club-hay-vote-farm) | Phòng thủ nhiều lớp, integrity review |
+| 13 | [Live ranking và CQRS](/blog/ranking-khong-lui) | CQRS, projection, cache có version |
+| 14 | [Database clock và closing barrier](/blog/thoi-gian-la-dependency) | Đồng hồ database, closing barrier, chốt và sửa kết quả |
+| 15 | [Chống gian lận](/blog/fan-club-hay-vote-farm) | Phòng thủ nhiều lớp, integrity review |
 | | **VII. Kiểm chứng, vận hành và tổng kết** | |
 | 16 | [Kiểm thử trên hạ tầng thật](/blog/kiem-thu-tren-ha-tang-that) | Chứng minh các bảo đảm bằng test |
-| 17 | [Từ laptop lên AWS](/blog/tu-laptop-len-aws) | Triển khai, cô lập, chịu lỗi |
-| 18 | [Bản đồ design pattern](/blog/ban-do-design-pattern) | Mỗi pattern giải bài toán gì, nằm ở đâu |
-| 19 | [Nhìn lại](/blog/nhin-lai) | Những gì cố ý đơn giản hoá, và nếu tải gấp mười lần |
+| 17 | [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws) | Triển khai, cô lập, chịu lỗi |
+| 18 | [Danh mục design pattern](/blog/ban-do-design-pattern) | Mỗi pattern giải bài toán gì, nằm ở đâu |
+| 19 | [Giới hạn và hướng scale](/blog/nhin-lai) | Những gì cố ý đơn giản hoá, và nếu tải gấp mười lần |
 
 | Từ khoá | Nghĩa một câu |
 |---|---|
@@ -197,4 +197,4 @@ Từ đây series chuyển sang phân tích. Mỗi bài lấy một câu hỏi t
 
 ## Bài tiếp theo
 
-[Bài 2 — Một nút Vote khó hơn ta tưởng](/blog/mot-nut-vote) đặt câu hỏi ngược: nếu chỉ cần một bảng và một câu `INSERT`, vì sao Votee cần chừng ấy thành phần?
+[Yêu cầu phi chức năng: retry, concurrency, lỗi từng phần, thời gian](/blog/mot-nut-vote) đặt câu hỏi ngược: nếu chỉ cần một bảng và một câu `INSERT`, vì sao Votee cần chừng ấy thành phần?

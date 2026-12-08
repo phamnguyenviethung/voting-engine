@@ -1,27 +1,27 @@
 ---
 slug: nhin-lai
-title: 'Bài 19 — Nhìn lại: cố ý đơn giản hoá gì, và nếu tải gấp mười lần'
-description: 'Bài khép series. Ba luận điểm ở bài 2 đã được chứng minh ở đâu, những gì Votee cố ý đơn giản hoá và vì sao, các giới hạn đã biết, và chỗ nào trong kiến trúc phải thay đổi đầu tiên nếu tải tăng gấp mười lần.'
+title: '7.6 — Giới hạn hiện tại và hướng scale'
+description: 'Bài khép series. Ba luận điểm ở bài Yêu cầu phi chức năng đã được chứng minh ở đâu, những gì Votee cố ý đơn giản hoá và vì sao, các giới hạn đã biết, và chỗ nào trong kiến trúc phải thay đổi đầu tiên nếu tải tăng gấp mười lần.'
 authors: [viethung]
-tags: [series, architecture, business]
-date: 2026-12-07T08:19
+tags: [series, phan-7, architecture, business]
+date: 2026-12-07T07:30
 ---
 
-[Bài 2](/blog/mot-nut-vote) mở đầu bằng 20 giờ 59 phút đêm chung kết, An bấm Vote cho Mai, và một câu hỏi: vì sao một nút bấm lại cần năm PostgreSQL, Kafka, Redis, một saga và hai mươi tình huống được đặt tên. Mười lăm bài sau, câu hỏi đó đã có câu trả lời.
+Bài [Yêu cầu phi chức năng](/blog/mot-nut-vote) mở đầu bằng 20 giờ 59 phút đêm chung kết, An bấm Vote cho Mai, và một câu hỏi: vì sao một nút bấm lại cần năm PostgreSQL, Kafka, Redis, một saga và hai mươi tình huống được đặt tên. Mười lăm bài sau, câu hỏi đó đã có câu trả lời.
 
-Bài cuối này làm ba việc: đối chiếu lại những gì [bài 2](/blog/mot-nut-vote) hứa, liệt kê trung thực những gì Votee chưa làm hoặc cố ý làm đơn giản, và hỏi câu hỏi mà mọi kiến trúc phải tự hỏi: nó gãy ở đâu đầu tiên khi tải tăng mười lần?
+Bài cuối này làm ba việc: đối chiếu lại những gì bài [Yêu cầu phi chức năng](/blog/mot-nut-vote) hứa, liệt kê trung thực những gì Votee chưa làm hoặc cố ý làm đơn giản, và hỏi câu hỏi mà mọi kiến trúc phải tự hỏi: nó gãy ở đâu đầu tiên khi tải tăng mười lần?
 
 {/* truncate */}
 
 ## Ba luận điểm, đã chứng minh ở đâu
 
-**Một: PostgreSQL là trọng tài duy nhất.** [Bài 5](/blog/trong-tai-duy-nhat) chọn một transaction trên PostgreSQL thay vì Redis hay hàng đợi, và giữ quota đúng dưới `READ COMMITTED` bằng câu lệnh có điều kiện. Bằng chứng mạnh nhất là chaos test: giết projector, giết relay, tắt Redis giữa lúc vote, 100% vote vẫn được nhận và mọi thứ hội tụ về ledger. Những bài sau dựa trên luận điểm này mà không nói ra: Redis được phép fail open ([bài 13](/blog/ranking-khong-lui), [bài 15](/blog/fan-club-hay-vote-farm)) chính vì nó không phải trọng tài.
+**Một: PostgreSQL là trọng tài duy nhất.** Bài [Transaction ghi vote](/blog/trong-tai-duy-nhat) chọn một transaction trên PostgreSQL thay vì Redis hay hàng đợi, và giữ quota đúng dưới `READ COMMITTED` bằng câu lệnh có điều kiện. Bằng chứng mạnh nhất là chaos test: giết projector, giết relay, tắt Redis giữa lúc vote, 100% vote vẫn được nhận và mọi thứ hội tụ về ledger. Những bài sau dựa trên luận điểm này mà không nói ra: Redis được phép fail open (bài [Live ranking và CQRS](/blog/ranking-khong-lui), bài [Chống gian lận](/blog/fan-club-hay-vote-farm)) chính vì nó không phải trọng tài.
 
-**Hai: không có transaction xuyên service.** [Bài 3](/blog/chia-he-thong-o-dau) vẽ ranh giới và chỉ ra cái giá. Các bài [4](/blog/bam-hai-lan-tinh-mot-lan), [5](/blog/kafka-topic-partition), [6](/blog/su-kien-khong-that-lac), [8](/blog/thanh-toan-nhieu-provider) và [9](/blog/saga-hai-database) là cách trả cái giá đó: idempotency ở mọi biên, outbox để không mất event, consumer chịu được trùng và lệch thứ tự, saga với reservation, và quy tắc "chỉ bên có thông tin mới được quyết định".
+**Hai: không có transaction xuyên service.** Bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) vẽ ranh giới và chỉ ra cái giá. Các bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan), [Partition key và thứ tự event](/blog/kafka-topic-partition), [Transactional outbox](/blog/su-kien-khong-that-lac), [Payment nhiều provider](/blog/thanh-toan-nhieu-provider) và [Saga cho paid vote](/blog/saga-hai-database) là cách trả cái giá đó: idempotency ở mọi biên, outbox để không mất event, consumer chịu được trùng và lệch thứ tự, saga với reservation, và quy tắc "chỉ bên có thông tin mới được quyết định".
 
-**Ba: ghi thêm, không sửa.** Ledger được trigger bảo vệ ([bài 3](/blog/chia-he-thong-o-dau)), projection dựng lại được từ ledger ([bài 13](/blog/ranking-khong-lui)), sửa kết quả là ghi thêm một phiên bản ([bài 14](/blog/thoi-gian-la-dependency)), và huỷ vote gian lận đi qua cùng đường có audit ([bài 15](/blog/fan-club-hay-vote-farm)).
+**Ba: ghi thêm, không sửa.** Ledger được trigger bảo vệ (bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau)), projection dựng lại được từ ledger (bài [Live ranking và CQRS](/blog/ranking-khong-lui)), sửa kết quả là ghi thêm một phiên bản (bài [Database clock và closing barrier](/blog/thoi-gian-la-dependency)), và huỷ vote gian lận đi qua cùng đường có audit (bài [Chống gian lận](/blog/fan-club-hay-vote-farm)).
 
-Ba lời hứa với business ở bài 2 cũng có chỗ đứng cụ thể. **Đếm đúng**: quota nguyên tử, idempotency, closing barrier. **Giải trình được**: ledger chỉ ghi thêm, phiên bản kết quả có lý do, auditor đọc được mọi hiệu chỉnh. **Tiền không thất thoát**: credit chỉ sinh ra từ một event có unique constraint, reservation không bao giờ trả vì hết giờ, chargeback thành nợ.
+Ba lời hứa với business ở bài [Yêu cầu phi chức năng](/blog/mot-nut-vote) cũng có chỗ đứng cụ thể. **Đếm đúng**: quota nguyên tử, idempotency, closing barrier. **Giải trình được**: ledger chỉ ghi thêm, phiên bản kết quả có lý do, auditor đọc được mọi hiệu chỉnh. **Tiền không thất thoát**: credit chỉ sinh ra từ một event có unique constraint, reservation không bao giờ trả vì hết giờ, chargeback thành nợ.
 
 ## Những gì cố ý làm đơn giản
 
@@ -39,25 +39,25 @@ Ba lời hứa với business ở bài 2 cũng có chỗ đứng cụ thể. **�
 
 Tracing là đơn giản hoá có hướng đi rõ nhất. Envelope của mọi event đã có trường `trace_id` (`contracts/events/envelope.schema.json`). Khi thêm OpenTelemetry, trace context đi theo header W3C `traceparent` trên các lời gọi HTTP (vào `voting-api`, sang `credit-service` khi reserve). Khi ghi outbox, trace id được lưu cùng event để relay đặt vào header Kafka, và consumer khôi phục span từ header đó. Span của relay là một span riêng, link với span gốc, vì relay chạy sau và ngoài request ban đầu.
 
-Có thêm một nhóm "ngoài phạm vi" được ghi ngay đầu `docs/architecture.md`: CMS, giao diện admin, xác minh danh tính bằng giấy tờ (eKYC), và thanh toán thật với provider. Hai adapter thanh toán hiện có là fake và sandbox ([bài 11](/blog/thanh-toan-nhieu-provider)). Thêm một giả định đáng chú ý: paid vote cho các campaign có giải thưởng phải tắt cho tới khi có đánh giá pháp lý, và đây là chính sách vận hành, **hệ thống không tự ép buộc**.
+Có thêm một nhóm "ngoài phạm vi" được ghi ngay đầu `docs/architecture.md`: CMS, giao diện admin, xác minh danh tính bằng giấy tờ (eKYC), và thanh toán thật với provider. Hai adapter thanh toán hiện có là fake và sandbox (bài [Payment nhiều provider](/blog/thanh-toan-nhieu-provider)). Thêm một giả định đáng chú ý: paid vote cho các campaign có giải thưởng phải tắt cho tới khi có đánh giá pháp lý, và đây là chính sách vận hành, **hệ thống không tự ép buộc**.
 
 ## Giới hạn đã biết
 
 Ngoài các đơn giản hoá có chủ đích, có những giới hạn được ghi lại như việc chưa làm:
 
-- **`applied_ledger_entry` chỉ lớn lên.** Xoá dòng cũ thì một lần phát lại event Kafka cũ có thể đếm lại chúng ([bài 6](/blog/bam-hai-lan-tinh-mot-lan), [bài 13](/blog/ranking-khong-lui)). Một hướng xử lý cần đảm bảo event cũ hơn mốc xoá không bao giờ được phát lại.
+- **`applied_ledger_entry` chỉ lớn lên.** Xoá dòng cũ thì một lần phát lại event Kafka cũ có thể đếm lại chúng (bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan), bài [Live ranking và CQRS](/blog/ranking-khong-lui)). Một hướng xử lý cần đảm bảo event cũ hơn mốc xoá không bao giờ được phát lại.
 - **Một số job đối soát mới ở dạng kế hoạch.** Bảng đối soát trong `docs/architecture.md` đánh dấu *(planned)* cho việc kiểm tra order `PAID` mà chưa có `GRANT` tương ứng, và cho job theo dõi nợ chargeback. Bất biến "số dư bằng tổng ledger" hiện được kiểm tra trong test, chưa có job chạy định kỳ.
-- **Egress của pod chưa bị khoá** trên Kubernetes, vì kho dữ liệu nằm ngoài cluster ([bài 17](/blog/tu-laptop-len-aws)).
+- **Egress của pod chưa bị khoá** trên Kubernetes, vì kho dữ liệu nằm ngoài cluster (bài [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws)).
 - **Edge AWS mới được kiểm chứng ở mức API** trên LocalStack: CloudFront, WAF, ALB chưa có lưu lượng thật đi qua.
-- **Thu hồi quyền trễ tối đa một vòng đời token** (15 phút mặc định), và `identity_level` mới chỉ có hiệu lực sau lần làm mới token ([bài 10](/blog/cong-vao-va-danh-tinh)).
-- **Quyết định `CONFIRM` không đảo ngược được**, và tài khoản mới của cùng người không bị chặn ([bài 15](/blog/fan-club-hay-vote-farm)).
-- **Thao tác bằng tay trên campaign có độ trễ vài giây** khi tới Voting ([bài 9](/blog/su-kien-khong-that-lac), [bài 14](/blog/thoi-gian-la-dependency)).
+- **Thu hồi quyền trễ tối đa một vòng đời token** (15 phút mặc định), và `identity_level` mới chỉ có hiệu lực sau lần làm mới token (bài [JWT và JWKS](/blog/cong-vao-va-danh-tinh)).
+- **Quyết định `CONFIRM` không đảo ngược được**, và tài khoản mới của cùng người không bị chặn (bài [Chống gian lận](/blog/fan-club-hay-vote-farm)).
+- **Thao tác bằng tay trên campaign có độ trễ vài giây** khi tới Voting (bài [Transactional outbox](/blog/su-kien-khong-that-lac), bài [Database clock và closing barrier](/blog/thoi-gian-la-dependency)).
 
 Không giới hạn nào ở trên phá vỡ ba lời hứa. Chúng là những chỗ cần biết khi vận hành, và những chỗ cần làm tiếp.
 
 ## Nếu tải gấp mười lần
 
-Mục tiêu tải hiện tại là một giả định ghi trong `docs/architecture.md`: khoảng 1 đến 5 nghìn vote mỗi giây trên một máy, một region. Số đo trên laptop ([bài 5](/blog/trong-tai-duy-nhat)) cho thấy khoảng 3.400 đến 4.400 yêu cầu mỗi giây, với khoảng 0,6 ms SQL phía server mỗi vote. Câu hỏi: nếu cần 30 đến 50 nghìn vote mỗi giây thì sao?
+Mục tiêu tải hiện tại là một giả định ghi trong `docs/architecture.md`: khoảng 1 đến 5 nghìn vote mỗi giây trên một máy, một region. Số đo trên laptop (bài [Transaction ghi vote](/blog/trong-tai-duy-nhat)) cho thấy khoảng 3.400 đến 4.400 yêu cầu mỗi giây, với khoảng 0,6 ms SQL phía server mỗi vote. Câu hỏi: nếu cần 30 đến 50 nghìn vote mỗi giây thì sao?
 
 Phần này cố ý tách rõ hai loại câu: những gì **đã có nguồn** (code, tài liệu), và những gì là **suy luận** của bài viết.
 
@@ -72,7 +72,7 @@ Suy luận từ code về hai hướng này:
 
 ### Nếu sản phẩm cần một giới hạn cho cả campaign
 
-Quota hiện tại luôn theo từng voter, nên mỗi dòng đếm chỉ nóng với một người ([bài 5](/blog/trong-tai-duy-nhat)). Một luật như "tối đa 1 triệu free vote cho cả campaign" sẽ đổi điều đó: một dòng đếm duy nhất mà mọi transaction vote đều phải khoá, và thông lượng của cả campaign bị xếp hàng trên dòng đó. Đây chính là hot row mà [bài 5](/blog/trong-tai-duy-nhat) đã đẩy ra khỏi đường ghi. Ba hướng xử lý, mỗi hướng đổi độ chính xác lấy ít tranh chấp:
+Quota hiện tại luôn theo từng voter, nên mỗi dòng đếm chỉ nóng với một người (bài [Transaction ghi vote](/blog/trong-tai-duy-nhat)). Một luật như "tối đa 1 triệu free vote cho cả campaign" sẽ đổi điều đó: một dòng đếm duy nhất mà mọi transaction vote đều phải khoá, và thông lượng của cả campaign bị xếp hàng trên dòng đó. Đây chính là hot row mà bài [Transaction ghi vote](/blog/trong-tai-duy-nhat) đã đẩy ra khỏi đường ghi. Ba hướng xử lý, mỗi hướng đổi độ chính xác lấy ít tranh chấp:
 
 - **Sharded counter:** chia thành N dòng, mỗi vote chọn ngẫu nhiên một dòng; tổng chỉ chính xác khi cộng lại, và giới hạn được kiểm tra xấp xỉ.
 - **Cho vượt nhẹ rồi cắt bằng projection:** không khoá trong transaction vote; projection phát hiện khi tổng chạm ngưỡng và đóng campaign, chấp nhận vài vote vượt.
@@ -83,17 +83,17 @@ Quota hiện tại luôn theo từng voter, nên mỗi dòng đếm chỉ nóng 
 `docs/performance.md` ghi hai bước tiếp theo "không cần ở quy mô này":
 
 - **Gộp việc chiếm và hoàn tất idempotency key** với câu chèn vote, giảm số câu lệnh mỗi vote.
-- **`synchronous_commit = off` riêng cho projector**: projection dựng lại được, vote thì không, nên chỉ projector được phép đánh đổi độ bền lấy tốc độ commit. Đây là nhãn "derived" của [bài 3](/blog/chia-he-thong-o-dau) một lần nữa biến thành quyết định cụ thể.
+- **`synchronous_commit = off` riêng cho projector**: projection dựng lại được, vote thì không, nên chỉ projector được phép đánh đổi độ bền lấy tốc độ commit. Đây là nhãn "derived" của bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) một lần nữa biến thành quyết định cụ thể.
 
 ### Những gì đã sẵn sàng co giãn
 
 Suy luận từ code: một số phần của kiến trúc đã co giãn ngang được mà không cần thiết kế lại:
 
 - `voting-api` không giữ trạng thái giữa các yêu cầu (token tự chứng minh, đồng hồ lấy từ database), nên chạy thêm instance là đủ, tới giới hạn của database.
-- Worker là tiến trình riêng theo từng việc; projector co giãn theo số partition ([bài 8](/blog/kafka-topic-partition)), relay chạy song song nhờ `SKIP LOCKED` ([bài 9](/blog/su-kien-khong-that-lac)).
+- Worker là tiến trình riêng theo từng việc; projector co giãn theo số partition (bài [Partition key và thứ tự event](/blog/kafka-topic-partition)), relay chạy song song nhờ `SKIP LOCKED` (bài [Transactional outbox](/blog/su-kien-khong-that-lac)).
 - Các service Spring có database riêng, nên tải của chúng không cộng vào `postgres-voting`.
 
-Giới hạn thật nằm ở đúng chỗ mà thiết kế đã chọn đặt nó: trọng tài duy nhất. Đó không phải một sai sót. Đó là cái giá đã được tính từ bài 2, và đổi lại là một hệ thống mà mọi câu hỏi "vote này có tính không" đều có đúng một câu trả lời.
+Giới hạn thật nằm ở đúng chỗ mà thiết kế đã chọn đặt nó: trọng tài duy nhất. Đó không phải một sai sót. Đó là cái giá đã được tính từ bài [Yêu cầu phi chức năng](/blog/mot-nut-vote), và đổi lại là một hệ thống mà mọi câu hỏi "vote này có tính không" đều có đúng một câu trả lời.
 
 ## Những gì mang đi được
 

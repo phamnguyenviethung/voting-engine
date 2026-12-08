@@ -10,7 +10,7 @@ description: Campaign aggregate, state machine, các lệnh admin, rule set có 
 - **Invariant chính:** chỉ các transition hợp lệ xảy ra; sau khi bắt đầu, window chỉ được **kéo dài**; candidate cố định sau khi bắt đầu; rules không đổi sau khi đóng.
 - **Code:** `campaign-service/src/main/java/io/votee/campaign/domain/model/Campaign.java`, `Rules.java`; use case trong `campaign-service/src/main/java/io/votee/campaign/application/CampaignCommandService.java`.
 - **Case:** [C9](../business/campaign#c9), [C6](../business/campaign#c6).
-- **Diễn giải:** [Thời gian cũng là một dependency](/blog/thoi-gian-la-dependency)
+- **Diễn giải:** [Database clock và closing barrier](/blog/thoi-gian-la-dependency)
 :::
 
 ## Phạm vi & case

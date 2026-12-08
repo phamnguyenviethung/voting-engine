@@ -1,10 +1,10 @@
 ---
 title: Câu chuyện xuyên suốt
-description: Nhân vật và các chặng dùng chung cho mọi bài devblog để người đọc theo dõi một mạch. Tệp này bị loại khỏi build (tên bắt đầu bằng "_").
+description: Dữ liệu ví dụ dùng chung cho mọi bài devblog để các ví dụ nhất quán. Tệp này bị loại khỏi build (tên bắt đầu bằng "_").
 ---
 
 <!--
-Dành cho người viết. Dùng đúng tên nhân vật và thứ tự chặng dưới đây; không thêm nhân vật mới.
+Dành cho người viết. Dùng đúng tên và số liệu dưới đây; không thêm nhân vật mới.
 Số liệu trong câu chuyện là ví dụ minh hoạ. Giá trị thật lấy từ rule set của campaign, code và cấu hình.
 -->
 
@@ -39,6 +39,6 @@ Thứ tự chặng bám theo thứ tự xuất hiện của vấn đề: ngườ
 
 ## Cách dùng trong một bài
 
-- Mở bài bằng một đến ba câu đặt nhân vật vào đúng tình huống, rồi chuyển sang bài toán tổng quát.
-- Khi minh hoạ cơ chế bằng số liệu, dùng nhân vật và số liệu ở đây (An, Mai, 10 vote mỗi ngày, gói 20 vote). Ghi rõ đó là ví dụ.
-- Không kể cả chặng trong một bài; mỗi bài chỉ nhắc chặng của nó và liên kết chặng liền trước, liền sau khi cần.
+- An, Chi, Dũng, Mai, Nam, Oanh là **dữ liệu ví dụ** (user, admin, operator, candidate), không phải nhân vật để dựng cảnh. Không mở bài bằng một tình huống kể chuyện; mở bài bằng bài toán kỹ thuật.
+- Dùng tên khi ví dụ cần dữ liệu cụ thể: "An gửi 40 request cùng lúc, quota là 10", "candidate Mai nhận phần lớn vote nên partition của Mai nóng". Ghi rõ số liệu là ví dụ.
+- Bảng "Các chặng" dùng để chọn ví dụ hợp với case của bài; không kể lại cả chặng.

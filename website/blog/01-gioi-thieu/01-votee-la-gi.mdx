@@ -1,10 +1,10 @@
 ---
 slug: votee-la-gi
-title: 'Bài 0 — Votee là gì'
+title: '1.1 — Votee: yêu cầu nghiệp vụ và phạm vi'
 description: 'Giới thiệu nhanh Votee bằng ngôn ngữ sản phẩm: ai dùng, một campaign sống thế nào, free vote, paid vote và credit, ranking, kết quả chính thức, và những gì Votee không làm. Bài mở đầu series "Votee từ bên trong".'
 authors: [viethung]
-tags: [series, business]
-date: 2026-12-07T08:00
+tags: [series, phan-1, business]
+date: 2026-12-07T01:05
 ---
 
 Votee là một hệ thống bình chọn kiểu award show: khán giả vote cho thí sinh trong một khung giờ cố định, mỗi người có một số vote miễn phí mỗi ngày, và có thể mua thêm vote. Bài này giới thiệu Votee bằng ngôn ngữ sản phẩm, chưa đi vào kỹ thuật.
@@ -42,7 +42,7 @@ Votee là hệ thống **multi-vote**: một người được vote nhiều lầ
 
 Trong ví dụ của series, An có 10 free vote mỗi ngày (ngày tính theo giờ Việt Nam) và có thể mua gói 20 vote. Credit An mua cho Giọng ca của năm chỉ dùng được ở campaign đó: Votee không có ví chung cho mọi campaign. Mỗi paid vote tiêu một số credit cố định do campaign đặt.
 
-Mọi vote đều cần tài khoản đã đăng nhập. Campaign còn có thể đòi hỏi thêm: tài khoản đã xác minh số điện thoại, hoặc tài khoản đã tạo được một khoảng thời gian tối thiểu. Đó là những lớp đầu tiên chống tài khoản giả, và [bài 15](/blog/fan-club-hay-vote-farm) kể đủ các lớp còn lại.
+Mọi vote đều cần tài khoản đã đăng nhập. Campaign còn có thể đòi hỏi thêm: tài khoản đã xác minh số điện thoại, hoặc tài khoản đã tạo được một khoảng thời gian tối thiểu. Đó là những lớp đầu tiên chống tài khoản giả, và bài [Chống gian lận](/blog/fan-club-hay-vote-farm) kể đủ các lớp còn lại.
 
 ## Một campaign sống thế nào
 
@@ -91,7 +91,7 @@ Thứ Votee bán cho nhà tổ chức là **niềm tin vào kết quả**, gói 
 2. **Giải trình được.** Mọi con số trong kết quả cuối truy ngược được về từng vote, và mọi lần sửa đều để lại dấu vết.
 3. **Tiền không thất thoát.** Credit không tự sinh ra, không bị trừ hai lần, không mất khi một bước xử lý hỏng giữa chừng.
 
-Ba lời hứa này nghe hiển nhiên. [Bài 2](/blog/mot-nut-vote) cho thấy vì sao giữ chúng lại khó.
+Ba lời hứa này nghe hiển nhiên. Bài [Yêu cầu phi chức năng](/blog/mot-nut-vote) cho thấy vì sao giữ chúng lại khó.
 
 ## Votee không làm gì
 
@@ -104,7 +104,7 @@ Phạm vi được giới hạn có chủ đích:
 
 ## Series đọc thế nào
 
-Series có bảy phần. Phần I gồm bài này và [bài 1](/blog/kien-truc-tong-quan), một vòng tham quan kiến trúc: các service, công nghệ và đường đi của một vote. Từ [bài 2](/blog/mot-nut-vote) trở đi, mỗi bài lấy một câu hỏi thiết kế, xét các phương án và nói rõ Votee chọn gì, được gì và trả giá gì.
+Series có bảy phần. Phần I gồm bài này và bài [Kiến trúc tổng quan](/blog/kien-truc-tong-quan), một vòng tham quan kiến trúc: các service, công nghệ và đường đi của một vote. Từ bài [Yêu cầu phi chức năng](/blog/mot-nut-vote) trở đi, mỗi bài lấy một câu hỏi thiết kế, xét các phương án và nói rõ Votee chọn gì, được gì và trả giá gì.
 
 Cuối mỗi bài có mục **Đọc sâu trong docs**. Docs là tài liệu tra cứu: mô tả chính xác hệ thống làm gì, contract, cấu hình và vị trí code. Blog giải thích vì sao.
 
@@ -125,4 +125,4 @@ Cuối mỗi bài có mục **Đọc sâu trong docs**. Docs là tài liệu tra
 
 ## Bài tiếp theo
 
-[Bài 1 — Kiến trúc tổng quan](/blog/kien-truc-tong-quan) mở nắp hệ thống: năm service, năm PostgreSQL, Kafka, Redis, một gateway, và đường đi của vote mà An vừa bấm.
+[Kiến trúc tổng quan: thành phần và luồng chính](/blog/kien-truc-tong-quan) mở nắp hệ thống: năm service, năm PostgreSQL, Kafka, Redis, một gateway, và đường đi của vote mà An vừa bấm.

@@ -1,15 +1,15 @@
 ---
 slug: kafka-topic-partition
-title: 'Bài 8 — Kafka trong Votee: topic, partition và thứ tự'
+title: '4.1 — Topic, partition key và thứ tự event trong Votee'
 description: 'Kafka là đường phân phối event giữa các service của Votee. Bài này giải thích topic, partition, consumer group, vì sao vote event được chia theo candidate_id, Votee cần thứ tự ở đâu và cố ý không cần ở đâu, và cách giữ hợp đồng event giữa Go và Java.'
 authors: [viethung]
-tags: [series, messaging, architecture]
-date: 2026-12-07T08:08
+tags: [series, phan-4, messaging, architecture]
+date: 2026-12-07T04:05
 ---
 
 Vote của An cho Mai vừa commit. Ít nhất ba nơi cần biết chuyện đó: `ranking-projector` để cộng điểm cho Mai, `credit-service` nếu đây là paid vote, và `integrity-ingest` để lưu tín hiệu chống gian lận. Voting Core không gọi lần lượt từng nơi. Nó phát một event, và Kafka lo phần còn lại.
 
-[Bài 3](/blog/chia-he-thong-o-dau) đã nói event là kênh giao tiếp mặc định giữa các bounded context. Bài này mở hộp Kafka ra: dữ liệu được tổ chức thế nào, thứ tự được bảo đảm tới đâu, và vì sao một lựa chọn nhỏ như partition key lại là một quyết định kiến trúc.
+Bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) đã nói event là kênh giao tiếp mặc định giữa các bounded context. Bài này mở hộp Kafka ra: dữ liệu được tổ chức thế nào, thứ tự được bảo đảm tới đâu, và vì sao một lựa chọn nhỏ như partition key lại là một quyết định kiến trúc.
 
 {/* truncate */}
 
@@ -17,7 +17,7 @@ Vote của An cho Mai vừa commit. Ít nhất ba nơi cần biết chuyện đ�
 
 `docs/architecture.md` nêu ba lý do chọn Kafka cho việc phân phối event: thứ tự trong từng partition, consumer group, và khả năng **replay** để dựng lại projection. Lý do thứ ba đáng chú ý nhất. Một message queue truyền thống xoá tin nhắn khi đã giao; Kafka giữ tin nhắn theo thời hạn cấu hình, nên một consumer mới, hoặc một consumer vừa bị xoá dữ liệu, có thể đọc lại từ đầu.
 
-Kafka trong Votee có một vai trò hẹp và rõ: phân phối **sự thật đã commit**. Nó không bao giờ được hỏi để quyết định một vote có hợp lệ hay không ([bài 5](/blog/trong-tai-duy-nhat)). Khi Kafka chết, event nằm chờ trong bảng outbox của PostgreSQL và việc nhận vote không bị ảnh hưởng ([bài 9](/blog/su-kien-khong-that-lac)).
+Kafka trong Votee có một vai trò hẹp và rõ: phân phối **sự thật đã commit**. Nó không bao giờ được hỏi để quyết định một vote có hợp lệ hay không (bài [Transaction ghi vote](/blog/trong-tai-duy-nhat)). Khi Kafka chết, event nằm chờ trong bảng outbox của PostgreSQL và việc nhận vote không bị ảnh hưởng (bài [Transactional outbox](/blog/su-kien-khong-that-lac)).
 
 ## Bốn khái niệm cần có
 
@@ -45,7 +45,7 @@ Hai hệ quả từ định nghĩa này chi phối toàn bộ phần sau của b
 - **`payment-events`**: `payment-service` phát `PaymentConfirmed` cho `credit-service`.
 - **`vote-signals`**: tín hiệu ẩn danh của từng vote cho `integrity-ingest`.
 
-Mỗi topic có một topic `.dlq` đi kèm cho tin nhắn hỏng ([bài 9](/blog/su-kien-khong-that-lac)).
+Mỗi topic có một topic `.dlq` đi kèm cho tin nhắn hỏng (bài [Transactional outbox](/blog/su-kien-khong-that-lac)).
 
 Có ba quy ước đáng để ý trong bảng này:
 
@@ -79,7 +79,7 @@ Quy tắc tiến hoá schema được viết rõ:
 - Consumer kiểm tra `schema_version`; event mang phiên bản cao hơn mức nó hỗ trợ được chuyển sang `.dlq`, không bị xử lý sai.
 - Thay đổi phá vỡ tương thích bắt buộc tăng `schema_version` hoặc ra topic `.v2`.
 
-Đây là lý do [bài 4](/blog/hexagonal-architecture) nói các service chia sẻ **hợp đồng** chứ không chia sẻ class: Go và Java mỗi bên có struct hoặc record riêng, cùng khớp với một file JSON Schema.
+Đây là lý do bài [Hexagonal architecture](/blog/hexagonal-architecture) nói các service chia sẻ **hợp đồng** chứ không chia sẻ class: Go và Java mỗi bên có struct hoặc record riêng, cùng khớp với một file JSON Schema.
 
 ## Quyết định đáng mổ xẻ nhất: partition key của vote
 
@@ -93,7 +93,7 @@ Với vote event có ba ứng viên làm key ([Partitioning & Ordering](/docs/ar
 
 **`campaign_id`.** Thứ tự đầy đủ trong một campaign, nghe rất an toàn. Nhưng đêm chung kết chỉ có một campaign nóng, nên toàn bộ tải dồn vào **một** trong sáu partition. Năm partition còn lại nằm không, và chỉ một projector làm việc.
 
-**`actor_id`.** Tải trải đều theo voter. Nhưng vote của hàng nghìn voter khác nhau cho Mai giờ nằm rải ở cả sáu partition, và sáu projector cùng tranh nhau cập nhật một dòng `candidate_tally` của Mai. Đó là hot row của [bài 5](/blog/trong-tai-duy-nhat), chỉ dời từ đường ghi vote sang đường ghi projection.
+**`actor_id`.** Tải trải đều theo voter. Nhưng vote của hàng nghìn voter khác nhau cho Mai giờ nằm rải ở cả sáu partition, và sáu projector cùng tranh nhau cập nhật một dòng `candidate_tally` của Mai. Đó là hot row của bài [Transaction ghi vote](/blog/trong-tai-duy-nhat), chỉ dời từ đường ghi vote sang đường ghi projection.
 
 **`candidate_id`** (lựa chọn của Votee). Mọi event của Mai vào cùng một partition, nên ở trạng thái ổn định chỉ có **một** projector ghi dòng tally của Mai. Projector gom nhiều event trong một lần poll (tối đa 1.000 record) và cập nhật mỗi dòng tally tối đa một lần cho mỗi batch. Ba candidate trải ra ba partition, nên ba projector có thể chạy song song.
 
@@ -116,7 +116,7 @@ func NewClient(brokers []string, security Security, opts ...kgo.Opt) (*kgo.Clien
 	// ...
 ```
 
-`StickyKeyPartitioner(nil)` của `franz-go` dùng Murmur2, cùng thuật toán với `DefaultPartitioner` của client Java. Hai dòng `RequiredAcks` và idempotent producer thuộc về độ bền khi gửi, phần của [bài 9](/blog/su-kien-khong-that-lac).
+`StickyKeyPartitioner(nil)` của `franz-go` dùng Murmur2, cùng thuật toán với `DefaultPartitioner` của client Java. Hai dòng `RequiredAcks` và idempotent producer thuộc về độ bền khi gửi, phần của bài [Transactional outbox](/blog/su-kien-khong-that-lac).
 
 ## Votee cần thứ tự ở đâu, và không cần ở đâu
 
@@ -131,7 +131,7 @@ Thiết kế với Kafka phần lớn là trả lời câu hỏi này cho từng
 - Phía phát: Voting Core khoá dòng `vote_attempt` bằng `SELECT ... FOR UPDATE`, nên mỗi attempt chỉ đi tới **một** kết cục, chấp nhận hoặc từ chối, không bao giờ cả hai.
 - Phía nhận: `credit-service` chỉ chuyển reservation khi nó còn ở trạng thái `RESERVED` (`UPDATE ... WHERE state = 'RESERVED'`). Lệnh nào tới trước thắng; lệnh tới sau không tìm thấy dòng nào để đổi.
 
-Nói cách khác, Votee không cố ép Kafka bảo đảm thứ tự toàn cục, vì điều đó đồng nghĩa với một partition và không có song song. Thay vào đó, mỗi consumer được thiết kế để **chịu được** thứ tự bất kỳ: bằng phép tính giao hoán, bằng phiên bản, hoặc bằng chuyển trạng thái có điều kiện. Đây cũng là lý do mọi consumer phải idempotent ([bài 6](/blog/bam-hai-lan-tinh-mot-lan)): thứ tự lộn xộn và giao trùng là hai mặt của cùng một thực tế.
+Nói cách khác, Votee không cố ép Kafka bảo đảm thứ tự toàn cục, vì điều đó đồng nghĩa với một partition và không có song song. Thay vào đó, mỗi consumer được thiết kế để **chịu được** thứ tự bất kỳ: bằng phép tính giao hoán, bằng phiên bản, hoặc bằng chuyển trạng thái có điều kiện. Đây cũng là lý do mọi consumer phải idempotent (bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan)): thứ tự lộn xộn và giao trùng là hai mặt của cùng một thực tế.
 
 ## Consumer group trong Votee
 
@@ -143,7 +143,7 @@ Mỗi bên nghe là một consumer group riêng, theo `docs/architecture.md`: `v
 
 - **Hot partition** khi một candidate nhận đa số vote, như đã phân tích.
 - **Không có thứ tự toàn cục.** Mọi consumer phải được thiết kế để chịu thứ tự bất kỳ; một consumer mới viết thiếu cẩn thận có thể sai mà không test đơn luồng nào phát hiện.
-- **Thêm một hệ thống phải vận hành**: broker, topic, DLQ, consumer lag. Phần vận hành ở [bài 17](/blog/tu-laptop-len-aws).
+- **Thêm một hệ thống phải vận hành**: broker, topic, DLQ, consumer lag. Phần vận hành ở bài [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws).
 - **Hợp đồng phải được giữ ở hai ngôn ngữ**: schema, partitioner, quy tắc phiên bản.
 
 ## Nếu bỏ cơ chế này thì
@@ -177,4 +177,4 @@ Partition key là một quyết định kiến trúc: nó định nghĩa những
 
 ## Bài tiếp theo
 
-[Bài 9 — Sự kiện không được phép thất lạc](/blog/su-kien-khong-that-lac) trả lời câu hỏi bài này để ngỏ: làm sao để event chắc chắn được gửi khi và chỉ khi transaction nghiệp vụ commit, và consumer làm gì với tin nhắn hỏng hay với một database tạm chết.
+[Transactional outbox và outbox relay](/blog/su-kien-khong-that-lac) trả lời câu hỏi bài này để ngỏ: làm sao để event chắc chắn được gửi khi và chỉ khi transaction nghiệp vụ commit, và consumer làm gì với tin nhắn hỏng hay với một database tạm chết.

@@ -10,7 +10,7 @@ description: Trách nhiệm, cấu trúc package, process, config và danh sách
 - Một Go module (`github.com/votee/voting-service`), nhiều entry point trong `cmd/`, SQL viết tay với `pgx/v5` trong `internal/voting/pgstore`.
 - Domain logic thuần (không I/O) ở `internal/voting`; mọi thứ chạm DB ở `pgstore`. Unit test cho domain, integration test trên Postgres thật cho store.
 - **Case:** [C1](../business/voting#c1), [C2](../business/voting#c2), [C3](../business/voting#c3), [C4](../business/voting#c4), [C5](../business/voting#c5), [C6](../business/campaign#c6), [C7](../business/campaign#c7), [C10](../business/credit#c10), [C16](../business/results#c16), [C17](../business/results#c17), [C18](../business/results#c18).
-- **Diễn giải:** [Bên trong một service](/blog/hexagonal-architecture), [Ai được quyền nói "vote này được tính"?](/blog/trong-tai-duy-nhat)
+- **Diễn giải:** [Hexagonal architecture](/blog/hexagonal-architecture), [Transaction ghi vote](/blog/trong-tai-duy-nhat)
 :::
 
 ## Trách nhiệm & ranh giới

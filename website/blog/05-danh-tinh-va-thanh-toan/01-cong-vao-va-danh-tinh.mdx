@@ -1,10 +1,10 @@
 ---
 slug: cong-vao-va-danh-tinh
-title: 'Bài 10 — Cổng vào và danh tính'
+title: '5.1 — Xác thực: JWT RS256, JWKS và xoay khoá'
 description: 'Mọi yêu cầu vào Votee đi qua một Envoy gateway với năm lớp phòng thủ. Danh tính được kiểm tra bằng JWT ký RS256 và JWKS ngay tại từng service, không gọi identity-service cho mỗi vote. Bài này giải thích từng lựa chọn và cái giá của nó.'
 authors: [viethung]
-tags: [series, architecture, anti-fraud]
-date: 2026-12-07T08:10
+tags: [series, phan-5, architecture, anti-fraud]
+date: 2026-12-07T05:05
 ---
 
 Mỗi vote của An mang theo một câu hỏi phải trả lời trước mọi thứ khác: người gửi là ai, và có được phép vote không? Cách hiển nhiên là hỏi `identity-service` cho mỗi yêu cầu. Đêm chung kết, đó là hàng nghìn lời gọi mỗi giây tới một service, và nếu `identity-service` chậm một giây, mọi vote chậm theo.
@@ -45,7 +45,7 @@ Ba lựa chọn đã được so sánh:
 
 Ý tưởng là **defense in depth**: mỗi lớp giả định lớp ngoài có thể bị vượt qua. Lớp 5 tồn tại dù lớp 2 đã chặn `/internal/**`, vì một cấu hình gateway sai, hay một kẻ tấn công đã vào được mạng nội bộ, không được phép mở toang các endpoint nội bộ.
 
-Hai chi tiết nhỏ cho thấy mức cẩn thận của từng lớp. Giới hạn tốc độ tính theo **dải /64** với IPv6, vì một người dùng IPv6 thường có cả một dải địa chỉ và có thể đổi địa chỉ để vượt giới hạn; với IPv4 thì không gom dải lớn, vì nhiều người dùng di động chia nhau một địa chỉ qua CGNAT. Và với webhook của cổng thanh toán, Envoy chuyển body **nguyên vẹn**, không định dạng lại JSON, vì chữ ký HMAC được tính trên đúng từng byte ([bài 11](/blog/thanh-toan-nhieu-provider)).
+Hai chi tiết nhỏ cho thấy mức cẩn thận của từng lớp. Giới hạn tốc độ tính theo **dải /64** với IPv6, vì một người dùng IPv6 thường có cả một dải địa chỉ và có thể đổi địa chỉ để vượt giới hạn; với IPv4 thì không gom dải lớn, vì nhiều người dùng di động chia nhau một địa chỉ qua CGNAT. Và với webhook của cổng thanh toán, Envoy chuyển body **nguyên vẹn**, không định dạng lại JSON, vì chữ ký HMAC được tính trên đúng từng byte (bài [Payment nhiều provider](/blog/thanh-toan-nhieu-provider)).
 
 ### Gateway chỉ thử lại yêu cầu đọc
 
@@ -54,7 +54,7 @@ Envoy có thể tự thử lại khi kết nối tới upstream lỗi. Votee ch�
 - **Gửi trùng khi không biết kết quả.** Kết nối có thể đứt ngay sau khi server đã `COMMIT`. Gateway thử lại một `POST` không có `Idempotency-Key` sẽ thực hiện thao tác hai lần.
 - **Retry storm.** Khi upstream chậm, mỗi tầng tự thử lại sẽ nhân tải lên đúng lúc upstream yếu nhất.
 
-Việc thử lại một thao tác ghi thuộc về client, kèm `Idempotency-Key` để server nhận ra lần gửi lại ([bài 6](/blog/bam-hai-lan-tinh-mot-lan)). Gateway không có thông tin đó nên không được đoán.
+Việc thử lại một thao tác ghi thuộc về client, kèm `Idempotency-Key` để server nhận ra lần gửi lại (bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan)). Gateway không có thông tin đó nên không được đoán.
 
 ### Gateway cố ý không kiểm tra JWT
 
@@ -78,7 +78,7 @@ Nếu không hỏi `identity-service` cho mỗi yêu cầu, thì `voting-api` bi
 
 **Cách đọc.** An đăng nhập ở `identity-service` và nhận hai token: access token (ký RS256, mang `kid`) và refresh token. Mọi vote sau đó gửi access token tới `voting-api`. `voting-api` kiểm tra chữ ký bằng bộ khoá công khai đã cache, và chỉ gọi `/.well-known/jwks.json` khi gặp một `kid` lạ, tối đa mỗi 10 giây. `identity-service` không nằm trên đường đi của vote.
 
-Token mang đủ thông tin để Voting quyết định quyền vote mà không hỏi ai ([Identity Service](/docs/identity-service/overview)): `sub` (UUID của tài khoản), `identity_level` (`ACCOUNT` hoặc `VERIFIED_ACCOUNT`), `roles`, `acct_created_at` (để kiểm tra tuổi tài khoản tối thiểu), và `otp_verified_at` nếu người dùng vừa xác thực OTP. Không claim nào chứa email hay số điện thoại: dữ liệu cá nhân vẫn chỉ nằm ở identity ([bài 3](/blog/chia-he-thong-o-dau)).
+Token mang đủ thông tin để Voting quyết định quyền vote mà không hỏi ai ([Identity Service](/docs/identity-service/overview)): `sub` (UUID của tài khoản), `identity_level` (`ACCOUNT` hoặc `VERIFIED_ACCOUNT`), `roles`, `acct_created_at` (để kiểm tra tuổi tài khoản tối thiểu), và `otp_verified_at` nếu người dùng vừa xác thực OTP. Không claim nào chứa email hay số điện thoại: dữ liệu cá nhân vẫn chỉ nằm ở identity (bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau)).
 
 Kết quả đã được kiểm chứng: khi `identity-service` dừng, các service khác vẫn kiểm tra token bằng khoá đã cache; chỉ đăng nhập và cấp token mới bị gián đoạn ([Service Communication](/docs/architecture/communication)). Nếu tải lại JWKS thất bại, service **giữ khoá cũ** thay vì từ chối mọi token.
 
@@ -94,14 +94,14 @@ Khoá ký phải được thay định kỳ. Cách ngây thơ là đổi khoá r
 - Service nhận token có `kid` lạ thì tải lại JWKS ngay.
 - Token cũ vẫn kiểm tra được bằng khoá cũ cho tới khi hết hạn.
 
-Client JWKS của `voting-api` có **hai đường tải lại**, mỗi đường một giới hạn riêng: đường theo TTL của cache, và đường khi gặp `kid` lạ (tối đa một lần mỗi 10 giây). Hai đường tách nhau để một lần đọc theo TTL không dùng mất lượt mà lần xoay khoá cần: token ký bằng khoá vừa xoay được nhận ngay, kể cả trên pod vừa khởi động. Giới hạn trên đường `kid` lạ chặn chiều ngược lại: một loạt token mang `kid` giả chỉ tốn tối đa một lần đọc JWKS mỗi 10 giây. Test xoay khoá chạy với đúng khoảng tối thiểu của production ([bài 16](/blog/kiem-thu-tren-ha-tang-that)).
+Client JWKS của `voting-api` có **hai đường tải lại**, mỗi đường một giới hạn riêng: đường theo TTL của cache, và đường khi gặp `kid` lạ (tối đa một lần mỗi 10 giây). Hai đường tách nhau để một lần đọc theo TTL không dùng mất lượt mà lần xoay khoá cần: token ký bằng khoá vừa xoay được nhận ngay, kể cả trên pod vừa khởi động. Giới hạn trên đường `kid` lạ chặn chiều ngược lại: một loạt token mang `kid` giả chỉ tốn tối đa một lần đọc JWKS mỗi 10 giây. Test xoay khoá chạy với đúng khoảng tối thiểu của production (bài [Kiểm thử trên hạ tầng thật](/blog/kiem-thu-tren-ha-tang-that)).
 
 ## Refresh token: dùng một lần, lộ thì thu hồi cả họ
 
 Refresh token sống lâu hơn access token nên là mục tiêu bị đánh cắp. Votee áp dụng **refresh token rotation** ([Identity Service](/docs/identity-service/overview)):
 
 - Mỗi refresh token chỉ dùng được một lần; database chỉ lưu SHA-256 của nó, không lưu token gốc.
-- Đánh dấu "đã dùng" là một câu `UPDATE ... WHERE used_at IS NULL ... RETURNING`, nên hai lần làm mới đồng thời chỉ một lần thắng. Đây lại là mẫu câu lệnh có điều kiện của [bài 5](/blog/trong-tai-duy-nhat).
+- Đánh dấu "đã dùng" là một câu `UPDATE ... WHERE used_at IS NULL ... RETURNING`, nên hai lần làm mới đồng thời chỉ một lần thắng. Đây lại là mẫu câu lệnh có điều kiện của bài [Transaction ghi vote](/blog/trong-tai-duy-nhat).
 - Nếu một token **đã dùng** được trình lại, cả **họ** token (family) bị thu hồi.
 
 Logic của quy tắc cuối: một refresh token hợp lệ chỉ bị trình hai lần khi nó đã bị sao chép. Hệ thống không biết bản nào là của An và bản nào là của kẻ trộm, nên thu hồi cả hai và buộc đăng nhập lại.
@@ -110,7 +110,7 @@ Logic của quy tắc cuối: một refresh token hợp lệ chỉ bị trình h
 
 Các lời gọi giữa service (ví dụ `voting-api` gọi `credit-service` giữ credit) đi qua `/internal/**`. Endpoint này bị khoá hai lần: gateway không bao giờ chuyển tiếp nó, và mỗi yêu cầu phải mang header `X-Votee-Internal-Token` với một secret dùng chung. Service so sánh token bằng phép so sánh thời gian hằng (`MessageDigest.isEqual`) để không lộ thông tin qua thời gian phản hồi, và **không khởi động** nếu thiếu secret (fail closed).
 
-`docs/architecture.md` ghi thẳng giới hạn của cách này: token là một **secret dùng chung, không phải danh tính của từng bên gọi**. Ai có token và vào được cổng của service đều gọi được `/internal/**`. Endpoint nội bộ của các service Spring cũng dùng chung cổng với API công khai. Đây là những đơn giản hoá có chủ đích, và [bài 19](/blog/nhin-lai) quay lại chúng.
+`docs/architecture.md` ghi thẳng giới hạn của cách này: token là một **secret dùng chung, không phải danh tính của từng bên gọi**. Ai có token và vào được cổng của service đều gọi được `/internal/**`. Endpoint nội bộ của các service Spring cũng dùng chung cổng với API công khai. Đây là những đơn giản hoá có chủ đích, và bài [Giới hạn và hướng scale](/blog/nhin-lai) quay lại chúng.
 
 ## Nếu bỏ cơ chế này thì
 
@@ -143,4 +143,4 @@ Biên ngoài của Votee chia việc theo đúng chỗ có thông tin: gateway l
 
 ## Bài tiếp theo
 
-[Bài 11 — Thanh toán nhiều provider](/blog/thanh-toan-nhieu-provider) mở phần V: tiền thật đi vào hệ thống qua nhiều cổng thanh toán, và Ports & Adapters từ [bài 4](/blog/hexagonal-architecture) được dùng để thêm provider mới mà không chạm vào luật nghiệp vụ.
+[Payment: ports & adapters cho nhiều provider](/blog/thanh-toan-nhieu-provider) mở phần V: tiền thật đi vào hệ thống qua nhiều cổng thanh toán, và Ports & Adapters từ bài [Hexagonal architecture](/blog/hexagonal-architecture) được dùng để thêm provider mới mà không chạm vào luật nghiệp vụ.

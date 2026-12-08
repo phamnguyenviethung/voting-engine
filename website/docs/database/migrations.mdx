@@ -8,7 +8,7 @@ description: "Công cụ và quy ước migration: goose cho Voting Core, Flyway
 - **Công cụ:** Voting Core dùng **goose** (file SQL nhúng vào binary, `make migrate`); mỗi service Spring dùng **Flyway** khi khởi động, chỉ trên schema của mình.
 - **Điều luôn đúng:** mỗi service chỉ migrate schema của mình; constraint được thay (xoá rồi thêm); migration không gán được dữ liệu cũ thì dừng với lỗi.
 - **Case:** [C11](../business/credit#c11), [C18](../business/results#c18)
-- **Diễn giải:** [Để database giữ luật](/blog/de-database-giu-luat)
+- **Diễn giải:** [Data modeling](/blog/de-database-giu-luat)
 :::
 
 ## Công cụ

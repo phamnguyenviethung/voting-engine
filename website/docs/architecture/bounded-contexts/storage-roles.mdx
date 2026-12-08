@@ -26,4 +26,4 @@ Thẩm quyền dữ liệu chảy một chiều từ **PostgreSQL 17** qua **Kaf
 - Vote được ghi đồng bộ vào PostgreSQL và trả `201 Created`; không có đường nhận vote qua Kafka (`202 Accepted`).
 - Công suất của thiết kế là công suất ghi đồng bộ của một instance `postgres-voting`; số đo ở [Performance](../../operations/performance).
 
-Diễn giải: [Chia hệ thống ở đâu?](/blog/chia-he-thong-o-dau), [Ai được quyền nói "vote này được tính"?](/blog/trong-tai-duy-nhat).
+Diễn giải: [Bounded context và database-per-service](/blog/chia-he-thong-o-dau), [Transaction ghi vote](/blog/trong-tai-duy-nhat).

@@ -1,10 +1,10 @@
 ---
 slug: chia-he-thong-o-dau
-title: 'Bài 3 — Chia hệ thống ở đâu? Bounded context và database-per-service'
+title: '2.1 — Microservices: bounded context và database-per-service'
 description: 'Votee được chia thành bảy bounded context trên năm PostgreSQL instance. Bài này giải thích ranh giới được vẽ theo tiêu chí nào, dữ liệu được phân loại ra sao, và khi nào các phần nói chuyện bằng HTTP, khi nào bằng event.'
 authors: [viethung]
-tags: [series, architecture]
-date: 2026-12-07T08:03
+tags: [series, phan-2, architecture]
+date: 2026-12-07T02:05
 ---
 
 Đêm chung kết, ba việc xảy ra cùng lúc: hàng nghìn người vote, Chi sửa mô tả của campaign, và `payment-service` chạy đợt đối soát với cổng thanh toán. Nếu cả ba dùng chung một database, một câu truy vấn đối soát nặng có thể làm chậm đường ghi vote đúng vào phút cao điểm.
@@ -32,7 +32,7 @@ Votee có bảy bounded context: Voting, Campaign & Rules, Identity, Payment, Cr
 
 Lợi ích của việc cắt theo quyền sở hữu là mọi câu hỏi "dữ liệu này đúng chưa" đều có đúng một nơi trả lời. Khi hai nơi cùng giữ một sự thật, sớm muộn chúng sẽ lệch nhau và không ai biết nơi nào đúng.
 
-Việc tách bốn context Campaign, Identity, Payment, Credit thành bốn service Spring Boot riêng là một yêu cầu đặt ra từ đầu dự án (ghi trong `docs/architecture.md`). Phần còn lại của bài giải thích hệ thống được tổ chức thế nào để yêu cầu đó không làm hỏng ba lời hứa ở [bài 2](/blog/mot-nut-vote).
+Việc tách bốn context Campaign, Identity, Payment, Credit thành bốn service Spring Boot riêng là một yêu cầu đặt ra từ đầu dự án (ghi trong `docs/architecture.md`). Phần còn lại của bài giải thích hệ thống được tổ chức thế nào để yêu cầu đó không làm hỏng ba lời hứa ở bài [Yêu cầu phi chức năng](/blog/mot-nut-vote).
 
 ## Bản đồ bảy context
 
@@ -42,13 +42,13 @@ Việc tách bốn context Campaign, Identity, Payment, Credit thành bốn serv
 
 **Cách đọc.** Đọc từ trên xuống theo chiều phụ thuộc:
 
-- **Identity** đứng đầu nguồn: nó phát hành token và công bố khoá công khai (JWKS) để các context khác tự kiểm tra token mà không phải hỏi lại ([bài 10](/blog/cong-vao-va-danh-tinh)).
+- **Identity** đứng đầu nguồn: nó phát hành token và công bố khoá công khai (JWKS) để các context khác tự kiểm tra token mà không phải hỏi lại (bài [JWT và JWKS](/blog/cong-vao-va-danh-tinh)).
 - **Campaign & Rules** đẩy toàn bộ trạng thái campaign sang Voting bằng event `CampaignSnapshotPublished`, và hai bên "bắt tay" bằng event khi đóng campaign.
 - **Voting** đứng giữa. Nó gọi `credit-service` đồng bộ để giữ credit cho paid vote, và phát event để `credit-service` trừ hẳn hoặc trả lại.
 - **Payment** đọc giá vote package từ Campaign lúc tạo order; event `PaymentConfirmed` là cách duy nhất làm tăng số dư ở Credit.
 - **Ranking** và **Integrity** là hai context hạ nguồn: chúng chỉ đọc event của Voting và không nằm trên đường ghi vote.
 
-Hình không cho thấy timeout, retry và việc mỗi mũi tên event thực chất đi qua outbox rồi Kafka; [bài 9](/blog/su-kien-khong-that-lac) đi vào phần đó.
+Hình không cho thấy timeout, retry và việc mỗi mũi tên event thực chất đi qua outbox rồi Kafka; bài [Transactional outbox](/blog/su-kien-khong-that-lac) đi vào phần đó.
 
 ## Ba loại dữ liệu: gốc, bản sao, tính ra
 
@@ -116,7 +116,7 @@ Mọi thứ khác đi bằng event: vote được chấp nhận, campaign thay �
 
 Mỗi vote cần biết campaign có đang mở không và rule set là gì. Cách tự nhiên nhất là gọi `campaign-service` mỗi lần có vote. Votee không làm vậy: `campaign-service` đẩy toàn bộ trạng thái campaign qua event, Voting giữ bản sao cục bộ và đọc trong transaction nhận vote. Kỹ thuật này có tên **event-carried state transfer**.
 
-Quyết định này có hai mặt: được lợi là việc nhận vote không phụ thuộc `campaign-service` còn sống hay không; cái giá là một lệnh tạm dừng hay kết thúc sớm bằng tay mất vài giây mới có hiệu lực ở Voting. Giờ mở và đóng thì vẫn chính xác, vì chúng là dữ liệu trong snapshot và được so với đồng hồ của database ([bài 14](/blog/thoi-gian-la-dependency)).
+Quyết định này có hai mặt: được lợi là việc nhận vote không phụ thuộc `campaign-service` còn sống hay không; cái giá là một lệnh tạm dừng hay kết thúc sớm bằng tay mất vài giây mới có hiệu lực ở Voting. Giờ mở và đóng thì vẫn chính xác, vì chúng là dữ liệu trong snapshot và được so với đồng hồ của database (bài [Database clock và closing barrier](/blog/thoi-gian-la-dependency)).
 
 ## Thử giết từng service
 
@@ -126,7 +126,7 @@ Cách kiểm tra một kiến trúc phân tách tốt là hỏi: nếu từng ph
 - **Kafka mất kết nối:** event nằm chờ trong bảng outbox; transaction nhận vote và webhook vẫn commit. Khi Kafka trở lại, worker đẩy bù.
 - **`identity-service` dừng:** các service khác vẫn kiểm tra token bằng JWKS đã cache; chỉ đăng nhập và cấp token mới bị gián đoạn.
 - **`campaign-service` dừng:** Voting tiếp tục nhận vote dựa trên snapshot đã có.
-- **Redis dừng:** ranking đọc thẳng từ PostgreSQL, rate limit cho qua ([bài 5](/blog/trong-tai-duy-nhat)).
+- **Redis dừng:** ranking đọc thẳng từ PostgreSQL, rate limit cho qua (bài [Transaction ghi vote](/blog/trong-tai-duy-nhat)).
 
 Không có dòng nào nói "toàn bộ hệ thống dừng", trừ khi chính `postgres-voting` dừng; khi đó Voting Core chọn **fail closed**, trả `503` thay vì ghi tạm vào đâu đó. Đó là hệ quả trực tiếp của việc chỉ có một trọng tài.
 
@@ -139,7 +139,7 @@ Bản đồ có hai ngôn ngữ, và `docs/architecture.md` giải thích lựa 
 
 Phía trước tất cả là **Envoy** làm gateway, cấu hình tĩnh, không đặt thêm một JVM trước đường nóng ([Overview](/docs/architecture/overview)).
 
-Hai ngôn ngữ kéo theo một rủi ro: cùng một luật validate rule set phải được viết hai lần, một bằng Java ở `campaign-service`, một bằng Go ở Voting. Votee chặn rủi ro đó bằng một bộ test vector dùng chung trong `contracts/rules/rules-validation.json` mà cả hai bên đều chạy. [Bài 4](/blog/hexagonal-architecture) quay lại chi tiết này.
+Hai ngôn ngữ kéo theo một rủi ro: cùng một luật validate rule set phải được viết hai lần, một bằng Java ở `campaign-service`, một bằng Go ở Voting. Votee chặn rủi ro đó bằng một bộ test vector dùng chung trong `contracts/rules/rules-validation.json` mà cả hai bên đều chạy. Bài [Hexagonal architecture](/blog/hexagonal-architecture) quay lại chi tiết này.
 
 ## Cái giá
 
@@ -147,7 +147,7 @@ Docs liệt kê thẳng cái giá của database-per-service ([Database Isolatio
 
 - Môi trường local phải chạy năm container PostgreSQL; production cần backup và giám sát riêng cho từng instance.
 - Báo cáo cần dữ liệu từ nhiều context phải ghép qua API hoặc read model, không còn một câu `JOIN`.
-- **Không còn transaction chung.** Paid vote chạm Credit và Voting, hai database. Mua credit chạm Payment và Credit. Mọi quy trình như vậy phải được thiết kế lại thành chuỗi transaction cục bộ nối bằng saga, outbox và consumer xử lý trùng an toàn. Gần nửa series ([bài 6](/blog/bam-hai-lan-tinh-mot-lan), [5](/blog/kafka-topic-partition), [6](/blog/su-kien-khong-that-lac), [9](/blog/saga-hai-database)) là để trả cái giá này.
+- **Không còn transaction chung.** Paid vote chạm Credit và Voting, hai database. Mua credit chạm Payment và Credit. Mọi quy trình như vậy phải được thiết kế lại thành chuỗi transaction cục bộ nối bằng saga, outbox và consumer xử lý trùng an toàn. Gần nửa series (bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan), [Partition key và thứ tự event](/blog/kafka-topic-partition), [Transactional outbox](/blog/su-kien-khong-that-lac), [Saga cho paid vote](/blog/saga-hai-database)) là để trả cái giá này.
 
 ## Nếu bỏ cơ chế này thì
 
@@ -179,4 +179,4 @@ Ranh giới tốt được vẽ theo câu hỏi "ai có quyền thay đổi sự
 
 ## Bài tiếp theo
 
-[Bài 4 — Bên trong một service](/blog/hexagonal-architecture) chuyển từ bản đồ toàn hệ thống vào bên trong từng service: code được chia lớp thế nào để luật nghiệp vụ không dính vào database, và các luật kiến trúc được kiểm tra tự động ra sao.
+[Hexagonal architecture: cấu trúc bên trong một service](/blog/hexagonal-architecture) chuyển từ bản đồ toàn hệ thống vào bên trong từng service: code được chia lớp thế nào để luật nghiệp vụ không dính vào database, và các luật kiến trúc được kiểm tra tự động ra sao.

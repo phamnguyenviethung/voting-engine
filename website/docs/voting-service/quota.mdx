@@ -10,7 +10,7 @@ description: Enforce quota bằng conditional upsert trên counter row, không S
 - **Invariant chính:** `used ≤ limit` cho mọi counter, dưới bất kỳ mức concurrency nào; nhiều scope được tiêu **tất cả hoặc không gì cả**.
 - **Code:** `ClaimQuotas` trong `voting-service/internal/voting/pgstore/tx.go` (adapter, gọi từ use case `voting-service/internal/voting/app/service.go`); claims sinh ra bởi `Decide` trong `voting-service/internal/voting/decision.go`.
 - **Case:** [C3](../business/voting#c3), [C4](../business/voting#c4).
-- **Diễn giải:** [Ai được quyền nói "vote này được tính"?](/blog/trong-tai-duy-nhat)
+- **Diễn giải:** [Transaction ghi vote](/blog/trong-tai-duy-nhat)
 :::
 
 ## Phạm vi & case

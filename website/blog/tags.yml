@@ -1,7 +1,7 @@
 series:
   label: Votee từ bên trong
   permalink: /series
-  description: Toàn bộ các bài của series, đọc theo thứ tự từ bài 0.
+  description: Toàn bộ các bài của series, đọc theo thứ tự từ bài 1.1.
 business:
   label: Business
   permalink: /business
@@ -46,3 +46,31 @@ infrastructure:
   label: Infrastructure
   permalink: /infrastructure
   description: Triển khai, vận hành và chaos test.
+phan-1:
+  label: 'Phần 1 · Giới thiệu'
+  permalink: /phan-1-gioi-thieu
+  description: Yêu cầu nghiệp vụ, kiến trúc tổng quan và yêu cầu phi chức năng của Votee.
+phan-2:
+  label: 'Phần 2 · Nền tảng engineering'
+  permalink: /phan-2-nen-tang
+  description: Microservices, giao tiếp giữa service, API gateway, Kafka, PostgreSQL, hexagonal architecture và tải.
+phan-3:
+  label: 'Phần 3 · Ghi vote'
+  permalink: /phan-3-ghi-vote
+  description: Transaction ghi vote, quota dưới concurrency, idempotency, data modeling và migration.
+phan-4:
+  label: 'Phần 4 · Messaging'
+  permalink: /phan-4-messaging
+  description: Partition key, transactional outbox, Kafka consumer, DLQ và đồng bộ trạng thái bằng event.
+phan-5:
+  label: 'Phần 5 · Danh tính và thanh toán'
+  permalink: /phan-5-danh-tinh-va-thanh-toan
+  description: JWT và JWKS, payment nhiều provider, webhook, saga cho paid vote, bulkhead và circuit breaker.
+phan-6:
+  label: 'Phần 6 · Kết quả và chống gian lận'
+  permalink: /phan-6-ket-qua-va-chong-gian-lan
+  description: Live ranking, closing barrier, finalization, versioned result, chống gian lận và integrity review.
+phan-7:
+  label: 'Phần 7 · Vận hành và tổng kết'
+  permalink: /phan-7-van-hanh-va-tong-ket
+  description: Kiểm thử, triển khai lên AWS, các kỹ thuật đáng chú ý, danh mục design pattern và giới hạn.

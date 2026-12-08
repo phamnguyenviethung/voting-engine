@@ -13,32 +13,37 @@ Rationale chưa có bài nào phủ, chờ viết: _rationale-backlog.md.
 
 Docs là **technical reference**: chỉ mô tả hệ thống làm gì, contract, invariant, cấu hình, failure mode và vị trí code, không có lý do thiết kế. Blog là **nơi duy nhất giải thích vì sao**: một mạch kể đi qua nhiều module để trả lời một câu hỏi lớn, nêu bài toán, phương án ngây thơ, phương án đã xét, lựa chọn và đánh đổi, rồi trỏ sang docs khi người đọc cần tra chi tiết.
 
-Người đọc: biết lập trình, web API, SQL cơ bản; chưa biết distributed systems và chưa biết Votee. Series đọc từ bài 0 trở đi; một bài không dùng khái niệm mà bài trước chưa giải thích, trừ khi đặt hộp Khái niệm.
+Người đọc: biết lập trình, web API, SQL cơ bản; chưa biết distributed systems và chưa biết Votee. Series đọc từ bài 1.1 trở đi; một bài không dùng khái niệm mà bài trước chưa giải thích, trừ khi đặt hộp Khái niệm.
 
 Vì docs không còn rationale, bài blog không viện dẫn docs làm nguồn của một lý do ("docs nêu lý do…"). Lý do được viết thẳng trong bài, với nguồn là code, lịch sử git hoặc chủ hệ thống.
 
 ## 1. Giọng văn
 
-- Kể chuyện, xưng **"chúng ta"** như một nhóm kỹ sư cùng đi qua bài toán: "Chúng ta thử cách đơn giản nhất trước."
+Series là tài liệu engineering, không phải văn kể chuyện.
+
+- Xưng **"chúng ta"** như một nhóm kỹ sư đi qua bài toán. Câu ngắn, một ý một câu.
+- Không dựng cảnh, không ẩn dụ, không câu cảm thán, không câu kết "đắt". Mở bài bằng bài toán kỹ thuật, không bằng một khung giờ hay một tình huống kịch tính.
+- Tựa bài mô tả thẳng nội dung kỹ thuật: tên kỹ thuật hoặc thành phần, kèm phạm vi. Ví dụ: "Transactional outbox và outbox relay", không phải "Sự kiện không được phép thất lạc".
+- Một bài một khái niệm chính. Khái niệm phải được giải thích (trong bài này hoặc bài trước đó) trước khi được dùng.
 - Không xưng hô trực tiếp với người đọc và không dùng các từ giọng hội thoại mà `npm run check-tone` cấm (danh sách ở `website/scripts/check-tone.mjs`). Script này quét cả `website/blog`.
-- Văn xuôi là chính. Bảng chỉ dùng để tra cứu hoặc so sánh dữ kiện; lý do luôn viết thành câu.
+- Văn xuôi cho lý do; bảng cho dữ kiện tra cứu và so sánh; code và config thật cho cơ chế.
 - Thuật ngữ theo mục 6 của `website/docs/_style-guide.md` (giữ `vote`, `campaign`, `quota`, `ledger`… bằng tiếng Anh).
 
 ## 2. Cấu trúc một bài
 
-1. **Front matter:** `slug`, `title` ("Bài N — …"), `description`, `authors: [viethung]`, `tags` (chỉ dùng tag có trong `tags.yml`), `date` tăng dần theo thứ tự bài để `sortPosts: 'ascending'` xếp đúng.
-2. **Mở bài (trước `{/* truncate */}`):** một cảnh ngắn với An / Chi / Dũng và câu hỏi lớn của bài. Tối đa hai đoạn.
-3. **Thân bài** theo mạch: bài toán → cách ngây thơ → nó vỡ ở đâu (cụ thể, có ví dụ) → giải pháp của Votee → cái giá → "nếu bỏ cơ chế này thì". Không bắt buộc đủ, nhưng luôn có bài toán, giải pháp và cái giá.
-4. **Rút ra & từ khoá:** vài câu điều đáng nhớ, bảng từ khoá ngắn.
+1. **Front matter:** `slug`, `title` (`"P.N — <tựa>"`, xem mục 4), `description` (một câu nêu bài trả lời gì), `authors: [viethung]`, `tags` (luôn có `series` và tag của phần `phan-P`, cộng tag chủ đề trong `tags.yml`), `date` (mục 4).
+2. **Mở bài (trước `{/* truncate */}`):** một đoạn nêu bài toán kỹ thuật và điều bài trả lời. Tối đa hai đoạn, không dựng cảnh.
+3. **Thân bài** theo mạch: bài toán → cách đơn giản nhất → nó hỏng ở đâu (ví dụ cụ thể) → cách Votee làm (code, config, sơ đồ) → cái giá → nếu bỏ cơ chế này thì. Không bắt buộc đủ, nhưng luôn có bài toán, cơ chế và cái giá.
+4. **Tóm tắt & từ khoá:** vài câu điều cần nhớ, bảng từ khoá ngắn.
 5. **Đọc sâu trong docs:** liên kết tới trang docs tương ứng (đường dẫn tuyệt đối `/docs/...`).
-6. **Bài tiếp theo:** một câu nối sang bài sau. Bài chưa viết thì ghi tên, không đặt liên kết.
+6. **Bài tiếp theo:** một câu nối sang bài sau, liên kết bằng tựa.
 
-Độ dài mục tiêu: khoảng 1.500 đến 2.500 từ. Dài hơn thì tách bài.
+Độ dài mục tiêu: 1.000 đến 1.800 từ. Dài hơn thì tách bài.
 
 ## 3. Quy tắc nội dung
 
 - **Lý do phải có nguồn** (code, lịch sử git, `docs/*.md` ở gốc repo, chủ hệ thống). Lý do tự suy ra ghi "Suy luận từ code:" và liệt kê khi báo cáo. Không bịa lý do để câu chuyện mượt hơn.
-- **Hộp Khái niệm** `:::info[Khái niệm: …]` ở lần đầu khái niệm xuất hiện trong series (theo thứ tự bài), tối đa 6 dòng: nó là gì bằng lời thường, một ví dụ đời thường, vì sao cần, dùng ở đâu trong Votee. Bài sau liên kết về bài đã giải thích hoặc [Glossary](/docs/review/glossary).
+- **Hộp Khái niệm** `:::info[Khái niệm: …]` ở lần đầu khái niệm xuất hiện trong series (theo thứ tự bài), tối đa 6 dòng: định nghĩa ngắn, một ví dụ kỹ thuật, dùng ở đâu trong Votee. Bài sau liên kết về bài đã giải thích hoặc [Glossary](/docs/review/glossary).
 - **Mổ xẻ một quyết định:** chọn các góc nhìn hợp với nội dung: vấn đề và cách ngây thơ, phương án đã xét và vì sao không chọn, lựa chọn và vì sao hợp, đánh đổi, nơi pattern được dùng lại, điều rút ra. Bảng chỉ chứa dữ kiện so sánh; lý do viết thành văn xuôi.
 - **Diagram:** ưu tiên dùng lại SVG trong `website/static/img/diagrams/`. Mermaid cho sequence/flow đơn giản viết riêng cho blog. Sơ đồ phức tạp vẽ bằng `archify`, nguồn ở `website/diagrams/`. Chữ trong diagram bằng tiếng Anh; chú thích `Hình N.`, alt text và đoạn **Cách đọc** bằng tiếng Việt.
 - **Code và số liệu:** trích nguyên văn từ code hiện tại, phần lược đánh dấu `// ...`, có `title=` là đường dẫn từ gốc repo. Số đo lấy từ `docs/performance.md` kèm ngữ cảnh đo (laptop, tương đối). Số minh hoạ ghi rõ là ví dụ.
@@ -46,41 +51,65 @@ Vì docs không còn rationale, bài blog không viện dẫn docs làm nguồn 
 - **Không nhắc ADR.**
 - **Backlog:** khi viết bài mới hoặc mở rộng bài cũ, xem `_rationale-backlog.md` và xoá các mục đã được phủ.
 
-## 4. Outline series
+## 4. Outline series và đánh số
 
-Bảy phần, 20 bài. Phần I giới thiệu sản phẩm và kiến trúc, chỉ mô tả, không phân tích. Từ phần II, mỗi bài lấy một câu hỏi thiết kế và nêu rõ pattern, công nghệ chính nó giải thích.
+Series chia thành bảy phần. Mỗi phần là một thư mục trong `website/blog`; số bài đánh **trong phần**, nên thêm hoặc bớt một bài chỉ đánh số lại các bài cùng phần.
 
-| # | Slug | Tựa | Trọng tâm |
+| Thành phần | Quy ước |
+|---|---|
+| Thư mục | `PP-<tên-phần>/`, ví dụ `02-nen-tang/` |
+| Tên file | `NN-<slug>.mdx`, `NN` là số bài trong phần |
+| `title` | `"P.N — <tựa>"`, ví dụ `"2.4 — Kafka cơ bản: topic, partition, consumer group, offset"` |
+| `date` | `2026-12-07TPP:MM` với `PP` là số phần, `MM` = `N × 5`. Phút cách nhau 5 nên chèn bài mới vào giữa không phải đổi `date` của bài khác |
+| `slug` | Không bao giờ đổi. Khi tách bài, phần đầu giữ slug cũ, phần tách ra dùng slug mới |
+| Liên kết chéo | Bằng **tựa ngắn** trong bảng dưới, không bằng số: `[Transactional outbox](/blog/su-kien-khong-that-lac)`, `bài [Kafka cơ bản](/blog/kafka-co-ban)`. Docs liên kết blog theo cùng quy ước |
+
+Chèn một bài: tạo file trong thư mục phần, đổi `NN` trong tên file và số `N` trong `title` của các bài sau nó **trong phần đó**, thêm một dòng vào bảng dưới. Không phải sửa liên kết.
+
+| # | Slug | Tựa | Tựa ngắn (dùng làm chữ liên kết) |
 |---|---|---|---|
-| | | **I. Làm quen với Votee** | |
-| 0 | `votee-la-gi` | Votee là gì | Sản phẩm, actor, vòng đời campaign, free/paid vote, kết quả, phạm vi |
-| 1 | `kien-truc-tong-quan` | Kiến trúc tổng quan | Thành phần, công nghệ, đường đi của vote và của credit, triển khai, lộ trình series |
-| | | **II. Bài toán và khung kiến trúc** | |
-| 2 | `mot-nut-vote` | Một nút Vote khó hơn ta tưởng | Ba lời hứa, năm lực, ba nguyên tắc |
-| 3 | `chia-he-thong-o-dau` | Chia hệ thống ở đâu? | Bounded context, database-per-service, phân loại dữ liệu, HTTP hay event |
-| 4 | `hexagonal-architecture` | Bên trong một service | Ports & Adapters, domain thuần, atomic SQL behind port, test kiến trúc, contract |
-| | | **III. Lõi đúng đắn** | |
-| 5 | `trong-tai-duy-nhat` | Ai được quyền nói "vote này được tính"? | Source of truth, transaction, READ COMMITTED, quota, hot row |
-| 6 | `bam-hai-lan-tinh-mot-lan` | Bấm hai lần, tính một lần | Idempotency key, dedup theo danh tính của sự thật |
-| 7 | `de-database-giu-luat` | Để database giữ luật | Constraint, trigger insert-only, kiểu dữ liệu, index một phần, khoá ngoại, migration |
-| | | **IV. Giao tiếp giữa các service** | |
-| 8 | `kafka-topic-partition` | Kafka trong Votee | Topic, partition key, thứ tự, envelope, schema evolution |
-| 9 | `su-kien-khong-that-lac` | Sự kiện không được phép thất lạc | Outbox, polling relay, at-least-once, DLQ, retry, event-carried state transfer |
-| 10 | `cong-vao-va-danh-tinh` | Cổng vào và danh tính | Envoy gateway, retry policy, defense in depth, JWT/JWKS, token rotation |
-| | | **V. Tiền và quy trình nhiều bước** | |
-| 11 | `thanh-toan-nhieu-provider` | Thanh toán nhiều provider | Ports & adapters, registry, snapshot, hàm chuyển trạng thái thuần, chargeback |
-| 12 | `saga-hai-database` | Hai database, một vote | Saga orchestration, reservation, resolution, bulkhead, circuit breaker |
-| | | **VI. Đọc, đóng và sửa kết quả** | |
-| 13 | `ranking-khong-lui` | Ranking chạy sau nhưng không bao giờ lùi | CQRS, projection, Lua có version, rebuild, freeze |
-| 14 | `thoi-gian-la-dependency` | Thời gian cũng là một dependency | DB clock, state machine, closing barrier, handshake, ghi thêm để sửa |
-| 15 | `fan-club-hay-vote-farm` | Fan club hay vote farm? | Phòng thủ nhiều lớp, danh tính, proof of work, integrity review, certification |
-| | | **VII. Kiểm chứng, vận hành và tổng kết** | |
-| 16 | `kiem-thu-tren-ha-tang-that` | Kiểm thử trên hạ tầng thật | Hạ tầng thật, fake ở ranh giới mạng, barrier, invariant, các tầng test |
-| 17 | `tu-laptop-len-aws` | Từ laptop lên AWS | Đóng gói, EKS, Helm, IRSA, NetworkPolicy, edge, chaos test, mức kiểm chứng |
-| 18 | `ban-do-design-pattern` | Bản đồ design pattern | Pattern theo bài toán, cặp dễ nhầm, pattern không dùng |
-| 19 | `nhin-lai` | Nhìn lại | Đơn giản hoá có chủ đích, giới hạn, tải gấp mười lần |
-
-Tên file là `NN-<slug>.mdx` và `date` của bài N là `2026-12-07T08:NN` để `sortPosts: 'ascending'` xếp đúng thứ tự. Chèn bài vào giữa series thì đánh số lại tên file, `title` và `date`, và các liên kết `[bài N](/blog/<slug>)` trong blog; slug không bao giờ đổi. Docs liên kết bài bằng tựa, nên không phải sửa.
+| | | **Phần 1 · Giới thiệu** (`01-gioi-thieu`, `phan-1`) | |
+| 1.1 | `votee-la-gi` | Votee: yêu cầu nghiệp vụ và phạm vi | Yêu cầu nghiệp vụ |
+| 1.2 | `kien-truc-tong-quan` | Kiến trúc tổng quan: thành phần và luồng chính | Kiến trúc tổng quan |
+| 1.3 | `mot-nut-vote` | Yêu cầu phi chức năng: retry, concurrency, lỗi từng phần, thời gian | Yêu cầu phi chức năng |
+| | | **Phần 2 · Nền tảng engineering** (`02-nen-tang`, `phan-2`) | |
+| 2.1 | `chia-he-thong-o-dau` | Microservices: bounded context và database-per-service | Bounded context và database-per-service |
+| 2.2 | `giao-tiep-giua-service` | Giao tiếp giữa service: HTTP đồng bộ và event bất đồng bộ | HTTP và event giữa các service |
+| 2.3 | `api-gateway-envoy` | API gateway với Envoy: routing, rate limit, timeout, retry | API gateway với Envoy |
+| 2.4 | `kafka-co-ban` | Kafka cơ bản: topic, partition, consumer group, offset | Kafka cơ bản |
+| 2.5 | `postgresql-transaction-lock` | PostgreSQL: transaction, isolation level, lock và connection pool | Transaction và lock trong PostgreSQL |
+| 2.6 | `hexagonal-architecture` | Hexagonal architecture: cấu trúc bên trong một service | Hexagonal architecture |
+| 2.7 | `tai-va-bottleneck` | Tải, latency và bottleneck: đọc số đo của Votee | Tải và bottleneck |
+| | | **Phần 3 · Ghi vote** (`03-ghi-vote`, `phan-3`) | |
+| 3.1 | `trong-tai-duy-nhat` | Transaction ghi vote: PostgreSQL là source of truth | Transaction ghi vote |
+| 3.2 | `quota-duoi-concurrency` | Quota dưới concurrency: conditional upsert, savepoint, lock ordering | Quota dưới concurrency |
+| 3.3 | `bam-hai-lan-tinh-mot-lan` | Idempotency: từ API vote tới webhook và consumer | Idempotency |
+| 3.4 | `de-database-giu-luat` | Data modeling: constraint, trigger insert-only và kiểu dữ liệu | Data modeling |
+| 3.5 | `index-khoa-ngoai-migration` | Partial index, khoá ngoại và migration | Index và migration |
+| | | **Phần 4 · Messaging** (`04-messaging`, `phan-4`) | |
+| 4.1 | `kafka-topic-partition` | Topic, partition key và thứ tự event trong Votee | Partition key và thứ tự event |
+| 4.2 | `su-kien-khong-that-lac` | Transactional outbox và outbox relay | Transactional outbox |
+| 4.3 | `kafka-consumer-retry-dlq` | Kafka consumer: at-least-once, retry và DLQ | Kafka consumer và DLQ |
+| 4.4 | `dong-bo-campaign-bang-event` | Đồng bộ campaign bằng event có version | Đồng bộ campaign bằng event |
+| | | **Phần 5 · Danh tính và thanh toán** (`05-danh-tinh-va-thanh-toan`, `phan-5`) | |
+| 5.1 | `cong-vao-va-danh-tinh` | Xác thực: JWT RS256, JWKS và xoay khoá | JWT và JWKS |
+| 5.2 | `thanh-toan-nhieu-provider` | Payment: ports & adapters cho nhiều provider | Payment nhiều provider |
+| 5.3 | `webhook-refund-chargeback` | Webhook thanh toán, refund và chargeback | Webhook thanh toán |
+| 5.4 | `saga-hai-database` | Saga cho paid vote: reserve, capture, release | Saga cho paid vote |
+| 5.5 | `bulkhead-circuit-breaker` | Bulkhead và circuit breaker cho lời gọi đồng bộ | Bulkhead và circuit breaker |
+| | | **Phần 6 · Kết quả và chống gian lận** (`06-ket-qua-va-chong-gian-lan`, `phan-6`) | |
+| 6.1 | `ranking-khong-lui` | Live ranking: CQRS projection và cache Redis có version | Live ranking và CQRS |
+| 6.2 | `thoi-gian-la-dependency` | Campaign state machine, database clock và closing barrier | Database clock và closing barrier |
+| 6.3 | `finalization-va-versioned-result` | Finalization handshake và versioned result | Finalization và versioned result |
+| 6.4 | `fan-club-hay-vote-farm` | Chống gian lận: danh tính, rate limit và proof of work | Chống gian lận |
+| 6.5 | `integrity-review` | Integrity review và certification | Integrity review |
+| | | **Phần 7 · Vận hành và tổng kết** (`07-van-hanh-va-tong-ket`, `phan-7`) | |
+| 7.1 | `kiem-thu-tren-ha-tang-that` | Kiểm thử trên PostgreSQL, Kafka và Redis thật | Kiểm thử trên hạ tầng thật |
+| 7.2 | `tu-laptop-len-aws` | Triển khai: từ Docker Compose lên AWS | Từ Docker Compose lên AWS |
+| 7.3 | `eks-va-chaos-test` | EKS: IRSA, NetworkPolicy, chịu mất pod và chaos test | EKS và chaos test |
+| 7.4 | `ky-thuat-dang-chu-y` | Các kỹ thuật đáng chú ý trong Votee | Kỹ thuật đáng chú ý |
+| 7.5 | `ban-do-design-pattern` | Danh mục design pattern trong Votee | Danh mục design pattern |
+| 7.6 | `nhin-lai` | Giới hạn hiện tại và hướng scale | Giới hạn và hướng scale |
 
 ## 5. Kiểm tra trước khi báo hoàn thành
 

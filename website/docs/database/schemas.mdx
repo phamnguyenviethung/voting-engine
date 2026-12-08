@@ -8,7 +8,7 @@ description: Bảy schema phân bố trên năm PostgreSQL instance, ai sở h�
 - **Trách nhiệm:** năm PostgreSQL 17 instance độc lập (mỗi bounded context một instance) chứa **bảy schema**: `voting`, `ranking`, `integrity` (Go trên `postgres-voting`), cùng `campaign`, `credit`, `identity`, `payment` (mỗi Spring service một instance và một schema riêng). Mỗi schema thuộc một role riêng.
 - **Điều luôn đúng:** một service chỉ ghi vào schema của mình; bảng lịch sử (vote, ledger, kết quả) chỉ thêm, không sửa, và cơ sở dữ liệu thực thi điều đó bằng trigger.
 - **Case:** [C1](../business/voting#c1), [C5](../business/voting#c5), [C7](../business/campaign#c7), [C11](../business/credit#c11), [C13](../business/payment#c13), [C16](../business/results#c16), [C18](../business/results#c18).
-- **Diễn giải:** [Chia hệ thống ở đâu?](/blog/chia-he-thong-o-dau)
+- **Diễn giải:** [Bounded context và database-per-service](/blog/chia-he-thong-o-dau)
 :::
 
 ## Bố cục dữ liệu

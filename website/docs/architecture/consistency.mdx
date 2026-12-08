@@ -6,7 +6,7 @@ description: "Đường biên Strong Consistency trong local transaction và Eve
 
 Votee không dùng two-phase commit (2PC) xuyên service: **Strong Consistency** được giữ trong đúng một transaction PostgreSQL cục bộ của từng Bounded Context, còn **Eventual Consistency** áp dụng cho dữ liệu lan truyền qua Kafka hoặc JWT claims với biên độ trễ hữu hạn.
 
-Diễn giải: [Ai được quyền nói "vote này được tính"?](/blog/trong-tai-duy-nhat), [Hai database, một vote](/blog/saga-hai-database), [Thời gian cũng là một dependency](/blog/thoi-gian-la-dependency).
+Diễn giải: [Transaction ghi vote](/blog/trong-tai-duy-nhat), [Saga cho paid vote](/blog/saga-hai-database), [Database clock và closing barrier](/blog/thoi-gian-la-dependency).
 
 ## Strong vs. Eventual Boundary
 

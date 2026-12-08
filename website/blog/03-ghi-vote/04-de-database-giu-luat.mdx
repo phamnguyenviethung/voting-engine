@@ -1,15 +1,15 @@
 ---
 slug: de-database-giu-luat
-title: 'Bài 7 — Để database giữ luật'
+title: '3.4 — Data modeling: constraint, trigger insert-only và kiểu dữ liệu'
 description: 'Data modeling trong Votee: invariant khai báo bằng constraint, trigger insert-only, ba kiểu id, đồng hồ database, text kèm CHECK thay cho ENUM, jsonb và json, tiền là bigint, index một phần, không có khoá ngoại xuyên schema, và cách migration thay đổi schema mà không bịa dữ liệu.'
 authors: [viethung]
-tags: [series, postgresql, architecture]
-date: 2026-12-07T08:07
+tags: [series, phan-3, postgresql, architecture]
+date: 2026-12-07T03:20
 ---
 
 Một đêm, Dũng mở psql để sửa nhanh một số liệu: `UPDATE voting.vote SET candidate_id = ... WHERE ...`. PostgreSQL trả lỗi: `table voting.vote is append-only (UPDATE is not allowed)`. Câu lệnh không chạy, và lịch sử vote của Mai vẫn nguyên.
 
-[Bài 5](/blog/trong-tai-duy-nhat) và [bài 6](/blog/bam-hai-lan-tinh-mot-lan) cho thấy PostgreSQL là trọng tài, và unique constraint là khoá chống trùng. Bài này nhìn rộng hơn: Votee giao cho schema những luật nào, chọn kiểu dữ liệu ra sao, và thay đổi schema thế nào mà không làm hỏng những luật đó.
+Bài [Transaction ghi vote](/blog/trong-tai-duy-nhat) và bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan) cho thấy PostgreSQL là trọng tài, và unique constraint là khoá chống trùng. Bài này nhìn rộng hơn: Votee giao cho schema những luật nào, chọn kiểu dữ liệu ra sao, và thay đổi schema thế nào mà không làm hỏng những luật đó.
 
 {/* truncate */}
 
@@ -50,7 +50,7 @@ END;
 $$;
 ```
 
-Sửa sai trên các bảng này là **ghi thêm** một dòng đối ứng: huỷ vote là một ledger entry `VOTE_INVALIDATED` với điểm âm và lý do ([bài 14](/blog/thoi-gian-la-dependency)). Đây là luận điểm "ghi thêm, không sửa" của [bài 2](/blog/mot-nut-vote), được ép ở tầng database.
+Sửa sai trên các bảng này là **ghi thêm** một dòng đối ứng: huỷ vote là một ledger entry `VOTE_INVALIDATED` với điểm âm và lý do (bài [Database clock và closing barrier](/blog/thoi-gian-la-dependency)). Đây là luận điểm "ghi thêm, không sửa" của bài [Yêu cầu phi chức năng](/blog/mot-nut-vote), được ép ở tầng database.
 
 Trigger không áp cho mọi bảng. `ranking.*` là dữ liệu tính ra, xoá và dựng lại được. `outbox_event` cần cập nhật `published_at`. `review_case` đổi trạng thái khi có quyết định. Ranh giới rất rõ: bảng nào là bằng chứng thì insert-only, bảng nào là trạng thái làm việc thì không.
 
@@ -69,7 +69,7 @@ Giới hạn của cách này cũng được migration ghi lại: superuser vẫ
 Mỗi kiểu trả lời một nhu cầu khác nhau.
 
 - **`uuid` cho thực thể.** Một id cần biết **trước khi ghi**, và đi qua nhiều service.
-  - `attempt_id` của paid vote được sinh ở `voting-api`, gửi sang `credit-service` và trở thành `reservation_key` ở đó trước khi Voting Core ghi bất cứ gì ([bài 12](/blog/saga-hai-database)).
+  - `attempt_id` của paid vote được sinh ở `voting-api`, gửi sang `credit-service` và trở thành `reservation_key` ở đó trước khi Voting Core ghi bất cứ gì (bài [Saga cho paid vote](/blog/saga-hai-database)).
   - `campaign_id` sinh ở `campaign-service` và xuất hiện ở bốn schema.
   - Một `bigint` tự tăng chỉ có sau khi chèn, và chỉ duy nhất trong một bảng của một database.
   - UUIDv7 sắp theo thời gian; `platform-common/src/main/java/io/votee/platform/Uuid7.java` sinh cùng loại với phía Go.
@@ -84,7 +84,7 @@ Mỗi kiểu trả lời một nhu cầu khác nhau.
 
 Mọi mốc thời gian là `timestamptz`, tức thời điểm tuyệt đối, không phụ thuộc múi giờ của máy ghi. Giờ hiện tại lấy từ `now()` của PostgreSQL, không từ đồng hồ của tiến trình: `docs/architecture.md` quy định campaign nhận vote khi `starts_at <= now() < ends_at`, với `now()` là thời điểm của transaction. Múi giờ campaign nằm ở cột `timezone`, chỉ dùng để tính "một ngày" của quota.
 
-Kết quả: mọi service đồng ý về biên của khung giờ, vì chỉ có một đồng hồ. Cái giá: mọi quyết định theo thời gian phải đi qua database. [Bài 14](/blog/thoi-gian-la-dependency) đi sâu vào chuyện này.
+Kết quả: mọi service đồng ý về biên của khung giờ, vì chỉ có một đồng hồ. Cái giá: mọi quyết định theo thời gian phải đi qua database. Bài [Database clock và closing barrier](/blog/thoi-gian-la-dependency) đi sâu vào chuyện này.
 
 ### Enum: `text` kèm `CHECK`
 
@@ -131,10 +131,10 @@ Index nhỏ và không phình khi dòng đã xong chất đống, nên vòng qu�
 
 Khoá ngoại chỉ dùng khi cả hai bảng cùng một service sở hữu (`candidate` → `campaign`, `final_tally` → `final_tally_run`). Giữa các schema, quan hệ chỉ là một `uuid` không ràng buộc: `voting.vote.campaign_id` không trỏ tới bảng nào.
 
-- **Được:** mỗi schema là một khối độc lập. Chuyển một schema sang database riêng không cần đổi code. Đây là hệ quả trực tiếp của database-per-service ở [bài 3](/blog/chia-he-thong-o-dau).
+- **Được:** mỗi schema là một khối độc lập. Chuyển một schema sang database riêng không cần đổi code. Đây là hệ quả trực tiếp của database-per-service ở bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau).
 - **Mất:** database không chặn được một `campaign_id` không tồn tại ở voting. Thay vào đó, Voting Core kiểm tra với bản sao campaign của chính nó trong transaction nhận vote.
 
-Có một chỗ cố ý bỏ khoá ngoại ngay trong một schema. `credit_reservation` không có khoá ngoại tới `credit_account`. Comment trong `credit-service/src/main/resources/db/migration/V1__credit.sql` nêu lý do: dòng reservation được chèn **trước**, để các yêu cầu đồng thời mang cùng key xếp hàng trên unique index của nó trước khi bất kỳ số dư nào thay đổi. Đây là kỹ thuật "chiếm chỗ bằng unique index" của [bài 6](/blog/bam-hai-lan-tinh-mot-lan), áp cho tiền.
+Có một chỗ cố ý bỏ khoá ngoại ngay trong một schema. `credit_reservation` không có khoá ngoại tới `credit_account`. Comment trong `credit-service/src/main/resources/db/migration/V1__credit.sql` nêu lý do: dòng reservation được chèn **trước**, để các yêu cầu đồng thời mang cùng key xếp hàng trên unique index của nó trước khi bất kỳ số dư nào thay đổi. Đây là kỹ thuật "chiếm chỗ bằng unique index" của bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan), áp cho tiền.
 
 ## Dữ liệu nhạy cảm
 
@@ -197,4 +197,4 @@ Schema là tuyến phòng thủ cuối: những gì luôn phải đúng được
 
 ## Bài tiếp theo
 
-[Bài 8 — Kafka trong Votee](/blog/kafka-topic-partition) mở phần IV của series, rời khỏi một database để nhìn sang đường event nối các service: topic, partition key, và vì sao chọn `candidate_id` làm partition key cho vote là một quyết định đáng mổ xẻ.
+[Topic, partition key và thứ tự event trong Votee](/blog/kafka-topic-partition) mở phần IV của series, rời khỏi một database để nhìn sang đường event nối các service: topic, partition key, và vì sao chọn `candidate_id` làm partition key cho vote là một quyết định đáng mổ xẻ.

@@ -8,7 +8,7 @@ description: Metric Prometheus, log có cấu trúc và gợi ý alert.
 - Prometheus: voting-api ở internal listener `/metrics`; worker ở `VOTEE_METRICS_ADDR`; Spring ở `/actuator/prometheus`. Các endpoint này nằm trên network riêng của stack và không đi qua gateway. Gateway có access log JSON (`request_id`, `status`, `flags`, `upstream`, `duration_ms`; `request_id` là `X-Request-Id` client nhận được) và bộ đếm Envoy (`make gateway-stats`), chưa có metric Prometheus.
 - Log JSON (`slog` ở Go, mặc định Spring Boot ở Java).
 - Chưa có tracing (OpenTelemetry là bước tiếp theo); envelope đã có `trace_id` để chuẩn bị.
-- **Diễn giải:** [Từ laptop lên AWS](/blog/tu-laptop-len-aws)
+- **Diễn giải:** [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws)
 :::
 
 ## Metric (Go)

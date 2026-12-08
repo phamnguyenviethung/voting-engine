@@ -1,10 +1,10 @@
 ---
 slug: thoi-gian-la-dependency
-title: 'Bài 14 — Thời gian cũng là một dependency'
+title: '6.2 — Campaign state machine, database clock và closing barrier'
 description: 'Campaign của Votee là một state machine theo thời gian. Bài này giải thích vì sao đồng hồ của database là đồng hồ duy nhất, closing barrier chứng minh không sót vote thế nào, hai service bắt tay để chốt kết quả ra sao, và vì sao sửa kết quả là ghi thêm chứ không sửa.'
 authors: [viethung]
-tags: [series, architecture, ranking]
-date: 2026-12-07T08:14
+tags: [series, phan-6, architecture, ranking]
+date: 2026-12-07T06:10
 ---
 
 Campaign đóng lúc 21:00:00. An bấm Vote lúc 20:59:59.8. Yêu cầu đi qua gateway, vào `voting-api`, mở transaction lúc 20:59:59.9, và commit lúc 21:00:00.4. Vote này có được tính không? Và nếu finalizer bắt đầu đếm kết quả lúc 21:00:00.1, nó có thấy vote của An không?
@@ -19,14 +19,11 @@ Votee có nhiều tiến trình `voting-api`, nhiều instance `campaign-service
 
 Votee chọn một nguồn thời gian duy nhất: **`now()` của PostgreSQL**, tức thời điểm bắt đầu của transaction hiện tại ([DB Clock & Closing Barrier](/docs/architecture/consistency/time-and-closing-barrier)):
 
-- Ở Voting Core, `txNow` trong `voting-service/internal/voting/pgstore/store.go` cấp mốc thời gian để so với khung `[starts_at, ends_at)`, tính ranh giới ngày của quota theo múi giờ campaign, và ghi `accepted_at` vào vote.
-- Ở `campaign-service`, `DbClock` cấp thời gian cho mọi bước chuyển trạng thái vòng đời.
-
-Đây là lý do [bài 4](/blog/hexagonal-architecture) nhấn mạnh domain thuần nhận `now` qua tham số: luật không biết thời gian đến từ đâu, và adapter quyết định nó đến từ database.
+- Ở Voting Core, `txNow` trong `voting-service/internal/voting/pgstore/store.go` cấp mốc thời gian để so với khung `[Hexagonal architecture](/blog/hexagonal-architecture) nhấn mạnh domain thuần nhận `now` qua tham số: luật không biết thời gian đến từ đâu, và adapter quyết định nó đến từ database.
 
 Một vote được chấp nhận khi và chỉ khi trạng thái trong snapshot là `SCHEDULED` hoặc `ACTIVE`, **và** `starts_at <= now() < ends_at` (`docs/architecture.md`). Để ý `SCHEDULED` cũng được chấp nhận: nếu scheduler chậm vài giây chưa kịp chuyển campaign sang `ACTIVE`, một vote hợp lệ trong khung giờ không bị từ chối oan. Khung giờ là dữ liệu, không phụ thuộc scheduler chạy đúng giờ.
 
-Đây cũng là ranh giới đã nhắc ở [bài 9](/blog/su-kien-khong-that-lac): giờ mở và đóng là **chính xác**, vì chúng là dữ liệu trong snapshot được so với đồng hồ database ngay trong transaction. Chỉ những thay đổi do con người bấm (tạm dừng, kết thúc sớm) mới phải chờ event tới nơi.
+Đây cũng là ranh giới đã nhắc ở bài [Transactional outbox](/blog/su-kien-khong-that-lac): giờ mở và đóng là **chính xác**, vì chúng là dữ liệu trong snapshot được so với đồng hồ database ngay trong transaction. Chỉ những thay đổi do con người bấm (tạm dừng, kết thúc sớm) mới phải chờ event tới nơi.
 
 ## Campaign là một state machine
 
@@ -34,7 +31,7 @@ Một vote được chấp nhận khi và chỉ khi trạng thái trong snapshot
 
 *Hình 1. Vòng đời của một campaign. Nguồn: `website/diagrams/campaign-lifecycle.html`.*
 
-**Cách đọc.** Campaign bắt đầu ở `DRAFT`, được lên lịch (`SCHEDULED`) khi có ít nhất một candidate và giờ đóng ở tương lai, mở (`ACTIVE`) theo `starts_at`, có thể tạm dừng và tiếp tục, rồi kết thúc (`ENDED`) khi hết giờ hoặc khi admin kết thúc sớm. Sau đó là hai trạng thái của việc chốt kết quả: `FINALIZING` và `FINALIZED`. Hình này không vẽ trạng thái cuối `CERTIFIED`, phần của [bài 15](/blog/fan-club-hay-vote-farm).
+**Cách đọc.** Campaign bắt đầu ở `DRAFT`, được lên lịch (`SCHEDULED`) khi có ít nhất một candidate và giờ đóng ở tương lai, mở (`ACTIVE`) theo `starts_at`, có thể tạm dừng và tiếp tục, rồi kết thúc (`ENDED`) khi hết giờ hoặc khi admin kết thúc sớm. Sau đó là hai trạng thái của việc chốt kết quả: `FINALIZING` và `FINALIZED`. Hình này không vẽ trạng thái cuối `CERTIFIED`, phần của bài [Chống gian lận](/blog/fan-club-hay-vote-farm).
 
 :::info[Khái niệm: State machine]
 Một tập trạng thái hữu hạn cùng danh sách các chuyển trạng thái được phép. Mọi thay đổi phải đi qua một mũi tên hợp lệ; không có mũi tên thì không có thay đổi. Giống đèn giao thông: từ xanh chỉ sang vàng, không bao giờ nhảy thẳng sang đỏ.
@@ -42,9 +39,9 @@ Một tập trạng thái hữu hạn cùng danh sách các chuyển trạng th�
 
 Trong `campaign-service`, state machine nằm trong aggregate `Campaign`: các method thuần nhận đồng hồ của database, unit test không cần Spring (`docs/architecture.md`). Bao quanh nó là ba cơ chế xử lý đồng thời:
 
-- **Lệnh của admin** dùng optimistic locking qua `@Version` ([bài 4](/blog/hexagonal-architecture)): hai admin bấm "tạm dừng" và "kết thúc" cùng lúc thì chỉ một lệnh thắng ([C9](/docs/business/campaign#c9)).
+- **Lệnh của admin** dùng optimistic locking qua `@Version` (bài [Hexagonal architecture](/blog/hexagonal-architecture)): hai admin bấm "tạm dừng" và "kết thúc" cùng lúc thì chỉ một lệnh thắng ([C9](/docs/business/campaign#c9)).
 - **Scheduler** chạy mỗi giây, khoá các campaign đến hạn bằng `FOR UPDATE SKIP LOCKED`, nên chạy nhiều instance `campaign-service` không chuyển trùng một campaign.
-- **Mỗi thay đổi đã commit** ghi một snapshot đầy đủ vào outbox ([bài 9](/blog/su-kien-khong-that-lac)) và một dòng audit vào `campaign_transition`.
+- **Mỗi thay đổi đã commit** ghi một snapshot đầy đủ vào outbox (bài [Transactional outbox](/blog/su-kien-khong-that-lac)) và một dòng audit vào `campaign_transition`.
 
 Có một luật nghiệp vụ nhỏ nhưng có chủ đích: khi campaign đang `ACTIVE`, `ends_at` chỉ được **kéo dài**. Rút ngắn phải đi qua lệnh kết thúc sớm tường minh, có audit. Không ai có thể âm thầm sửa giờ đóng sớm lên để cắt bớt vote của một candidate. Cùng tinh thần đó, khi campaign đã bắt đầu nhận vote thì không thêm candidate được nữa (rút candidate thì vẫn được cho tới khi đóng). Nếu lịch và danh sách candidate sửa được tuỳ ý sau khi đã có vote, những vote đã nhận có thể nằm ngoài khung giờ mới, hoặc thuộc một danh sách candidate khác với lúc chúng được tính. Cái giá: Chi phải chốt danh sách trước giờ mở.
 
@@ -60,7 +57,7 @@ Câu trả lời của Votee là một bất đẳng thức đơn giản:
 
 *Hình 2. Grace 10 giây lớn hơn transaction timeout 5 giây. Nguồn: `website/diagrams/arch-closing-barrier.html`.*
 
-**Cách đọc.** Mọi transaction vote bị PostgreSQL giới hạn tối đa 5 giây (`transaction_timeout`, [bài 5](/blog/trong-tai-duy-nhat)). Một transaction bắt đầu trước `ends_at` vì vậy chỉ có thể commit chậm nhất ở `ends_at + 5s`. Việc chốt kết quả chỉ bắt đầu khi `now() >= ends_at + 10s`. Giữa hai mốc có 5 giây trống; khi finalizer bắt đầu đếm, không còn transaction nào có thể commit một vote hợp lệ.
+**Cách đọc.** Mọi transaction vote bị PostgreSQL giới hạn tối đa 5 giây (`transaction_timeout`, bài [Transaction ghi vote](/blog/trong-tai-duy-nhat)). Một transaction bắt đầu trước `ends_at` vì vậy chỉ có thể commit chậm nhất ở `ends_at + 5s`. Việc chốt kết quả chỉ bắt đầu khi `now() >= ends_at + 10s`. Giữa hai mốc có 5 giây trống; khi finalizer bắt đầu đếm, không còn transaction nào có thể commit một vote hợp lệ.
 
 Đây là một bằng chứng, không phải một ước lượng. Nó dựa trên hai con số mà hệ thống **ép buộc** chứ không chỉ khuyến nghị: `transaction_timeout` được đặt trên mọi kết nối của `voting-api`, và grace được kiểm tra ngay lúc khởi động:
 
@@ -76,7 +73,7 @@ Câu trả lời của Votee là một bất đẳng thức đơn giản:
 
 Phía Java, `campaign-service` cũng từ chối khởi động nếu grace nhỏ hơn 6 giây. Một cấu hình phá vỡ bất đẳng thức không thể chạy được. Cái giá: final tally chỉ có sớm nhất 10 giây sau giờ đóng, đổi lấy bảo đảm không sót vote nào đã nhận `201`.
 
-Cùng rào chắn này được dùng lại cho việc đóng băng ranking ở [bài 13](/blog/ranking-khong-lui). Một ý tưởng, hai chỗ dùng.
+Cùng rào chắn này được dùng lại cho việc đóng băng ranking ở bài [Live ranking và CQRS](/blog/ranking-khong-lui). Một ý tưởng, hai chỗ dùng.
 
 ## Bắt tay giữa hai service để chốt kết quả
 
@@ -107,7 +104,7 @@ Các lần chạy được tuần tự hoá bằng advisory lock theo campaign; 
 
 ## Sửa kết quả bằng cách ghi thêm
 
-Kết quả đã công bố. Vài ngày sau, Dũng phát hiện một loạt vote gian lận và cần huỷ chúng ([C18](/docs/business/results#c18)). Ở [bài 2](/blog/mot-nut-vote), phiên bản ngây thơ chỉ có `DELETE`. Votee thì không thể `DELETE`: trigger `forbid_mutation()` chặn mọi `UPDATE`, `DELETE`, `TRUNCATE` trên `voting.vote` và `voting.vote_ledger_entry` ([bài 3](/blog/chia-he-thong-o-dau)).
+Kết quả đã công bố. Vài ngày sau, Dũng phát hiện một loạt vote gian lận và cần huỷ chúng ([C18](/docs/business/results#c18)). Ở bài [Yêu cầu phi chức năng](/blog/mot-nut-vote), phiên bản ngây thơ chỉ có `DELETE`. Votee thì không thể `DELETE`: trigger `forbid_mutation()` chặn mọi `UPDATE`, `DELETE`, `TRUNCATE` trên `voting.vote` và `voting.vote_ledger_entry` (bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau)).
 
 :::info[Khái niệm: Append-only ledger]
 Một sổ chỉ được ghi thêm, không bao giờ sửa hay xoá. Muốn đảo một bút toán thì ghi thêm một bút toán ngược. Giống sổ kế toán viết bằng mực: ghi sai thì gạch bằng một dòng điều chỉnh, không tẩy. Mọi con số hiện tại là tổng của toàn bộ lịch sử, và lịch sử luôn đọc lại được.
@@ -126,9 +123,9 @@ Một sổ chỉ được ghi thêm, không bao giờ sửa hay xoá. Muốn đ�
 
 Projector trừ điểm khỏi live ranking; `campaign-service` ghi nhận phiên bản mới là một **hiệu chỉnh**.
 
-Kết quả là lời hứa "giải trình được" của [bài 2](/blog/mot-nut-vote): mỗi phiên bản kết quả vẫn xem lại được, và giữa hai phiên bản là những dòng ledger có lý do cụ thể. Auditor đọc được cả hai qua `/v1/audit/campaigns/{id}/{tallies,invalidations}`.
+Kết quả là lời hứa "giải trình được" của bài [Yêu cầu phi chức năng](/blog/mot-nut-vote): mỗi phiên bản kết quả vẫn xem lại được, và giữa hai phiên bản là những dòng ledger có lý do cụ thể. Auditor đọc được cả hai qua `/v1/audit/campaigns/{id}/{tallies,invalidations}`.
 
-Hai quy tắc business đi kèm (`docs/architecture.md`): quota đã dùng **không được hoàn** khi vote bị huỷ, và credit của paid vote **không tự trả lại**. Hoàn tiền là một quy trình business riêng ([bài 11](/blog/thanh-toan-nhieu-provider)). Huỷ một vote là sửa kết quả, không phải giao dịch tài chính.
+Hai quy tắc business đi kèm (`docs/architecture.md`): quota đã dùng **không được hoàn** khi vote bị huỷ, và credit của paid vote **không tự trả lại**. Hoàn tiền là một quy trình business riêng (bài [Payment nhiều provider](/blog/thanh-toan-nhieu-provider)). Huỷ một vote là sửa kết quả, không phải giao dịch tài chính.
 
 ## Cái giá
 
@@ -168,4 +165,4 @@ Thời gian phải được đối xử như mọi dependency khác: chọn mộ
 
 ## Bài tiếp theo
 
-[Bài 15 — Fan club hay vote farm?](/blog/fan-club-hay-vote-farm) trả lời câu hỏi bài này để ngỏ: Dũng biết vote nào là gian lận bằng cách nào, và vì sao máy không bao giờ được tự quyết định điều đó.
+[Chống gian lận: danh tính, rate limit và proof of work](/blog/fan-club-hay-vote-farm) trả lời câu hỏi bài này để ngỏ: Dũng biết vote nào là gian lận bằng cách nào, và vì sao máy không bao giờ được tự quyết định điều đó.

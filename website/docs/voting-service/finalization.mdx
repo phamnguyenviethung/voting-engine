@@ -10,7 +10,7 @@ description: Final tally tính từ ledger sau closing barrier, version append-o
 - **Invariant chính:** final tally không bỏ sót vote nào được accept; không version nào bị sửa; correction tạo version mới có lý do.
 - **Code:** `voting-service/internal/voting/pgstore/final.go`, `voting-service/internal/finalizer/finalizer.go`.
 - **Case:** [C17](../business/results#c17), [C18](../business/results#c18).
-- **Diễn giải:** [Thời gian cũng là một dependency](/blog/thoi-gian-la-dependency)
+- **Diễn giải:** [Database clock và closing barrier](/blog/thoi-gian-la-dependency)
 :::
 
 ## Phạm vi & case

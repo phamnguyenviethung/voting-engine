@@ -7,7 +7,7 @@ description: Toàn cảnh hạ tầng container, năm PostgreSQL instance, Kafka
 - **Trách nhiệm:** cung cấp nền tảng chạy, lưu trữ và đóng gói cho năm service ứng dụng của Votee qua `deploy/docker-compose.yml` (hạ tầng + gateway) và `deploy/docker-compose.stack.yml` (toàn bộ container).
 - **Điều luôn đúng:** năm bounded context dùng **năm PostgreSQL 17 instance độc lập** (`15432`–`15436`); không có truy cập chéo DB giữa các service. Khi chạy chế độ `stack`, chỉ `gateway` (`:8000` và `127.0.0.1:8001` cho tài liệu API dev) mở cổng ứng dụng ra host.
 - **Cấu hình chính:** `deploy/docker-compose.yml`, `deploy/docker-compose.stack.yml`, `deploy/gateway/envoy.yaml`, `deploy/docker/spring.Dockerfile`, `deploy/docker/go.Dockerfile`, `.github/workflows/ci.yml`.
-- **Diễn giải:** [Từ laptop lên AWS](/blog/tu-laptop-len-aws)
+- **Diễn giải:** [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws)
 :::
 
 ## Bối cảnh

@@ -9,7 +9,7 @@ description: OutboxWriter bắt buộc chạy trong transaction có sẵn; Outbo
 - **Trách nhiệm:** `OutboxWriter.append` INSERT event vào `outbox_event` của service, **bắt buộc** trong transaction hiện tại; `OutboxRelay.publishBatch` khoá batch `SKIP LOCKED`, gửi Kafka, chờ mọi ack (30 s), mark published, commit.
 - **Invariant chính:** event tồn tại ⇔ thay đổi nghiệp vụ commit; mọi row đã commit được publish ít nhất một lần.
 - **Code:** `platform-common/src/main/java/io/votee/platform/outbox/`.
-- **Diễn giải:** [Bên trong một service](/blog/hexagonal-architecture), [Sự kiện không được phép thất lạc](/blog/su-kien-khong-that-lac)
+- **Diễn giải:** [Hexagonal architecture](/blog/hexagonal-architecture), [Transactional outbox](/blog/su-kien-khong-that-lac)
 :::
 
 ## Phạm vi

@@ -1,10 +1,10 @@
 ---
 slug: kiem-thu-tren-ha-tang-that
-title: 'Bài 16 — Kiểm thử trên hạ tầng thật'
+title: '7.1 — Kiểm thử trên PostgreSQL, Kafka và Redis thật'
 description: 'Votee chứng minh các bảo đảm của mình thế nào: test trên PostgreSQL, Kafka và Redis thật thay vì mock, fake ở ranh giới mạng, barrier để tối đa tranh chấp, kiểm invariant trên dữ liệu, chạy với giá trị production, và các tầng từ unit tới chaos.'
 authors: [viethung]
-tags: [series, concurrency, infrastructure]
-date: 2026-12-07T08:16
+tags: [series, phan-7, concurrency, infrastructure]
+date: 2026-12-07T07:05
 ---
 
 Mười lăm bài trước đưa ra nhiều lời hứa: 40 yêu cầu cùng lúc không vượt quota, bấm 100 lần chỉ ra một vote, 50 reservation song song không làm số dư âm, giết relay giữa chừng không mất event. Một lời hứa chỉ đáng tin khi có test chứng minh nó, và test đó phải có khả năng thất bại khi lời hứa bị phá.
@@ -17,10 +17,10 @@ Bài này nói về cách Votee viết những test như vậy: chạy trên h�
 
 Các bài trước cho thấy đúng đắn của Votee nằm ở đâu:
 
-- câu lệnh có điều kiện dưới `READ COMMITTED` ([bài 5](/blog/trong-tai-duy-nhat));
-- unique index buộc yêu cầu thứ hai chờ ([bài 6](/blog/bam-hai-lan-tinh-mot-lan));
-- `CHECK` và trigger ([bài 7](/blog/de-database-giu-luat));
-- offset commit sau side effect ([bài 9](/blog/su-kien-khong-that-lac)).
+- câu lệnh có điều kiện dưới `READ COMMITTED` (bài [Transaction ghi vote](/blog/trong-tai-duy-nhat));
+- unique index buộc yêu cầu thứ hai chờ (bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan));
+- `CHECK` và trigger (bài [Data modeling](/blog/de-database-giu-luat));
+- offset commit sau side effect (bài [Transactional outbox](/blog/su-kien-khong-that-lac)).
 
 Tất cả là hành vi của **PostgreSQL và Kafka thật**: cách khoá, cách đánh giá lại điều kiện, cách giao lại tin nhắn.
 
@@ -99,7 +99,7 @@ Invariant là thứ biến một test thành bằng chứng: nó không hỏi "c
 
 ## Chạy với giá trị production
 
-Một test chỉ có ích nếu nó có thể thất bại trong điều kiện production. Client JWKS của `voting-api` ([bài 10](/blog/cong-vao-va-danh-tinh)) giới hạn tần suất tải lại khoá bằng một khoảng tối thiểu 10 giây. Test xoay khoá `TestJWKSClientAcceptsARotatedKeyRightAfterTheFirstRead` chạy với đúng khoảng tối thiểu đó, không đặt về 0 cho nhanh. Một test đặt giới hạn bằng 0 sẽ luôn qua, kể cả khi client từ chối khoá mới trong 10 giây sau lần đọc đầu.
+Một test chỉ có ích nếu nó có thể thất bại trong điều kiện production. Client JWKS của `voting-api` (bài [JWT và JWKS](/blog/cong-vao-va-danh-tinh)) giới hạn tần suất tải lại khoá bằng một khoảng tối thiểu 10 giây. Test xoay khoá `TestJWKSClientAcceptsARotatedKeyRightAfterTheFirstRead` chạy với đúng khoảng tối thiểu đó, không đặt về 0 cho nhanh. Một test đặt giới hạn bằng 0 sẽ luôn qua, kể cả khi client từ chối khoá mới trong 10 giây sau lần đọc đầu.
 
 Nguyên tắc chung: cấu hình làm thay đổi hành vi về thời gian hoặc giới hạn thì test giữ giá trị production.
 
@@ -120,7 +120,7 @@ Nguyên tắc chung: cấu hình làm thay đổi hành vi về thời gian ho�
 | Load | Thông lượng, độ trễ, invariant dưới tải | `voting-load`, ba kịch bản |
 | Chaos | Không mất dữ liệu, hội tụ sau sự cố | `kill -9` projector và relay, dừng Redis |
 
-Tầng unit nhanh được nhờ thiết kế ở [bài 4](/blog/hexagonal-architecture): domain thuần nhận thời gian làm tham số, nên `Decide` hay `Campaign.advance` kiểm tra được biên `[giờ mở, giờ đóng)` mà không cần database hay đồng hồ thật.
+Tầng unit nhanh được nhờ thiết kế ở bài [Hexagonal architecture](/blog/hexagonal-architecture): domain thuần nhận thời gian làm tham số, nên `Decide` hay `Campaign.advance` kiểm tra được biên `[giờ mở, giờ đóng)` mà không cần database hay đồng hồ thật.
 
 Hai tầng trên cùng cho ra số liệu mà các bài trước dùng làm bằng chứng. Kịch bản contention có 200 actor, quota 20, hơn 67 nghìn yêu cầu, và kết quả là đúng 4.000 vote được chấp nhận, không deadlock. Kịch bản chaos giết projector, giết relay và dừng Redis trong khi tải vẫn chạy; vote API vẫn chấp nhận 100%, và sau khi hồi phục, ranking khớp từng điểm với PostgreSQL (91.801 và 91.801), với 221 bản trùng bị projector bỏ qua.
 
@@ -164,4 +164,4 @@ Votee kiểm thử ở đúng chỗ đúng đắn nằm: trên PostgreSQL và Ka
 
 ## Bài tiếp theo
 
-[Bài 17 — Từ laptop lên AWS](/blog/tu-laptop-len-aws) đưa hệ thống đã được kiểm chứng ra khỏi một máy: EKS, quyền theo từng workload, cô lập mạng và chịu mất pod.
+[Triển khai: từ Docker Compose lên AWS](/blog/tu-laptop-len-aws) đưa hệ thống đã được kiểm chứng ra khỏi một máy: EKS, quyền theo từng workload, cô lập mạng và chịu mất pod.
