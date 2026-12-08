@@ -71,7 +71,7 @@ Quy tắc tiến hoá schema được viết rõ:
 
 Với vote event có ba ứng viên làm key ([Partitioning & Ordering](/docs/architecture/event-catalog/partitioning-and-ordering)):
 
-**`campaign_id`.** Thứ tự đầy đủ trong một campaign, nghe rất an toàn. Nhưng đêm chung kết chỉ có một campaign nóng, nên toàn bộ tải dồn vào **một** trong sáu partition. Năm partition còn lại nằm không, và chỉ một projector làm việc.
+**`campaign_id`.** Thứ tự đầy đủ trong một campaign. Nhưng khi chỉ có một campaign nóng, toàn bộ tải dồn vào **một** trong sáu partition. Năm partition còn lại nằm không, và chỉ một projector làm việc.
 
 **`actor_id`.** Tải trải đều theo voter. Nhưng vote của hàng nghìn voter khác nhau cho Mai giờ nằm rải ở cả sáu partition, và sáu projector cùng tranh nhau cập nhật một dòng `candidate_tally` của Mai. Đó là hot row của bài [Transaction ghi vote](/blog/trong-tai-duy-nhat), chỉ dời từ đường ghi vote sang đường ghi projection.
 
@@ -128,7 +128,7 @@ Mỗi bên nghe là một consumer group riêng, theo `docs/architecture.md`: `v
 
 ## Nếu bỏ cơ chế này thì
 
-- Chia vote theo `campaign_id`: đêm chung kết chỉ một partition và một projector làm việc.
+- Chia vote theo `campaign_id`: campaign nóng chỉ có một partition và một projector làm việc.
 - Chia theo `actor_id`: sáu projector tranh nhau một dòng tally.
 - Go và Java dùng hai partitioner khác nhau: event cùng key rơi vào hai partition, thứ tự theo key vỡ âm thầm.
 - Để broker tự tạo topic: tên sai trong cấu hình tạo ra topic không ai đọc.

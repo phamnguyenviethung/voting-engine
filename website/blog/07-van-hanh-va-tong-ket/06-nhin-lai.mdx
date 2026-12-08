@@ -1,31 +1,29 @@
 ---
 slug: nhin-lai
 title: '7.6 — Giới hạn hiện tại và hướng scale'
-description: 'Bài khép series. Ba luận điểm ở bài Yêu cầu phi chức năng đã được chứng minh ở đâu, những gì Votee cố ý đơn giản hoá và vì sao, các giới hạn đã biết, và chỗ nào trong kiến trúc phải thay đổi đầu tiên nếu tải tăng gấp mười lần.'
+description: 'Ba nguyên tắc thiết kế được kiểm chứng ở đâu, những gì Votee cố ý đơn giản hoá, các giới hạn đã biết, và chỗ nào trong kiến trúc phải thay đổi đầu tiên nếu tải tăng gấp mười lần: sharding theo campaign, hàng đợi trước khi chấp nhận, counter cho cả campaign.'
 authors: [viethung]
 tags: [series, phan-7, architecture, business]
 date: 2026-12-07T07:30
 ---
 
-Bài [Yêu cầu phi chức năng](/blog/mot-nut-vote) mở đầu bằng 20 giờ 59 phút đêm chung kết, An bấm Vote cho Mai, và một câu hỏi: vì sao một nút bấm lại cần năm PostgreSQL, Kafka, Redis, một saga và hai mươi tình huống được đặt tên. Mười lăm bài sau, câu hỏi đó đã có câu trả lời.
-
-Bài cuối này làm ba việc: đối chiếu lại những gì bài [Yêu cầu phi chức năng](/blog/mot-nut-vote) hứa, liệt kê trung thực những gì Votee chưa làm hoặc cố ý làm đơn giản, và hỏi câu hỏi mà mọi kiến trúc phải tự hỏi: nó gãy ở đâu đầu tiên khi tải tăng mười lần?
+Bài cuối của series làm ba việc: đối chiếu ba nguyên tắc ở bài [Yêu cầu phi chức năng](/blog/mot-nut-vote) với các bài đã kiểm chứng chúng, liệt kê những gì Votee chưa làm hoặc cố ý làm đơn giản, và xác định chỗ kiến trúc phải thay đổi đầu tiên khi tải tăng mười lần.
 
 {/* truncate */}
 
-## Ba luận điểm, đã chứng minh ở đâu
+## Ba nguyên tắc được kiểm chứng ở đâu
 
-**Một: PostgreSQL là trọng tài duy nhất.** Bài [Transaction ghi vote](/blog/trong-tai-duy-nhat) chọn một transaction trên PostgreSQL thay vì Redis hay hàng đợi, và giữ quota đúng dưới `READ COMMITTED` bằng câu lệnh có điều kiện. Bằng chứng mạnh nhất là chaos test: giết projector, giết relay, tắt Redis giữa lúc vote, 100% vote vẫn được nhận và mọi thứ hội tụ về ledger. Những bài sau dựa trên luận điểm này mà không nói ra: Redis được phép fail open (bài [Live ranking và CQRS](/blog/ranking-khong-lui), bài [Chống gian lận](/blog/fan-club-hay-vote-farm)) chính vì nó không phải trọng tài.
+**Một: PostgreSQL là source of truth duy nhất.** Bài [Transaction ghi vote](/blog/trong-tai-duy-nhat) chọn một transaction trên PostgreSQL thay vì Redis hay hàng đợi; bài [Quota dưới concurrency](/blog/quota-duoi-concurrency) giữ quota đúng dưới `READ COMMITTED` bằng câu lệnh có điều kiện. Bằng chứng mạnh nhất là chaos test: giết projector, giết relay, tắt Redis giữa lúc vote, 100% vote vẫn được nhận và mọi thứ hội tụ về ledger. Những bài sau dựa trên luận điểm này mà không nói ra: Redis được phép fail open (bài [Live ranking và CQRS](/blog/ranking-khong-lui), bài [Chống gian lận](/blog/fan-club-hay-vote-farm)) chính vì nó không phải source of truth.
 
 **Hai: không có transaction xuyên service.** Bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) vẽ ranh giới và chỉ ra cái giá. Các bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan), [Partition key và thứ tự event](/blog/kafka-topic-partition), [Transactional outbox](/blog/su-kien-khong-that-lac), [Payment nhiều provider](/blog/thanh-toan-nhieu-provider) và [Saga cho paid vote](/blog/saga-hai-database) là cách trả cái giá đó: idempotency ở mọi biên, outbox để không mất event, consumer chịu được trùng và lệch thứ tự, saga với reservation, và quy tắc "chỉ bên có thông tin mới được quyết định".
 
-**Ba: ghi thêm, không sửa.** Ledger được trigger bảo vệ (bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau)), projection dựng lại được từ ledger (bài [Live ranking và CQRS](/blog/ranking-khong-lui)), sửa kết quả là ghi thêm một phiên bản (bài [Database clock và closing barrier](/blog/thoi-gian-la-dependency)), và huỷ vote gian lận đi qua cùng đường có audit (bài [Chống gian lận](/blog/fan-club-hay-vote-farm)).
+**Ba: append-only.** Ledger được trigger bảo vệ (bài [Data modeling](/blog/de-database-giu-luat)), projection dựng lại được từ ledger (bài [Live ranking và CQRS](/blog/ranking-khong-lui)), sửa kết quả là ghi thêm một phiên bản (bài [Finalization và versioned result](/blog/finalization-va-versioned-result)), và huỷ vote gian lận đi qua cùng đường có audit (bài [Integrity review](/blog/integrity-review)).
 
-Ba lời hứa với business ở bài [Yêu cầu phi chức năng](/blog/mot-nut-vote) cũng có chỗ đứng cụ thể. **Đếm đúng**: quota nguyên tử, idempotency, closing barrier. **Giải trình được**: ledger chỉ ghi thêm, phiên bản kết quả có lý do, auditor đọc được mọi hiệu chỉnh. **Tiền không thất thoát**: credit chỉ sinh ra từ một event có unique constraint, reservation không bao giờ trả vì hết giờ, chargeback thành nợ.
+Ba bảo đảm với nhà tổ chức ở bài [Yêu cầu nghiệp vụ](/blog/votee-la-gi) tương ứng với các cơ chế cụ thể. **Đếm đúng**: quota nguyên tử, idempotency, closing barrier. **Giải trình được**: ledger chỉ ghi thêm, phiên bản kết quả có lý do, auditor đọc được mọi hiệu chỉnh. **Tiền không thất thoát**: credit chỉ sinh ra từ một event có unique constraint, reservation không bao giờ trả vì hết giờ, chargeback thành nợ.
 
 ## Những gì cố ý làm đơn giản
 
-`docs/architecture.md` có một mục riêng ghi những chỗ hệ thống cố ý làm đơn giản. Một đơn giản hoá không được ghi lại sẽ bị người sau tưởng là thiếu sót, hoặc tệ hơn, là thiết kế có chủ đích theo một nghĩa khác.
+`docs/architecture.md` có một mục riêng ghi những chỗ hệ thống cố ý làm đơn giản, để người sau không nhầm chúng với thiếu sót.
 
 | Đơn giản hoá | Lý do | Khi nào xem lại |
 |---|---|---|
@@ -57,9 +55,9 @@ Không giới hạn nào ở trên phá vỡ ba lời hứa. Chúng là những 
 
 ## Nếu tải gấp mười lần
 
-Mục tiêu tải hiện tại là một giả định ghi trong `docs/architecture.md`: khoảng 1 đến 5 nghìn vote mỗi giây trên một máy, một region. Số đo trên laptop (bài [Transaction ghi vote](/blog/trong-tai-duy-nhat)) cho thấy khoảng 3.400 đến 4.400 yêu cầu mỗi giây, với khoảng 0,6 ms SQL phía server mỗi vote. Câu hỏi: nếu cần 30 đến 50 nghìn vote mỗi giây thì sao?
+Mục tiêu tải hiện tại là một giả định ghi trong `docs/architecture.md`: khoảng 1 đến 5 nghìn vote mỗi giây trên một máy, một region. Số đo trên laptop (bài [Tải và bottleneck](/blog/tai-va-bottleneck)) cho thấy khoảng 3.400 đến 4.400 yêu cầu mỗi giây, với khoảng 0,6 ms SQL phía server mỗi vote. Câu hỏi: nếu cần 30 đến 50 nghìn vote mỗi giây thì sao?
 
-Phần này cố ý tách rõ hai loại câu: những gì **đã có nguồn** (code, tài liệu), và những gì là **suy luận** của bài viết.
+Phần này tách rõ hai loại câu: những gì **đã có nguồn** (code, tài liệu), và những gì là **suy luận** của bài viết.
 
 ### Chỗ gãy đầu tiên: một PostgreSQL cho mọi vote
 
@@ -67,7 +65,7 @@ Phần này cố ý tách rõ hai loại câu: những gì **đã có nguồn** 
 
 Suy luận từ code về hai hướng này:
 
-- **Sharding theo `campaign_id`** giữ được gần như mọi thứ của series: mọi bất biến (quota, idempotency, ledger) đều nằm trong phạm vi một campaign, nên một campaign vẫn có một trọng tài duy nhất. Nhưng nó không giúp được khi **một** campaign nóng chiếm phần lớn tải, đúng tình huống đêm chung kết. Khi đó bài toán quay về giới hạn của một instance.
+- **Sharding theo `campaign_id`** giữ được gần như mọi thứ của series: mọi bất biến (quota, idempotency, ledger) đều nằm trong phạm vi một campaign, nên một campaign vẫn có một source of truth duy nhất. Nhưng nó không giúp được khi **một** campaign nóng chiếm phần lớn tải. Khi đó bài toán quay về giới hạn của một instance.
 - **Hàng đợi trước khi chấp nhận** giải được tải dồn, nhưng đổi nghĩa của câu trả lời: `201 Created` thành `202 Accepted`, và lời hứa "thành công nghĩa là đã tính" ([C5](/docs/business/voting#c5)) phải được thiết kế lại cùng với sản phẩm. Paid vote saga cũng phức tạp hơn. Đây là một quyết định business trước khi là một quyết định kỹ thuật.
 
 ### Nếu sản phẩm cần một giới hạn cho cả campaign
@@ -83,33 +81,38 @@ Quota hiện tại luôn theo từng voter, nên mỗi dòng đếm chỉ nóng 
 `docs/performance.md` ghi hai bước tiếp theo "không cần ở quy mô này":
 
 - **Gộp việc chiếm và hoàn tất idempotency key** với câu chèn vote, giảm số câu lệnh mỗi vote.
-- **`synchronous_commit = off` riêng cho projector**: projection dựng lại được, vote thì không, nên chỉ projector được phép đánh đổi độ bền lấy tốc độ commit. Đây là nhãn "derived" của bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) một lần nữa biến thành quyết định cụ thể.
+- **`synchronous_commit = off` riêng cho projector**: projection dựng lại được, vote thì không, nên chỉ projector được phép đánh đổi độ bền lấy tốc độ commit. Đây là nhãn "derived" của bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) thành một quyết định cấu hình.
 
 ### Những gì đã sẵn sàng co giãn
 
 Suy luận từ code: một số phần của kiến trúc đã co giãn ngang được mà không cần thiết kế lại:
 
 - `voting-api` không giữ trạng thái giữa các yêu cầu (token tự chứng minh, đồng hồ lấy từ database), nên chạy thêm instance là đủ, tới giới hạn của database.
-- Worker là tiến trình riêng theo từng việc; projector co giãn theo số partition (bài [Partition key và thứ tự event](/blog/kafka-topic-partition)), relay chạy song song nhờ `SKIP LOCKED` (bài [Transactional outbox](/blog/su-kien-khong-that-lac)).
+- Worker là tiến trình riêng theo từng việc; projector co giãn theo số partition (bài [Kafka cơ bản](/blog/kafka-co-ban)), relay chạy song song nhờ `SKIP LOCKED` (bài [Transactional outbox](/blog/su-kien-khong-that-lac)).
 - Các service Spring có database riêng, nên tải của chúng không cộng vào `postgres-voting`.
 
-Giới hạn thật nằm ở đúng chỗ mà thiết kế đã chọn đặt nó: trọng tài duy nhất. Đó không phải một sai sót. Đó là cái giá đã được tính từ bài [Yêu cầu phi chức năng](/blog/mot-nut-vote), và đổi lại là một hệ thống mà mọi câu hỏi "vote này có tính không" đều có đúng một câu trả lời.
+Giới hạn nằm ở chỗ thiết kế đã chọn đặt nó: một source of truth cho mọi vote. Đổi lại, câu hỏi "vote này có được tính không" luôn có đúng một câu trả lời.
 
-## Những gì mang đi được
+## Nguyên tắc dùng lại được
 
-Votee là một hệ thống bình chọn, nhưng phần lớn những gì series nói không phụ thuộc vào bình chọn:
+Các nguyên tắc sau không phụ thuộc vào bài toán bình chọn:
 
-1. **Bắt đầu bằng các lời hứa với business**, rồi mới chọn công nghệ. Mọi cơ chế trong Votee truy ngược được về một trong ba lời hứa.
-2. **Chọn trọng tài trước tiên.** Biết thành phần nào quyết định thì biết thành phần nào được phép hỏng.
+1. **Bắt đầu bằng các bảo đảm với business**, rồi mới chọn công nghệ. Mọi cơ chế trong Votee truy ngược được về một trong ba bảo đảm.
+2. **Chọn source of truth trước tiên.** Biết thành phần nào quyết định thì biết thành phần nào được phép hỏng.
 3. **Cắt hệ thống theo quyền sở hữu dữ liệu**, và gắn nhãn gốc, bản sao, tính ra cho từng bảng.
 4. **Làm cho mọi thứ lặp lại được**: gửi lại, giao lại, phát lại, dựng lại. Trong hệ thống phân tán, lặp lại là điều chắc chắn.
 5. **Lưu quyết định cùng với thứ nó quyết định.** Cấu hình hiện tại chỉ dành cho quyết định mới.
 6. **Chỉ bên có thông tin mới được quyết định**, và câu trả lời phủ định chỉ được đưa ra sau khi đã đóng cửa mọi khả năng ngược lại.
 7. **Ghi lại cả những gì không làm**, kèm lý do và điều kiện để xem lại.
 
-## Cảm ơn đã đọc
+## Tóm tắt
 
-Series dừng ở đây. Phần tra cứu chi tiết nằm trong [tài liệu kỹ thuật](/docs/getting-started/overview), tổ chức theo module và có bảng truy vết từ từng case tới test chứng minh nó ([Bài toán & các case](/docs/business/cases)). Với ai muốn chạy thử, [Quickstart](/docs/getting-started/quickstart) dựng toàn bộ hệ thống trên một máy.
+- Ba nguyên tắc (một source of truth, không transaction xuyên service, append-only) đều có bài và test kiểm chứng.
+- Các đơn giản hoá và giới hạn được ghi lại kèm điều kiện xem lại.
+- Ở mức gấp mười, giới hạn đầu tiên là một PostgreSQL primary cho mọi vote; hai hướng là sharding theo campaign hoặc hàng đợi trước khi chấp nhận.
+- API, worker và service Spring đã scale ngang được tới giới hạn của database.
+
+Phần tra cứu chi tiết nằm trong [tài liệu kỹ thuật](/docs/getting-started/overview), có bảng truy vết từ từng case tới test ([Bài toán & các case](/docs/business/cases)). [Quickstart](/docs/getting-started/quickstart) dựng toàn bộ hệ thống trên một máy.
 
 | Từ khoá | Nghĩa một câu |
 |---|---|

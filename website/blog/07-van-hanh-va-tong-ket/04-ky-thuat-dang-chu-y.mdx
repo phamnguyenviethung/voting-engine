@@ -1,0 +1,266 @@
+---
+slug: ky-thuat-dang-chu-y
+title: '7.4 — Các kỹ thuật đáng chú ý trong Votee'
+description: 'Mười hai kỹ thuật cài đặt nổi bật của Votee, mỗi kỹ thuật kèm bài toán, đoạn code thật và bài giải thích chi tiết: câu SQL có điều kiện, unique index làm hàng đợi, SKIP LOCKED, Lua script có version, closing barrier, hàm chuyển trạng thái thuần, đóng trạng thái trước khi trả lời phủ định, advisory lock, claim lượt đoán, challenge không lưu trạng thái, pseudonymization, test vector dùng chung.'
+authors: [viethung]
+tags: [series, phan-7, architecture, concurrency]
+date: 2026-12-07T07:20
+---
+
+Bài này gom các kỹ thuật cài đặt đáng chú ý nhất của Votee vào một chỗ. Mỗi mục gồm bài toán, đoạn code thật trong repo, lý do nó đúng, và bài giải thích chi tiết. Bài [Danh mục design pattern](/blog/ban-do-design-pattern) liệt kê ở mức pattern; bài này đi vào mức code.
+
+{/* truncate */}
+
+## Tổng quan
+
+| # | Kỹ thuật | Bài toán | Code |
+|---|---|---|---|
+| 1 | Kiểm tra và ghi trong một câu SQL | Check-then-act dưới concurrency | `voting-service/internal/voting/pgstore/tx.go` |
+| 2 | Unique index làm hàng đợi | Request trùng đến cùng lúc | `voting.idempotency_record` |
+| 3 | Bảng PostgreSQL làm work queue | Nhiều worker cùng xử lý một bảng | `voting-service/internal/outbox/relay.go` |
+| 4 | Cache chỉ ghi khi version không nhỏ hơn | Nhiều writer làm cache lùi | `voting-service/internal/ranking/cache.go` |
+| 5 | Bất đẳng thức timeout | Chốt kết quả khi còn transaction đang chạy | `voting-service/internal/platform/config/config.go` |
+| 6 | Hàm chuyển trạng thái thuần | Webhook trùng, trễ, sai thứ tự | `OrderPlan.java` |
+| 7 | Đóng trạng thái trước khi trả lời phủ định | Release rồi lại accept | `voting-service/internal/voting/app/paid.go` |
+| 8 | Advisory lock shared/exclusive | Loại trừ theo khái niệm nghiệp vụ | Projector, rebuild, chặn tài khoản |
+| 9 | Claim lượt đoán trước khi so mật khẩu | Brute force song song vượt giới hạn | `JdbcAccountRepository.java` |
+| 10 | Challenge không lưu trạng thái | Proof of work mà server không phải nhớ | `voting-service/internal/pow/pow.go` |
+| 11 | Pseudonymization theo dải mạng | So sánh nguồn vote mà không lưu IP | `voting-service/internal/integrity/signals.go` |
+| 12 | Test vector dùng chung | Một luật cài đặt lệch giữa Go và Java | `contracts/rules/rules-validation.json` |
+
+## 1. Kiểm tra và ghi trong một câu SQL
+
+**Bài toán.** `SELECT COUNT(*)` rồi `INSERT` để lọt mọi request rơi vào khoảng giữa hai câu.
+
+```sql title="voting-service/internal/voting/pgstore/tx.go"
+INSERT INTO voting.vote_quota_usage
+    (scope_key, period_start, scope_type, campaign_id, actor_id, used, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (scope_key, period_start) DO UPDATE
+   SET used = voting.vote_quota_usage.used + EXCLUDED.used,
+       updated_at = EXCLUDED.updated_at
+ WHERE voting.vote_quota_usage.used + EXCLUDED.used <= $8
+RETURNING used
+```
+
+**Vì sao đúng.** Dưới `READ COMMITTED`, request đến sau chờ row lock rồi PostgreSQL đánh giá lại `WHERE` trên giá trị mới nhất. Không có row trả về nghĩa là vượt quota. Không cần `SERIALIZABLE`, không cần retry. Cùng mẫu dùng cho số dư credit (`available >= :amount`) và chuyển trạng thái (`WHERE state = 'RESERVED'`).
+
+Chi tiết: bài [Quota dưới concurrency](/blog/quota-duoi-concurrency).
+
+## 2. Unique index làm hàng đợi
+
+**Bài toán.** Hai bản gửi lại cùng `Idempotency-Key` đến cùng lúc; "đọc rồi ghi" để cả hai tạo vote.
+
+```sql
+INSERT INTO voting.idempotency_record (...) VALUES (...) ON CONFLICT DO NOTHING;
+-- RowsAffected = 1: this request is the first; 0: another one owns the key, read and replay it
+```
+
+**Vì sao đúng.** Insert thứ hai cùng key **chờ** trên unique index tới khi insert đầu commit hoặc rollback, rồi mới biết có conflict hay không. Unique index vừa chống trùng vừa xếp hàng các bản trùng, không cần lock riêng. `credit-service` dùng cùng kỹ thuật: insert row reservation **trước** khi trừ số dư, để các request cùng `reservation_key` xếp hàng trên index.
+
+Chi tiết: bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan).
+
+## 3. Bảng PostgreSQL làm work queue
+
+**Bài toán.** Nhiều instance `outbox-relay` cùng đọc bảng outbox; không được gửi trùng cùng lúc, không được chờ nhau.
+
+```go title="voting-service/internal/outbox/relay.go"
+rows, err := tx.Query(ctx, `
+	SELECT id, event_id, event_type, schema_version, aggregate_id, partition_key, payload, occurred_at
+	  FROM voting.outbox_event
+	 WHERE published_at IS NULL
+	 ORDER BY id
+	 LIMIT $1
+	   FOR UPDATE SKIP LOCKED`, r.batchSize)
+```
+
+**Vì sao đúng.** `FOR UPDATE` khoá row được chọn; `SKIP LOCKED` cho instance khác bỏ qua các row đó và lấy row khác. Kèm partial index `WHERE published_at IS NULL`, vòng quét giữ tốc độ khi bảng lớn. Scheduler của `campaign-service`, `attempt-sweeper` và job hết hạn reservation dùng cùng kỹ thuật.
+
+Chi tiết: bài [Transactional outbox](/blog/su-kien-khong-that-lac).
+
+## 4. Cache chỉ ghi khi version không nhỏ hơn
+
+**Bài toán.** Nhiều projector và `ranking-rebuild` ghi vào Redis theo thứ tự bất kỳ; projector chậm ghi giá trị cũ đè lên giá trị mới.
+
+```lua title="voting-service/internal/ranking/cache.go"
+for i = 1, #ARGV - 1, 4 do
+  local member, points, version, meta = ARGV[i], ARGV[i+1], tonumber(ARGV[i+2]), ARGV[i+3]
+  local current = redis.call('HGET', KEYS[2], member)
+  local currentVersion = -1
+  if current then currentVersion = tonumber(string.match(current, '^(%d+)|')) end
+  if version >= currentVersion then
+    redis.call('ZADD', KEYS[1], points, member)
+    redis.call('HSET', KEYS[2], member, meta)
+  end
+end
+```
+
+**Vì sao đúng.** Projector ghi điểm **tuyệt đối** kèm version `entries_applied`, không ghi delta. Lua script chạy nguyên tử trong Redis, nên so sánh và ghi không bị chen. Thứ tự ghi không còn quan trọng: version lớn nhất luôn thắng. Đây là phiên bản Redis của kỹ thuật 1.
+
+Chi tiết: bài [Live ranking và CQRS](/blog/ranking-khong-lui).
+
+## 5. Bất đẳng thức timeout
+
+**Bài toán.** Finalizer đếm vote lúc giờ đóng; một transaction bắt đầu trước giờ đóng có thể commit sau đó và bị bỏ sót.
+
+```go title="voting-service/internal/platform/config/config.go"
+if raw := os.Getenv("VOTEE_FINALIZATION_GRACE"); raw != "" {
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 5*time.Second {
+		return Config{}, fmt.Errorf("VOTEE_FINALIZATION_GRACE must exceed the 5s transaction timeout")
+	}
+	cfg.FinalizationGrace = d
+}
+```
+
+**Vì sao đúng.** Mọi transaction vote có `transaction_timeout = 5s`, nên transaction bắt đầu trước `ends_at` commit chậm nhất ở `ends_at + 5s`. Finalization chỉ bắt đầu sau `ends_at + grace` với `grace > 5s`. Bảo đảm là một bất đẳng thức giữa hai cấu hình, và cấu hình phá bất đẳng thức thì service không khởi động.
+
+Chi tiết: bài [Database clock và closing barrier](/blog/thoi-gian-la-dependency).
+
+## 6. Hàm chuyển trạng thái thuần
+
+**Bài toán.** Webhook thanh toán đến at-least-once, không theo thứ tự: "khiếu nại" có thể đến trước "thành công".
+
+```java title="payment-service/src/main/java/io/votee/payment/domain/model/OrderPlan.java"
+public static Optional<OrderPlan> of(OrderState current, ProviderEventType event) {
+    return Optional.ofNullable(switch (event) {
+        case SUCCEEDED -> switch (current) {
+            case PENDING, FAILED -> new OrderPlan(OrderState.PAID, true, false);
+            default -> null;
+        };
+        case FAILED -> current == OrderState.PENDING ? new OrderPlan(OrderState.FAILED, false, false) : null;
+        case DISPUTED -> switch (current) {
+            case PENDING, FAILED -> new OrderPlan(OrderState.DISPUTED, true, true);
+            case PAID, REFUNDED -> new OrderPlan(OrderState.DISPUTED, false, true);
+            case DISPUTED -> null;
+        };
+    });
+}
+```
+
+**Vì sao đúng.** Mọi loại event được xử lý ở mọi trạng thái, và kết quả không phụ thuộc thứ tự đến. Vì hàm thuần, test duyệt **mọi hoán vị** thứ tự event và kiểm tra chúng hội tụ về cùng trạng thái. Kết hợp với chặn trùng theo `(provider, event_id)`, số lần và thứ tự đến không còn quan trọng.
+
+Chi tiết: bài [Webhook thanh toán](/blog/webhook-refund-chargeback).
+
+## 7. Đóng trạng thái trước khi trả lời phủ định
+
+**Bài toán.** `credit-service` hỏi kết cục của một reservation quá hạn. Trả `RELEASE` trong khi một Txn B muộn vẫn có thể chấp nhận vote thì credit được trả cho một vote đã tính.
+
+```go title="voting-service/internal/voting/app/paid.go"
+// ResolveAttempt answers credit-service for an expired reservation. The answer is definitive
+// except PENDING: a pending attempt younger than abandonAfter is left alone; an older one is
+// atomically ABANDONED first, so RELEASE can never be followed by an acceptance.
+// ...
+a, err := tx.LockAttempt(ctx, attemptID)
+// ...
+r, abandon := a.Resolve(now, abandonAfter)
+if abandon {
+	if _, err := finishAttempt(ctx, tx, a, voting.AttemptAbandoned, voting.RejectAttemptAbandoned, false, now); err != nil {
+		return err
+	}
+}
+```
+
+**Vì sao đúng.** Attempt bị khoá, chuyển sang trạng thái kết thúc `ABANDONED`, rồi mới trả `RELEASE`, trong cùng transaction. Txn B đến sau khoá attempt và thấy nó đã kết thúc. Câu trả lời phủ định chỉ được đưa ra sau khi mọi khả năng ngược lại đã bị đóng.
+
+Chi tiết: bài [Saga cho paid vote](/blog/saga-hai-database).
+
+## 8. Advisory lock shared/exclusive
+
+**Bài toán.** Nhiều projector chạy song song trên một campaign; `ranking-rebuild` phải loại trừ tất cả. Không có row nào đại diện cho "ranking của campaign".
+
+```sql
+SELECT pg_advisory_xact_lock_shared(0x52414e4b, <hash(campaign)>);   -- ranking-projector
+SELECT pg_advisory_xact_lock(0x52414e4b, <hash(campaign)>);          -- ranking-rebuild
+```
+
+**Vì sao đúng.** Projector giữ lock **shared** nên chạy song song với nhau; rebuild giữ lock **exclusive** nên chờ mọi projector xong. `0x52414e4b` là `"RANK"`, làm namespace tách các nhóm lock. Cùng cặp shared/exclusive dùng cho vote và việc chặn tài khoản: transaction vote giữ shared trên `(campaign, actor)`, việc chặn giữ exclusive, nên danh sách vote cần huỷ đọc sau đó không sót vote nào đang chạy.
+
+Chi tiết: bài [Transaction và lock trong PostgreSQL](/blog/postgresql-transaction-lock) và [Integrity review](/blog/integrity-review).
+
+## 9. Claim lượt đoán trước khi so mật khẩu
+
+**Bài toán.** Khoá tài khoản sau N lần sai. Nếu so mật khẩu trước rồi mới tăng bộ đếm, 100 request song song đều qua bước kiểm tra trước khi bộ đếm kịp tăng.
+
+```java title="identity-service/src/main/java/io/votee/identity/infrastructure/persistence/JdbcAccountRepository.java"
+UPDATE account SET
+    login_attempts = CASE WHEN locked_until <= :now THEN 1 ELSE login_attempts + 1 END,
+    locked_until   = CASE WHEN (CASE WHEN locked_until <= :now THEN 1 ELSE login_attempts + 1 END) >= :max
+                          THEN CAST(:lockUntil AS timestamptz) END
+WHERE id = :id AND (locked_until IS NULL OR locked_until <= :now)
+RETURNING login_attempts - 1
+```
+
+**Vì sao đúng.** Mỗi lần đoán claim một lượt bằng một câu `UPDATE` có điều kiện **trước** khi so mật khẩu. Tài khoản đang bị khoá thì `UPDATE` không chạm row nào. Đây là kỹ thuật 1 áp cho bảo mật: claim trước, làm việc sau.
+
+Chi tiết: bài [Chống gian lận](/blog/fan-club-hay-vote-farm).
+
+## 10. Challenge không lưu trạng thái
+
+**Bài toán.** Proof of work cần server phát challenge và kiểm tra lời giải. Lưu mọi challenge đã phát thì tốn bộ nhớ và cần chia sẻ giữa các instance.
+
+```go title="voting-service/internal/pow/pow.go"
+func (i *Issuer) Issue() Challenge {
+	p := make([]byte, payloadLen)
+	_, _ = rand.Read(p[:16])
+	exp := i.now().Add(i.ttl).Truncate(time.Second)
+	binary.BigEndian.PutUint64(p[16:24], uint64(exp.Unix()))
+	p[24] = byte(i.difficulty)
+	token := b64(p) + "." + b64(i.sign(p))
+	return Challenge{Token: token, Difficulty: i.difficulty, ExpiresAt: exp.UTC()}
+}
+```
+
+**Vì sao đúng.** Challenge mang theo mọi thứ cần kiểm tra (id ngẫu nhiên, hạn dùng, độ khó) và chữ ký HMAC. Instance nào cũng kiểm tra được bằng secret chung, không cần tra bảng. Redis chỉ dùng để chặn dùng lại (`SET NX` trên id tới hạn dùng); Redis chết thì lớp này fail open.
+
+Chi tiết: bài [Chống gian lận](/blog/fan-club-hay-vote-farm).
+
+## 11. Pseudonymization theo dải mạng
+
+**Bài toán.** Detector cần biết nhiều vote đến từ cùng một mạng, nhưng hệ thống không lưu địa chỉ IP.
+
+```go title="voting-service/internal/integrity/signals.go"
+ip = ip.Unmap()
+bits := 64
+if ip.Is4() {
+	bits = 24
+}
+prefix, err := ip.Prefix(bits)
+// ...
+mac := hmac.New(sha256.New, secret)
+mac.Write([]byte(prefix.String()))
+return hex.EncodeToString(mac.Sum(nil)[:16])
+```
+
+**Vì sao đúng.** Địa chỉ được rút về đơn vị mà một thuê bao hoặc một dải server thuê kiểm soát (IPv4 `/24`, IPv6 `/64`), rồi băm HMAC với secret. Hai vote cùng mạng có cùng `network_key`; không ai đọc ngược ra địa chỉ. Đổi secret thì khoá mới không nối được với khoá cũ.
+
+Chi tiết: bài [Integrity review](/blog/integrity-review).
+
+## 12. Test vector dùng chung giữa hai ngôn ngữ
+
+**Bài toán.** `campaign-service` (Java) kiểm tra rule set khi lưu; Voting Core (Go) kiểm tra lại khi nhận snapshot. Hai bản lệch nhau thì snapshot hợp lệ ở Campaign thành poison message ở Voting, và campaign không bao giờ tới được Voting.
+
+```go title="voting-service/internal/voting/rules_vectors_test.go"
+raw, err := os.ReadFile("../../../contracts/rules/rules-validation.json")
+```
+
+**Vì sao đúng.** Một file JSON chứa các rule set mẫu kèm danh sách field lỗi mong đợi. Cả `voting-service/internal/voting/rules_vectors_test.go` và `campaign-service/src/test/java/io/votee/campaign/domain/model/RulesVectorsTest.java` đọc cùng file và phải trả lỗi trên đúng cùng tập field. Contract được kiểm thử ở cả hai phía thay vì chỉ được viết ra.
+
+Chi tiết: bài [Đồng bộ campaign bằng event](/blog/dong-bo-campaign-bang-event) và [Hexagonal architecture](/blog/hexagonal-architecture).
+
+## Điểm chung
+
+Phần lớn các kỹ thuật trên quy về ba ý:
+
+- **Đặt phép kiểm tra và phép ghi vào cùng một thao tác nguyên tử** (1, 2, 3, 4, 9): câu SQL có điều kiện, unique index, Lua script.
+- **Làm cho thứ tự và số lần không còn quan trọng** (4, 6): version tăng dần, hàm thuần trên mọi trạng thái.
+- **Biến bảo đảm thành thứ máy kiểm tra được** (5, 7, 12): bất đẳng thức kiểm tra lúc khởi động, trạng thái kết thúc trước câu trả lời, test vector chung.
+
+## Đọc sâu trong docs
+
+- [Concurrency patterns](/docs/database/concurrency-patterns): chín mẫu SQL kèm nơi dùng.
+- [Code review checklist](/docs/review/code-review-checklist): các điểm cần kiểm khi sửa những chỗ trên.
+
+## Bài tiếp theo
+
+[Danh mục design pattern](/blog/ban-do-design-pattern): mọi pattern trong series, xếp theo bài toán chúng giải.

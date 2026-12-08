@@ -85,7 +85,7 @@ Chèn một bài: tạo file trong thư mục phần, đổi `NN` trong tên fil
 | 3.2 | `quota-duoi-concurrency` | Quota dưới concurrency: conditional upsert, savepoint, lock ordering | Quota dưới concurrency |
 | 3.3 | `bam-hai-lan-tinh-mot-lan` | Idempotency: từ API vote tới webhook và consumer | Idempotency |
 | 3.4 | `de-database-giu-luat` | Data modeling: constraint, trigger insert-only và kiểu dữ liệu | Data modeling |
-| 3.5 | `index-khoa-ngoai-migration` | Partial index, khoá ngoại và migration | Index và migration |
+| 3.5 | `index-khoa-ngoai-migration` | Partial index, foreign key và migration | Index và migration |
 | | | **Phần 4 · Messaging** (`04-messaging`, `phan-4`) | |
 | 4.1 | `kafka-topic-partition` | Topic, partition key và thứ tự event trong Votee | Partition key và thứ tự event |
 | 4.2 | `su-kien-khong-that-lac` | Transactional outbox và outbox relay | Transactional outbox |
