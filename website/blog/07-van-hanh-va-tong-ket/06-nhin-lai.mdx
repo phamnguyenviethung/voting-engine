@@ -72,7 +72,7 @@ Suy luận từ code về hai hướng này:
 
 ### Nếu sản phẩm cần một giới hạn cho cả campaign
 
-Quota hiện tại luôn theo từng voter, nên mỗi dòng đếm chỉ nóng với một người (bài [Transaction ghi vote](/blog/trong-tai-duy-nhat)). Một luật như "tối đa 1 triệu free vote cho cả campaign" sẽ đổi điều đó: một dòng đếm duy nhất mà mọi transaction vote đều phải khoá, và thông lượng của cả campaign bị xếp hàng trên dòng đó. Đây chính là hot row mà bài [Transaction ghi vote](/blog/trong-tai-duy-nhat) đã đẩy ra khỏi đường ghi. Ba hướng xử lý, mỗi hướng đổi độ chính xác lấy ít tranh chấp:
+Quota hiện tại luôn theo từng voter, nên mỗi dòng đếm chỉ nóng với một người (bài [Quota dưới concurrency](/blog/quota-duoi-concurrency)). Một luật như "tối đa 1 triệu free vote cho cả campaign" sẽ đổi điều đó: một dòng đếm duy nhất mà mọi transaction vote đều phải khoá, và thông lượng của cả campaign bị xếp hàng trên dòng đó. Đây chính là hot row mà bài [Quota dưới concurrency](/blog/quota-duoi-concurrency) đã đẩy ra khỏi đường ghi. Ba hướng xử lý, mỗi hướng đổi độ chính xác lấy ít tranh chấp:
 
 - **Sharded counter:** chia thành N dòng, mỗi vote chọn ngẫu nhiên một dòng; tổng chỉ chính xác khi cộng lại, và giới hạn được kiểm tra xấp xỉ.
 - **Cho vượt nhẹ rồi cắt bằng projection:** không khoá trong transaction vote; projection phát hiện khi tổng chạm ngưỡng và đóng campaign, chấp nhận vài vote vượt.

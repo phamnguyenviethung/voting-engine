@@ -1,60 +1,47 @@
 ---
 slug: trong-tai-duy-nhat
 title: '3.1 — Transaction ghi vote: PostgreSQL là source of truth'
-description: 'Vì sao Votee để một transaction PostgreSQL làm trọng tài duy nhất cho mọi vote, transaction đó làm những gì, và cách giữ quota đúng khi 40 yêu cầu đến cùng lúc mà không cần SERIALIZABLE.'
+description: 'Ba ứng viên cho vai source of truth của vote (Redis, hàng đợi Kafka, transaction PostgreSQL), vì sao Votee chọn PostgreSQL, và từng bước của transaction nhận free vote: database clock, idempotency claim, Decide thuần, quota, vote, ledger, outbox, commit rồi mới 201.'
 authors: [viethung]
 tags: [series, phan-3, architecture, postgresql, concurrency]
 date: 2026-12-07T03:05
 ---
 
-An bấm Vote cho Mai và màn hình hiện **"Vote thành công"**. Dòng chữ đó là một lời hứa: vote đã được tính, nằm trong quota của An, và sẽ không biến mất dù một giây sau một server bị tắt.
-
-Trong một hệ thống có PostgreSQL, Kafka, Redis và năm service, câu hỏi đầu tiên của thiết kế là: **ai được quyền đưa ra lời hứa đó?** Bài này đi qua ba ứng viên, lý do Votee chọn PostgreSQL, và những gì xảy ra bên trong transaction quyết định số phận của một vote.
+`201 Created` cho một vote là một cam kết: vote đã được tính, nằm trong quota, và không mất dù server tắt ngay sau đó. Bài này xác định thành phần nào được phép đưa ra cam kết đó, và đi qua transaction PostgreSQL nhận một free vote, từng bước.
 
 {/* truncate */}
 
-## Một vote chạm vào những gì
+## Một vote thay đổi những gì
 
-Ở bài [Yêu cầu phi chức năng](/blog/mot-nut-vote), phiên bản ngây thơ chỉ có một câu `INSERT`. Thực tế, khi Votee chấp nhận một free vote của An, năm thứ phải thay đổi cùng nhau:
+Khi chấp nhận một free vote, năm thứ phải thay đổi cùng nhau:
 
-- **quota** của An trong ngày tăng lên,
-- một dòng **vote** được ghi,
-- một dòng trong **ledger** (sổ ghi điểm) cộng điểm cho Mai,
-- một **event** báo cho các phần khác của hệ thống (ranking, integrity review) rằng có vote mới,
-- một bản ghi nhớ lần bấm này, để nếu ứng dụng gửi lại thì không tính hai lần (bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan)).
+| Thay đổi | Bảng |
+|---|---|
+| Quota của voter tăng | `vote_quota_usage` |
+| Vote được ghi | `vote` |
+| Ledger cộng điểm cho candidate | `vote_ledger_entry` |
+| Event báo có vote mới | `outbox_event` |
+| Kết quả của request được lưu để chống gửi lại | `idempotency_record` |
 
-Hoặc cả năm cùng xảy ra, hoặc không gì xảy ra. Và câu trả lời "vote này hợp lệ" phải bền (không mất khi máy sập) và giống nhau với mọi server. Nơi đưa ra câu trả lời đó gọi là **trọng tài**, hay trong ngôn ngữ kỹ thuật, **source of truth**.
+Hoặc cả năm cùng xảy ra, hoặc không gì xảy ra. Câu trả lời "vote này hợp lệ" phải bền và giống nhau với mọi instance. Thành phần đưa ra câu trả lời đó là **source of truth**.
 
 :::info[Khái niệm: Source of truth]
-Nơi duy nhất có quyền quyết định một dữ liệu là đúng hay sai. Các nơi khác chỉ giữ bản sao hoặc dữ liệu tính ra từ nó, và khi có mâu thuẫn thì bản ở source of truth thắng. Giống sổ hộ khẩu gốc ở phường: bản photo có thể cũ, nhưng không ai sửa hộ khẩu bằng cách sửa bản photo.
-Trong Votee, source of truth của vote là PostgreSQL của Voting Core.
+Nơi duy nhất có quyền quyết định một dữ liệu là đúng hay sai. Nơi khác chỉ giữ bản sao hoặc dữ liệu tính ra; khi mâu thuẫn, bản ở source of truth thắng. Source of truth của vote là PostgreSQL của Voting Core.
 :::
 
-Votee có ba ứng viên cho vai trọng tài. Chúng ta xét lần lượt.
+## Ba ứng viên
 
-## Ứng viên 1: Redis
+| Ứng viên | Cách làm | Vấn đề |
+|---|---|---|
+| Redis | `INCR` quota trong Redis, trả thành công, ghi database sau | Redis mất dữ liệu (restart, failover) thì vote đã trả thành công biến mất và quota về 0 |
+| Hàng đợi Kafka | Đẩy request vào Kafka, trả `202 Accepted`, worker quyết định sau | Lúc trả lời chưa biết vote có hợp lệ không; phải hứa khi chưa biết hoặc bắt client hỏi lại |
+| **Transaction PostgreSQL** | Quyết định trong một transaction, trả `201` sau `COMMIT` | Thông lượng bị giới hạn bởi một database |
 
-Redis nhanh, có lệnh `INCR` nguyên tử, và rất nhiều hệ thống đếm lượt bằng Redis. Cách làm: tăng bộ đếm quota trong Redis, nếu chưa vượt thì báo thành công, rồi ghi vào database sau.
+Yêu cầu [C5](/docs/business/voting#c5) chỉ cho báo thành công khi vote, điểm và thông tin cập nhật ranking đã được lưu cùng nhau. Votee chọn ghi đồng bộ vào PostgreSQL và trả `201` thay vì `202` ([Storage Roles](/docs/architecture/bounded-contexts/storage-roles)), để trả lời dứt khoát ngay lúc request và giữ paid vote đơn giản trong ngưỡng tải mục tiêu. Nếu tải vượt sức ghi đồng bộ của một máy, chuyển việc tiếp nhận sang hàng đợi bất đồng bộ là một trong hai hướng thay đổi đầu tiên (bài [Giới hạn và hướng scale](/blog/nhin-lai)).
 
-Vấn đề nằm ở chữ "sau". Redis được thiết kế làm bộ nhớ đệm, không phải nơi lưu bền. Khi Redis mất dữ liệu (khởi động lại, chuyển node, bị xoá nhầm), những vote đã báo thành công nhưng chưa kịp ghi xuống database biến mất, và bộ đếm quota về 0 nên An lại vote được thêm 10 lần. Ghi Redis trước rồi đồng bộ sau thì nhanh, nhưng Redis không còn là nơi có thể tin: mất cache là mất vote, và quota có thể bị vượt.
+`docs/architecture.md` liệt kê các tính năng PostgreSQL mà Votee cần: ACID, conditional upsert, unique constraint, `SKIP LOCKED`, `transaction_timeout` (bài [Transaction và lock trong PostgreSQL](/blog/postgresql-transaction-lock)).
 
-Redis vẫn có chỗ trong Votee, nhưng chỉ ở những vai mà mất dữ liệu không làm sai kết quả: cache cho live ranking, bộ đếm giới hạn tốc độ. Thậm chí bộ giới hạn tốc độ được cố ý cho **fail open**: Redis chết thì yêu cầu vẫn đi qua, vì theo `docs/architecture.md`, "correctness lives in PostgreSQL". Một thành phần không phải trọng tài thì được phép hỏng mà không kéo theo đúng sai.
-
-## Ứng viên 2: xếp hàng trước, quyết định sau
-
-Ứng viên thứ hai phổ biến trong các hệ thống tải lớn: nhận yêu cầu, đẩy vào Kafka, trả về ngay "đã nhận", rồi một worker đọc hàng đợi và quyết định vote có hợp lệ không.
-
-Cách này chuyển tải ra khỏi đường xử lý đồng bộ, nhưng nó đổi nghĩa của câu trả lời. Lúc trả lời An, hệ thống chưa biết vote có nằm trong quota hay không, nên chỉ có hai lựa chọn: hứa "thành công" khi chưa biết, hoặc trả lời "đã nhận, chờ kết quả" và bắt ứng dụng hỏi lại sau. Yêu cầu nghiệp vụ [C5](/docs/business/voting#c5) của Votee nói rõ: chỉ báo thành công khi vote, điểm và thông tin để cập nhật ranking đã được lưu cùng nhau.
-
-Lựa chọn của Votee ([Storage Roles](/docs/architecture/bounded-contexts/storage-roles)) là ghi đồng bộ vào PostgreSQL và trả `201 Created`, thay vì đẩy vào Kafka và trả `202 Accepted`, để trả lời **dứt khoát** vote có hợp lệ ngay lúc yêu cầu, và để giữ quy trình paid vote đơn giản trong ngưỡng tải mục tiêu. Nếu tải vượt sức ghi đồng bộ của một máy, chuyển việc tiếp nhận sang hàng đợi bất đồng bộ là một trong hai hướng thay đổi đầu tiên. Kafka trong Votee là đường phân phối event **sau khi** vote đã commit, không phải nơi quyết định.
-
-## Ứng viên 3: một transaction PostgreSQL
-
-Ứng viên cuối là ứng viên được chọn: mọi quyết định chấp nhận vote nằm trong **một transaction** trên PostgreSQL của Voting Core, và `201 Created` chỉ được trả sau khi `COMMIT` thành công.
-
-Transaction, nhóm câu lệnh có hiệu lực hoặc cùng nhau hoặc không câu nào, đã được giải thích ở bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau). Ở đây nó là ranh giới của lời hứa "thành công".
-
-Lý do chọn PostgreSQL nằm ngay trong danh sách tính năng mà `docs/architecture.md` liệt kê: ACID, upsert có điều kiện, unique constraint, `SKIP LOCKED`, `transaction_timeout`. Vote cần bền và giải trình được, và đó đúng là việc database quan hệ làm tốt nhất. Cái giá là thông lượng: mọi vote phải đi qua một database. Phần cuối bài sẽ quay lại cái giá này.
+Redis vẫn có chỗ, ở các vai mà mất dữ liệu không làm sai kết quả: cache live ranking, bộ đếm rate limit. Rate limit được cố ý **fail open**: Redis chết thì request vẫn đi qua, vì theo `docs/architecture.md`, "correctness lives in PostgreSQL".
 
 ## Bên trong transaction của một vote
 
@@ -62,9 +49,15 @@ Lý do chọn PostgreSQL nằm ngay trong danh sách tính năng mà `docs/archi
 
 *Hình 1. Các nhánh rẽ trong transaction nhận free vote. Nguồn: `website/diagrams/voting-vote-acceptance.html`.*
 
-**Cách đọc.** Đi từ trên xuống, mỗi ô là một câu lệnh hoặc một bước tính toán trong cùng một transaction. Có ba lối ra: **replay** (lần bấm này đã được xử lý trước đó, trả lại kết quả cũ), **từ chối** (ngoài giờ, vượt quota…; lời từ chối cũng được lưu), và **chấp nhận** (ghi vote, ledger, event rồi commit). Không lối ra nào gọi tới một service khác.
+**Cách đọc.** Từ trên xuống, mỗi ô là một câu lệnh hoặc một bước tính trong cùng một transaction. Có ba lối ra:
 
-Code của bước này khá ngắn. Dưới đây là hàm xử lý free vote, lược bớt phần xử lý lỗi:
+1. **Replay:** request này đã được xử lý trước đó; trả lại kết quả cũ.
+2. **Từ chối:** ngoài giờ, vượt quota…; lời từ chối cũng được lưu.
+3. **Chấp nhận:** ghi vote, ledger, event rồi commit.
+
+Không lối ra nào gọi tới service khác.
+
+Hàm xử lý free vote, lược phần xử lý lỗi:
 
 ```go title="voting-service/internal/voting/app/service.go"
 func (s *Service) castFreeVote(ctx context.Context, tx Tx, cmd voting.CastVoteCommand) (voting.CastResult, error) {
@@ -108,132 +101,60 @@ func (s *Service) castFreeVote(ctx context.Context, tx Tx, cmd voting.CastVoteCo
 2. **`claimKey`** ghi nhận lần bấm này bằng `INSERT ... ON CONFLICT DO NOTHING`. Nếu đã có người ghi trước, đây là một lần gửi lại và kết quả cũ được trả về. Bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan) dành trọn cho bước này.
 3. **`LoadCampaignAndCandidate`** đọc trạng thái campaign và candidate từ bản sao cục bộ (campaign do `campaign-service` sở hữu, Voting Core chỉ giữ snapshot nhận qua event; bài [Transactional outbox](/blog/su-kien-khong-that-lac)).
 4. **`Decide`** là một hàm thuần: nhận campaign, candidate, yêu cầu và thời điểm, trả về "từ chối vì lý do gì" hoặc "cần claim những quota nào". Hàm thuần nghĩa là không đọc database, không gọi mạng, nên toàn bộ luật nghiệp vụ được kiểm thử bằng unit test không cần database ([Vote acceptance](/docs/voting-service/vote-acceptance)). Bản code đầy đủ còn kiểm tra tài khoản có bị chặn khỏi campaign không, phần của bài [Chống gian lận](/blog/fan-club-hay-vote-farm).
-5. **`ClaimQuotas`** trừ quota. Đây là bước khó nhất về đồng thời, phần tiếp theo đi sâu vào nó.
+5. **`ClaimQuotas`** trừ quota bằng conditional upsert. Đây là bước có tranh chấp; bài [Quota dưới concurrency](/blog/quota-duoi-concurrency) đi vào chi tiết.
 6. **`acceptVote`** ghi vote, ledger entry và event vào bảng outbox, tất cả trong cùng transaction. Event chưa rời khỏi database ở bước này; một worker khác sẽ đưa nó lên Kafka sau khi commit (bài [Transactional outbox](/blog/su-kien-khong-that-lac)).
 7. **`CompleteAccepted`** đánh dấu lần bấm đã xong, rồi transaction commit, rồi mới đến `201`.
 
-Nếu server sập ở bất kỳ dòng nào trước `COMMIT`, PostgreSQL huỷ toàn bộ: không có vote thiếu điểm, không có quota bị trừ mà không có vote. Ứng dụng của An nhận lỗi và gửi lại với cùng mã lần bấm.
+Nếu server sập ở bất kỳ dòng nào trước `COMMIT`, PostgreSQL huỷ toàn bộ: không có vote thiếu điểm, không có quota bị trừ mà không có vote. Client nhận lỗi và gửi lại với cùng `Idempotency-Key`.
 
 ### Quy tắc: không gọi mạng trong transaction
 
-Đoạn code trên không có lời gọi nào tới Kafka, Redis hay service khác. Đây là quy tắc có chủ đích: một transaction đang giữ khoá trên dòng quota của An mà phải chờ một lời gọi mạng thì mọi yêu cầu khác cần dòng đó cũng phải chờ theo. Một lần mạng chậm biến thành một hàng dài yêu cầu kẹt, docs gọi đó là latency spike và nghẽn dây chuyền ([Vote acceptance](/docs/voting-service/vote-acceptance)).
+Đoạn code trên không có lời gọi nào tới Kafka, Redis hay service khác. Một transaction đang giữ row lock trên quota mà phải chờ một lời gọi mạng thì mọi request khác cần row đó cũng phải chờ. Một lần mạng chậm thành một hàng request kẹt (latency spike và nghẽn dây chuyền ([Vote acceptance](/docs/voting-service/vote-acceptance)).
 
 Để chặn trường hợp xấu nhất, mọi kết nối của `voting-api` đặt `transaction_timeout = 5s` (cấu hình ở `voting-service/internal/platform/postgres/postgres.go`). Không transaction vote nào sống quá 5 giây. Con số này sẽ xuất hiện lại ở bài [Database clock và closing barrier](/blog/thoi-gian-la-dependency), khi cần chứng minh không vote nào lọt vào sau khi final tally được tính.
 
 Paid vote thì sao, khi nó bắt buộc phải hỏi `credit-service`? Votee tách paid vote thành nhiều transaction, và lời gọi credit nằm **giữa** các transaction, không nằm trong transaction nào. Đó là chủ đề của bài [Saga cho paid vote](/blog/saga-hai-database).
 
-## Đếm cho đúng khi 40 yêu cầu đến cùng lúc
+## Kiểm chứng: tắt mọi thứ trừ PostgreSQL
 
-Quay lại lực thứ hai từ bài [Yêu cầu phi chức năng](/blog/mot-nut-vote): 40 yêu cầu của An đến cùng lúc, quota 10. Phiên bản ngây thơ đếm rồi ghi, và để lọt cả 40. Votee không đếm. Nó giữ một dòng đếm cho mỗi phạm vi quota trong bảng `vote_quota_usage`, và trừ quota bằng **một câu lệnh có điều kiện**:
-
-```go title="voting-service/internal/voting/pgstore/tx.go"
-		err := sp.QueryRow(ctx, `
-			INSERT INTO voting.vote_quota_usage
-			    (scope_key, period_start, scope_type, campaign_id, actor_id, used, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
-			ON CONFLICT (scope_key, period_start) DO UPDATE
-			   SET used = voting.vote_quota_usage.used + EXCLUDED.used,
-			       updated_at = EXCLUDED.updated_at
-			 WHERE voting.vote_quota_usage.used + EXCLUDED.used <= $8
-			RETURNING used`,
-			// ...
-```
-
-Câu lệnh nói: "tạo dòng đếm nếu chưa có; nếu có rồi thì cộng thêm, **nhưng chỉ khi** tổng mới không vượt giới hạn". Nếu điều kiện sai, câu lệnh không cập nhật gì và không trả về dòng nào, và code hiểu đó là vượt quota. Việc kiểm tra và việc ghi nằm trong cùng một câu lệnh, nên không còn khe hở giữa "đọc" và "ghi" như phiên bản ngây thơ.
-
-Hai cách khác cũng chặn được khe hở đó, và đều bị loại:
-
-- **Unique constraint `(actor, campaign, day)`.** Mỗi vote chiếm một ô duy nhất, vote thứ hai trong ngày bị database từ chối. Gọn, nhưng chỉ dùng được khi quota bằng 1. Votee là multi-vote, quota 10 hay 20 mỗi ngày không biểu diễn được bằng một unique constraint.
-- **Advisory lock theo actor.** Khoá theo An trước khi đếm và ghi, để mọi yêu cầu của An chạy lần lượt. Đúng, nhưng khó quan sát: lock chỉ tồn tại trong lúc transaction chạy. Dòng đếm thì nằm trong bảng, đọc được bất cứ lúc nào, và phục vụ luôn API cho An xem còn bao nhiêu lượt.
-
-Nhưng nếu hai yêu cầu chạy câu lệnh này cùng lúc, khi quota đang ở 9 thì sao? Để trả lời, cần biết transaction của Votee chạy ở mức cô lập nào.
-
-:::info[Khái niệm: Isolation level và READ COMMITTED]
-Isolation level quy định một transaction thấy thay đổi của các transaction khác đang chạy song song tới mức nào. `READ COMMITTED`, mức mặc định của PostgreSQL, cho mỗi câu lệnh thấy dữ liệu đã commit tại lúc câu lệnh bắt đầu. `SERIALIZABLE`, mức cao nhất, bảo đảm kết quả như thể các transaction chạy lần lượt, bằng cách huỷ transaction nào có nguy cơ xung đột.
-Votee chạy mọi transaction nhận vote ở `READ COMMITTED` (`voting-service/internal/voting/pgstore/store.go`).
-:::
-
-![Luồng xử lý đồng thời dưới READ COMMITTED cho hai request cùng chạm ngưỡng quota 9 trên 10: Request R1 khoá dòng qua ON CONFLICT DO UPDATE WHERE và commit 201 Created ở mức 10; Request R2 chờ khoá dòng, sau khi R1 commit PostgreSQL chạy EvalPlanQual đánh giá lại mệnh đề WHERE trên giá trị 10 thấy sai, trả 0 dòng để R2 ROLLBACK TO SAVEPOINT và ghi 409 QUOTA_EXCEEDED.](/img/diagrams/arch-read-committed-race.svg)
-
-*Hình 2. Hai yêu cầu tranh nhau vote cuối cùng trong quota. Nguồn: `website/diagrams/arch-read-committed-race.html`.*
-
-**Cách đọc.** Yêu cầu R1 đến trước, khoá dòng quota của An và cập nhật từ 9 lên 10. Yêu cầu R2 đến ngay sau, muốn cập nhật cùng dòng nên phải **chờ** khoá. Khi R1 commit, PostgreSQL không cho R2 dùng con số 9 cũ: nó đọc lại dòng mới nhất (giá trị 10) và đánh giá lại điều kiện `WHERE` (cơ chế này có tên nội bộ là EvalPlanQual). `10 + 1 <= 10` sai, câu lệnh của R2 không trả về dòng nào, và R2 được ghi nhận là `QUOTA_EXCEEDED`. Bốn mươi yêu cầu cũng chạy y như vậy: chúng xếp hàng trên một dòng, và đúng 10 yêu cầu đầu đi qua.
-
-### Vì sao không dùng SERIALIZABLE
-
-SERIALIZABLE cũng cho kết quả đúng, và nghe an toàn hơn. Votee không chọn nó vì dưới tải dồn, SERIALIZABLE huỷ ngang các transaction tranh chấp bằng lỗi `40001` và buộc ứng dụng chạy lại **toàn bộ** transaction. Với câu lệnh có điều kiện ở READ COMMITTED, mỗi yêu cầu kết thúc dứt khoát là chấp nhận hoặc từ chối ngay trong một lượt chạy, không cần vòng retry.
-
-Cái giá là người viết code phải nhớ dùng mẫu câu lệnh có điều kiện. Viết theo kiểu "đọc rồi ghi" vẫn chạy được, vẫn qua mọi test một người dùng, nhưng sai dưới tải. Ở READ COMMITTED, đúng đắn đến từ cách viết từng câu lệnh và từ unique constraint, không đến từ database.
-
-Một ví dụ cho thấy kỷ luật đó trong code: `LoadCampaignAndCandidate` đọc campaign và candidate trong **một** câu `SELECT ... LEFT JOIN` chứ không phải hai câu. Comment trong `voting-service/internal/voting/pgstore/tx.go` giải thích: dưới READ COMMITTED mỗi câu lệnh có snapshot riêng, nên hai câu đọc rời có thể thấy campaign phiên bản N và candidate của phiên bản N+1 nếu một bản cập nhật commit chen vào giữa.
-
-### Khi một vote chạm hai quota
-
-Campaign có thể đặt thêm giới hạn số free vote cho mỗi candidate, bên cạnh giới hạn chung theo ngày. Một vote khi đó phải trừ hai dòng đếm. Nếu dòng thứ nhất trừ thành công mà dòng thứ hai vượt giới hạn, dòng thứ nhất phải được hoàn lại ([C4](/docs/business/voting#c4)), nhưng transaction thì không được huỷ, vì nó còn phải lưu lời từ chối cho lần bấm này.
-
-Votee giải bằng `SAVEPOINT`, một điểm đánh dấu bên trong transaction: `ClaimQuotas` đặt savepoint trước khi trừ, và nếu một phạm vi thất bại thì `ROLLBACK TO SAVEPOINT` huỷ các lần trừ trước đó mà vẫn giữ transaction bên ngoài. Các phạm vi luôn được trừ theo một thứ tự cố định để hai transaction không bao giờ khoá chéo nhau ([Quota](/docs/voting-service/quota)).
-
-## Không có cột "tổng vote của Mai"
-
-Có một cách làm rất tự nhiên mà Votee cố ý tránh: trong cùng transaction nhận vote, cộng luôn vào tổng điểm của Mai, kiểu `UPDATE candidate SET total = total + 1`. Ranking khi đó luôn chính xác tới từng mili giây.
-
-Vấn đề là dòng tổng của Mai trở thành **hot row**: mọi vote cho Mai, từ mọi voter, phải khoá cùng một dòng và xếp hàng chờ nhau. Đêm chung kết, khi phần lớn vote đổ về một candidate, toàn bộ hệ thống chạy với tốc độ của một dòng duy nhất.
-
-:::info[Khái niệm: Hot row]
-Một dòng trong database bị rất nhiều transaction cùng muốn cập nhật, nên chúng phải xếp hàng lần lượt trên khoá của dòng đó. Giống một quầy thu ngân duy nhất trong siêu thị đông khách: thêm bao nhiêu khách cũng chỉ đi nhanh bằng một quầy.
-Votee tránh hot row trên đường nhận vote bằng cách không cập nhật tổng của candidate trong transaction vote.
-:::
-
-Trong Votee, dòng duy nhất bị khoá khi nhận vote là dòng quota **của chính voter đó**. 40 yêu cầu của An xếp hàng trên dòng của An, nhưng không chặn vote của ai khác. Tổng điểm theo candidate không được duy trì đồng bộ mà được tính sau bởi `ranking-projector`, gộp nhiều vote trong một lần cập nhật. Đó là một **projection**, dữ liệu tính ra từ ledger và có thể dựng lại bất cứ lúc nào (bài [Live ranking và CQRS](/blog/ranking-khong-lui)).
-
-Số đo trong `docs/performance.md` cho thấy hiệu quả của quyết định này. Trong kịch bản 2, 64 client gửi vote cho 200 voter với quota 20 mỗi người, và 90% vote dồn vào một candidate. Kết quả: 4.443 yêu cầu mỗi giây, **đúng 4.000 vote** được chấp nhận (200 × 20, mỗi voter đúng 20), 0 deadlock. Candidate được dồn vote không tạo ra hot row, vì tổng của nó không nằm trên đường nhận vote. Các số đo này chạy trên một laptop cùng lúc với toàn bộ hạ tầng, nên chỉ có ý nghĩa tương đối, không phải năng lực production.
-
-## Bằng chứng: tắt hết những thứ không phải trọng tài
-
-Nếu chỉ PostgreSQL là trọng tài, thì tắt mọi thứ khác đi, việc nhận vote vẫn phải chạy. Kịch bản 3 trong `docs/performance.md` làm đúng điều đó trong lúc 32 client đang vote liên tục 30 giây: giây thứ 5 giết `ranking-projector` bằng `kill -9`, giây thứ 12 giết worker đưa event lên Kafka, giây thứ 18 tắt Redis, rồi lần lượt bật lại.
+Nếu chỉ PostgreSQL quyết định, tắt mọi thứ khác thì việc nhận vote vẫn phải chạy. Kịch bản 3 trong `docs/performance.md` làm đúng điều đó trong lúc 32 client đang vote liên tục 30 giây: giây thứ 5 giết `ranking-projector` bằng `kill -9`, giây thứ 12 giết worker đưa event lên Kafka, giây thứ 18 tắt Redis, rồi lần lượt bật lại.
 
 Kết quả: hơn 100 nghìn yêu cầu, **100% được chấp nhận**, p99 17,7 ms. Không sự cố nào chạm tới đường nhận vote. Sau khi mọi thứ bật lại, ranking bắt kịp và khớp từng điểm với số vote trong PostgreSQL (91.801 và 91.801), không lệch, không thiếu.
 
-Lần chạy đó cũng để lộ một vấn đề không ai đoán trước: sau `kill -9`, ranking bị trễ khoảng 45 giây, vì Kafka vẫn coi tiến trình đã chết là chủ của các partition cho tới khi phiên của nó hết hạn. Session timeout được hạ xuống 15 giây. Ranking trễ là chấp nhận được; vote bị từ chối thì không. Đó chính là ranh giới mà nguyên tắc "một trọng tài" vạch ra.
+Ranking trễ trong lúc lỗi là chấp nhận được; vote bị từ chối thì không. Đó là ranh giới mà nguyên tắc "một source of truth" vạch ra.
 
 ## Cái giá
 
-Không có quyết định nào miễn phí, và cái giá của quyết định này khá rõ:
-
-- **Thông lượng bị database chặn.** Mọi vote đi qua một PostgreSQL. Mục tiêu tải hiện tại là khoảng 1 đến 5 nghìn vote mỗi giây trên một máy (một giả định ghi trong `docs/architecture.md`). Kịch bản 1 đo được 3.392 yêu cầu mỗi giây với thời gian SQL phía server khoảng 0,6 ms mỗi vote; phần còn lại của 17 ms trung vị là round trip, commit và xếp hàng trên laptop. Nếu tải vượt công suất ghi đồng bộ của một máy, đây là chỗ kiến trúc phải đổi đầu tiên; bài [Giới hạn và hướng scale](/blog/nhin-lai) bàn chuyện đó.
-- **Ranking không tức thì.** Live ranking chậm hơn vote vài giây. Với một cuộc bình chọn, đó là đánh đổi chấp nhận được; với một hệ thống cần số dư chính xác từng mili giây, có thể không.
-- **Kỷ luật SQL.** READ COMMITTED đúng nhờ cách viết câu lệnh. Mỗi câu lệnh mới trên đường nhận vote phải được xem xét như một điểm có thể sinh race condition.
+- **Thông lượng bị database giới hạn.** Mọi vote đi qua một PostgreSQL primary. Phân tích số đo ở bài [Tải và bottleneck](/blog/tai-va-bottleneck).
+- **Ranking không tức thì.** Live ranking trễ vài giây so với vote.
+- **Kỷ luật SQL.** Mỗi câu lệnh mới trên đường nhận vote phải được xem xét như một điểm có thể race.
 
 ## Nếu bỏ cơ chế này thì
 
 - Để Redis quyết định: Redis mất dữ liệu là mất vote và quota về 0.
-- Đếm rồi ghi thay vì câu lệnh có điều kiện: 40 yêu cầu đồng thời tạo ra nhiều hơn 10 vote.
-- Cộng tổng của candidate trong transaction vote: candidate được yêu thích nhất trở thành nút cổ chai của cả hệ thống.
-- Gọi service khác trong transaction: một lần mạng chậm giữ khoá và làm nghẽn mọi yêu cầu xếp hàng sau.
-- Trả `201` trước khi commit: An thấy "thành công" cho một vote có thể không tồn tại.
+- Gọi service khác trong transaction: một lần mạng chậm giữ lock và làm nghẽn mọi request xếp hàng sau.
+- Trả `201` trước khi commit: client thấy "thành công" cho một vote có thể không tồn tại.
 
-## Rút ra
+## Tóm tắt
 
-Câu hỏi "ai làm trọng tài" phải được trả lời trước mọi câu hỏi khác về kiến trúc, vì nó quyết định thành phần nào được phép hỏng. Trong Votee, chỉ PostgreSQL được hỏi khi quyết định một vote; Kafka và Redis có thể chết, chậm, mất dữ liệu mà kết quả vẫn đúng. Bên trong trọng tài, đúng đắn đến từ những câu lệnh nguyên tử có điều kiện và unique constraint, không phải từ mức cô lập cao nhất. Và dữ liệu bị tranh chấp nhiều nhất (tổng theo candidate) được đẩy ra khỏi đường ghi, chỉ để lại tranh chấp theo từng voter.
+- Chỉ PostgreSQL được hỏi khi quyết định một vote; Kafka và Redis có thể chết mà kết quả vẫn đúng.
+- Năm thay đổi của một vote nằm trong một transaction; `201` chỉ sau `COMMIT`.
+- Luật nghiệp vụ nằm trong hàm thuần `Decide`; thời gian lấy từ `now()` của database.
+- Không gọi mạng trong transaction; `transaction_timeout = 5s` giới hạn tuổi mọi transaction.
 
-| Từ khoá | Nghĩa một câu |
+| Từ khoá | Nghĩa |
 |---|---|
-| `source of truth` | Nơi duy nhất quyết định dữ liệu đúng hay sai |
-| `READ COMMITTED` | Mỗi câu lệnh thấy dữ liệu đã commit lúc câu lệnh bắt đầu |
-| `conditional upsert` | `INSERT ... ON CONFLICT DO UPDATE ... WHERE`, kiểm tra và ghi trong một câu |
-| `EvalPlanQual` | PostgreSQL đánh giá lại điều kiện trên dòng mới nhất sau khi chờ khoá |
-| `SAVEPOINT` | Điểm đánh dấu để huỷ một phần transaction mà không huỷ cả transaction |
-| `hot row` | Một dòng bị quá nhiều transaction tranh nhau cập nhật |
-| `projection` | Dữ liệu tính ra từ nguồn sự thật, có thể dựng lại |
-| `transaction_timeout` | Giới hạn thời gian sống của một transaction trong PostgreSQL 17 |
+| `source of truth` | Nơi duy nhất quyết định dữ liệu đúng |
+| `fail open` | Thành phần phụ hỏng thì cho request đi qua |
+| `pure function` | Hàm không đọc trạng thái ngoài, cùng đầu vào cùng đầu ra |
+| `transaction_timeout` | Giới hạn thời gian sống của một transaction (PostgreSQL 17) |
 
 ## Đọc sâu trong docs
 
-- [Vote acceptance](/docs/voting-service/vote-acceptance): transaction nhận vote, invariant và test chứng minh.
-- [Quota](/docs/voting-service/quota): các phạm vi quota, kỳ tính theo múi giờ campaign, thứ tự khoá.
-- [READ COMMITTED & Concurrency](/docs/architecture/consistency/read-committed-concurrency) và [Concurrency patterns](/docs/database/concurrency-patterns): các mẫu câu lệnh đúng dưới đồng thời.
+- [Vote acceptance](/docs/voting-service/vote-acceptance): transaction nhận vote, invariant và test.
+- [Storage Roles](/docs/architecture/bounded-contexts/storage-roles): vai trò của PostgreSQL, Kafka và Redis.
 - [Performance](/docs/operations/performance): số đo đầy đủ của ba kịch bản.
 
 ## Bài tiếp theo
 
-[Idempotency: từ API vote tới webhook và consumer](/blog/bam-hai-lan-tinh-mot-lan) quay lại bước đầu tiên của transaction: `claimKey`. Vì sao Votee lưu *kết quả* của một lần bấm thay vì lưu response, vì sao mọi lời từ chối là cuối cùng với mã lần bấm đó, và cùng một ý tưởng xuất hiện lại ở webhook thanh toán, ở credit và ở ranking như thế nào.
+[Quota dưới concurrency](/blog/quota-duoi-concurrency): bước `ClaimQuotas`, nơi nhiều request của cùng một voter tranh nhau một row.

@@ -45,11 +45,11 @@ Có một sợi chỉ chạy qua cả bảy nhóm, đáng nói trước: gần n
 | Pattern | Bài toán nó giải | Ở đâu trong Votee | Bài |
 |---|---|---|---|
 | Single source of truth | Nhiều nơi giữ một sự thật và lệch nhau | PostgreSQL của Voting Core quyết định mọi vote | [Transaction ghi vote](/blog/trong-tai-duy-nhat) |
-| Conditional upsert / atomic SQL behind port | Check-then-act dưới đồng thời | `ClaimQuotas`, `tryMoveToReserved`, `debitUpTo` | [Transaction ghi vote](/blog/trong-tai-duy-nhat), [Hexagonal architecture](/blog/hexagonal-architecture) |
-| Savepoint | Một phần thất bại không được huỷ cả transaction | Trừ nhiều phạm vi quota; vẫn lưu được lời từ chối | [Transaction ghi vote](/blog/trong-tai-duy-nhat) |
+| Conditional upsert / atomic SQL behind port | Check-then-act dưới đồng thời | `ClaimQuotas`, `tryMoveToReserved`, `debitUpTo` | [Quota dưới concurrency](/blog/quota-duoi-concurrency), [Hexagonal architecture](/blog/hexagonal-architecture) |
+| Savepoint | Một phần thất bại không được huỷ cả transaction | Trừ nhiều phạm vi quota; vẫn lưu được lời từ chối | [Quota dưới concurrency](/blog/quota-duoi-concurrency) |
 | Optimistic locking | Hai admin sửa cùng một campaign | `@Version` trên `CampaignJpaEntity` | [Hexagonal architecture](/blog/hexagonal-architecture), [Database clock và closing barrier](/blog/thoi-gian-la-dependency) |
 | Advisory lock (shared/exclusive) | Loại trừ theo một khái niệm nghiệp vụ | Projector và rebuild; vote và việc chặn tài khoản | [Live ranking và CQRS](/blog/ranking-khong-lui), [Chống gian lận](/blog/fan-club-hay-vote-farm) |
-| Lock ordering | Deadlock khi nhiều transaction khoá chồng nhau | Thứ tự cố định khi trừ quota và khi cập nhật tally | [Transaction ghi vote](/blog/trong-tai-duy-nhat), [Live ranking và CQRS](/blog/ranking-khong-lui) |
+| Lock ordering | Deadlock khi nhiều transaction khoá chồng nhau | Thứ tự cố định khi trừ quota và khi cập nhật tally | [Quota dưới concurrency](/blog/quota-duoi-concurrency), [Live ranking và CQRS](/blog/ranking-khong-lui) |
 | Append-only ledger | Sửa dữ liệu mà mất lịch sử | `vote_ledger_entry`, `credit_ledger_entry`, chặn bằng trigger | [Bounded context và database-per-service](/blog/chia-he-thong-o-dau), [Database clock và closing barrier](/blog/thoi-gian-la-dependency) |
 | Snapshot của quyết định | Cấu hình đổi sau khi quyết định đã đưa ra | Order giữ giá và provider; attempt giữ số credit | [Payment nhiều provider](/blog/thanh-toan-nhieu-provider), [Saga cho paid vote](/blog/saga-hai-database) |
 | Versioned result | Sửa kết quả đã công bố mà vẫn giải trình được | `final_tally_run` với `tally_version`, checksum | [Database clock và closing barrier](/blog/thoi-gian-la-dependency) |
@@ -143,7 +143,7 @@ Một bản đồ đầy đủ cũng ghi những con đường không đi. Đây
 | Pattern bị loại | Lý do ghi trong docs | Bài |
 |---|---|---|
 | Two-phase commit | Mọi bên giữ khoá chờ bên chậm nhất | [Saga cho paid vote](/blog/saga-hai-database) |
-| `SERIALIZABLE` | Huỷ transaction khi tranh chấp, buộc retry cả transaction | [Transaction ghi vote](/blog/trong-tai-duy-nhat) |
+| `SERIALIZABLE` | Huỷ transaction khi tranh chấp, buộc retry cả transaction | [Quota dưới concurrency](/blog/quota-duoi-concurrency) |
 | Redis làm trọng tài quota | Mất cache là mất vote, quota có thể bị vượt | [Transaction ghi vote](/blog/trong-tai-duy-nhat) |
 | Hàng đợi trước khi chấp nhận vote | Không trả lời dứt khoát được lúc yêu cầu; giữ saga đơn giản | [Transaction ghi vote](/blog/trong-tai-duy-nhat) |
 | Chia sẻ domain model qua thư viện | Mất khả năng triển khai độc lập | [Hexagonal architecture](/blog/hexagonal-architecture) |

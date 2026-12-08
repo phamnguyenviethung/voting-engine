@@ -55,7 +55,7 @@ sequenceDiagram
 
 Thêm quota thứ hai (giới hạn số vote cho mỗi candidate) làm bài toán khó hơn: vote bị từ chối ở giới hạn thứ hai không được tiêu lượt của giới hạn thứ nhất ([C4](/docs/business/voting#c4)).
 
-**Yêu cầu:** kiểm tra và ghi quota phải nguyên tử, với nhiều quota cùng lúc. Cơ chế: conditional upsert trong một transaction, trong bài [Transaction ghi vote](/blog/trong-tai-duy-nhat).
+**Yêu cầu:** kiểm tra và ghi quota phải nguyên tử, với nhiều quota cùng lúc. Cơ chế: conditional upsert trong một transaction, trong bài [Quota dưới concurrency](/blog/quota-duoi-concurrency).
 
 ## 3. Lỗi từng phần
 

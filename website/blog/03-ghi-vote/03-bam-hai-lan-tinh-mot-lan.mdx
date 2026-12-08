@@ -1,38 +1,34 @@
 ---
 slug: bam-hai-lan-tinh-mot-lan
 title: '3.3 — Idempotency: từ API vote tới webhook và consumer'
-description: 'Idempotency trong Votee, từ nút Vote tới webhook thanh toán. Vì sao Votee lưu kết quả của một lần bấm thay vì lưu response, vì sao mọi lời từ chối là cuối cùng, và vì sao chặn trùng phải dựa vào danh tính của sự thật chứ không dựa vào id của tin nhắn.'
+description: 'Idempotency trong Votee: Idempotency-Key cho API vote, claim bằng INSERT ON CONFLICT, lưu outcome thay vì response, fingerprint nội dung, mọi lời từ chối là cuối cùng, và chặn trùng theo danh tính của sự thật ở consumer, credit và webhook.'
 authors: [viethung]
 tags: [series, phan-3, idempotency, architecture]
 date: 2026-12-07T03:15
 ---
 
-An bấm Vote cho Mai trên một chuyến xe buýt. Vòng xoay tải chạy mười giây rồi báo lỗi mạng. An bấm lại. Lần này thành công. Câu hỏi: Mai được một vote hay hai?
-
-Từ phía server, hai yêu cầu trông giống hệt nhau. Có thể yêu cầu đầu chưa tới server; có thể nó đã tới, đã được ghi, chỉ có phản hồi bị lạc trên đường về. Ứng dụng không có cách nào biết. Server cũng không, trừ khi hai yêu cầu mang một dấu hiệu chung. Bài này nói về dấu hiệu đó, và về việc cùng một ý tưởng xuất hiện ở bốn chỗ khác nhau trong Votee.
+Client gửi request vote, chờ 10 giây, nhận lỗi mạng, gửi lại và thành công. Request đầu có thể chưa tới server, hoặc đã tới, đã commit, chỉ có response bị mất. Client không biết, server cũng không, trừ khi hai request mang chung một định danh. Bài này mô tả định danh đó cho API vote, và cùng cơ chế áp dụng ở consumer Kafka, credit và webhook thanh toán.
 
 {/* truncate */}
 
-## Vì sao gửi lại là điều không tránh được
+## Retry là không tránh được
 
-Trong một hệ thống phân tán, khi một lời gọi hết giờ chờ, bên gọi **không biết** việc đó đã xảy ra hay chưa. Chỉ có ba lựa chọn: bỏ cuộc (An mất vote mà không hiểu vì sao), hỏi lại xem đã xảy ra chưa (cần một kênh hỏi riêng), hoặc gửi lại. Gần như mọi client, mọi proxy, mọi thư viện HTTP đều chọn gửi lại.
-
-Vậy nên câu hỏi thiết kế không phải "làm sao ngăn gửi lại", mà là "làm sao để gửi lại vô hại".
+Khi một lời gọi timeout, bên gọi **không biết** thao tác đã xảy ra hay chưa. Có ba lựa chọn: bỏ cuộc, hỏi lại qua một kênh riêng, hoặc gửi lại. Gần như mọi client, proxy và thư viện HTTP đều gửi lại. Câu hỏi thiết kế vì vậy là làm sao để gửi lại vô hại.
 
 :::info[Khái niệm: Idempotency]
-Một thao tác là idempotent khi làm nó nhiều lần cho kết quả như làm một lần. Giống bấm nút gọi thang máy năm lần: thang vẫn chỉ đến một lần.
-Trong Votee, mỗi lần bấm Vote mang một **idempotency key** do ứng dụng sinh ra. Gửi lại với cùng key thì nhận lại đúng kết quả của lần đầu, không tạo vote mới.
+Một thao tác là idempotent khi làm nó nhiều lần cho kết quả như làm một lần.
+Trong Votee, mỗi request vote mang một **idempotency key** do client sinh ra. Gửi lại với cùng key thì nhận lại đúng kết quả của lần đầu, không tạo vote mới.
 :::
 
-## Ba cách ngây thơ, ba kiểu vỡ
+## Ba cách đơn giản và chỗ hỏng
 
-**Chặn theo nội dung.** "Nếu An vừa vote cho Mai trong 5 giây qua thì coi là trùng." Nhưng An có quota 10 vote mỗi ngày và hoàn toàn có thể cố ý vote cho Mai ba lần liên tiếp. Chặn theo nội dung không phân biệt được "bấm thật nhiều lần" với "một lần bấm bị gửi lại".
+**Chặn theo nội dung.** "Cùng user vote cùng candidate trong 5 giây thì coi là trùng." Votee là multi-vote, user có thể cố ý vote cùng candidate ba lần liên tiếp. Chặn theo nội dung không phân biệt được bấm nhiều lần với một lần bấm bị gửi lại.
 
-**Kiểm tra rồi ghi.** "Đọc xem key đã dùng chưa; chưa thì xử lý." Đây lại là check-then-act. Hai bản gửi lại đến cùng lúc (rất phổ biến, vì proxy và ứng dụng có thể cùng retry) cùng thấy "chưa dùng" và cùng tạo vote ([C1](/docs/business/voting#c1)).
+**Kiểm tra rồi ghi.** "Đọc xem key đã dùng chưa; chưa thì xử lý." Đây là check-then-act. Hai bản gửi lại đến cùng lúc cùng thấy "chưa dùng" và cùng tạo vote ([C1](/docs/business/voting#c1)).
 
 **Lưu nguyên HTTP response.** Cách này phổ biến ở các API thanh toán: lưu status code và body của lần đầu, gửi lại thì trả nguyên văn. Nó chạy được, nhưng đưa chi tiết của tầng HTTP (header, định dạng JSON) vào database nghiệp vụ, và response cũ sẽ lỗi thời khi API đổi định dạng.
 
-## Cách Votee làm: key là một lần thử
+## Key định danh một lần thử
 
 Mỗi yêu cầu vote mang header `Idempotency-Key`. Votee coi key đó là danh tính của **một lần thử** (attempt), và lưu nó trong bảng `voting.idempotency_record`, khoá chính `(actor_id, campaign_id, operation, idempotency_key)`. Key được giới hạn theo actor và campaign, nên hai người dùng trùng chuỗi key không đụng nhau.
 
@@ -44,7 +40,12 @@ Bước đầu tiên của transaction nhận vote ở bài [Transaction ghi vot
 
 *Hình 1. Hai bản gửi cùng key đến cùng lúc. Nguồn: `website/diagrams/voting-idempotency-race.html`.*
 
-**Cách đọc.** Yêu cầu A chèn bản ghi trước và tiếp tục xử lý vote. Yêu cầu B cũng chèn cùng key, nhưng unique index buộc B **chờ** cho tới khi A kết thúc. Nếu A commit, câu chèn của B không chèn được dòng nào; B đọc bản ghi của A và trả lại kết quả của A (replay). Nếu A bị huỷ vì lỗi, câu chèn của B thành công và B được xử lý như yêu cầu đầu tiên.
+**Cách đọc.**
+
+1. Request A insert bản ghi `IN_PROGRESS` và tiếp tục xử lý vote.
+2. Request B insert cùng key; unique index buộc B **chờ** A kết thúc.
+3. A commit: insert của B trả 0 row; B đọc bản ghi của A và replay kết quả.
+4. Nếu A rollback: insert của B thành công và B được xử lý như request đầu tiên.
 
 Hai chi tiết làm cơ chế này chặt chẽ ([Idempotency](/docs/voting-service/idempotency)):
 
@@ -57,7 +58,7 @@ Bản ghi lưu **outcome**: hoặc `ACCEPTED` kèm `vote_id`, hoặc `REJECTED` 
 
 ### Cùng key, khác nội dung
 
-Nếu ứng dụng có lỗi và gửi lại cùng key nhưng đổi sang Nam ([C2](/docs/business/voting#c2)), chỉ so key là không đủ: server sẽ âm thầm trả kết quả của vote cho Mai. Votee lưu thêm **fingerprint** của nội dung yêu cầu:
+Nếu client lỗi và gửi lại cùng key nhưng đổi candidate ([C2](/docs/business/voting#c2)), chỉ so key là không đủ: server sẽ âm thầm trả kết quả của vote cũ. Votee lưu thêm **fingerprint** của nội dung yêu cầu:
 
 ```go title="voting-service/internal/voting/vote.go"
 func (c CastVoteCommand) Fingerprint() []byte {
@@ -69,13 +70,13 @@ func (c CastVoteCommand) Fingerprint() []byte {
 
 Cùng key mà fingerprint khác thì trả `422 IDEMPOTENCY_KEY_REUSED`. Tiền tố `v1|` để sau này có thể đổi cách tính fingerprint mà không va với các bản ghi cũ.
 
-## Quy tắc gây bất ngờ: mọi lời từ chối là cuối cùng
+## Mọi lời từ chối là kết quả cuối cùng
 
-Giả sử An đã dùng hết 10 vote hôm nay. Yêu cầu bị từ chối `QUOTA_EXCEEDED`. Sáng hôm sau, ứng dụng gửi lại **cùng key**. Quota đã reset. Vote có được chấp nhận không?
+Một request bị từ chối `QUOTA_EXCEEDED`. Sáng hôm sau, client gửi lại **cùng key**. Quota đã reset. Vote có được chấp nhận không?
 
-Câu trả lời của Votee là **không**: replay lại `QUOTA_EXCEEDED`. Muốn vote hôm nay thì phải bấm lại, tức một key mới. `docs/architecture.md` ghi quy tắc này: một key định danh một lần thử, và mọi lời từ chối nghiệp vụ là kết quả cuối cùng của key đó, kể cả những lời từ chối phụ thuộc thời gian như hết quota hay campaign đang tạm dừng.
+Câu trả lời của Votee là **không**: replay lại `QUOTA_EXCEEDED`. Muốn vote hôm nay thì phải tạo request mới, tức key mới. `docs/architecture.md` ghi quy tắc này: một key định danh một lần thử, và mọi lời từ chối nghiệp vụ là kết quả cuối cùng của key đó, kể cả những lời từ chối phụ thuộc thời gian như hết quota hay campaign đang tạm dừng.
 
-Lý do ([Idempotency](/docs/voting-service/idempotency)): một lần bấm không được có hai kết quả khác nhau tuỳ thời điểm gửi lại. Nếu kết quả phụ thuộc lúc nào bản gửi lại đến nơi, thì một lỗi mạng có thể biến một lời từ chối thành một vote, và lịch sử của An không còn giải thích được.
+Lý do ([Idempotency](/docs/voting-service/idempotency)): một lần bấm không được có hai kết quả khác nhau tuỳ thời điểm gửi lại. Nếu kết quả phụ thuộc lúc nào bản gửi lại đến nơi, thì một lỗi mạng có thể biến một lời từ chối thành một vote, và lịch sử vote không còn giải thích được.
 
 Ngược lại, ba loại lỗi **không** được lưu, nên gửi lại cùng key vẫn có cơ hội thành công:
 
@@ -85,47 +86,47 @@ Ngược lại, ba loại lỗi **không** được lưu, nên gửi lại cùng
 
 Ranh giới rất rõ: lưu những gì là **quyết định nghiệp vụ**, không lưu những gì là **sự cố**.
 
-Một chi tiết kỹ thuật cho phép lưu lời từ chối giữa chừng: nếu quota thứ nhất đã trừ mà quota thứ hai từ chối, `ROLLBACK TO SAVEPOINT` chỉ huỷ phần quota (bài [Transaction ghi vote](/blog/trong-tai-duy-nhat)), còn bản ghi idempotency vẫn ở trong transaction để được cập nhật thành `REJECTED`.
+Một chi tiết kỹ thuật cho phép lưu lời từ chối giữa chừng: nếu quota thứ nhất đã trừ mà quota thứ hai từ chối, `ROLLBACK TO SAVEPOINT` chỉ huỷ phần quota (bài [Quota dưới concurrency](/blog/quota-duoi-concurrency)), còn bản ghi idempotency vẫn ở trong transaction để được cập nhật thành `REJECTED`.
 
 ### Dọn dẹp
 
 Bản ghi hết hạn sau 7 ngày và được worker `idempotency-cleanup` xoá theo batch. Sau đó key cũ lại là một lần thử mới. Dấu vết không mất: cột `vote.idempotency_key` vẫn giữ key của mọi vote đã chấp nhận.
 
-## Ý tưởng lớn hơn: chặn trùng theo danh tính của sự thật
+## Chặn trùng theo danh tính của sự thật
 
-Nút Vote chỉ là chỗ đầu tiên gặp bài toán gửi lại. Khi các service nói chuyện qua Kafka (bài [Transactional outbox](/blog/su-kien-khong-that-lac)), event có thể được giao **hơn một lần**: relay sập sau khi gửi nhưng trước khi đánh dấu đã gửi, consumer sập trước khi commit offset, hoặc chủ động phát lại để dựng lại dữ liệu.
+API vote chỉ là chỗ đầu tiên gặp bài toán gửi lại. Kafka giao at-least-once (bài [Kafka cơ bản](/blog/kafka-co-ban)), nên event có thể được giao **hơn một lần**: relay sập sau khi gửi nhưng trước khi đánh dấu đã gửi, consumer sập trước khi commit offset, hoặc chủ động phát lại để dựng lại dữ liệu.
 
-Cách ngây thơ là chặn trùng theo `event_id` của tin nhắn. Votee cố ý không làm vậy. `docs/architecture.md` ghi nguyên tắc: chặn trùng theo **danh tính của sự thật** (the identity of the fact), không theo id của tin nhắn. Một sự thật có thể được mang bởi nhiều tin nhắn khác nhau (phát lại, phát lại sau khi dựng lại, sinh lại event), nhưng bản thân sự thật thì chỉ có một.
+Cách đơn giản là chặn trùng theo `event_id` của message. Votee không làm vậy. `docs/architecture.md` ghi nguyên tắc: chặn trùng theo **danh tính của sự thật** (the identity of the fact), không theo id của tin nhắn. Một sự thật có thể được mang bởi nhiều tin nhắn khác nhau (phát lại, phát lại sau khi dựng lại, sinh lại event), nhưng bản thân sự thật thì chỉ có một.
 
 Bốn chỗ trong Votee áp dụng cùng ý tưởng:
 
 | Nơi | Sự thật | Khoá chặn trùng |
 |---|---|---|
-| Voting Core, nhận vote | Một lần bấm của An | `idempotency_record` theo `(actor, campaign, operation, key)` |
+| Voting Core, nhận vote | Một request vote | `idempotency_record` theo `(actor, campaign, operation, key)` |
 | `ranking-projector` | Một dòng trong ledger của vote | `ranking.applied_ledger_entry(entry_id)` |
 | `credit-service`, cấp credit | Một order đã thanh toán | `UNIQUE (entry_type, reference)` với `reference = 'payment:' + order_id` |
-| `payment-service`, webhook | Một thông báo của cổng thanh toán | `webhook_event` theo `(provider, event_id)` của provider |
+| `payment-service`, webhook | Một thông báo của payment provider | `webhook_event` theo `(provider, event_id)` của provider |
 
 Ví dụ của ranking cho thấy vì sao danh tính của sự thật mạnh hơn id tin nhắn. Khi chạy `ranking-rebuild`, bảng tally được tính lại từ ledger và các `entry_id` đã đếm được đánh dấu. Sau đó, nếu Kafka phát lại một event cũ, event đó mang `ledger_entry_id` đã được đánh dấu nên bị bỏ qua, dù `event_id` của nó chưa từng được projector nhìn thấy. Nếu chặn trùng theo `event_id`, điểm đó sẽ bị cộng hai lần.
 
-Ví dụ của credit cho thấy cùng ý tưởng ở chỗ có tiền. Comment trong `credit-service/src/main/resources/db/migration/V1__credit.sql` nói thẳng: `(entry_type, reference)` là duy nhất, nên mỗi thao tác là idempotent: một GRANT cho mỗi thanh toán, một RESERVE/CAPTURE/RELEASE cho mỗi reservation. Event `PaymentConfirmed` đến ba lần thì câu `INSERT` thứ hai và thứ ba vi phạm unique constraint, và An vẫn chỉ có 20 credit.
+Ví dụ của credit cho thấy cùng ý tưởng ở chỗ có tiền. Comment trong `credit-service/src/main/resources/db/migration/V1__credit.sql` nói thẳng: `(entry_type, reference)` là duy nhất, nên mỗi thao tác là idempotent: một GRANT cho mỗi thanh toán, một RESERVE/CAPTURE/RELEASE cho mỗi reservation. Event `PaymentConfirmed` đến ba lần thì `INSERT` thứ hai và thứ ba vi phạm unique constraint; số dư chỉ tăng một lần.
 
 Các consumer khác dùng biến thể của cùng ý tưởng: bỏ qua nếu phiên bản không mới hơn (`snapshot_version` của campaign, `tally_version` của kết quả), hoặc chỉ chuyển trạng thái nếu đang ở đúng trạng thái trước đó (`WHERE state = 'RESERVED'`). Toàn bộ danh sách nằm ở [Idempotency & DLQ](/docs/architecture/event-catalog/idempotency-and-dlq).
 
 :::info[Khái niệm: Idempotent consumer]
-Một consumer xử lý trùng một event mà kết quả không đổi. Đây là điều kiện bắt buộc khi hệ thống giao tin nhắn theo kiểu at-least-once (ít nhất một lần, có thể nhiều lần).
+Consumer xử lý trùng một event mà kết quả không đổi. Bắt buộc khi message được giao at-least-once.
 Trong Votee, mọi consumer đều idempotent, và hầu hết dựa vào một unique constraint hoặc một điều kiện phiên bản trong database.
 :::
 
 ## Paid vote: khi lần thử kéo dài qua hai transaction
 
-Với free vote, mọi thứ gói gọn trong một transaction. Paid vote thì khác: giữa hai transaction có một lời gọi sang `credit-service` (bài [Saga cho paid vote](/blog/saga-hai-database)). Bản ghi idempotency khi đó có thêm trạng thái `PENDING` gắn với một `attempt_id`, và chính `attempt_id` được dùng làm khoá idempotency của lời gọi giữ credit (`reservation_key`). Nếu ứng dụng gửi lại khi lần thử đang dở, Votee **tiếp tục** đúng lần thử đó với cùng `attempt_id`, thay vì bắt đầu một lần mới và giữ credit hai lần. Idempotency được nối thành chuỗi: key của An dẫn tới attempt, attempt dẫn tới reservation.
+Với free vote, mọi thứ gói gọn trong một transaction. Paid vote thì khác: giữa hai transaction có một lời gọi sang `credit-service` (bài [Saga cho paid vote](/blog/saga-hai-database)). Bản ghi idempotency khi đó có thêm trạng thái `PENDING` gắn với một `attempt_id`, và chính `attempt_id` được dùng làm khoá idempotency của lời gọi giữ credit (`reservation_key`). Nếu client gửi lại khi lần thử đang dở, Votee **tiếp tục** đúng lần thử đó với cùng `attempt_id`, thay vì bắt đầu một lần mới và giữ credit hai lần. Idempotency được nối thành chuỗi: key dẫn tới attempt, attempt dẫn tới reservation.
 
 ## Cái giá
 
 - **Một dòng ghi thêm cho mỗi vote**, cộng một câu `UPDATE` để hoàn tất. Số đo ở `docs/performance.md` cho thấy chiếm key trung bình khoảng 0,1 ms và hoàn tất khoảng 0,11 ms mỗi vote; trong kịch bản 1, đúng 6.147 yêu cầu gửi lại được replay, khớp chính xác số yêu cầu đã cố ý gửi lại.
-- **Client phải hiểu "key là một lần thử".** Ứng dụng phải sinh key mới cho mỗi lần người dùng bấm, và giữ nguyên key khi tự động gửi lại.
-- **`applied_ledger_entry` chỉ lớn lên.** Đây là phần chưa làm: xoá các dòng cũ thì một lần phát lại các event Kafka cũ có thể đếm lại chúng.
+- **Client phải hiểu "key là một lần thử".** Sinh key mới cho mỗi lần user bấm, giữ nguyên key khi tự động gửi lại.
+- **`applied_ledger_entry` chỉ tăng.** Chưa có cơ chế dọn: xoá row cũ thì phát lại event Kafka cũ có thể đếm lại chúng.
 
 ## Nếu bỏ cơ chế này thì
 
@@ -134,9 +135,13 @@ Với free vote, mọi thứ gói gọn trong một transaction. Paid vote thì 
 - Xử lý lại lời từ chối khi gửi lại: một lần bấm có thể vừa bị từ chối hôm qua vừa được chấp nhận hôm nay.
 - Chặn trùng theo `event_id`: dựng lại ranking rồi phát lại Kafka là cộng điểm hai lần.
 
-## Rút ra
+## Tóm tắt
 
-Trong hệ thống phân tán, gửi lại là điều chắc chắn xảy ra, nên mọi thao tác quan trọng phải vô hại khi bị lặp. Votee giải bài toán bằng cùng một công thức ở mọi nơi: xác định danh tính của sự thật (một lần bấm, một dòng ledger, một order, một thông báo của provider), biến nó thành một unique constraint trong database, và để database từ chối bản trùng. Ở đầu vào của người dùng, key là một lần thử và kết quả của nó là cuối cùng.
+- Retry là không tránh được; thao tác phải vô hại khi bị lặp.
+- Key định danh một lần thử; claim bằng `INSERT ... ON CONFLICT DO NOTHING`, unique index xếp hàng các bản trùng.
+- Lưu outcome, không lưu response; fingerprint chặn cùng key khác nội dung.
+- Lời từ chối nghiệp vụ là cuối cùng; lỗi `400`, `404`, `503` không được lưu.
+- Consumer chặn trùng theo danh tính của sự thật, biến nó thành unique constraint.
 
 | Từ khoá | Nghĩa một câu |
 |---|---|

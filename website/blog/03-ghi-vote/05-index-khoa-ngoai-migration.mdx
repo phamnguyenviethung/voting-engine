@@ -1,0 +1,91 @@
+---
+slug: index-khoa-ngoai-migration
+title: '3.5 — Partial index, foreign key và migration'
+description: 'Partial index giữ vòng quét của worker nhanh khi bảng lớn dần; foreign key chỉ dùng trong một schema và vì sao credit_reservation cố ý không có; goose và Flyway; ba quy tắc migration: không gán được thì dừng, backfill bằng chính hàm của code, không sửa migration đã chạy.'
+authors: [viethung]
+tags: [series, phan-3, postgresql]
+date: 2026-12-07T03:25
+---
+
+Bài [Data modeling](/blog/de-database-giu-luat) mô tả các luật trong từng bảng. Bài này mô tả những thứ nằm giữa các bảng và theo thời gian: index cho worker nền, foreign key và ranh giới schema, và cách thay đổi schema trên database đã có dữ liệu.
+
+{/* truncate */}
+
+## Partial index cho row chưa xong
+
+Nhiều bảng chủ yếu chứa row đã xong: outbox đã gửi, paid vote đã có kết cục, reservation đã capture, order đã trả. Worker nền chỉ quan tâm số ít row chưa xong.
+
+:::info[Khái niệm: Partial index]
+Index chỉ chứa những dòng thoả một điều kiện, ví dụ `WHERE published_at IS NULL`. Index giữ kích thước theo số row thoả điều kiện, không theo kích thước bảng.
+:::
+
+| Index | Điều kiện |
+|---|---|
+| `outbox_event_unpublished_idx` | `WHERE published_at IS NULL` |
+| `vote_attempt_pending_idx` | `WHERE state IN ('PENDING_RESERVATION', 'RESERVED')` |
+| `credit_reservation_due_idx` | `WHERE state = 'RESERVED'` |
+| `payment_order_pending_idx` | `WHERE state = 'PENDING'` |
+
+Index nhỏ và không phình khi dòng đã xong chất đống, nên vòng quét của relay hay sweeper giữ cùng tốc độ dù bảng lớn dần. Cái giá: câu truy vấn phải khớp đúng điều kiện của index thì planner mới dùng. Có một chi tiết về chi phí ghi: index dọn dẹp `outbox_event_published_idx` chỉ được cập nhật khi relay đánh dấu đã gửi, nên transaction nhận vote không trả thêm chi phí cho nó.
+
+## Foreign key: chỉ trong một schema
+
+Foreign key chỉ dùng khi cả hai bảng cùng một service sở hữu (`candidate` → `campaign`, `final_tally` → `final_tally_run`). Giữa các schema, quan hệ chỉ là một `uuid` không ràng buộc: `voting.vote.campaign_id` không trỏ tới bảng nào.
+
+- **Được:** mỗi schema là một khối độc lập. Chuyển một schema sang database riêng không cần đổi code. Đây là hệ quả trực tiếp của database-per-service ở bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau).
+- **Mất:** database không chặn được một `campaign_id` không tồn tại ở voting. Thay vào đó, Voting Core kiểm tra với bản sao campaign của chính nó trong transaction nhận vote.
+
+Có một chỗ cố ý bỏ foreign key ngay trong một schema: `credit_reservation` không có foreign key tới `credit_account`. Comment trong `credit-service/src/main/resources/db/migration/V1__credit.sql` nêu lý do: dòng reservation được chèn **trước**, để các yêu cầu đồng thời mang cùng key xếp hàng trên unique index của nó trước khi bất kỳ số dư nào thay đổi. Đây là kỹ thuật claim bằng unique index của bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan), áp cho tiền.
+
+## Migration
+
+Mỗi service migrate schema của mình bằng công cụ của hệ sinh thái mình:
+
+| Service | Công cụ | Chạy |
+|---|---|---|
+| Voting Core | goose, file SQL có `Up` và `Down`, nhúng vào binary | `make migrate`, `voting-migrate`, `postgres.Migrate` trong test |
+| Bốn service Spring | Flyway | Khi service khởi động, chỉ trên schema của mình |
+
+Hai công cụ là hai quy ước phải nhớ. Đổi lại, mỗi service tự triển khai và tự migrate, không cần một bước migration trung tâm biết về mọi schema.
+
+Ba quy tắc giữ cho migration không phá luật:
+
+- **Migration không gán được dữ liệu cũ thì dừng, không đoán.** Migration `V2` của credit đổi khoá số dư sang (tài khoản, campaign). Dòng cũ không có campaign, và ledger thì insert-only nên không gán lại được. Migration kiểm tra: còn dòng credit nào thì báo lỗi và dừng, thay vì "phát minh" một campaign cho số dư cũ. Nâng cấp một database có dữ liệu thật cần con người quyết định trước; đổi lại không có số dư nào bị gán nhầm campaign.
+- **Backfill dùng chính hàm của code.** Để đặt `UNIQUE` lên `email_canonical`, tài khoản cũ phải có giá trị trước. `CanonicalEmailBackfill` là một Java migration gọi lại `Email.canonical()`, "để quy tắc nằm ở một nơi" (Javadoc của lớp này). Hai tài khoản cũ cùng trỏ một hộp thư thì migration dừng để operator quyết định. Thứ tự luôn là: thêm cột nullable, backfill, rồi mới đặt `NOT NULL` và `UNIQUE`.
+- **Migration đã chạy không bị sửa.** Flyway tính checksum cả nội dung file, kể cả comment; sửa một file đã chạy làm `flyway validate` thất bại trên mọi database đã migrate. Mọi thay đổi là migration mới.
+
+## Cái giá
+
+- Câu truy vấn phải khớp đúng điều kiện của partial index thì planner mới dùng.
+- Database không chặn được id trỏ sang schema khác không tồn tại; tính đúng giữa các schema dựa vào event và đối soát.
+- Hai công cụ migration là hai quy ước phải nhớ.
+- Migration dừng khi không gán được dữ liệu cũ nghĩa là nâng cấp database có dữ liệu thật cần người quyết định trước.
+
+## Nếu bỏ cơ chế này thì
+
+- Index thường thay cho partial index: index phình theo row đã xong, vòng quét của relay và sweeper chậm dần.
+- Foreign key xuyên schema: không tách được database của một service mà không sửa schema của service khác.
+- Migration tự đoán giá trị cho dữ liệu cũ: số dư bị gán nhầm campaign mà không ai biết.
+- Sửa migration đã chạy: `flyway validate` thất bại trên mọi database đã migrate.
+
+## Tóm tắt
+
+- Partial index chỉ chứa row chưa xong, nên vòng quét giữ tốc độ khi bảng lớn.
+- Foreign key chỉ trong một schema; quan hệ xuyên service là `uuid` không ràng buộc.
+- Migration: thêm cột nullable, backfill bằng hàm của code, rồi mới đặt ràng buộc; không gán được thì dừng.
+
+| Từ khoá | Nghĩa |
+|---|---|
+| `partial index` | Index chỉ chứa các row thoả điều kiện |
+| `foreign key` | Ràng buộc giá trị phải tồn tại ở bảng khác |
+| `backfill` | Điền dữ liệu cho row cũ trước khi đặt ràng buộc |
+| `goose`, `Flyway` | Công cụ migration của Go và Java |
+
+## Đọc sâu trong docs
+
+- [Migrations](/docs/database/migrations): công cụ và quy ước migration.
+- [Quy ước schema](/docs/database/principles): index và foreign key.
+
+## Bài tiếp theo
+
+[Partition key và thứ tự event](/blog/kafka-topic-partition) mở Phần 4: đường event nối các service, và vì sao vote event dùng `candidate_id` làm partition key.

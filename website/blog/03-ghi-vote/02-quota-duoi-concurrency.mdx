@@ -1,0 +1,119 @@
+---
+slug: quota-duoi-concurrency
+title: '3.2 — Quota dưới concurrency: conditional upsert, savepoint, lock ordering'
+description: 'Cách Voting Core trừ quota đúng khi nhiều request của cùng một voter đến đồng thời: một row đếm cho mỗi phạm vi, conditional upsert dưới READ COMMITTED, vì sao không dùng SERIALIZABLE, SAVEPOINT khi một vote chạm hai quota, thứ tự khoá cố định, và vì sao không có row tổng theo candidate.'
+authors: [viethung]
+tags: [series, phan-3, postgresql, concurrency]
+date: 2026-12-07T03:10
+---
+
+Một script gửi 40 request vote của cùng một user cùng lúc, quota là 10 ([C3](/docs/business/voting#c3)). Đếm rồi ghi thì cả 40 lọt qua (bài [Yêu cầu phi chức năng](/blog/mot-nut-vote)). Bài này mô tả bước `ClaimQuotas` trong transaction nhận vote: cách trừ quota nguyên tử, cách xử lý một vote chạm hai quota, và cách tránh hot row.
+
+{/* truncate */}
+
+## Conditional upsert
+
+Votee không đếm vote để kiểm tra quota. Nó giữ một row đếm cho mỗi phạm vi quota trong bảng `vote_quota_usage`, và trừ quota bằng **một câu lệnh có điều kiện**:
+
+```go title="voting-service/internal/voting/pgstore/tx.go"
+		err := sp.QueryRow(ctx, `
+			INSERT INTO voting.vote_quota_usage
+			    (scope_key, period_start, scope_type, campaign_id, actor_id, used, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7)
+			ON CONFLICT (scope_key, period_start) DO UPDATE
+			   SET used = voting.vote_quota_usage.used + EXCLUDED.used,
+			       updated_at = EXCLUDED.updated_at
+			 WHERE voting.vote_quota_usage.used + EXCLUDED.used <= $8
+			RETURNING used`,
+			// ...
+```
+
+Câu lệnh: tạo row đếm nếu chưa có; nếu có thì cộng thêm, **chỉ khi** tổng mới không vượt giới hạn. Điều kiện sai thì câu lệnh không cập nhật và không trả row nào; code hiểu là vượt quota. Kiểm tra và ghi nằm trong một câu lệnh, nên không còn khoảng hở giữa đọc và ghi.
+
+Nhánh `INSERT` của upsert không áp `WHERE`: row mới được tạo với `used` bằng lượng xin. Code kiểm tra trước `amount <= limit` để nhánh này không vượt giới hạn ([Quota](/docs/voting-service/quota)).
+
+Hai cách khác cũng chặn được khoảng hở, và đều bị loại:
+
+- **Unique constraint `(actor, campaign, day)`.** Mỗi vote chiếm một ô duy nhất, vote thứ hai trong ngày bị database từ chối. Gọn, nhưng chỉ dùng được khi quota bằng 1. Votee là multi-vote, quota 10 hay 20 mỗi ngày không biểu diễn được bằng một unique constraint.
+- **Advisory lock theo actor.** Khoá theo actor trước khi đếm và ghi, để mọi request của actor chạy lần lượt. Đúng, nhưng khó quan sát: lock chỉ tồn tại trong lúc transaction chạy. Dòng đếm thì nằm trong bảng, đọc được bất cứ lúc nào, và phục vụ luôn API `GET .../me/quota`.
+
+## Hai request cùng chạm ngưỡng
+
+Voting Core chạy mọi transaction nhận vote ở `READ COMMITTED` (`voting-service/internal/voting/pgstore/store.go`). Cơ chế chờ lock và đánh giá lại `WHERE` dưới mức này đã được mô tả ở bài [Transaction và lock trong PostgreSQL](/blog/postgresql-transaction-lock). Áp vào quota:
+
+![Luồng xử lý đồng thời dưới READ COMMITTED cho hai request cùng chạm ngưỡng quota 9 trên 10: Request R1 khoá dòng qua ON CONFLICT DO UPDATE WHERE và commit 201 Created ở mức 10; Request R2 chờ khoá dòng, sau khi R1 commit PostgreSQL chạy EvalPlanQual đánh giá lại mệnh đề WHERE trên giá trị 10 thấy sai, trả 0 dòng để R2 ROLLBACK TO SAVEPOINT và ghi 409 QUOTA_EXCEEDED.](/img/diagrams/arch-read-committed-race.svg)
+
+*Hình 1. Hai request tranh nhau lượt cuối cùng trong quota. Nguồn: `website/diagrams/arch-read-committed-race.html`.*
+
+**Cách đọc.**
+
+1. R1 đến trước, khoá row quota và cập nhật `used` từ 9 lên 10.
+2. R2 đến ngay sau, muốn cập nhật cùng row nên **chờ** lock.
+3. R1 commit. PostgreSQL đọc lại row mới nhất (`used = 10`) cho R2 và đánh giá lại `WHERE` (EvalPlanQual).
+4. `10 + 1 <= 10` sai; câu lệnh của R2 không trả row nào. R2 `ROLLBACK TO SAVEPOINT` và lưu `409 QUOTA_EXCEEDED`.
+
+Với 40 request đồng thời, cả 40 xếp hàng trên một row và đúng 10 request đầu đi qua.
+
+## Vì sao không dùng SERIALIZABLE
+
+SERIALIZABLE cũng cho kết quả đúng. Votee không chọn nó vì dưới tải dồn, SERIALIZABLE huỷ ngang các transaction tranh chấp bằng lỗi `40001` và buộc ứng dụng chạy lại **toàn bộ** transaction. Với câu lệnh có điều kiện ở READ COMMITTED, mỗi yêu cầu kết thúc dứt khoát là chấp nhận hoặc từ chối ngay trong một lượt chạy, không cần vòng retry.
+
+Cái giá là người viết code phải nhớ dùng mẫu câu lệnh có điều kiện. Viết theo kiểu "đọc rồi ghi" vẫn chạy được, vẫn qua mọi test một người dùng, nhưng sai dưới tải. Ở READ COMMITTED, đúng đắn đến từ cách viết từng câu lệnh và từ unique constraint, không đến từ database.
+
+Một ví dụ cho thấy kỷ luật đó trong code: `LoadCampaignAndCandidate` đọc campaign và candidate trong **một** câu `SELECT ... LEFT JOIN` chứ không phải hai câu. Comment trong `voting-service/internal/voting/pgstore/tx.go` giải thích: dưới READ COMMITTED mỗi câu lệnh có snapshot riêng, nên hai câu đọc rời có thể thấy campaign phiên bản N và candidate của phiên bản N+1 nếu một bản cập nhật commit chen vào giữa.
+
+## Một vote chạm hai quota
+
+Campaign có thể đặt thêm giới hạn số free vote cho mỗi candidate, bên cạnh giới hạn chung theo ngày. Một vote khi đó phải trừ hai dòng đếm. Nếu dòng thứ nhất trừ thành công mà dòng thứ hai vượt giới hạn, dòng thứ nhất phải được hoàn lại ([C4](/docs/business/voting#c4)), nhưng transaction thì không được huỷ, vì nó còn phải lưu lời từ chối cho lần bấm này.
+
+Votee giải bằng `SAVEPOINT`, một điểm đánh dấu bên trong transaction: `ClaimQuotas` đặt savepoint trước khi trừ, và nếu một phạm vi thất bại thì `ROLLBACK TO SAVEPOINT` huỷ các lần trừ trước đó mà vẫn giữ transaction bên ngoài. Các phạm vi luôn được trừ theo một thứ tự cố định để hai transaction không bao giờ khoá chéo nhau ([Quota](/docs/voting-service/quota)).
+
+## Không có row tổng theo candidate
+
+Cách tự nhiên là cộng tổng điểm của candidate ngay trong transaction nhận vote: `UPDATE candidate SET total = total + 1`. Ranking khi đó chính xác tức thì.
+
+Row tổng của candidate được nhiều vote nhất thành **hot row** (bài [Tải và bottleneck](/blog/tai-va-bottleneck)): mọi vote cho candidate đó, từ mọi voter, khoá cùng một row và chạy tuần tự. Khi phần lớn vote dồn về một candidate, cả hệ thống chạy với tốc độ của một row.
+
+
+
+Trong Votee, row duy nhất bị khoá khi nhận vote là row quota **của chính voter đó**. 40 request của một voter xếp hàng trên row của voter đó, không chặn vote của ai khác. Tổng điểm theo candidate không được duy trì đồng bộ mà được tính sau bởi `ranking-projector`, gộp nhiều vote trong một lần cập nhật. Đó là một **projection**, dữ liệu tính ra từ ledger và có thể dựng lại bất cứ lúc nào (bài [Live ranking và CQRS](/blog/ranking-khong-lui)).
+
+Kịch bản 2 trong `docs/performance.md` kiểm chứng điều này: 64 client gửi vote cho 200 voter với quota 20 mỗi người, và 90% vote dồn vào một candidate. Kết quả: 4.443 yêu cầu mỗi giây, **đúng 4.000 vote** được chấp nhận (200 × 20, mỗi voter đúng 20), 0 deadlock. Candidate được dồn vote không tạo ra hot row, vì tổng của nó không nằm trên đường nhận vote. Các số đo này chạy trên một laptop cùng lúc với toàn bộ hạ tầng, nên chỉ có ý nghĩa tương đối, không phải năng lực production.
+
+## Cái giá
+
+- Đúng đắn nằm ở cách viết câu lệnh, không ở isolation level. Viết "đọc rồi ghi" vẫn qua mọi test một user nhưng sai dưới tải.
+- Nhánh `INSERT` của upsert cần kiểm tra riêng `amount <= limit`.
+- Tổng theo candidate trễ vài giây vì được tính bất đồng bộ.
+
+## Nếu bỏ cơ chế này thì
+
+- Đếm rồi ghi: 40 request đồng thời tạo nhiều hơn 10 vote.
+- Không có `SAVEPOINT`: vote bị từ chối ở quota thứ hai vẫn tiêu lượt của quota thứ nhất, hoặc phải huỷ cả transaction và mất bản ghi từ chối.
+- Không khoá theo thứ tự cố định: hai transaction trừ hai quota theo thứ tự ngược nhau thì deadlock.
+- Cộng tổng của candidate trong transaction vote: candidate được nhiều vote nhất thành nút cổ chai của cả hệ thống.
+
+## Tóm tắt
+
+- Quota là một row đếm mỗi phạm vi, trừ bằng conditional upsert; số row trả về là kết quả kiểm tra.
+- `READ COMMITTED` cộng EvalPlanQual xếp hàng các request trên row quota; không cần `SERIALIZABLE` và retry.
+- Nhiều quota trong một `SAVEPOINT`, khoá theo thứ tự `scope_key`.
+- Row duy nhất bị khoá là quota của chính voter; tổng theo candidate nằm ngoài đường ghi.
+
+| Từ khoá | Nghĩa |
+|---|---|
+| `conditional upsert` | `INSERT ... ON CONFLICT DO UPDATE ... WHERE`: kiểm tra và ghi trong một câu |
+| `EvalPlanQual` | PostgreSQL đánh giá lại `WHERE` trên row mới nhất sau khi chờ lock |
+| `SAVEPOINT` | Điểm đánh dấu để rollback một phần transaction |
+| `lock ordering` | Khoá theo thứ tự cố định để không deadlock |
+| `projection` | Dữ liệu tính ra từ source of truth, dựng lại được |
+
+## Đọc sâu trong docs
+
+- [Quota](/docs/voting-service/quota): phạm vi quota, kỳ tính theo múi giờ campaign, thứ tự khoá.
+- [READ COMMITTED Concurrency](/docs/architecture/consistency/read-committed-concurrency): quota dưới READ COMMITTED.
+- [Concurrency patterns](/docs/database/concurrency-patterns): các mẫu câu lệnh có điều kiện.
+
+## Bài tiếp theo
+
+[Idempotency](/blog/bam-hai-lan-tinh-mot-lan): bước đầu tiên của transaction, `claimKey`, và cùng ý tưởng đó ở webhook thanh toán, credit và ranking.

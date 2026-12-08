@@ -15,7 +15,7 @@ Với một cuộc bình chọn có tiền thật, một bảng điểm nhảy l
 
 ## Tách đường ghi khỏi đường đọc
 
-Bài [Transaction ghi vote](/blog/trong-tai-duy-nhat) đã giải thích vì sao Votee không cập nhật tổng điểm của Mai trong transaction nhận vote: dòng tổng sẽ thành hot row. Thay vào đó, đường ghi chỉ ghi vào **ledger** (`voting.vote_ledger_entry`), còn đường đọc dùng một mô hình riêng được tính ra từ ledger.
+Bài [Quota dưới concurrency](/blog/quota-duoi-concurrency) đã giải thích vì sao Votee không cập nhật tổng điểm của Mai trong transaction nhận vote: dòng tổng sẽ thành hot row. Thay vào đó, đường ghi chỉ ghi vào **ledger** (`voting.vote_ledger_entry`), còn đường đọc dùng một mô hình riêng được tính ra từ ledger.
 
 :::info[Khái niệm: CQRS và projection]
 **CQRS** (Command Query Responsibility Segregation) là việc tách mô hình dữ liệu cho việc ghi khỏi mô hình cho việc đọc. **Projection** (hay read model, materialized view) là dữ liệu được tính ra từ nguồn sự thật để phục vụ việc đọc, có thể xoá và tính lại. Giống sổ cái kế toán và báo cáo tổng hợp: kế toán chỉ ghi sổ cái; báo cáo được lập từ sổ cái và lập lại được bất cứ lúc nào.
