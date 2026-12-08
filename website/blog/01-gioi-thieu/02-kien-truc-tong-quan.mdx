@@ -1,98 +1,93 @@
 ---
 slug: kien-truc-tong-quan
 title: '1.2 — Kiến trúc tổng quan: thành phần và luồng chính'
-description: 'Một vòng tham quan kiến trúc Votee: năm service, năm PostgreSQL, Kafka, Redis, Envoy gateway, chín worker nền của Voting Core, công nghệ từng phần, đường đi của một vote và của một lần mua credit, và hệ thống chạy ở đâu. Bản đồ để đọc các bài phân tích phía sau.'
+description: 'Các thành phần của Votee (gateway, năm service, PostgreSQL, Kafka, Redis), mỗi thành phần làm gì, viết bằng gì, và đường đi của một vote và một lần mua credit.'
 authors: [viethung]
 tags: [series, phan-1, architecture]
 date: 2026-12-07T01:10
 ---
 
-An bấm **Vote** cho Mai, và một giây sau màn hình báo thành công. Trong một giây đó, yêu cầu của An đi qua một gateway, tới một service viết bằng Go, chạm vào một PostgreSQL, và để lại một event mà vài worker khác sẽ nhặt lên sau.
-
-Bài này là một vòng tham quan: hệ thống có những thành phần nào, mỗi thành phần làm gì, viết bằng gì, và chúng nối với nhau ra sao. Bài chỉ mô tả; vì sao từng ranh giới được vẽ như vậy là việc của các bài từ bài [Yêu cầu phi chức năng](/blog/mot-nut-vote) trở đi.
+Bài này liệt kê các thành phần của Votee và cách chúng nối với nhau, ở mức đủ để đọc các bài sau. Bài chỉ mô tả. Lý do của từng ranh giới nằm ở Phần 2 và các phần sau.
 
 {/* truncate */}
 
-## Toàn cảnh
+## Sơ đồ tổng thể
 
 ![Toàn cảnh kiến trúc Votee: Voter, Admin và Payment provider đi qua Envoy gateway cổng 8000 tới voting-api (Go) và bốn service Spring Boot (campaign, credit, payment, identity); Operator gọi trực tiếp cổng nội bộ 8090 của voting-api kèm token; mỗi service sở hữu một PostgreSQL 17 instance riêng, trao đổi event qua Kafka KRaft, còn Voting Core dùng thêm Redis 7 cho live ranking, rate limit và PoW.](/img/diagrams/arch-system-overview.svg)
 
-*Hình 1. Toàn cảnh kiến trúc Votee. Nguồn: `website/diagrams/arch-system-overview.html`.*
+*Hình 1. Kiến trúc Votee. Nguồn: `website/diagrams/arch-system-overview.html`.*
 
 **Cách đọc.** Hình có ba tầng:
 
-- **Trên cùng là người dùng:** voter, admin và cổng thanh toán đều đi qua một cổng duy nhất là gateway Envoy. Operator là ngoại lệ: các thao tác vận hành của Voting Core đi vào cổng nội bộ, không mở ra ngoài.
-- **Giữa là năm nhóm xử lý:** Voting Core viết bằng Go, bốn service còn lại viết bằng Spring Boot.
-- **Dưới cùng là dữ liệu:** mỗi nhóm có một PostgreSQL riêng; Kafka là đường event chung; Redis chỉ phục vụ Voting Core.
+1. **Client:** voter, admin và payment provider đều đi vào qua một **gateway**. Operator dùng cổng nội bộ của Voting Core, không mở ra ngoài.
+2. **Service:** năm service, mỗi service sở hữu một phần nghiệp vụ.
+3. **Dữ liệu:** mỗi service có PostgreSQL riêng; Kafka là đường event chung; Redis chỉ Voting Core dùng.
 
-## Năm nhóm xử lý
+## Service
 
-| Thành phần | Viết bằng | Việc chính |
+| Service | Ngôn ngữ | Sở hữu |
 |---|---|---|
-| Voting Core (`voting-api`, `voting-worker`) | Go | Nhận vote free và paid, lịch sử vote, live ranking, final tally, integrity review |
-| `campaign-service` | Spring Boot | Campaign, candidate, rule set có phiên bản, lịch mở và đóng, vote package |
-| `identity-service` | Spring Boot | Tài khoản, xác minh email và số điện thoại, đăng nhập (kể cả Google), token |
-| `payment-service` | Spring Boot | Order, nhận kết quả từ cổng thanh toán, đối soát, chargeback |
-| `credit-service` | Spring Boot | Số dư credit theo (tài khoản, campaign), giữ credit cho paid vote, hoàn tiền |
+| Voting Core (`voting-api`, `voting-worker`) | Go | Nhận free vote và paid vote, live ranking, final tally, integrity review |
+| `campaign-service` | Spring Boot | Campaign, candidate, rule set có phiên bản, lịch mở/đóng, vote package |
+| `identity-service` | Spring Boot | Tài khoản, xác minh email và số điện thoại, đăng nhập, phát hành token |
+| `payment-service` | Spring Boot | Order, webhook từ payment provider, đối soát, chargeback |
+| `credit-service` | Spring Boot | Số dư credit theo (tài khoản, campaign), giữ và trừ credit cho paid vote, refund |
 
-Thêm hai thành phần không chứa nghiệp vụ:
+Hai thành phần không chứa nghiệp vụ:
 
-- **`gateway`** (Envoy, cổng `8000`): điểm vào duy nhất từ bên ngoài. Gateway chỉ chuyển những đường dẫn được công bố, áp giới hạn tốc độ, CORS và timeout, và không bao giờ chuyển `/internal/**`. Gateway không xác thực; mỗi service tự kiểm tra token.
-- **`platform-common`**: thư viện Java dùng chung cho bốn service Spring, chỉ chứa hạ tầng (outbox, định dạng event, xử lý lỗi Kafka, kiểm tra token nội bộ), không chứa nghiệp vụ.
+- **`gateway`** (Envoy, cổng `8000`): điểm vào duy nhất từ bên ngoài. Chỉ chuyển các route được công bố, áp rate limit, CORS và timeout. Không chuyển `/internal/**`. Không xác thực token; mỗi service tự kiểm tra.
+- **`platform-common`**: thư viện Java dùng chung cho bốn service Spring, chỉ chứa hạ tầng (outbox, định dạng event, xử lý lỗi Kafka, kiểm tra token nội bộ).
 
-### Bên trong Voting Core
+:::info[Khái niệm: API gateway]
+Một reverse proxy đứng trước mọi service. Client chỉ biết địa chỉ gateway; gateway định tuyến request tới service đúng và áp các chính sách chung như rate limit, timeout, CORS. Votee dùng Envoy làm gateway.
+:::
 
-Voting Core là một Go module (`voting-service`) build ra hai chương trình chính. `voting-api` phục vụ API công khai ở cổng `8080` và một cổng nội bộ `127.0.0.1:8090` cho operator và cho `credit-service` hỏi kết quả paid vote. `voting-worker` gom chín worker nền, mỗi worker là một lệnh con chạy thành tiến trình riêng:
+Voting Core build ra hai binary. `voting-api` phục vụ HTTP API ở cổng `8080`, cộng một cổng nội bộ `127.0.0.1:8090` cho operator. `voting-worker` chứa các **worker** nền, mỗi worker là một lệnh con chạy thành process riêng: đẩy event lên Kafka, cập nhật ranking, đồng bộ campaign, tính final tally, dọn dữ liệu hết hạn, quét tín hiệu gian lận.
 
-| Worker | Việc |
-|---|---|
-| `outbox-relay` | Đưa event đã commit trong database lên Kafka |
-| `ranking-projector` | Cộng điểm vào bảng tổng và cache ranking |
-| `campaign-sync` | Nhận thay đổi campaign từ `campaign-service`, cập nhật bản sao |
-| `finalizer` | Tính final tally khi campaign đóng |
-| `attempt-sweeper` | Dọn các paid vote bị bỏ dở |
-| `integrity-ingest`, `integrity-scan` | Lưu tín hiệu yêu cầu, chạy bộ phát hiện gian lận |
-| `idempotency-cleanup`, `outbox-cleanup` | Xoá dữ liệu đã hết hạn |
+## Lưu trữ
 
-Cùng binary còn có các lệnh vận hành chạy tay như `ranking-rebuild` và `ranking-reconcile`.
+| Công nghệ | Vai trò | Mất thì sao |
+|---|---|---|
+| PostgreSQL 17, năm instance (`voting`, `campaign`, `identity`, `payment`, `credit`) | **Source of truth**: mọi quyết định nghiệp vụ dựa trên dữ liệu ở đây | Service sở hữu instance đó ngừng phục vụ phần ghi |
+| Kafka 4.1 (KRaft) | Phân phối **event** giữa các service | Event đến chậm; không mất, vì event được ghi vào PostgreSQL trước |
+| Redis 7 | Cache live ranking, bộ đếm rate limit, chống dùng lại lời giải proof of work | Không mất dữ liệu; mọi thứ dựng lại được từ PostgreSQL |
 
-## Dữ liệu nằm ở đâu
+Không service nào đọc hay ghi database của service khác.
 
-Ba công nghệ lưu trữ có ba vai khác nhau:
-
-- **PostgreSQL 17**, năm instance, mỗi nhóm xử lý một instance và một schema: `voting`, `campaign`, `identity`, `payment`, `credit`. Đây là **nguồn sự thật**: mọi quyết định nghiệp vụ dựa trên dữ liệu ở đây. Không service nào đọc database của service khác.
-- **Kafka** (KRaft, không cần ZooKeeper): đường phân phối **event**, những thông báo kiểu "vote này đã được chấp nhận" hay "order này đã thanh toán". Event được ghi vào database trước rồi mới được đưa lên Kafka.
-- **Redis 7**: chỉ Voting Core dùng, cho cache live ranking, bộ đếm giới hạn tốc độ và chống dùng lại lời giải proof of work. Mất Redis không mất dữ liệu nào; mọi thứ trong đó dựng lại được từ PostgreSQL.
+:::info[Khái niệm: Event và Kafka]
+Event là một bản ghi "việc X đã xảy ra", ví dụ `VoteAccepted` hay `PaymentConfirmed`. Service phát event không chờ ai xử lý. Kafka là message broker lưu event theo thứ tự trong từng partition và cho nhiều service đọc độc lập. Bài [Partition key và thứ tự event](/blog/kafka-topic-partition) đi vào chi tiết.
+:::
 
 ## Công nghệ
 
 | Phần | Công nghệ |
 |---|---|
-| Voting Core | Go 1.27, `pgx/v5` với SQL viết tay, `goose` (migration nhúng vào binary), `franz-go` (Kafka), `go-redis/v9`, `prometheus/client_golang` |
-| Bốn service Spring | Java 25, Spring Boot 4.2, Spring Data JPA (campaign), `JdbcClient` (credit, outbox), Flyway, Spring Kafka, Micrometer |
-| Hạ tầng | PostgreSQL 17, Kafka 4.1 (KRaft), Redis 7, Envoy 1.40, Mailpit (chỉ ở local, nhận email xác minh) |
-| Hợp đồng | `contracts/events` (JSON Schema cho mọi event), `contracts/rules` (schema của rule set) |
-| Triển khai | Docker Compose, Helm, Terraform, LocalStack |
+| Voting Core | Go 1.27, `pgx/v5` với SQL viết tay, `goose` (migration), `franz-go` (Kafka), `go-redis/v9` |
+| Bốn service Spring | Java 25, Spring Boot 4.2, Spring Data JPA hoặc `JdbcClient`, Flyway, Spring Kafka |
+| Hạ tầng | PostgreSQL 17, Kafka 4.1 (KRaft), Redis 7, Envoy 1.40 |
+| Contract | `contracts/events` (JSON Schema cho mọi event), `contracts/rules` (schema rule set) |
+| Triển khai | Docker Compose ở local; EKS, RDS, MSK, ElastiCache trên AWS qua Terraform và Helm |
+| Quan sát | Metric Prometheus ở mọi process, log JSON có cấu trúc; chưa có distributed tracing |
 
-Hai ngôn ngữ cho hai loại việc: Go cho đường nhận vote có độ đồng thời cao và cần kiểm soát từng câu SQL; Spring Boot cho các service nặng về vòng đời, lịch chạy và quy trình quản trị. Bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) phân tích lựa chọn này.
-
-## Đường đi của một vote
+## Luồng 1: một free vote
 
 ![Sơ đồ hành trình một vote từ trái sang phải: voter bấm Vote, đi qua Gateway tới voting-api để kiểm tra và ghi vote trong một transaction; với paid vote thì reserve credit ở credit-service trước; event được ghi vào Outbox và đi qua Kafka tới ranking-projector để cập nhật Live ranking; khi campaign đóng thì tính Final result.](/img/diagrams/getting-started-vote-journey.svg)
 
-*Hình 2. Hành trình một vote. Nguồn: `website/diagrams/getting-started-vote-journey.html`.*
+*Hình 2. Đường đi của một vote. Nguồn: `website/diagrams/getting-started-vote-journey.html`.*
 
-**Cách đọc.** Theo vote của An từ trái sang phải:
+**Cách đọc.**
 
-1. **Gateway** nhận yêu cầu, kiểm tra giới hạn tốc độ và chuyển tới `voting-api`.
-2. **`voting-api`** kiểm tra token của An bằng khoá công khai lấy từ `identity-service` (không gọi `identity-service` cho mỗi vote), đọc luật campaign từ bản sao trong database của chính nó, rồi quyết định trong **một** transaction PostgreSQL: vote có trùng không, còn quota không, campaign còn mở không. Nếu hợp lệ, cùng transaction đó ghi vote, ghi điểm vào ledger và ghi một event vào bảng outbox.
-3. Với **paid vote**, trước bước 2 `voting-api` gọi `credit-service` để giữ credit; sau khi vote được ghi, credit được trừ hẳn.
-4. **`outbox-relay`** đưa event lên Kafka. **`ranking-projector`** đọc event và cộng điểm cho Mai. Ranking chậm hơn vote vài giây.
-5. Khi campaign đóng, **`finalizer`** tính final tally từ ledger.
+1. **Gateway** nhận `POST` vote, kiểm tra rate limit, chuyển tới `voting-api`.
+2. **`voting-api`** kiểm tra chữ ký token bằng public key của `identity-service` (cache sẵn, không gọi `identity-service` cho mỗi vote). Luật campaign được đọc từ bản sao trong database của Voting Core.
+3. Trong **một transaction PostgreSQL**, `voting-api` kiểm tra trùng lặp, quota và trạng thái campaign. Nếu hợp lệ, cùng transaction đó ghi vote, ghi điểm vào ledger và ghi event vào bảng `outbox_event`.
+4. Transaction commit, client nhận `201`. Mọi bước sau chạy bất đồng bộ.
+5. Worker `outbox-relay` đọc bảng outbox và đẩy event lên Kafka.
+6. Worker `ranking-projector` đọc event và cộng điểm vào live ranking. Ranking trễ hơn vote vài giây.
+7. Khi campaign đóng, worker `finalizer` tính final tally từ ledger.
 
-An nhận phản hồi thành công ngay sau bước 2. Mọi bước sau chạy bất đồng bộ.
+Với **paid vote**, trước bước 3 `voting-api` gọi HTTP sang `credit-service` để giữ credit; sau khi vote được ghi, credit bị trừ hẳn.
 
-## Đường đi của một lần mua credit
+## Luồng 2: mua credit
 
 ![Luồng từ thanh toán đến credit: payment provider gửi webhook đến payment-service, voter tạo order với giá lấy từ vote package của campaign-service, payment-service phát PaymentConfirmed qua Kafka, credit-service thực hiện GRANT vào schema credit.](/img/diagrams/payment-to-credit.svg)
 
@@ -100,101 +95,46 @@ An nhận phản hồi thành công ngay sau bước 2. Mọi bước sau chạy
 
 **Cách đọc.**
 
-1. An tạo order ở `payment-service`, giá lấy từ vote package mà Chi đặt ở `campaign-service`.
-2. Cổng thanh toán gửi **webhook** báo kết quả về `payment-service`.
+1. Voter tạo order ở `payment-service`. Giá lấy từ vote package ở `campaign-service` qua HTTP.
+2. Payment provider gửi webhook kết quả về `payment-service`.
 3. `payment-service` phát event `PaymentConfirmed` qua Kafka.
-4. `credit-service` nhận event đó và cộng credit cho An. Đây là đường duy nhất sinh ra credit.
-
-Hai đường còn lại dùng cùng kiểu nối: thay đổi campaign đi từ `campaign-service` sang Voting Core bằng event, và khi campaign đóng, hai bên phối hợp qua event để chốt kết quả.
+4. `credit-service` đọc event và cộng credit. Đây là đường duy nhất sinh ra credit.
 
 ## HTTP hay event
 
-Các service nói chuyện theo hai cách:
+| Kiểu | Khi nào | Ví dụ |
+|---|---|---|
+| HTTP đồng bộ | Bên gọi cần câu trả lời ngay để quyết định | `voting-api` giữ credit ở `credit-service`; `payment-service` lấy giá vote package |
+| Event qua Kafka | Bên phát chỉ báo "việc đã xảy ra", không chờ | `VoteAccepted`, `PaymentConfirmed`, thay đổi campaign |
 
-- **HTTP đồng bộ** khi bên gọi cần câu trả lời ngay để quyết định: `voting-api` giữ credit ở `credit-service`, `payment-service` lấy giá vote package từ `campaign-service`. Lời gọi giữa các service đi trên mạng nội bộ, kèm một token nội bộ.
-- **Event qua Kafka** khi bên phát chỉ cần báo "việc này đã xảy ra" và không chờ ai: vote được chấp nhận, order được thanh toán, campaign đổi trạng thái.
-
-Bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) nêu quy tắc chọn giữa hai cách, và bài [Partition key và thứ tự event](/blog/kafka-topic-partition) đi vào Kafka.
+Lời gọi HTTP giữa các service đi trên mạng nội bộ, qua route `/internal/**`, kèm một token nội bộ.
 
 ## Chạy ở đâu
 
-- **Trên một máy, hai chế độ Docker Compose.**
-  - `make infra-up` chỉ chạy PostgreSQL, Kafka, Redis, Envoy và Mailpit; các service chạy thẳng trên máy để gỡ lỗi.
-  - `make stack-up` chạy toàn bộ trong một mạng riêng, chỉ gateway mở cổng ra ngoài.
-- **Trên AWS.** Mỗi workload là một Deployment trên EKS. Năm PostgreSQL thành năm RDS, Kafka thành MSK, Redis thành ElastiCache. Phía trước Envoy có thêm CloudFront, WAF và ALB. Secret nằm trong Secrets Manager.
-  - Toàn bộ hạ tầng dựng bằng Terraform và một Helm chart dùng chung cho mọi môi trường.
-  - Hạ tầng được kiểm chứng trên LocalStack, chưa chạy trên tài khoản AWS thật.
+- **Local:** `make infra-up` chạy PostgreSQL, Kafka, Redis, Envoy, Mailpit; service chạy trực tiếp trên máy. `make stack-up` chạy toàn bộ trong một Docker network riêng, chỉ gateway mở cổng.
+- **AWS:** mỗi workload là một Deployment trên EKS; PostgreSQL thành RDS, Kafka thành MSK, Redis thành ElastiCache; trước Envoy có CloudFront, WAF và ALB. Hạ tầng dựng bằng Terraform và kiểm chứng trên LocalStack, chưa chạy trên tài khoản AWS thật.
 
-Bài [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws) đi qua phần triển khai.
+## Tóm tắt
 
-## Quan sát hệ thống
+- Năm service, mỗi service sở hữu một database. Voting Core viết bằng Go, bốn service còn lại bằng Spring Boot.
+- PostgreSQL quyết định; Kafka phân phối event; Redis chỉ là cache.
+- Một vote được quyết định trong một transaction; ranking và final tally được tính bất đồng bộ từ event và ledger.
 
-Mỗi tiến trình xuất **metric Prometheus**:
-
-- `voting-api` trên cổng nội bộ;
-- các worker trên địa chỉ cấu hình riêng;
-- các service Spring trên `/actuator/prometheus`.
-
-Log là JSON có cấu trúc. Hệ thống chưa có distributed tracing. Ngoài ra repo có sẵn một bộ sinh tải (`voting-load`) và một smoke test đi xuyên các service.
-
-## Bố cục repo
-
-| Thư mục | Nội dung |
+| Từ khoá | Nghĩa |
 |---|---|
-| `voting-service/` | Voting Core: `cmd/` (các chương trình), `internal/` (nghiệp vụ và adapter), `migrations/` |
-| `campaign-service/`, `credit-service/`, `identity-service/`, `payment-service/` | Bốn service Spring, mỗi service một module Maven |
-| `platform-common/` | Thư viện hạ tầng dùng chung của các service Spring |
-| `contracts/` | JSON Schema cho event và rule set |
-| `deploy/` | Docker Compose, cấu hình Envoy, Helm chart, Terraform |
-| `docs/` | Tài liệu tiếng Anh: kiến trúc, API, vận hành, số đo hiệu năng |
-| `website/` | Trang tài liệu này: docs và devblog |
-
-## Lộ trình series
-
-Từ đây series chuyển sang phân tích. Mỗi bài lấy một câu hỏi thiết kế, xét các phương án và nói rõ Votee chọn gì, được gì, trả giá gì.
-
-| # | Bài | Câu hỏi bài trả lời |
-|---|---|---|
-| | **II. Bài toán và khung kiến trúc** | |
-| 2 | [Yêu cầu phi chức năng](/blog/mot-nut-vote) | Năm lực làm bài toán khó và ba nguyên tắc của thiết kế |
-| 3 | [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) | Bounded context, database-per-service, HTTP hay event |
-| 4 | [Hexagonal architecture](/blog/hexagonal-architecture) | Hexagonal architecture, domain thuần, kiểm tra kiến trúc tự động |
-| | **III. Lõi đúng đắn** | |
-| 5 | [Transaction ghi vote](/blog/trong-tai-duy-nhat) | Một transaction PostgreSQL làm trọng tài, quota đúng dưới đồng thời |
-| 6 | [Idempotency](/blog/bam-hai-lan-tinh-mot-lan) | Idempotency xuyên hệ thống |
-| 7 | [Data modeling](/blog/de-database-giu-luat) | Constraint, insert-only, kiểu dữ liệu, migration |
-| | **IV. Giao tiếp giữa các service** | |
-| 8 | [Partition key và thứ tự event](/blog/kafka-topic-partition) | Topic, partition key, thứ tự, consumer group |
-| 9 | [Transactional outbox](/blog/su-kien-khong-that-lac) | Transactional outbox, at-least-once, DLQ |
-| 10 | [JWT và JWKS](/blog/cong-vao-va-danh-tinh) | API gateway, JWT/JWKS, token nội bộ |
-| | **V. Tiền và quy trình nhiều bước** | |
-| 11 | [Payment nhiều provider](/blog/thanh-toan-nhieu-provider) | Order, webhook, credit, hoàn tiền, chargeback |
-| 12 | [Saga cho paid vote](/blog/saga-hai-database) | Saga thay cho 2PC, bulkhead, circuit breaker |
-| | **VI. Đọc, đóng và sửa kết quả** | |
-| 13 | [Live ranking và CQRS](/blog/ranking-khong-lui) | CQRS, projection, cache có version |
-| 14 | [Database clock và closing barrier](/blog/thoi-gian-la-dependency) | Đồng hồ database, closing barrier, chốt và sửa kết quả |
-| 15 | [Chống gian lận](/blog/fan-club-hay-vote-farm) | Phòng thủ nhiều lớp, integrity review |
-| | **VII. Kiểm chứng, vận hành và tổng kết** | |
-| 16 | [Kiểm thử trên hạ tầng thật](/blog/kiem-thu-tren-ha-tang-that) | Chứng minh các bảo đảm bằng test |
-| 17 | [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws) | Triển khai, cô lập, chịu lỗi |
-| 18 | [Danh mục design pattern](/blog/ban-do-design-pattern) | Mỗi pattern giải bài toán gì, nằm ở đâu |
-| 19 | [Giới hạn và hướng scale](/blog/nhin-lai) | Những gì cố ý đơn giản hoá, và nếu tải gấp mười lần |
-
-| Từ khoá | Nghĩa một câu |
-|---|---|
-| `gateway` | Điểm vào duy nhất từ bên ngoài, định tuyến và áp chính sách chung |
-| `worker` | Tiến trình nền làm một việc, không phục vụ yêu cầu của người dùng |
-| `event` | Thông báo "việc này đã xảy ra" gửi qua Kafka |
-| `outbox` | Bảng trong database giữ event chờ đưa lên Kafka |
-| `webhook` | Yêu cầu HTTP mà hệ thống bên ngoài gửi tới để báo kết quả |
+| `gateway` | Reverse proxy đứng trước mọi service, định tuyến và áp chính sách chung |
+| `worker` | Process nền làm một việc, không phục vụ request của user |
+| `event` | Bản ghi "việc đã xảy ra" gửi qua Kafka |
+| `outbox` | Bảng trong database giữ event chờ đẩy lên Kafka |
+| `webhook` | Request HTTP hệ thống ngoài gửi tới để báo kết quả |
 
 ## Đọc sâu trong docs
 
-- [Tổng quan Votee](/docs/getting-started/overview): thành phần và hành trình một vote ở dạng tra cứu.
+- [Tổng quan Votee](/docs/getting-started/overview): thành phần và hành trình một vote.
 - [Kiến trúc giải pháp](/docs/architecture/overview): bounded context, giao tiếp, event, luồng, triển khai.
-- [Voting Service](/docs/voting-service/overview): process, cổng và cấu hình của Voting Core.
-- [Triển khai trên AWS](/docs/infra/aws-overview): ánh xạ từng thành phần sang dịch vụ AWS.
+- [Voting Service](/docs/voting-service/overview): process, cổng, worker và cấu hình của Voting Core.
+- [Code structure](/docs/architecture/code-structure): bố cục repo.
 
 ## Bài tiếp theo
 
-[Yêu cầu phi chức năng: retry, concurrency, lỗi từng phần, thời gian](/blog/mot-nut-vote) đặt câu hỏi ngược: nếu chỉ cần một bảng và một câu `INSERT`, vì sao Votee cần chừng ấy thành phần?
+[Yêu cầu phi chức năng](/blog/mot-nut-vote) chỉ ra vì sao một thao tác vote cần chừng ấy thành phần: retry, concurrency, lỗi từng phần, tiền và thời gian.
