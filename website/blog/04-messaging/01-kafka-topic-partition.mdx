@@ -61,7 +61,7 @@ Quy tắc tiến hoá schema được viết rõ:
 
 Đây là lý do bài [Hexagonal architecture](/blog/hexagonal-architecture) nói các service chia sẻ **hợp đồng** chứ không chia sẻ class: Go và Java mỗi bên có struct hoặc record riêng, cùng khớp với một file JSON Schema.
 
-## Quyết định đáng mổ xẻ nhất: partition key của vote
+## Partition key của vote event
 
 ![Chiến lược chia partition bằng Murmur2 trên 6 partition: VoteAccepted và VoteInvalidated chia theo candidate_id để trải tải của Mai, Nam, Oanh ra nhiều partition mà vẫn giữ một writer cho mỗi dòng candidate_tally; CreditReleaseRequested chia theo attempt_id; còn snapshot, tally, payment và signals chia theo campaign_id; bên phải giải thích cơ chế bảo đảm ranking giao hoán và loại trừ xung đột giữa capture và release dù nằm khác partition.](/img/diagrams/arch-partition-ordering.svg)
 
@@ -134,14 +134,15 @@ Mỗi bên nghe là một consumer group riêng, theo `docs/architecture.md`: `v
 - Để broker tự tạo topic: tên sai trong cấu hình tạo ra topic không ai đọc.
 - Consumer dựa vào thứ tự giữa các partition: kết quả phụ thuộc vào thời điểm rebalance.
 
-## Rút ra
+## Tóm tắt
 
-Partition key là một quyết định kiến trúc: nó định nghĩa những event nào được xếp thứ tự với nhau và những event nào được xử lý song song. Votee chọn key theo **dòng dữ liệu mà consumer sẽ ghi** (`candidate_id` cho tally), không theo đối tượng to nhất (`campaign_id`). Và thay vì đòi Kafka bảo đảm thứ tự tuyệt đối, mỗi consumer được thiết kế để thứ tự không quan trọng: phép tính giao hoán, phiên bản tăng dần, hoặc chuyển trạng thái có điều kiện.
+- Partition key quyết định event nào được xếp thứ tự với nhau và event nào chạy song song.
+- Vote event dùng `candidate_id`: một writer cho mỗi row tally, đổi lại có hot partition.
+- Go và Java cùng dùng Murmur2 nên cùng key ra cùng partition.
+- Consumer được thiết kế để thứ tự không quan trọng: phép cộng giao hoán, version tăng dần, chuyển trạng thái có điều kiện.
 
 | Từ khoá | Nghĩa một câu |
 |---|---|
-| `topic` / `partition` / `offset` | Kênh event, ngăn con có thứ tự, vị trí trong ngăn |
-| `consumer group` | Nhóm tiến trình chia nhau các partition của một topic |
 | `partition key` | Giá trị được băm để chọn partition |
 | `hot partition` | Một partition nhận phần lớn tải vì một key quá nóng |
 | `murmur2` | Hàm băm mặc định của Kafka để chọn partition |
@@ -157,4 +158,4 @@ Partition key là một quyết định kiến trúc: nó định nghĩa những
 
 ## Bài tiếp theo
 
-[Transactional outbox và outbox relay](/blog/su-kien-khong-that-lac) trả lời câu hỏi bài này để ngỏ: làm sao để event chắc chắn được gửi khi và chỉ khi transaction nghiệp vụ commit, và consumer làm gì với tin nhắn hỏng hay với một database tạm chết.
+[Transactional outbox](/blog/su-kien-khong-that-lac): làm sao để event được gửi khi và chỉ khi transaction nghiệp vụ commit.

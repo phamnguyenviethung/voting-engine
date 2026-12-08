@@ -177,7 +177,7 @@ Kafka giữ record theo thời hạn retention, bất kể đã có ai đọc. V
 | Tạm thời | Database chập chờn, timeout | Retry có backoff, không giới hạn số lần; partition đứng chờ |
 | Poison | JSON hỏng, thiếu field bắt buộc | Chuyển sang `<topic>.dlq` kèm header chẩn đoán, đi tiếp |
 
-Phía Spring dùng chung `platform-common/src/main/java/io/votee/platform/kafka/KafkaErrorHandling.java`: backoff mũ từ 200 ms tới 10 giây, không giới hạn thời gian; `PoisonEventException` không retry mà đi thẳng vào DLQ. Bỏ qua record khi lỗi tạm thời là mất dữ liệu, nên Votee chấp nhận partition bị lag thay vì bỏ qua. Chi tiết ở bài [Transactional outbox](/blog/su-kien-khong-that-lac).
+Phía Spring dùng chung `platform-common/src/main/java/io/votee/platform/kafka/KafkaErrorHandling.java`: backoff mũ từ 200 ms tới 10 giây, không giới hạn thời gian; `PoisonEventException` không retry mà đi thẳng vào DLQ. Bỏ qua record khi lỗi tạm thời là mất dữ liệu, nên Votee chấp nhận partition bị lag thay vì bỏ qua. Chi tiết ở bài [Kafka consumer và DLQ](/blog/kafka-consumer-retry-dlq).
 
 ## Cấu hình Kafka của Votee
 

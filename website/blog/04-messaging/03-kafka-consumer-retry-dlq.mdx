@@ -1,0 +1,103 @@
+---
+slug: kafka-consumer-retry-dlq
+title: '4.3 — Kafka consumer: at-least-once, retry và DLQ'
+description: 'Vòng lặp BatchConsumer dùng chung cho mọi worker Go: commit offset sau side effect, poison message sang DLQ kèm header chẩn đoán, lỗi tạm thời retry không giới hạn, chặn rebalance giữa batch, session timeout 15 giây. Phía Spring dùng cùng quy tắc qua platform-common.'
+authors: [viethung]
+tags: [series, phan-4, messaging]
+date: 2026-12-07T04:15
+---
+
+Outbox bảo đảm event không mất ở phía gửi (bài [Transactional outbox](/blog/su-kien-khong-that-lac)). Phía nhận vẫn có thể làm mất event: đọc, commit offset, rồi chết trước khi xử lý xong. Nó cũng có thể kẹt: một message hỏng retry mãi chặn cả partition. Bài này mô tả vòng lặp consumer của Votee và cách nó phân loại lỗi.
+
+{/* truncate */}
+
+## Vòng lặp của BatchConsumer
+
+Votee viết vòng lặp consumer của Go một lần, trong `voting-service/internal/platform/kafka/consumer.go`, và mọi worker dùng chung:
+
+![Lưu đồ vòng lặp poll của BatchConsumer: PollRecords (tối đa 1000 bản ghi) đi qua decode(record) và rẽ ba nhánh gồm err (poison) gửi DeadLetter tới topic.dlq kèm retry tới khi publish thành công, ok chạy handle(batch) với backoff từ 100 ms tới 10 s vô hạn, và skip bỏ qua; cả ba nhánh hội tụ về CommitRecords(all) rồi gọi AllowRebalance().](/img/diagrams/voting-kafka-consumer.svg)
+
+*Hình 2. Vòng lặp của `BatchConsumer`. Nguồn: `website/diagrams/voting-kafka-consumer.html`.*
+
+**Cách đọc.**
+
+1. Poll tối đa 1.000 record.
+2. Decode từng record, rẽ ba nhánh: **poison** (gửi sang DLQ), **hợp lệ** (gom vào batch), **bỏ qua** (loại event consumer này không quan tâm).
+3. Handler xử lý batch hợp lệ; lỗi tạm thời thì retry với backoff.
+4. Commit offset cho mọi record đã qua.
+5. `AllowRebalance()`: cho phép Kafka chia lại partition.
+
+Ba quyết định trong vòng lặp:
+
+## 1. Commit offset sau side effect
+
+Consumer tắt auto-commit (`kgo.DisableAutoCommit()`) và chỉ commit offset sau khi handler đã ghi xong vào database. Nếu sập ở giữa, offset chưa được commit, và Kafka giao lại batch đó cho lần chạy sau. Không mất, có thể trùng; handler idempotent lo phần trùng (bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan)). Comment trong code nói thẳng: lỗi commit offset "không nghiêm trọng: batch được giao lại và xử lý idempotent".
+
+## 2. Poison message sang DLQ ngay
+
+Một số event không bao giờ xử lý được, dù thử bao nhiêu lần: JSON sai cú pháp, thiếu trường bắt buộc, `schema_version` cao hơn mức consumer hỗ trợ, paid vote thiếu `reservation_id`, `PaymentConfirmed` có `credits = 0` ([Idempotency & DLQ](/docs/architecture/event-catalog/idempotency-and-dlq)). Nếu retry chúng, cả partition bị kẹt vĩnh viễn sau một tin nhắn hỏng.
+
+:::info[Khái niệm: Poison message và dead-letter queue]
+**Poison message** là tin nhắn mà consumer không bao giờ xử lý thành công được, vì lỗi nằm ở chính tin nhắn. **Dead-letter queue (DLQ)** là nơi chuyển những tin nhắn đó sang để partition chạy tiếp, chờ con người điều tra.
+Trong Votee, mỗi topic có một topic `<topic>.dlq`.
+:::
+
+Record bị chuyển sang DLQ kèm các header chẩn đoán: `dlq_error` (lý do), `dlq_original_topic`, `dlq_original_partition`, `dlq_original_offset`. Operator nhìn header là biết tin nhắn đến từ đâu và vì sao hỏng, rồi phát lại nếu cần.
+
+## 3. Lỗi tạm thời: retry không giới hạn
+
+Mọi lỗi **khác** được coi là tạm thời: mất kết nối PostgreSQL, DLQ chưa ghi được, snapshot chưa bắt kịp. Votee retry với backoff tăng dần (100 ms tới 10 s ở Go, 200 ms tới 10 s ở Java), **không giới hạn số lần**. Comment trong `platform-common/src/main/java/io/votee/platform/kafka/KafkaErrorHandling.java` giải thích lý do:
+
+```java title="platform-common/src/main/java/io/votee/platform/kafka/KafkaErrorHandling.java"
+    /**
+     * Poison events go straight to {@code <topic>.dlq}. Every other failure is treated as
+     * transient and retried with exponential backoff (200 ms … 10 s) without limit: skipping
+     * would lose data, so the partition lags until the dependency recovers.
+     */
+    public static DefaultErrorHandler deadLetterOnPoison(KafkaTemplate<?, ?> template) {
+        // ...
+        backOff.setMaxInterval(10_000);
+        backOff.setMaxElapsedTime(Long.MAX_VALUE);
+        var handler = new DefaultErrorHandler(recoverer, backOff);
+        handler.addNotRetryableExceptions(PoisonEventException.class);
+        return handler;
+    }
+```
+
+Lựa chọn này khác với kiểu "thử 3 lần rồi bỏ vào DLQ". Một lỗi database tạm thời không phải lỗi của tin nhắn; bỏ tin nhắn đó vào DLQ nghĩa là một vote hợp lệ không bao giờ lên ranking. Votee chấp nhận để partition **chậm** cho tới khi dependency hồi phục, thay vì để dữ liệu **mất**. Cách phân loại cũng rõ ràng: chỉ những lỗi được đánh dấu là poison (`PoisonEventException` ở Java, lỗi từ decoder ở Go) mới được đi đường DLQ.
+
+## Rebalance và session timeout
+
+Khi một consumer mới tham gia hoặc một consumer chết, Kafka chia lại partition. Nếu việc chia lại xảy ra giữa một batch, consumer có thể commit offset cho một partition không còn là của nó. Votee chặn điều đó bằng `kgo.BlockRebalanceOnPoll()`: rebalance chỉ được phép sau khi batch đã xử lý và commit xong (`AllowRebalance()` ở cuối mỗi vòng).
+
+Consumer Go đặt session timeout 15 giây thay vì mặc định 45 giây của `franz-go`. Khi một worker chết đột ngột (`kill -9`), Kafka vẫn coi nó là chủ các partition cho tới khi phiên hết hạn, và trong khoảng đó partition không ai xử lý. Chaos test trong `docs/performance.md` cho thấy đúng hiện tượng này: với mặc định 45 giây, ranking đứng yên dù projector mới đã chạy. Một lần dừng bình thường (SIGTERM) thì rời group ngay, không phải chờ. Cái giá của timeout ngắn: một worker bị treo lâu hơn 15 giây (ví dụ GC dài) cũng bị coi là chết và kích hoạt một lần rebalance.
+
+## Nếu bỏ cơ chế này thì
+
+- Commit offset trước khi xử lý: consumer chết là event mất.
+- Retry poison message: một JSON hỏng làm kẹt cả partition vĩnh viễn.
+- Bỏ lỗi tạm thời vào DLQ sau vài lần thử: một lần database chập chờn là mất vote khỏi ranking.
+- Không chặn rebalance giữa batch: commit offset cho partition đã thuộc instance khác.
+
+## Tóm tắt
+
+- Commit offset sau side effect; handler idempotent.
+- Hai loại lỗi, hai cách xử lý ngược nhau: lỗi của message sang DLQ ngay; lỗi của hạ tầng retry không giới hạn.
+- Rebalance chỉ sau khi batch đã commit; session timeout 15 giây.
+
+| Từ khoá | Nghĩa |
+|---|---|
+| `poison message` | Message không bao giờ xử lý được vì lỗi nằm ở chính nó |
+| `DLQ` | Topic chứa poison message để partition chạy tiếp |
+| `exponential backoff` | Thời gian chờ giữa các lần retry tăng dần |
+| `rebalance` | Chia lại partition khi thành viên group thay đổi |
+| `session timeout` | Thời gian Kafka chờ trước khi coi một consumer là chết |
+
+## Đọc sâu trong docs
+
+- [Idempotency & DLQ](/docs/architecture/event-catalog/idempotency-and-dlq): poison, transient, rebalance.
+- [Kafka errors](/docs/platform-common/kafka-errors): xử lý lỗi phía Spring.
+
+## Bài tiếp theo
+
+[Đồng bộ campaign bằng event](/blog/dong-bo-campaign-bang-event): dùng outbox và consumer idempotent để giữ bản sao campaign trong Voting Core.

@@ -81,7 +81,7 @@ Lý do ([Idempotency](/docs/voting-service/idempotency)): một lần bấm khô
 Ngược lại, ba loại lỗi **không** được lưu, nên gửi lại cùng key vẫn có cơ hội thành công:
 
 - `400`: yêu cầu sai định dạng, chưa từng được xử lý;
-- `404`: campaign hoặc candidate chưa có, có thể vì snapshot chưa kịp tới Voting (bài [Transactional outbox](/blog/su-kien-khong-that-lac));
+- `404`: campaign hoặc candidate chưa có, có thể vì snapshot chưa kịp tới Voting (bài [Đồng bộ campaign bằng event](/blog/dong-bo-campaign-bang-event));
 - `503`: lỗi hạ tầng.
 
 Ranh giới rất rõ: lưu những gì là **quyết định nghiệp vụ**, không lưu những gì là **sự cố**.

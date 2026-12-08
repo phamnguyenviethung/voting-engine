@@ -88,7 +88,7 @@ Mỗi vote cần biết campaign có đang mở không và rule set là gì. Cá
 - `campaign-service` phải chịu cùng tải với đường vote.
 - `campaign-service` chết thì không ai vote được.
 
-Votee làm ngược lại: `campaign-service` phát toàn bộ trạng thái campaign trong event `CampaignSnapshotPublished`. Worker `campaign-sync` của Voting Core ghi vào bảng `campaign_snapshot` cục bộ, và transaction nhận vote đọc bảng đó. Kỹ thuật này gọi là **event-carried state transfer**.
+Votee làm ngược lại: `campaign-service` phát toàn bộ trạng thái campaign trong event `CampaignSnapshotPublished`. Worker `campaign-sync` của Voting Core ghi vào bảng `campaign_snapshot` cục bộ, và transaction nhận vote đọc bảng đó. Kỹ thuật này gọi là **event-carried state transfer**. Chi tiết ở bài [Đồng bộ campaign bằng event](/blog/dong-bo-campaign-bang-event).
 
 Cái giá: lệnh pause hay kết thúc sớm bằng tay mất vài giây mới có hiệu lực ở Voting. Giờ mở và đóng vẫn chính xác, vì chúng là dữ liệu trong snapshot và được so với đồng hồ của database (bài [Database clock và closing barrier](/blog/thoi-gian-la-dependency)).
 

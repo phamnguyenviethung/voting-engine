@@ -1,0 +1,77 @@
+---
+slug: dong-bo-campaign-bang-event
+title: '4.4 — Đồng bộ campaign bằng event có version'
+description: 'Voting Core giữ bản sao campaign thay vì gọi campaign-service cho mỗi vote: event mang toàn bộ trạng thái, upsert chỉ khi snapshot_version mới hơn, rule set được kiểm tra bằng cùng test vector ở Go và Java, và độ trễ vài giây của lệnh pause hay end bằng tay.'
+authors: [viethung]
+tags: [series, phan-4, messaging, architecture]
+date: 2026-12-07T04:20
+---
+
+Mỗi vote cần biết campaign có đang mở không và rule set là gì. Voting Core không gọi `campaign-service` để hỏi; nó đọc bản sao cục bộ (bài [HTTP và event giữa các service](/blog/giao-tiep-giua-service)). Bài này mô tả cách bản sao đó được cập nhật qua outbox và Kafka, và các quy tắc giữ nó không lùi, không lệch.
+
+{/* truncate */}
+
+## Snapshot đầy đủ có version
+
+`campaign-service` phát **toàn bộ trạng thái** của campaign mỗi khi nó thay đổi.
+
+![Luồng tuần tự đồng bộ thay đổi campaign qua snapshot có phiên bản: Admin gọi POST /v1/campaigns/{id}/pause tới campaign-service, transaction ghi thay đổi cùng @Version và snapshot_version+1 vào PostgreSQL (campaign) và outbox, relay đẩy CampaignSnapshotPublished qua Kafka, campaign-sync upsert có điều kiện phiên bản vào PostgreSQL (voting) để vote tiếp theo đọc trạng thái PAUSED và từ chối.](/img/diagrams/flow-campaign-sync.svg)
+
+*Hình 1. Admin pause campaign; thay đổi tới Voting qua snapshot có version. Nguồn: `website/diagrams/flow-campaign-sync.html`.*
+
+**Cách đọc.**
+
+1. Admin gọi `POST /v1/campaigns/{id}/pause`.
+2. `campaign-service` ghi trạng thái mới, tăng `snapshot_version`, ghi `CampaignSnapshotPublished` vào outbox, cùng một transaction.
+3. Relay đẩy event lên Kafka.
+4. `campaign-sync` của Voting Core upsert bản sao `campaign_snapshot` nếu version mới hơn.
+5. Vote tiếp theo đọc bản sao trong transaction nhận vote và bị từ chối vì campaign đang `PAUSED`.
+
+Ba quy tắc giữ cơ chế này đúng:
+
+**Gửi trạng thái đầy đủ, không gửi thay đổi.** Event không nói "campaign vừa bị tạm dừng" mà nói "đây là toàn bộ campaign ở phiên bản 7". Bên nhận không cần đã thấy phiên bản 1 đến 6 để hiểu phiên bản 7. Một event mất hay lỗi được bù bởi event tiếp theo. Kỹ thuật này có tên **event-carried state transfer**.
+
+**Chỉ áp phiên bản mới hơn.** Câu upsert trong `voting-service/internal/voting/pgstore/snapshot.go` kết thúc bằng:
+
+```sql
+ WHERE voting.campaign_snapshot.snapshot_version < EXCLUDED.snapshot_version
+```
+
+Snapshot cũ đến muộn, bị phát lại, hay đến lệch thứ tự đều không làm bản sao lùi lại. Đây là cùng ý tưởng "idempotent theo phiên bản" của bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan).
+
+**Bên nhận không được từ chối dữ liệu bên gốc đã chấp nhận.** Voting Core kiểm tra rule set khi nhận snapshot. Nếu `campaign-service` lưu một rule set mà Voting Core coi là sai, campaign bị kẹt: bên chủ sở hữu tin campaign hợp lệ, bên nhận vote không dùng được. Vì vậy `campaign-service` kiểm tra rule set **ngay khi lưu**, bằng cùng luật với Voting Core. Hai bên viết bằng hai ngôn ngữ nên luật được viết hai lần; `contracts/rules/rules-validation.json` là bộ vector test chung mà cả test Go lẫn test Java phải khớp từng trường, để hai bản không lệch nhau.
+
+## Cái giá: vài giây trễ
+
+Event đi qua outbox, relay, Kafka và consumer nên có độ trễ. Hệ quả: lệnh tạm dừng hoặc kết thúc **bằng tay** mất vài giây mới có hiệu lực ở Voting ([Tổng quan](/docs/getting-started/overview)). Smoke test xuyên service đã ghi nhận điều này: một vote thăm dò gửi ngay sau lệnh END vẫn được chấp nhận, vì snapshot ENDED tới Voting Core sau đó vài trăm mili giây. Đó là một vote hợp lệ và được tính vào kết quả cuối (`docs/performance.md`).
+
+Giờ mở và giờ đóng campaign thì **không** bị trễ: chúng là dữ liệu trong snapshot, được so với đồng hồ của database ngay trong transaction nhận vote. Chỉ những thay đổi tức thời do con người bấm mới chịu độ trễ của event. Bài [Database clock và closing barrier](/blog/thoi-gian-la-dependency) đi sâu vào ranh giới này.
+
+## Nếu bỏ cơ chế này thì
+
+- Gọi `campaign-service` cho mỗi vote: campaign-service chết thì không ai vote được.
+- Gửi event "thay đổi" thay vì trạng thái đầy đủ: mất một event là bản sao lệch mãi.
+- Upsert không điều kiện version: snapshot cũ đến muộn làm bản sao lùi về trạng thái cũ.
+- Kiểm tra rule set lệch giữa Go và Java: snapshot hợp lệ ở Campaign thành poison message ở Voting, campaign không bao giờ tới được Voting.
+
+## Tóm tắt
+
+- Event mang toàn bộ trạng thái kèm version: event-carried state transfer.
+- Bên nhận chỉ áp version mới hơn, nên trùng và lệch thứ tự đều vô hại.
+- Luật kiểm tra rule set dùng chung test vector ở hai ngôn ngữ.
+- Lệnh bằng tay trễ vài giây; giờ mở và đóng thì không, vì so với đồng hồ database.
+
+| Từ khoá | Nghĩa |
+|---|---|
+| `event-carried state transfer` | Event mang đủ trạng thái để bên nhận đọc tại chỗ |
+| `snapshot_version` | Số version tăng mỗi lần campaign thay đổi |
+| `shared test vectors` | Cùng một bộ dữ liệu test chạy ở hai phía của contract |
+
+## Đọc sâu trong docs
+
+- [Campaign snapshot](/docs/voting-service/campaign-snapshot): bảng, upsert, failure mode.
+- [Campaign sync flow](/docs/architecture/flows/campaign-sync): luồng đầy đủ.
+
+## Bài tiếp theo
+
+[JWT và JWKS](/blog/cong-vao-va-danh-tinh) mở Phần 5: mỗi service xác thực request thế nào mà không gọi `identity-service`.

@@ -23,7 +23,7 @@ Votee chọn một nguồn thời gian duy nhất: **`now()` của PostgreSQL**,
 
 Một vote được chấp nhận khi và chỉ khi trạng thái trong snapshot là `SCHEDULED` hoặc `ACTIVE`, **và** `starts_at <= now() < ends_at` (`docs/architecture.md`). Để ý `SCHEDULED` cũng được chấp nhận: nếu scheduler chậm vài giây chưa kịp chuyển campaign sang `ACTIVE`, một vote hợp lệ trong khung giờ không bị từ chối oan. Khung giờ là dữ liệu, không phụ thuộc scheduler chạy đúng giờ.
 
-Đây cũng là ranh giới đã nhắc ở bài [Transactional outbox](/blog/su-kien-khong-that-lac): giờ mở và đóng là **chính xác**, vì chúng là dữ liệu trong snapshot được so với đồng hồ database ngay trong transaction. Chỉ những thay đổi do con người bấm (tạm dừng, kết thúc sớm) mới phải chờ event tới nơi.
+Đây cũng là ranh giới đã nhắc ở bài [Đồng bộ campaign bằng event](/blog/dong-bo-campaign-bang-event): giờ mở và đóng là **chính xác**, vì chúng là dữ liệu trong snapshot được so với đồng hồ database ngay trong transaction. Chỉ những thay đổi do con người bấm (tạm dừng, kết thúc sớm) mới phải chờ event tới nơi.
 
 ## Campaign là một state machine
 

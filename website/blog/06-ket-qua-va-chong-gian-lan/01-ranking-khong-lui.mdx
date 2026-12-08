@@ -32,7 +32,7 @@ Kết quả cuối cùng thì **không** đọc từ projection. Final tally đ�
 
 *Hình 1. `ranking-projector` và `ranking-rebuild`. Nguồn: `website/diagrams/voting-ranking-projector.html`.*
 
-**Cách đọc.** Event từ topic `vote-events` đi qua vòng lặp consumer của bài [Transactional outbox](/blog/su-kien-khong-that-lac), rồi vào `Apply(batch)`. Mỗi batch là **một** transaction gồm ba bước:
+**Cách đọc.** Event từ topic `vote-events` đi qua vòng lặp consumer của bài [Kafka consumer và DLQ](/blog/kafka-consumer-retry-dlq), rồi vào `Apply(batch)`. Mỗi batch là **một** transaction gồm ba bước:
 
 1. Lấy advisory lock dạng **shared** theo campaign.
 2. Chèn các `entry_id` vào `applied_ledger_entry` theo thứ tự tăng dần, với `ON CONFLICT DO NOTHING RETURNING`. Chỉ những entry chưa từng được áp mới đi tiếp.

@@ -9,7 +9,7 @@ description: Scheduler chuyển trạng thái theo DB clock với SKIP LOCKED, v
 - **Invariant chính:** mọi thay đổi đã commit đều có đúng một snapshot event mô tả **chính xác** trạng thái đã commit; nhiều instance không xử lý trùng một campaign.
 - **Code:** `advanceDueCampaigns`, `dispatch` trong `campaign-service/src/main/java/io/votee/campaign/application/CampaignCommandService.java`; query khoá trong `infrastructure/persistence/JpaCampaignRepository.java`; `CampaignScheduler.java`, `DbClock.java`, `OutboxCampaignEventPublisher.java`, `SnapshotPayloads.java`.
 - **Case:** [C6](../business/campaign#c6), [C7](../business/campaign#c7).
-- **Diễn giải:** [Transactional outbox](/blog/su-kien-khong-that-lac), [Database clock và closing barrier](/blog/thoi-gian-la-dependency)
+- **Diễn giải:** [Đồng bộ campaign bằng event](/blog/dong-bo-campaign-bang-event), [Database clock và closing barrier](/blog/thoi-gian-la-dependency)
 :::
 
 ## Phạm vi & case

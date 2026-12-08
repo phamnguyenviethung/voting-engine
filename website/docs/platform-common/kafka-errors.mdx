@@ -8,7 +8,7 @@ description: Chính sách lỗi consumer chung giữa Go và Java. Poison đi DL
 - **Trách nhiệm:** `KafkaErrorHandling.deadLetterOnPoison(template)` tạo `DefaultErrorHandler`: `PoisonEventException` ⇒ `<topic>.dlq` ngay; mọi lỗi khác ⇒ exponential backoff 200 ms…10 s, **không giới hạn**.
 - **Invariant chính:** không message hợp lệ nào bị bỏ qua vì dependency tạm thời lỗi; message hỏng không bao giờ chặn partition.
 - **Code:** `platform-common/src/main/java/io/votee/platform/kafka/KafkaErrorHandling.java`; bản Go: `voting-service/internal/platform/kafka/consumer.go`.
-- **Diễn giải:** [Kafka cơ bản](/blog/kafka-co-ban), [Transactional outbox](/blog/su-kien-khong-that-lac)
+- **Diễn giải:** [Kafka cơ bản](/blog/kafka-co-ban), [Kafka consumer và DLQ](/blog/kafka-consumer-retry-dlq)
 :::
 
 ## Phạm vi

@@ -65,11 +65,11 @@ Ba dòng đầu và dòng cuối là nền móng: một trọng tài, một đ�
 | Polling publisher | Đưa outbox lên broker, chạy được nhiều bản | `outbox-relay` với `FOR UPDATE SKIP LOCKED` | [Transactional outbox](/blog/su-kien-khong-that-lac) |
 | Idempotency key | Client gửi lại một lần bấm | `idempotency_record` | [Idempotency](/blog/bam-hai-lan-tinh-mot-lan) |
 | Idempotent consumer (dedup theo sự thật) | Event giao nhiều lần, phát lại, sinh lại | `applied_ledger_entry`, `payment:<order_id>`, `(provider, event_id)` | [Idempotency](/blog/bam-hai-lan-tinh-mot-lan) |
-| Dead-letter queue | Một tin nhắn hỏng làm kẹt cả partition | `<topic>.dlq` kèm header chẩn đoán | [Transactional outbox](/blog/su-kien-khong-that-lac) |
-| Retry không giới hạn cho lỗi tạm thời | Bỏ qua tin nhắn khi database chập chờn là mất dữ liệu | `BatchConsumer`, `KafkaErrorHandling` | [Transactional outbox](/blog/su-kien-khong-that-lac) |
+| Dead-letter queue | Một tin nhắn hỏng làm kẹt cả partition | `<topic>.dlq` kèm header chẩn đoán | [Kafka consumer và DLQ](/blog/kafka-consumer-retry-dlq) |
+| Retry không giới hạn cho lỗi tạm thời | Bỏ qua tin nhắn khi database chập chờn là mất dữ liệu | `BatchConsumer`, `KafkaErrorHandling` | [Kafka consumer và DLQ](/blog/kafka-consumer-retry-dlq) |
 | Partition key theo dòng sẽ ghi | Cân bằng giữa song song và tranh chấp | Vote event theo `candidate_id` | [Partition key và thứ tự event](/blog/kafka-topic-partition) |
-| Commutative / versioned consumer | Thứ tự giữa các partition không được bảo đảm | Tally là phép cộng; snapshot chỉ áp phiên bản mới hơn | [Partition key và thứ tự event](/blog/kafka-topic-partition), [Transactional outbox](/blog/su-kien-khong-that-lac) |
-| Event-carried state transfer | Gọi đồng bộ sang service khác cho mỗi yêu cầu | `CampaignSnapshotPublished` | [Bounded context và database-per-service](/blog/chia-he-thong-o-dau), [Transactional outbox](/blog/su-kien-khong-that-lac) |
+| Commutative / versioned consumer | Thứ tự giữa các partition không được bảo đảm | Tally là phép cộng; snapshot chỉ áp phiên bản mới hơn | [Partition key và thứ tự event](/blog/kafka-topic-partition), [Đồng bộ campaign bằng event](/blog/dong-bo-campaign-bang-event) |
+| Event-carried state transfer | Gọi đồng bộ sang service khác cho mỗi yêu cầu | `CampaignSnapshotPublished` | [Đồng bộ campaign bằng event](/blog/dong-bo-campaign-bang-event), [Transactional outbox](/blog/su-kien-khong-that-lac) |
 
 Đánh đổi xuyên suốt nhóm này: Votee chọn **at-least-once** (không mất, có thể trùng), rồi biến trùng thành vô hại ở phía consumer. Gần như mọi consumer dựa vào một unique constraint hoặc một điều kiện phiên bản trong database.
 

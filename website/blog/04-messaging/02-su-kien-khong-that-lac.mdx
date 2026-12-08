@@ -1,21 +1,19 @@
 ---
 slug: su-kien-khong-that-lac
 title: '4.2 — Transactional outbox và outbox relay'
-description: 'Transactional outbox, giao tin ít nhất một lần, poison message và DLQ, retry không bỏ qua, commit offset sau side effect, và cách Votee đồng bộ trạng thái campaign bằng event có phiên bản.'
+description: 'Dual write giữa PostgreSQL và Kafka, transactional outbox ghi event cùng transaction nghiệp vụ, outbox relay với FOR UPDATE SKIP LOCKED và acks=all, vì sao polling thay vì CDC, và cái giá at-least-once.'
 authors: [viethung]
 tags: [series, phan-4, messaging, architecture]
 date: 2026-12-07T04:10
 ---
 
-Vote của An đã commit. Dòng tiếp theo trong code gửi event `VoteAccepted` lên Kafka. Đúng lúc đó, tiến trình `voting-api` bị tắt để deploy bản mới. Vote nằm trong database, nhưng event chưa bao giờ rời đi. Ranking không bao giờ cộng điểm cho Mai, và nếu đây là paid vote, credit của An bị giữ mãi mà không được capture.
-
-Đảo thứ tự cũng không cứu được: gửi event trước rồi mới commit, và nếu commit thất bại, cả hệ thống tin vào một vote không tồn tại. Bài [Partition key và thứ tự event](/blog/kafka-topic-partition) mô tả Kafka; bài này trả lời câu hỏi khó hơn: làm sao để event được gửi **khi và chỉ khi** transaction nghiệp vụ commit.
+Vote đã commit; dòng code tiếp theo gửi `VoteAccepted` lên Kafka. Process bị tắt đúng giữa hai dòng đó: vote nằm trong database nhưng event không bao giờ được gửi. Ranking không cộng điểm, và nếu là paid vote, credit bị giữ mãi không capture. Gửi event trước rồi commit cũng sai: commit thất bại thì hệ thống tin vào một vote không tồn tại. Bài này mô tả cách Votee gửi event **khi và chỉ khi** transaction nghiệp vụ commit.
 
 {/* truncate */}
 
 ## Dual write: hai nơi ghi, không có transaction chung
 
-Bài toán ở cảnh mở đầu có tên: **dual write**. Ứng dụng phải ghi vào hai hệ thống (PostgreSQL và Kafka) nhưng không có transaction nào bao trùm cả hai. Mọi thứ tự ghi đều có một khoảnh khắc sập máy để lại hai hệ thống lệch nhau ([Transactional Outbox](/docs/architecture/communication/outbox-and-async)):
+Bài toán này có tên **dual write**. Ứng dụng phải ghi vào hai hệ thống (PostgreSQL và Kafka) nhưng không có transaction nào bao trùm cả hai. Mọi thứ tự ghi đều có một khoảnh khắc sập máy để lại hai hệ thống lệch nhau ([Transactional Outbox](/docs/architecture/communication/outbox-and-async)):
 
 - Commit database rồi gửi Kafka: sập giữa hai bước thì **mất event**.
 - Gửi Kafka rồi commit database: commit thất bại thì **có event cho một thứ không tồn tại**.
@@ -25,11 +23,11 @@ Bài toán ở cảnh mở đầu có tên: **dual write**. Ứng dụng phải 
 ## Transactional outbox: biến hai lần ghi thành một
 
 :::info[Khái niệm: Transactional outbox]
-Thay vì gửi event thẳng lên Kafka, ứng dụng ghi event vào một bảng `outbox_event` trong **cùng transaction** với dữ liệu nghiệp vụ. Một tiến trình riêng (relay) đọc bảng đó và gửi lên Kafka sau. Giống việc bỏ thư vào hộp thư của toà nhà: viết thư và bỏ thư là một việc của người gửi; người đưa thư đến lấy lúc nào là việc khác.
+Thay vì gửi event thẳng lên Kafka, ứng dụng ghi event vào một bảng `outbox_event` trong **cùng transaction** với dữ liệu nghiệp vụ. Một tiến trình riêng (relay) đọc bảng đó và gửi lên Kafka sau.
 Trong Votee, Voting Core, `campaign-service` và `payment-service` đều dùng outbox.
 :::
 
-Vì event và vote nằm chung một transaction, chúng có cùng số phận: cùng commit hoặc cùng bị huỷ. Ở bài [Transaction ghi vote](/blog/trong-tai-duy-nhat), hàm `acceptVote` gọi `tx.AppendOutbox(...)` ngay sau khi ghi vote và ledger, trước khi commit. Lời hứa "thành công" và lời hứa "các nơi khác sẽ biết" giờ được ký cùng lúc.
+Vì event và vote nằm chung một transaction, chúng có cùng số phận: cùng commit hoặc cùng bị huỷ. Ở bài [Transaction ghi vote](/blog/trong-tai-duy-nhat), hàm `acceptVote` gọi `tx.AppendOutbox(...)` ngay sau khi ghi vote và ledger, trước khi commit. Vote được ghi và event được ghi trong cùng một commit.
 
 ### Relay: bốn bước
 
@@ -69,140 +67,52 @@ Code Go của relay theo đúng bốn bước đó:
 Bốn chi tiết làm relay chạy đúng ([Outbox](/docs/voting-service/outbox)):
 
 - **`FOR UPDATE SKIP LOCKED`** cho phép chạy nhiều relay song song: dòng nào relay A đang giữ thì relay B bỏ qua và lấy dòng khác, không chờ nhau, không gửi trùng cùng lúc.
-- **Producer gửi với `acks=all` và chế độ idempotent.** `acks=all` nghĩa là broker chỉ xác nhận khi mọi bản sao đồng bộ đã nhận; chế độ idempotent khiến broker tự bỏ bản trùng khi producer gửi lại do mạng.
+- **Producer gửi với `acks=all` và idempotent** (bài [Kafka cơ bản](/blog/kafka-co-ban)).
 - **Relay có pool kết nối riêng với `transaction_timeout = 30s`.** Relay giữ khoá dòng trong lúc chờ Kafka, tức là một lời gọi mạng trong transaction, đúng thứ mà bài [Transaction ghi vote](/blog/trong-tai-duy-nhat) cấm ở đường nhận vote. Ngoại lệ này được cô lập vào một pool riêng với giới hạn riêng; transaction vote vẫn giữ 5 giây.
 - **Dọn dẹp.** Worker `outbox-cleanup` (Go) và `OutboxCleanup` (Java) xoá các dòng đã gửi quá 7 ngày, để bảng không phình vô hạn.
 
 Phía Java dùng cùng thuật toán, đóng gói một lần trong `platform-common` (`OutboxWriter`, `OutboxRelay`) để ba service không tự viết lại ([Platform Common: Outbox](/docs/platform-common/outbox)).
 
-### Vì sao relay đọc bảng, không đọc WAL
+## Vì sao polling, không dùng CDC
 
 Một cách phổ biến khác để đưa thay đổi lên Kafka là change data capture (CDC): công cụ như Debezium đọc write-ahead log của PostgreSQL và phát mỗi dòng mới thành một tin nhắn, không cần polling. Votee chọn polling relay vì nó chỉ cần PostgreSQL: relay là code của chính dự án, Go và Java dùng cùng một thuật toán, và không có thêm thành phần nào để vận hành. Debezium cần Kafka Connect, một cụm tiến trình riêng, nặng so với quy mô hiện tại. Cái giá của polling: một khoảng trễ nhỏ giữa commit và lần quét kế tiếp, và một truy vấn chạy đều đặn trên database; index một phần `WHERE published_at IS NULL` (bài [Data modeling](/blog/de-database-giu-luat)) giữ truy vấn đó rẻ dù bảng lớn.
 
-### Cái giá của outbox: giao ít nhất một lần
+## Cái giá: at-least-once
 
-Relay vẫn có một khoảnh khắc nguy hiểm: Kafka đã xác nhận, nhưng relay sập trước khi commit `published_at`. Transaction bị huỷ, các dòng vẫn mang `published_at IS NULL`, và lần chạy sau gửi lại chúng. Event **không bao giờ mất**, nhưng **có thể đến hai lần**.
+Relay vẫn có một thời điểm rủi ro: Kafka đã xác nhận, nhưng relay sập trước khi commit `published_at`. Transaction bị huỷ, các dòng vẫn mang `published_at IS NULL`, và lần chạy sau gửi lại chúng. Event **không bao giờ mất**, nhưng **có thể đến hai lần**.
 
-Đây là đánh đổi cốt lõi: outbox đổi "có thể mất" lấy "có thể trùng". Trùng thì xử lý được, mất thì không. Đó là lý do bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan) đòi mọi consumer phải idempotent. Số đo trong `docs/performance.md` cho thấy điều này xảy ra thật: trong kịch bản chaos, khi relay bị `kill -9` giữa chừng, nó gửi lại batch đang dở, và projector phát hiện và bỏ qua 221 bản trùng. Điểm cuối cùng vẫn khớp từng vote.
+Outbox đổi "có thể mất" lấy "có thể trùng". Trùng thì xử lý được, mất thì không. Đó là lý do bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan) đòi mọi consumer phải idempotent. Trong kịch bản chaos của `docs/performance.md`, khi relay bị `kill -9` giữa chừng, nó gửi lại batch đang dở, và projector phát hiện và bỏ qua 221 bản trùng. Điểm cuối cùng vẫn khớp từng vote.
 
 :::info[Khái niệm: At-least-once delivery]
-Mỗi event được giao **ít nhất một lần**, có thể nhiều lần, không bao giờ không lần nào. Ba mức thường gặp: at-most-once (có thể mất, không trùng), at-least-once (không mất, có thể trùng), exactly-once (khó đạt được xuyên nhiều hệ thống). Votee chọn at-least-once và dồn việc chặn trùng xuống consumer.
+Mỗi event được giao **ít nhất một lần**, có thể nhiều lần. Ba mức thường gặp: at-most-once (có thể mất, không trùng), at-least-once (không mất, có thể trùng), exactly-once (khó đạt được xuyên nhiều hệ thống). Votee chọn at-least-once và dồn việc chặn trùng xuống consumer.
 :::
-
-## Phía nhận: vòng lặp của một consumer
-
-Gửi đi an toàn mới là một nửa. Consumer cũng có thể làm mất event: đọc event, đánh dấu đã đọc, rồi sập trước khi xử lý xong. Votee viết vòng lặp consumer của Go một lần, trong `voting-service/internal/platform/kafka/consumer.go`, và mọi worker dùng chung:
-
-![Lưu đồ vòng lặp poll của BatchConsumer: PollRecords (tối đa 1000 bản ghi) đi qua decode(record) và rẽ ba nhánh gồm err (poison) gửi DeadLetter tới topic.dlq kèm retry tới khi publish thành công, ok chạy handle(batch) với backoff từ 100 ms tới 10 s vô hạn, và skip bỏ qua; cả ba nhánh hội tụ về CommitRecords(all) rồi gọi AllowRebalance().](/img/diagrams/voting-kafka-consumer.svg)
-
-*Hình 2. Vòng lặp của `BatchConsumer`. Nguồn: `website/diagrams/voting-kafka-consumer.html`.*
-
-**Cách đọc.** Mỗi vòng lấy tối đa 1.000 record. Mỗi record được giải mã và rẽ vào một trong ba nhánh: **hỏng** (gửi sang DLQ), **hợp lệ** (gom vào batch để xử lý), hoặc **bỏ qua** (loại event consumer này không quan tâm). Chỉ khi mọi nhánh đã xong mới commit offset, rồi mới cho phép Kafka chia lại partition.
-
-Ba quyết định nằm trong vòng lặp này.
-
-### 1. Commit offset sau khi side effect đã commit
-
-Consumer tắt auto-commit (`kgo.DisableAutoCommit()`) và chỉ commit offset sau khi handler đã ghi xong vào database. Nếu sập ở giữa, offset chưa được commit, và Kafka giao lại batch đó cho lần chạy sau. Một lần nữa: không mất, có thể trùng, và handler idempotent lo phần trùng. Comment trong code nói thẳng: lỗi commit offset "không nghiêm trọng: batch được giao lại và xử lý idempotent".
-
-### 2. Poison message đi sang DLQ, ngay lập tức
-
-Một số event không bao giờ xử lý được, dù thử bao nhiêu lần: JSON sai cú pháp, thiếu trường bắt buộc, `schema_version` cao hơn mức consumer hỗ trợ, paid vote thiếu `reservation_id`, `PaymentConfirmed` có `credits = 0` ([Idempotency & DLQ](/docs/architecture/event-catalog/idempotency-and-dlq)). Nếu retry chúng, cả partition bị kẹt vĩnh viễn sau một tin nhắn hỏng.
-
-:::info[Khái niệm: Poison message và dead-letter queue]
-**Poison message** là tin nhắn mà consumer không bao giờ xử lý thành công được, vì lỗi nằm ở chính tin nhắn. **Dead-letter queue (DLQ)** là nơi chuyển những tin nhắn đó sang để partition chạy tiếp, chờ con người điều tra. Giống thư không rõ địa chỉ được chuyển về phòng thư lưu thay vì chặn cả túi thư.
-Trong Votee, mỗi topic có một topic `<topic>.dlq`.
-:::
-
-Record bị chuyển sang DLQ kèm các header chẩn đoán: `dlq_error` (lý do), `dlq_original_topic`, `dlq_original_partition`, `dlq_original_offset`. Operator nhìn header là biết tin nhắn đến từ đâu và vì sao hỏng, rồi phát lại nếu cần.
-
-### 3. Lỗi tạm thời: retry mãi, không bỏ qua
-
-Mọi lỗi **khác** được coi là tạm thời: mất kết nối PostgreSQL, DLQ chưa ghi được, snapshot chưa bắt kịp. Votee retry với backoff tăng dần (100 ms tới 10 s ở Go, 200 ms tới 10 s ở Java), **không giới hạn số lần**. Comment trong `platform-common/src/main/java/io/votee/platform/kafka/KafkaErrorHandling.java` giải thích lý do:
-
-```java title="platform-common/src/main/java/io/votee/platform/kafka/KafkaErrorHandling.java"
-    /**
-     * Poison events go straight to {@code <topic>.dlq}. Every other failure is treated as
-     * transient and retried with exponential backoff (200 ms … 10 s) without limit: skipping
-     * would lose data, so the partition lags until the dependency recovers.
-     */
-    public static DefaultErrorHandler deadLetterOnPoison(KafkaTemplate<?, ?> template) {
-        // ...
-        backOff.setMaxInterval(10_000);
-        backOff.setMaxElapsedTime(Long.MAX_VALUE);
-        var handler = new DefaultErrorHandler(recoverer, backOff);
-        handler.addNotRetryableExceptions(PoisonEventException.class);
-        return handler;
-    }
-```
-
-Đây là một lựa chọn có chủ đích, khác với nhiều hệ thống "thử 3 lần rồi bỏ vào DLQ". Một lỗi database tạm thời không phải lỗi của tin nhắn; bỏ tin nhắn đó vào DLQ nghĩa là một vote hợp lệ không bao giờ lên ranking. Votee chấp nhận để partition **chậm** cho tới khi dependency hồi phục, thay vì để dữ liệu **mất**. Cách phân loại cũng rõ ràng: chỉ những lỗi được đánh dấu là poison (`PoisonEventException` ở Java, lỗi từ decoder ở Go) mới được đi đường DLQ.
-
-### Rebalance: không commit offset của partition đã đổi chủ
-
-Khi một consumer mới tham gia hoặc một consumer chết, Kafka chia lại partition. Nếu việc chia lại xảy ra giữa một batch, consumer có thể commit offset cho một partition không còn là của nó. Votee chặn điều đó bằng `kgo.BlockRebalanceOnPoll()`: rebalance chỉ được phép sau khi batch đã xử lý và commit xong (`AllowRebalance()` ở cuối mỗi vòng).
-
-Consumer Go đặt session timeout 15 giây thay vì mặc định 45 giây của `franz-go`. Khi một worker chết đột ngột (`kill -9`), Kafka vẫn coi nó là chủ các partition cho tới khi phiên hết hạn, và trong khoảng đó partition không ai xử lý. Chaos test trong `docs/performance.md` cho thấy đúng hiện tượng này: với mặc định 45 giây, ranking đứng yên dù projector mới đã chạy. Một lần dừng bình thường (SIGTERM) thì rời group ngay, không phải chờ. Cái giá của timeout ngắn: một worker bị treo lâu hơn 15 giây (ví dụ GC dài) cũng bị coi là chết và kích hoạt một lần rebalance.
-
-## Đồng bộ trạng thái bằng event: campaign snapshot
-
-Outbox và consumer idempotent cho phép Votee làm một việc quan trọng mà bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) đã nhắc: Voting Core không bao giờ gọi `campaign-service` khi nhận vote. Thay vào đó, `campaign-service` phát **toàn bộ trạng thái** của campaign mỗi khi nó thay đổi.
-
-![Luồng tuần tự đồng bộ thay đổi campaign qua snapshot có phiên bản: Admin gọi POST /v1/campaigns/{id}/pause tới campaign-service, transaction ghi thay đổi cùng @Version và snapshot_version+1 vào PostgreSQL (campaign) và outbox, relay đẩy CampaignSnapshotPublished qua Kafka, campaign-sync upsert có điều kiện phiên bản vào PostgreSQL (voting) để vote tiếp theo đọc trạng thái PAUSED và từ chối.](/img/diagrams/flow-campaign-sync.svg)
-
-*Hình 3. Chi tạm dừng campaign; thay đổi tới Voting qua snapshot có phiên bản. Nguồn: `website/diagrams/flow-campaign-sync.html`.*
-
-**Cách đọc.** Chi gọi lệnh tạm dừng. `campaign-service` ghi trạng thái mới, tăng `snapshot_version`, và ghi event `CampaignSnapshotPublished` vào outbox trong cùng transaction. Relay đưa event lên Kafka. `campaign-sync` của Voting nhận và cập nhật bản sao `campaign_snapshot`. Vote tiếp theo của An đọc bản sao đó trong transaction nhận vote và bị từ chối vì campaign đang tạm dừng.
-
-Hai lựa chọn làm cơ chế này bền:
-
-**Gửi trạng thái đầy đủ, không gửi thay đổi.** Event không nói "campaign vừa bị tạm dừng" mà nói "đây là toàn bộ campaign ở phiên bản 7". Bên nhận không cần đã thấy phiên bản 1 đến 6 để hiểu phiên bản 7. Một event mất hay lỗi được bù bởi event tiếp theo. Kỹ thuật này có tên **event-carried state transfer**.
-
-**Chỉ áp phiên bản mới hơn.** Câu upsert trong `voting-service/internal/voting/pgstore/snapshot.go` kết thúc bằng:
-
-```sql
- WHERE voting.campaign_snapshot.snapshot_version < EXCLUDED.snapshot_version
-```
-
-Snapshot cũ đến muộn, bị phát lại, hay đến lệch thứ tự đều không làm bản sao lùi lại. Đây là cùng ý tưởng "idempotent theo phiên bản" của bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan).
-
-**Bản sao không được từ chối bản gốc.** Voting Core kiểm tra rule set khi nhận snapshot. Nếu `campaign-service` lưu một rule set mà Voting Core coi là sai, campaign bị kẹt: bên chủ sở hữu tin campaign hợp lệ, bên nhận vote không dùng được. Vì vậy `campaign-service` kiểm tra rule set **ngay khi lưu**, bằng cùng luật với Voting Core. Hai bên viết bằng hai ngôn ngữ nên luật được viết hai lần; `contracts/rules/rules-validation.json` là bộ vector test chung mà cả test Go lẫn test Java phải khớp từng trường, để hai bản không lệch nhau.
-
-### Cái giá: vài giây trễ
-
-Event đi qua outbox, relay, Kafka và consumer nên có độ trễ. Hệ quả: lệnh tạm dừng hoặc kết thúc **bằng tay** mất vài giây mới có hiệu lực ở Voting ([Tổng quan](/docs/getting-started/overview)). Smoke test xuyên service đã ghi nhận điều này: một vote thăm dò gửi ngay sau lệnh END vẫn được chấp nhận, vì snapshot ENDED tới Voting Core sau đó vài trăm mili giây. Đó là một vote hợp lệ và được tính vào kết quả cuối (`docs/performance.md`).
-
-Giờ mở và giờ đóng campaign thì **không** bị trễ: chúng là dữ liệu trong snapshot, được so với đồng hồ của database ngay trong transaction nhận vote. Chỉ những thay đổi tức thời do con người bấm mới chịu độ trễ của event. Bài [Database clock và closing barrier](/blog/thoi-gian-la-dependency) đi sâu vào ranh giới này.
 
 ## Nếu bỏ cơ chế này thì
 
 - Gửi Kafka sau commit, không có outbox: một lần deploy đúng lúc là một vote không bao giờ lên ranking, một khoản credit bị giữ mãi.
-- Commit offset trước khi xử lý: consumer sập là event mất.
-- Retry poison message: một JSON hỏng làm kẹt cả partition vĩnh viễn.
-- Bỏ lỗi tạm thời vào DLQ sau vài lần thử: một lần database chập chờn là mất vote khỏi ranking.
-- Đồng bộ campaign bằng event "thay đổi" thay vì trạng thái đầy đủ có phiên bản: mất một event là bản sao lệch mãi.
+- Gửi Kafka trước commit: event cho vote không tồn tại.
+- Không có `SKIP LOCKED`: nhiều relay chờ nhau hoặc gửi trùng cùng lúc.
 
-## Rút ra
+## Tóm tắt
 
-Trong hệ thống không có transaction chung, độ tin cậy của event được xây từ ba mảnh ghép: outbox biến "ghi dữ liệu và gửi event" thành một transaction; relay và consumer chấp nhận giao trùng để không bao giờ mất; consumer idempotent biến giao trùng thành vô hại. Lỗi được chia hai loại với hai cách xử lý ngược nhau: lỗi của tin nhắn thì chuyển đi ngay, lỗi của hạ tầng thì chờ mãi. Và khi cần đồng bộ trạng thái, gửi cả trạng thái kèm phiên bản thay vì gửi thay đổi.
+- Dual write không có transaction chung luôn có thời điểm lệch.
+- Outbox ghi event trong cùng transaction nghiệp vụ; relay gửi sau.
+- Relay dùng `FOR UPDATE SKIP LOCKED`, chờ `acks=all`, rồi mới đánh dấu `published_at`.
+- Outbox đổi "có thể mất" lấy "có thể trùng"; consumer phải idempotent.
 
-| Từ khoá | Nghĩa một câu |
+| Từ khoá | Nghĩa |
 |---|---|
 | `dual write` | Ghi vào hai hệ thống không có transaction chung |
 | `transactional outbox` | Ghi event cùng transaction nghiệp vụ, gửi đi sau |
-| `polling publisher` / `relay` | Tiến trình đọc outbox và gửi lên broker |
-| `FOR UPDATE SKIP LOCKED` | Khoá dòng, bỏ qua dòng người khác đang khoá |
-| `acks=all` / `idempotent producer` | Broker chỉ xác nhận khi mọi bản sao đã nhận; tự bỏ bản gửi trùng |
+| `polling publisher` | Process đọc outbox theo chu kỳ và gửi lên broker |
+| `CDC` | Change data capture: đọc WAL để phát thay đổi |
 | `at-least-once` | Không mất, có thể trùng |
-| `poison message` / `DLQ` | Tin nhắn không thể xử lý / nơi chuyển chúng sang |
-| `event-carried state transfer` | Gửi kèm toàn bộ trạng thái trong event |
 
 ## Đọc sâu trong docs
 
 - [Transactional Outbox](/docs/architecture/communication/outbox-and-async) và [Outbox](/docs/voting-service/outbox): relay, invariant, failure mode.
-- [Idempotency & DLQ](/docs/architecture/event-catalog/idempotency-and-dlq): poison, transient, rebalance.
-- [Kafka errors](/docs/platform-common/kafka-errors) và [Campaign snapshot](/docs/voting-service/campaign-snapshot).
+- [Platform Common: Outbox](/docs/platform-common/outbox): phiên bản Java dùng chung.
 
 ## Bài tiếp theo
 
-[Xác thực: JWT RS256, JWKS và xoay khoá](/blog/cong-vao-va-danh-tinh) chuyển từ giao tiếp bên trong sang biên ngoài của hệ thống: mọi yêu cầu đi vào qua đâu, ai kiểm tra người gọi là ai, và vì sao Voting Core không cần hỏi `identity-service` cho mỗi vote.
+[Kafka consumer và DLQ](/blog/kafka-consumer-retry-dlq): phía nhận, nơi event có thể đến trùng và có thể hỏng.
