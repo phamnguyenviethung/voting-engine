@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-04T11:49:42.351Z",
+        "reason": "Inter replaced Geist (equally flagged) to match the clean bold sans of the user's reference diagram style; documentation diagrams, not a branded UI"
+      }
+    ]
+  }
+}

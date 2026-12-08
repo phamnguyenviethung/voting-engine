@@ -1,15 +1,13 @@
 ---
 slug: hexagonal-architecture
 title: '2.6 — Hexagonal architecture: cấu trúc bên trong một service'
-description: 'Mỗi service của Votee, Go hay Java, được chia thành domain, application và infrastructure theo Ports & Adapters. Bài này giải thích vì sao luật nghiệp vụ được giữ thuần, vì sao các phép trừ tranh chấp lại nằm trong SQL, và cách kiến trúc được kiểm tra tự động trong CI.'
+description: 'Cách mỗi service của Votee, Go hay Java, chia code thành domain, application và infrastructure theo Ports & Adapters: domain thuần nhận thời gian qua tham số, phép trừ tranh chấp nằm trong SQL sau port, test kiến trúc trong CI, contract và test vector dùng chung.'
 authors: [viethung]
 tags: [series, phan-2, architecture]
 date: 2026-12-07T02:30
 ---
 
-Một luật nghe rất đơn giản: free vote chỉ được tính khi campaign đang mở, và quota "10 vote mỗi ngày" reset lúc nửa đêm theo giờ Việt Nam. Muốn kiểm thử luật đó với một vote đến lúc 23:59:59 ngày 31/12, cần gì? Nếu luật nằm lẫn trong controller, gọi thẳng đồng hồ hệ thống và đọc database, câu trả lời là: dựng database, chèn dữ liệu, và bằng cách nào đó làm đồng hồ chỉ đúng 23:59:59.
-
-Bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) vẽ ranh giới giữa các service. Bài này đi vào bên trong một service, nơi câu hỏi tương tự xuất hiện ở tầng code: luật nghiệp vụ nằm ở đâu, và cái gì được phép phụ thuộc vào cái gì.
+Luật "free vote chỉ được tính khi campaign đang mở, quota 10 vote mỗi ngày reset lúc nửa đêm theo giờ Việt Nam" cần test với một vote lúc 23:59:59 ngày 31/12. Nếu luật nằm trong controller, gọi thẳng đồng hồ hệ thống và đọc database, test cần dựng database và giả đồng hồ. Bài này mô tả cách mỗi service của Votee chia code để luật nghiệp vụ test được độc lập, và cách quy tắc phụ thuộc được kiểm tra tự động.
 
 {/* truncate */}
 
@@ -18,7 +16,7 @@ Bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) vẽ 
 Cả năm codebase của Votee, một bằng Go và bốn bằng Java, dùng chung một cấu trúc: **Hexagonal architecture**, còn gọi là Ports & Adapters.
 
 :::info[Khái niệm: Hexagonal architecture (Ports & Adapters)]
-Cách tổ chức code đặt luật nghiệp vụ ở trung tâm và đẩy mọi thứ kỹ thuật (HTTP, database, Kafka) ra rìa. Trung tâm khai báo **port**, tức các interface nó cần ("lưu vote", "giữ credit"); rìa cung cấp **adapter** hiện thực các port đó bằng công nghệ cụ thể. Giống ổ cắm điện: thiết bị chỉ cần đúng chuẩn ổ cắm, không cần biết điện đến từ thuỷ điện hay điện mặt trời.
+Cách tổ chức code đặt luật nghiệp vụ ở trung tâm và đẩy mọi thứ kỹ thuật (HTTP, database, Kafka) ra rìa. Trung tâm khai báo **port**, tức các interface nó cần ("lưu vote", "giữ credit"); rìa cung cấp **adapter** hiện thực các port đó bằng công nghệ cụ thể.
 :::
 
 ![Kiến trúc phân lớp lục giác (hexagonal) bên trong mỗi service: Inbound adapters (HTTP, Kafka listeners, schedulers) gọi Application (mỗi use case một method), Application gọi Domain thuần (aggregates, rules, events, ports), và Outbound adapters (SQL repositories, outbox, HTTP clients) hiện thực (implements) các cổng của cả Application lẫn Domain.](/img/diagrams/arch-code-structure.svg)
@@ -104,7 +102,7 @@ Cùng cấu trúc, nhưng adapter persistence khác nhau theo nhu cầu ([Code S
 - **Chỉ `campaign-service` dùng JPA**, để lấy **optimistic locking** qua `@Version`.
 
 :::info[Khái niệm: Optimistic locking]
-Mỗi dòng mang một số phiên bản. Khi lưu, câu `UPDATE` kèm điều kiện "phiên bản vẫn là số đã đọc"; nếu ai đó đã lưu trước thì điều kiện sai và lần lưu thất bại. Giống hai người cùng sửa một tài liệu: người lưu sau được báo "tài liệu đã thay đổi, tải lại trước khi sửa".
+Mỗi dòng mang một số phiên bản. Khi lưu, câu `UPDATE` kèm điều kiện "phiên bản vẫn là số đã đọc"; nếu ai đó đã lưu trước thì điều kiện sai và lần lưu thất bại.
 Trong Votee, optimistic locking bảo vệ campaign khi hai admin sửa cùng lúc.
 :::
 
@@ -173,9 +171,12 @@ Ví dụ thứ hai cho thấy vì sao hợp đồng cần được *thực thi*,
 - Không có test kiến trúc: sau vài tháng, domain import HTTP client và không còn test được nếu thiếu mạng.
 - Chia sẻ domain model qua thư viện chung: mọi service phải deploy cùng lúc mỗi khi một class đổi.
 
-## Rút ra
+## Tóm tắt
 
-Hexagonal architecture trong Votee là một bộ quy tắc phụ thuộc được máy kiểm tra, không phải một sơ đồ trang trí. Luật không có trạng thái nằm trong domain thuần và nhận thời gian qua tham số; luật có tranh chấp nằm trong một câu SQL có điều kiện sau một port đặt tên theo ý định nghiệp vụ. Code dùng chung chỉ là hạ tầng; giữa các service là hợp đồng được kiểm thử ở cả hai phía.
+- Ba lớp domain, application, infrastructure; phụ thuộc chỉ hướng vào trong, được kiểm tra bằng test kiến trúc.
+- Luật không tranh chấp nằm trong domain thuần, nhận thời gian qua tham số.
+- Luật có tranh chấp nằm trong một câu SQL có điều kiện sau một port đặt tên theo ý định nghiệp vụ.
+- Code dùng chung chỉ là hạ tầng; giữa các service là contract có test vector chạy ở cả hai phía.
 
 | Từ khoá | Nghĩa một câu |
 |---|---|
@@ -195,4 +196,4 @@ Hexagonal architecture trong Votee là một bộ quy tắc phụ thuộc đư�
 
 ## Bài tiếp theo
 
-[Transaction ghi vote: PostgreSQL là source of truth](/blog/trong-tai-duy-nhat) đi vào service quan trọng nhất trên bản đồ, Voting Core, và mổ xẻ transaction quyết định số phận của mỗi vote.
+[Tải và bottleneck](/blog/tai-va-bottleneck): số đo thật của Votee, latency nằm ở đâu, và thành phần nào giới hạn thông lượng.

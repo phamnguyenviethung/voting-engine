@@ -1,0 +1,227 @@
+---
+slug: api-gateway-envoy
+title: '2.3 — API gateway với Envoy: routing, rate limit, timeout, retry'
+description: 'API gateway làm gì, vì sao Votee chọn Envoy, và cấu hình thật trong deploy/gateway/envoy.yaml: listener, allowlist route, token bucket theo dải IP, giới hạn body, timeout theo route, retry chỉ cho GET, cluster và năm lớp phòng thủ.'
+authors: [viethung]
+tags: [series, phan-2, architecture, anti-fraud]
+date: 2026-12-07T02:15
+---
+
+Votee có năm service với năm API. Nếu mỗi service tự mở cổng ra internet, mỗi service phải tự lo rate limit, CORS, giới hạn body và chuẩn hoá path; một service quên một điều là có lỗ hổng. Votee đặt một **API gateway** duy nhất phía trước: Envoy, cổng `:8000`. Bài này đi qua cấu hình thật trong `deploy/gateway/envoy.yaml`.
+
+{/* truncate */}
+
+## Gateway làm gì
+
+:::info[Khái niệm: Reverse proxy và API gateway]
+Reverse proxy nhận request thay cho server phía sau và chuyển tiếp. API gateway là reverse proxy đứng trước nhiều service: client chỉ biết một địa chỉ, gateway định tuyến theo path và áp chính sách chung.
+:::
+
+| Việc | Gateway của Votee | Không làm ở gateway |
+|---|---|---|
+| Routing | Allowlist theo (method, path) tới năm cluster | |
+| Bảo vệ tải | Rate limit theo dải IP, giới hạn body, timeout | Quota vote (thuộc Voting Core) |
+| Bảo mật biên | Chuẩn hoá path, chặn `/internal/**`, CORS một danh sách origin | Kiểm tra JWT (mỗi service tự làm) |
+| Quan sát | `X-Request-Id`, access log JSON | Tracing |
+| Retry | Chỉ `GET`, một lần | Retry `POST` (client tự gửi lại với `Idempotency-Key`) |
+
+## Vì sao Envoy
+
+Ba lựa chọn đã được so sánh:
+
+| Lựa chọn | Điểm trừ với Votee |
+|---|---|
+| Spring Cloud Gateway | Đặt thêm một JVM trước đường nóng `voting-api` viết bằng Go |
+| Traefik | Cấu hình theo nhãn Docker; khó làm rate limit theo dải IPv4/IPv6 và lỗi JSON tuỳ chỉnh |
+| **Envoy** (được chọn) | Proxy C++, cấu hình tĩnh khai báo; có từ chối path chứa `%2F`, token bucket theo dải IP, buffer theo route; kiểm tra cấu hình bằng `make gateway-validate` |
+
+## Cấu trúc cấu hình Envoy
+
+Một request đi qua bốn tầng khái niệm của Envoy:
+
+```mermaid
+flowchart LR
+    C[Client] --> L[Listener :8000]
+    L --> HCM[HTTP connection manager]
+    HCM --> F[HTTP filters: cors → local_ratelimit → buffer → router]
+    F --> R[Route table]
+    R --> CL[Cluster: voting / campaign / credit / identity / payment]
+```
+
+*Hình 1. Đường đi của một request trong Envoy.*
+
+**Cách đọc.**
+
+1. **Listener** mở cổng `0.0.0.0:8000`.
+2. **HTTP connection manager** parse HTTP, chuẩn hoá path, sinh request id, ghi access log.
+3. **HTTP filter** chạy theo thứ tự: CORS, rate limit, buffer (giới hạn body), rồi router.
+4. **Router** khớp route table và chuyển tới một **cluster**, tức một nhóm upstream cùng loại.
+
+### Listener và chuẩn hoá request
+
+```yaml title="deploy/gateway/envoy.yaml"
+- name: public
+  address:
+    socket_address: { address: 0.0.0.0, port_value: 8000 }
+  # ...
+  use_remote_address: true            # the client address is the peer, never a forwarded header
+  xff_num_trusted_hops: 0
+  generate_request_id: true
+  always_set_request_id_in_response: true
+  normalize_path: true
+  merge_slashes: true
+  path_with_escaped_slashes_action: REJECT_REQUEST   # no /internal bypass through %2F
+  request_headers_timeout: 10s
+  stream_idle_timeout: 60s
+```
+
+- `use_remote_address: true` và `xff_num_trusted_hops: 0`: địa chỉ client là địa chỉ của kết nối TCP, không tin header `X-Forwarded-For` client tự gửi. Rate limit theo IP chỉ có nghĩa khi client không giả được IP.
+- `normalize_path`, `merge_slashes`, `REJECT_REQUEST` với `%2F`: `/v1//internal/../x` hay `/v1%2Finternal` không lọt qua allowlist.
+- `request_headers_timeout: 10s`: client gửi header quá chậm bị cắt, chống slowloris.
+
+### Route table: allowlist
+
+```yaml title="deploy/gateway/envoy.yaml"
+# ---- never public ----
+- match: { prefix: /internal }
+  direct_response: &not_found
+    status: 404
+# ...
+- match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/votes$' }, headers: &post [{ name: ":method", string_match: { exact: POST } }] }
+  route: { cluster: voting, timeout: 10s }
+- match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/ranking$' }, headers: &get [{ name: ":method", string_match: { exact: GET } }] }
+  route: { cluster: voting, timeout: 3s, retry_policy: &retry_get { retry_on: "connect-failure,reset", num_retries: 1 } }
+# ...
+# ---- default deny ----
+- match: { prefix: / }
+  direct_response: *not_found
+```
+
+Route khớp theo thứ tự. `/internal` bị trả `404` trước mọi route khác. Mỗi route public khớp cả method lẫn regex path. Route cuối bắt mọi thứ còn lại và trả `404`: thêm một endpoint mới vào service không tự động public nó.
+
+### Timeout theo route
+
+| Route | Timeout | Retry |
+|---|---|---|
+| `POST /v1/campaigns/{id}/votes` | `10s` | Không |
+| `GET /v1/campaigns/{id}/ranking` | `3s` | 1 lần |
+| `GET /v1/pow/challenge` | `3s` | Không |
+| `GET /v1/me/votes`, `GET .../me/quota` | `5s` | 1 lần |
+| Các route của Spring service | `15s` | `GET` 1 lần, `POST`/`PUT` không |
+
+Vượt timeout, Envoy trả `504` với body lỗi cùng định dạng của service: `{"error":{"code":"UPSTREAM_TIMEOUT",...}}` (khối `local_reply_config`).
+
+### Rate limit: token bucket theo dải IP
+
+:::info[Khái niệm: Token bucket]
+Một bucket chứa tối đa `max_tokens` token, được nạp `tokens_per_fill` token mỗi `fill_interval`. Mỗi request lấy một token; hết token thì bị từ chối. `max_tokens` là burst cho phép, tốc độ nạp là tốc độ trung bình.
+:::
+
+```yaml title="deploy/gateway/envoy.yaml"
+- name: envoy.filters.http.local_ratelimit
+  typed_config:
+    # ...
+    # Ceiling for this gateway instance; the per-address bucket below is the fairness limit.
+    token_bucket: { max_tokens: 5000, tokens_per_fill: 5000, fill_interval: 1s }
+    max_dynamic_descriptors: 10000
+    rate_limits:
+      - actions: [{ masked_remote_address: { v4_prefix_mask_len: 32, v6_prefix_mask_len: 64 } }]
+    descriptors:
+      - entries: [{ key: masked_remote_address }]   # no value: one bucket per client
+        token_bucket: { max_tokens: 200, tokens_per_fill: 100, fill_interval: 1s }
+```
+
+Hai tầng bucket:
+
+| Bucket | Giới hạn | Mục đích |
+|---|---|---|
+| Instance | 5.000 request/giây | Trần tải của một instance gateway |
+| Mỗi client (mặc định) | 100/giây, burst 200 | Công bằng giữa các client |
+| Mỗi client, `POST /v1/accounts` | 10/phút | Chậm việc tạo tài khoản hàng loạt |
+| Mỗi client, endpoint kiểm tra mật khẩu, mã | 30/phút | Chậm brute force |
+
+"Client" là một địa chỉ IPv4 (`/32`) hoặc một dải IPv6 `/64`. Một thuê bao IPv6 thường có cả dải `/64`, nên bucket theo từng địa chỉ IPv6 sẽ thành một bucket mới cho mỗi request. IPv4 giữ theo từng địa chỉ vì CGNAT đã đặt nhiều người sau một địa chỉ. Bị chặn thì nhận `429 RATE_LIMITED` kèm `Retry-After`.
+
+Rate limit ở gateway là **local**: mỗi instance Envoy đếm riêng. Chạy N instance thì giới hạn thực tế là N lần. Các giới hạn theo tài khoản (login lockout, quota vote) nằm trong service, không phụ thuộc gateway.
+
+### Giới hạn body
+
+Filter `buffer` đặt `max_request_bytes: 65536` (64 KiB) cho mọi route. Route webhook `/v1/webhooks/**` nâng lên 1 MiB. Body quá lớn nhận `413 PAYLOAD_TOO_LARGE`. Webhook được chuyển **nguyên byte**, không định dạng lại JSON, vì chữ ký HMAC tính trên đúng các byte đó (bài [Payment nhiều provider](/blog/thanh-toan-nhieu-provider)).
+
+### Cluster
+
+```yaml title="deploy/gateway/envoy.yaml"
+- name: voting
+  type: STRICT_DNS
+  connect_timeout: 1s
+  dns_lookup_family: V4_ONLY
+  circuit_breakers:
+    thresholds:
+      - { max_connections: 1024, max_pending_requests: 1024, max_requests: 4096, max_retries: 16 }
+```
+
+`STRICT_DNS` phân giải tên service (`voting-api`) qua DNS: Docker DNS ở local, Kubernetes Service trên EKS. `circuit_breakers` của Envoy là giới hạn tài nguyên mỗi cluster: vượt `max_requests` thì Envoy trả `503` ngay thay vì xếp hàng vô hạn. `max_retries: 16` giới hạn số retry đồng thời, chống retry storm.
+
+## Retry chỉ cho GET
+
+Envoy chỉ retry route `GET`, tối đa một lần, khi `connect-failure` hoặc `reset`. Mọi `POST`, `PUT` không được retry ở gateway. Hai lý do:
+
+- **Không biết kết quả.** Kết nối có thể đứt ngay sau khi server đã `COMMIT`. Retry một `POST` ở gateway sẽ thực hiện thao tác hai lần. Client giữ `Idempotency-Key` nên client mới là bên được gửi lại (bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan)).
+- **Retry storm.** Khi upstream chậm, mỗi tầng tự retry sẽ nhân tải đúng lúc upstream yếu nhất.
+
+## Gateway không kiểm tra JWT
+
+- Quyền vote phụ thuộc campaign: token hợp lệ vẫn có thể bị từ chối vì campaign đòi số điện thoại đã xác minh, tài khoản đủ tuổi hoặc OTP gần đây. Các luật này nằm trong snapshot campaign ở Voting Core.
+- Gateway không phụ thuộc lịch tải khoá từ `identity-service`.
+- Service vẫn phải tự kiểm tra; kiểm tra ở gateway chỉ là lặp lại.
+
+Cơ chế kiểm tra token ở service nằm trong bài [JWT và JWKS](/blog/cong-vao-va-danh-tinh).
+
+## Năm lớp phòng thủ
+
+![Năm lớp phòng thủ độc lập từ biên Envoy vào mã nguồn service: L1 Envoy chuẩn hoá path, gộp dấu gạch chéo, từ chối %2F và chỉ tin IP TCP thật; L2 Allowlist theo method và regex kèm mặc định 404 và cluster rỗng cors_rejected; L3 Phân tầng rate limit theo IPv4 /32 và IPv6 /64 (100/s mặc định, 30/phút login, 10/phút đăng ký và gửi OTP) cùng giới hạn body 64 KiB và 1 MiB cho webhook; L4 Cô lập mạng riêng trong Docker stack không mở cổng ứng dụng ra host; L5 InternalAuthFilter thứ tự 5 so sánh token constant-time và BearerAuthFilter thứ tự 10 kiểm tra JWT cục bộ bằng JWKS.](/img/diagrams/arch-gateway-defense.svg)
+
+*Hình 2. Năm lớp phòng thủ từ biên vào trong service. Nguồn: `website/diagrams/arch-gateway-defense.html`.*
+
+**Cách đọc.** Request đi từ trên xuống qua năm lớp độc lập:
+
+1. **Chuẩn hoá:** gộp `//`, từ chối `%2F`, chỉ tin IP của kết nối TCP.
+2. **Allowlist:** chỉ cặp (method, path) được khai báo mới qua; còn lại `404`.
+3. **Rate limit và body:** token bucket theo dải IP; body 64 KiB, webhook 1 MiB.
+4. **Cô lập mạng:** trong stack, chỉ gateway có cổng mở ra host.
+5. **Filter trong service:** service Spring chuẩn hoá lại path, kiểm tra token nội bộ, rồi kiểm tra JWT.
+
+Đây là **defense in depth**: mỗi lớp giả định lớp ngoài có thể bị vượt. Lớp 5 tồn tại dù lớp 2 đã chặn `/internal/**`, vì một cấu hình gateway sai không được phép mở các endpoint nội bộ.
+
+CORS dùng cùng nguyên tắc: preflight từ origin không nằm trong danh sách đi vào cluster rỗng `cors_rejected`, nhận `503` không có header CORS, và không request nào chạm service.
+
+## Cái giá
+
+- Gateway là một hop thêm trên mọi request và là điểm hỏng chung; trên AWS nó chạy nhiều replica sau ALB.
+- Thêm một endpoint public phải sửa hai nơi: service và `envoy.yaml`.
+- Rate limit local không chính xác khi scale gateway ngang; giới hạn chính xác theo tài khoản phải nằm trong service.
+
+## Tóm tắt
+
+- Gateway gom chính sách biên vào một chỗ: allowlist, rate limit, body, timeout, CORS.
+- Route mặc định là `404`; `/internal/**` không bao giờ public.
+- Chỉ `GET` được retry ở gateway; retry thao tác ghi là việc của client kèm `Idempotency-Key`.
+- Gateway không xác thực; service tự kiểm tra JWT.
+
+| Từ khoá | Nghĩa |
+|---|---|
+| `listener` | Cổng Envoy lắng nghe |
+| `cluster` | Nhóm upstream cùng loại mà route chuyển tới |
+| `token bucket` | Thuật toán rate limit cho phép burst rồi giới hạn tốc độ trung bình |
+| `allowlist` | Chỉ cho qua những gì được khai báo, mặc định từ chối |
+| `defense in depth` | Nhiều lớp bảo vệ độc lập |
+| `retry storm` | Retry ở nhiều tầng nhân tải lên upstream đang yếu |
+
+## Đọc sâu trong docs
+
+- [API Gateway](/docs/architecture/api-gateway): topology, JWT boundary, route đặc biệt.
+- [Edge Defense & Isolation](/docs/architecture/api-gateway/edge-defense-and-isolation): năm lớp, giới hạn và lỗi trả về.
+
+## Bài tiếp theo
+
+[Kafka cơ bản](/blog/kafka-co-ban): broker mà mọi event của Votee đi qua, và các khái niệm topic, partition, consumer group, offset.

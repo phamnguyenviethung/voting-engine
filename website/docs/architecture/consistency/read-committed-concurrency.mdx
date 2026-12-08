@@ -7,7 +7,7 @@ description: "Conditional Upsert kết hợp EvalPlanQual, SAVEPOINT và một c
 
 Votee chạy toàn bộ transaction nghiệp vụ ở mức cô lập mặc định `READ COMMITTED`, và giữ quota cùng số dư không âm dưới tải đồng thời bằng câu SQL có điều kiện ([C1](../../business/voting#c1), [C3](../../business/voting#c3), [C4](../../business/voting#c4)). Không transaction nào dùng `SERIALIZABLE`.
 
-Diễn giải: [Transaction ghi vote](/blog/trong-tai-duy-nhat).
+Diễn giải: [Transaction và lock trong PostgreSQL](/blog/postgresql-transaction-lock), [Transaction ghi vote](/blog/trong-tai-duy-nhat).
 
 ## Conditional Upsert & EvalPlanQual
 

@@ -1,0 +1,146 @@
+---
+slug: tai-va-bottleneck
+title: '2.7 — Tải, latency và bottleneck: đọc số đo của Votee'
+description: 'Các khái niệm system design để đọc số đo của Votee: throughput, latency percentile, Little''s law, hot row, thành phần stateless và stateful. Phân tích số đo trong docs/performance.md: latency của một vote nằm ở đâu, thành phần nào giới hạn thông lượng, cái gì scale ngang được và cái gì không.'
+authors: [viethung]
+tags: [series, phan-2, architecture, concurrency]
+date: 2026-12-07T02:35
+---
+
+Mục tiêu tải của Votee là 1.000 đến 5.000 vote mỗi giây, một region. Bài này giới thiệu các khái niệm để đọc một số đo hiệu năng, áp chúng vào số đo thật trong `docs/performance.md`, và xác định thành phần nào giới hạn thông lượng. Mọi số đo đều chạy trên một laptop với toàn bộ hệ thống cùng lúc: chúng cho thấy hành vi tương đối, không phải năng lực production.
+
+{/* truncate */}
+
+## Throughput và latency
+
+| Khái niệm | Nghĩa | Đơn vị |
+|---|---|---|
+| Throughput | Số request xử lý xong mỗi giây | req/s |
+| Latency | Thời gian từ lúc gửi tới lúc nhận response của một request | ms |
+| Percentile p50, p95, p99 | 50 %, 95 %, 99 % request có latency không quá giá trị này | ms |
+
+Trung bình che mất đuôi. Một API có trung bình 15 ms vẫn có thể có p99 là 600 ms; với hàng nghìn request mỗi giây, 1 % là hàng chục user mỗi giây gặp latency đó. Vì vậy số đo của Votee luôn ghi p50, p95, p99 và max.
+
+## Little's law
+
+:::info[Khái niệm: Little's law]
+Trong một hệ thống ổn định: **số request đang xử lý đồng thời = throughput × latency trung bình**. Viết gọn `L = λ × W`.
+:::
+
+Little's law cho phép kiểm tra chéo một số đo. Kịch bản 1 trong `docs/performance.md` chạy 64 client đồng thời, mỗi client gửi request tiếp ngay khi nhận response:
+
+- `L` = 64 request đang xử lý.
+- p50 = 16,8 ms; trung bình cao hơn p50 vì đuôi dài.
+- `λ = L / W ≈ 64 / 0,0168 ≈ 3.800` req/s nếu mọi request mất đúng p50. Số đo thật là **3.392 req/s**, khớp với latency trung bình khoảng 19 ms.
+
+Hệ quả thực tế: với cùng latency, muốn throughput gấp đôi thì phải xử lý gấp đôi số request đồng thời, và tài nguyên phục vụ request đồng thời (connection pool, CPU, row lock) phải đủ.
+
+## Latency của một vote nằm ở đâu
+
+`pg_stat_statements` của kịch bản 1, thời gian trung bình mỗi lần gọi:
+
+| Câu lệnh | Trung bình |
+|---|---|
+| Quota conditional upsert | 0,139 ms |
+| Idempotency completion (`UPDATE`) | 0,114 ms |
+| Ledger insert | 0,105 ms |
+| Idempotency claim (`INSERT … ON CONFLICT`) | 0,099 ms |
+| Vote insert | 0,056 ms |
+| Outbox insert | 0,041 ms |
+| Đọc campaign và candidate snapshot (một câu lệnh) | 0,038 ms |
+
+Tổng SQL phía server khoảng **0,6 ms** mỗi vote. Phần còn lại của 17 ms là round trip giữa `voting-api` và PostgreSQL (mỗi câu lệnh một round trip, cộng `BEGIN` và `COMMIT`), commit (flush WAL xuống đĩa), và chờ connection trong pool 20 khi có 64 request đồng thời, trên một laptop dùng chung với bộ sinh tải.
+
+Hai điều rút ra:
+
+- **Câu SQL không phải chỗ chậm.** Tối ưu câu lệnh thêm không đổi được bao nhiêu.
+- **Số round trip và commit mới là chi phí chính.** `docs/performance.md` ghi hai hướng tiếp theo khi cần: gộp claim và completion của idempotency vào cùng câu lệnh với vote insert, và dùng `synchronous_commit = off` cho riêng projector, vì projection dựng lại được còn vote thì không.
+
+## Hot row
+
+:::info[Khái niệm: Hot row]
+Một row bị nhiều transaction đồng thời cùng ghi. Mỗi transaction phải chờ row lock của transaction trước, nên các lần ghi vào row đó chạy tuần tự, bất kể có bao nhiêu CPU.
+:::
+
+Kịch bản 2 cố tình tạo tranh chấp: 200 actor, mỗi actor quota 20, 90 % vote dồn vào một candidate.
+
+| Kết quả | Giá trị |
+|---|---|
+| Throughput | 4.443 req/s, p99 32,6 ms |
+| Vote được chấp nhận | Đúng 4.000 = 200 × 20 |
+| Bị từ chối `QUOTA_EXCEEDED` | 62.646 |
+| Deadlock | 0 |
+
+Có hai row có thể nóng:
+
+| Row | Có nóng không | Vì sao |
+|---|---|---|
+| Quota của một actor | Có, nhưng chỉ với request của actor đó | 64 client chia cho 200 actor; request của cùng actor xếp hàng trên conditional upsert |
+| Tổng điểm của candidate nhận 90 % vote | **Không** | Tổng điểm không được cập nhật trong transaction vote; `ranking-projector` cộng theo batch, khoảng 380 entry mỗi batch |
+
+Đây là quyết định thiết kế có tác động lớn nhất tới thông lượng: đường ghi vote không có row nào mà mọi vote cùng chạm. Bài [Live ranking và CQRS](/blog/ranking-khong-lui) đi vào chi tiết.
+
+## Stateless và stateful
+
+| Thành phần | Loại | Scale ngang |
+|---|---|---|
+| Envoy gateway | Stateless | Thêm replica sau load balancer; rate limit local nhân theo số replica |
+| `voting-api` | Stateless | Thêm replica; tổng connection = số replica × `VOTEE_DB_MAX_CONNS` |
+| Worker đọc Kafka | Stateful theo partition | Tối đa 6 instance có ích mỗi consumer group (6 partition) |
+| Worker dùng `SKIP LOCKED` | Stateless | Thêm instance; mỗi instance lấy một tập row khác |
+| `postgres-voting` | Stateful, một primary | **Không** scale ghi ngang: mọi vote ghi vào một primary |
+| Redis | Cache | Mất thì fallback về PostgreSQL |
+
+Mọi vote đi qua một PostgreSQL primary. Đó là bottleneck có chủ đích: một source of truth đổi lấy một giới hạn thông lượng ghi. Thêm replica `voting-api` mà không tính connection sẽ vượt `max_connections` của database trước khi tăng được thông lượng.
+
+## Ước lượng nhanh
+
+Ước lượng ở mục tiêu trên của Votee, **5.000 vote mỗi giây**. Số dưới đây là ví dụ tính tay, không phải số đo.
+
+| Đại lượng | Tính | Kết quả |
+|---|---|---|
+| Row ghi mỗi vote | vote, ledger entry, quota, idempotency (insert rồi update), outbox | khoảng 6 |
+| Row ghi mỗi giây | 5.000 × 6 | khoảng 30.000 |
+| Commit mỗi giây | Một transaction mỗi vote | 5.000 |
+| SQL phía server mỗi giây | 5.000 × 0,6 ms | khoảng 3 giây CPU database mỗi giây, tức khoảng 3 core bận |
+| Event mỗi giờ | 5.000 × 3.600 | 18 triệu `VoteAccepted` |
+
+Kết quả cho thấy mục tiêu nằm trong khả năng của một primary PostgreSQL có vài core và đĩa đủ nhanh cho WAL. Ở mức gấp mười, giới hạn commit và ghi WAL của một primary là thứ chạm trần đầu tiên. Bài [Giới hạn và hướng scale](/blog/nhin-lai) phân tích thứ cần đổi khi đó.
+
+## Lỗi không chạm đường vote
+
+Kịch bản 3 gây lỗi trong lúc vote: `kill -9` projector, `kill -9` outbox relay, tắt Redis.
+
+| Kết quả | Giá trị |
+|---|---|
+| Vote API | 100 % request được chấp nhận, p99 17,7 ms |
+| Vote và điểm trong PostgreSQL | 91.801 / 91.801 |
+| Projection sau phục hồi | 0 entry chưa áp, 0 drift |
+| Record trùng bị projector bỏ qua | 221 |
+
+Không lỗi nào chạm đường ghi vote, vì đường ghi chỉ phụ thuộc PostgreSQL. Projection trễ khoảng 45 giây sau `kill -9` vì member chết vẫn giữ partition tới khi Kafka session hết hạn; session timeout đã được giảm còn 15 giây (bài [Kafka cơ bản](/blog/kafka-co-ban)).
+
+## Tóm tắt
+
+- Đọc latency bằng percentile; kiểm tra chéo throughput bằng Little's law.
+- Một vote tốn khoảng 0,6 ms SQL; phần lớn latency là round trip, commit và chờ connection.
+- Đường ghi vote không có row chung cho mọi vote; tổng theo candidate được tính bất đồng bộ.
+- API và gateway scale ngang; một PostgreSQL primary là giới hạn ghi có chủ đích.
+
+| Từ khoá | Nghĩa |
+|---|---|
+| `throughput` | Request xử lý xong mỗi giây |
+| `p99` | 99 % request có latency không quá giá trị này |
+| `Little's law` | Đồng thời = throughput × latency |
+| `hot row` | Row bị nhiều transaction cùng ghi, buộc chạy tuần tự |
+| `stateless` | Không giữ trạng thái giữa các request, thêm instance là scale được |
+| `bottleneck` | Thành phần giới hạn thông lượng của cả hệ thống |
+
+## Đọc sâu trong docs
+
+- [Performance](/docs/operations/performance): kịch bản đo, cách chạy lại và kết quả.
+- [Observability](/docs/operations/observability): metric để theo dõi latency, lag và lỗi.
+
+## Bài tiếp theo
+
+[Transaction ghi vote](/blog/trong-tai-duy-nhat) mở Phần 3: transaction PostgreSQL quyết định một vote, bước theo bước.

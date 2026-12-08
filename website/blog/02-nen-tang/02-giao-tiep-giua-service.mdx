@@ -1,0 +1,138 @@
+---
+slug: giao-tiep-giua-service
+title: '2.2 — Giao tiếp giữa service: HTTP đồng bộ và event bất đồng bộ'
+description: 'Hai kênh giao tiếp giữa các service của Votee: HTTP đồng bộ khi bên gọi cần câu trả lời ngay, event qua Kafka cho sự thật đã xảy ra. Quy tắc chọn kênh, các lời gọi nội bộ kèm timeout và retry, event-carried state transfer, và hệ thống chạy thế nào khi từng service chết.'
+authors: [viethung]
+tags: [series, phan-2, architecture, messaging]
+date: 2026-12-07T02:10
+---
+
+Khi mỗi service có database riêng, mọi trao đổi dữ liệu phải đi qua mạng. Có hai kiểu: gọi đồng bộ và chờ trả lời, hoặc phát event và không chờ. Bài này so sánh hai kiểu, nêu quy tắc Votee dùng để chọn, và kiểm tra lựa chọn đó bằng cách tắt từng service.
+
+{/* truncate */}
+
+## Hai kiểu giao tiếp
+
+| | HTTP đồng bộ | Event bất đồng bộ |
+|---|---|---|
+| Bên gọi | Chờ response rồi mới đi tiếp | Ghi event rồi đi tiếp, không chờ |
+| Phụ thuộc thời gian | Bên nhận phải sống **ngay lúc gọi** | Bên nhận có thể xử lý sau |
+| Latency | Cộng vào latency của request | Không cộng vào request; dữ liệu bên nhận trễ một khoảng |
+| Lỗi lan truyền | Bên nhận chậm thì bên gọi chậm theo | Bên nhận chậm thì event xếp hàng chờ |
+| Nhất quán | Bên gọi thấy kết quả ngay | **Eventual consistency**: bên nhận khớp sau một khoảng |
+| Giao nhận | Một lần gọi, có thể timeout không rõ kết quả | At-least-once: một event có thể đến nhiều lần |
+
+:::info[Khái niệm: Eventual consistency]
+Dữ liệu ở bên nhận event khớp với bên phát sau một khoảng trễ, không tức thì. Trong khoảng đó, hai bên có thể thấy hai trạng thái khác nhau. Thiết kế phải chấp nhận được khoảng trễ đó.
+:::
+
+HTTP đồng bộ tạo **temporal coupling**: hai service phải cùng sống tại cùng một thời điểm. Mỗi lời gọi đồng bộ trên đường xử lý request là một điểm hỏng thêm.
+
+## Quy tắc chọn kênh
+
+![Cây quyết định chọn kiểu giao tiếp giữa các service: nếu bên gọi cần câu trả lời để quyết định bước tiếp theo thì dùng HTTP đồng bộ kèm timeout và idempotency key; nếu không, kiểm tra có phải sự thật đã xảy ra mà bên khác cần biết hay không, có thì phát event qua outbox và Kafka, không thì giữ dữ liệu tại chủ sở hữu và không giao tiếp.](/img/diagrams/arch-comm-decision.svg)
+
+*Hình 1. Cây quyết định chọn kênh giao tiếp. Nguồn: `website/diagrams/arch-comm-decision.html`.*
+
+**Cách đọc.**
+
+1. Bên gọi có **cần câu trả lời ngay** để quyết định bước tiếp theo không? Có: HTTP đồng bộ, luôn kèm timeout và idempotency key.
+2. Không: đây có phải **sự thật đã xảy ra** mà bên khác cần biết không? Có: phát event qua outbox và Kafka.
+3. Không: dữ liệu ở yên tại chủ sở hữu.
+
+Mặc định là event. HTTP đồng bộ là ngoại lệ phải có lý do.
+
+## Các lời gọi HTTP nội bộ
+
+Toàn hệ thống có năm loại lời gọi đồng bộ giữa các service:
+
+| Bên gọi | Bên nhận | Endpoint | Timeout và retry |
+|---|---|---|---|
+| `voting-api` | `credit-service` | `POST /internal/v1/reservations` | `3s` × 2 lần, nghỉ `100ms`, cùng `reservation_key` |
+| `credit-service` | `voting-api` (`:8090`) | `GET /internal/v1/vote-attempts/{id}/resolution` | connect `2s`, read `3s`, không retry; job tự hỏi lại sau |
+| `payment-service` | `campaign-service` | `GET /internal/v1/campaigns/{c}/packages` | connect `2s`, read `3s`, không retry |
+| `payment-service` | `credit-service` | `POST /internal/v1/refunds` | connect `2s`, read `5s`, không retry; idempotent theo `order_id` |
+| `voting-api`, `campaign-service`, `payment-service` | `identity-service` | `GET /.well-known/jwks.json` | cache `5m` in-memory, chỉ fetch lại khi gặp `kid` mới |
+
+Mỗi dòng có một lý do đồng bộ: giữ credit phải biết ngay còn đủ credit không; tạo order phải biết giá ngay; kiểm tra token phải có public key.
+
+Các quy tắc chung cho lời gọi đồng bộ:
+
+- **Luôn có timeout.** Không lời gọi nào chờ vô hạn.
+- **Chỉ retry khi lời gọi idempotent.** Retry `reserve` dùng cùng `reservation_key = attempt_id`, nên hai lần gọi chỉ giữ credit một lần. Lời gọi không idempotent thì không retry.
+- **Không gọi mạng trong transaction database.** `reserve` nằm giữa hai transaction của Voting Core, nên không giữ connection hay row lock trong lúc chờ `credit-service`. Chi tiết ở bài [Saga cho paid vote](/blog/saga-hai-database).
+- **Xác thực nội bộ.** Mọi route `/internal/**` và cổng `:8090` của `voting-api` đòi header `X-Votee-Internal-Token`. Service không khởi động nếu thiếu secret này. Gateway không bao giờ chuyển `/internal/**` từ bên ngoài.
+
+## Event giữa các service
+
+Năm topic Kafka mang các sự thật đã commit:
+
+| Topic | Bên phát | Ví dụ event |
+|---|---|---|
+| `votee.voting.vote-events.v1` | Voting Core | `VoteAccepted`, `VoteInvalidated`, `CreditReleaseRequested` |
+| `votee.campaign.campaign-events.v1` | `campaign-service` | `CampaignSnapshotPublished`, `FinalizationRequested` |
+| `votee.voting.tally-events.v1` | Voting Core | `FinalTallyComputed` |
+| `votee.payment.payment-events.v1` | `payment-service` | `PaymentConfirmed` |
+| `votee.voting.vote-signals.v1` | Voting Core | `VoteSignalsRecorded` |
+
+Hai quy tắc phía phát và phía nhận:
+
+- **Phía phát:** event được ghi vào bảng outbox trong cùng transaction với thay đổi nghiệp vụ, rồi một worker đẩy lên Kafka. Event không bao giờ được gửi thẳng từ code nghiệp vụ. Bài [Transactional outbox](/blog/su-kien-khong-that-lac) giải thích vì sao.
+- **Phía nhận:** Kafka giao at-least-once, nên mọi consumer phải xử lý trùng an toàn, chống trùng bằng khoá nghiệp vụ (`ledger_entry_id`, `snapshot_version`, `payment:<order_id>`). Bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan) đi vào chi tiết.
+
+## Event-carried state transfer
+
+Mỗi vote cần biết campaign có đang mở không và rule set là gì. Cách đơn giản là gọi `campaign-service` cho mỗi vote. Khi đó:
+
+- Latency của vote cộng thêm một round trip.
+- `campaign-service` phải chịu cùng tải với đường vote.
+- `campaign-service` chết thì không ai vote được.
+
+Votee làm ngược lại: `campaign-service` phát toàn bộ trạng thái campaign trong event `CampaignSnapshotPublished`. Worker `campaign-sync` của Voting Core ghi vào bảng `campaign_snapshot` cục bộ, và transaction nhận vote đọc bảng đó. Kỹ thuật này gọi là **event-carried state transfer**.
+
+Cái giá: lệnh pause hay kết thúc sớm bằng tay mất vài giây mới có hiệu lực ở Voting. Giờ mở và đóng vẫn chính xác, vì chúng là dữ liệu trong snapshot và được so với đồng hồ của database (bài [Database clock và closing barrier](/blog/thoi-gian-la-dependency)).
+
+## Tắt từng service
+
+Một cách kiểm tra ranh giới: nếu từng phần chết, phần còn lại ra sao?
+
+| Thành phần dừng | Hành vi |
+|---|---|
+| `credit-service` | Circuit breaker mở; paid vote nhận `503 CREDIT_UNAVAILABLE`; **free vote vẫn chạy** |
+| Kafka | Event nằm chờ trong `outbox_event`; transaction vote và webhook vẫn commit; `outbox-relay` đẩy bù khi Kafka trở lại |
+| `identity-service` | Service khác vẫn kiểm tra token bằng JWKS đã cache; chỉ đăng nhập và cấp token mới bị gián đoạn |
+| `campaign-service` | Voting tiếp tục nhận vote dựa trên `campaign_snapshot` đã có |
+| Redis | Ranking đọc thẳng PostgreSQL; rate limit cho qua |
+| `postgres-voting` | Voting Core trả `503` (**fail closed**), không ghi tạm vào đâu khác |
+
+Chỉ mất database của Voting Core mới làm dừng việc nhận vote. Đó là hệ quả của việc có một source of truth duy nhất.
+
+## Cái giá
+
+- Event làm dữ liệu giữa các service lệch nhau trong một khoảng. Mọi luồng phải chịu được khoảng lệch đó.
+- Mỗi consumer phải idempotent; mỗi event phải có contract (JSON Schema trong `contracts/events`).
+- Debug khó hơn: một luồng nghiệp vụ trải qua nhiều process và một broker.
+
+## Tóm tắt
+
+- HTTP đồng bộ khi cần câu trả lời ngay; event cho sự thật đã xảy ra; mặc định là event.
+- Lời gọi đồng bộ luôn có timeout, chỉ retry khi idempotent, không nằm trong transaction database.
+- Event-carried state transfer cắt phụ thuộc thời gian giữa Voting và Campaign.
+
+| Từ khoá | Nghĩa |
+|---|---|
+| `temporal coupling` | Hai service phải cùng sống tại cùng thời điểm để một thao tác thành công |
+| `eventual consistency` | Bên nhận khớp với bên phát sau một khoảng trễ |
+| `at-least-once` | Một message có thể được giao nhiều lần, không bị mất |
+| `event-carried state transfer` | Event mang đủ trạng thái để bên nhận đọc tại chỗ |
+| `fail closed` | Thành phần quan trọng hỏng thì từ chối, không đoán |
+
+## Đọc sâu trong docs
+
+- [Service Communication](/docs/architecture/communication): endpoint nội bộ, topic và hành vi khi lỗi.
+- [Sync HTTP Resilience](/docs/architecture/communication/sync-resilience): timeout, retry, bulkhead, circuit breaker.
+- [Event Catalog](/docs/architecture/event-catalog): contract của mọi event.
+
+## Bài tiếp theo
+
+[API gateway với Envoy](/blog/api-gateway-envoy): request từ bên ngoài đi vào hệ thống qua đâu, và gateway áp những chính sách nào.

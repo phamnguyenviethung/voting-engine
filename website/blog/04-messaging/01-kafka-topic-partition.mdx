@@ -1,35 +1,15 @@
 ---
 slug: kafka-topic-partition
 title: '4.1 — Topic, partition key và thứ tự event trong Votee'
-description: 'Kafka là đường phân phối event giữa các service của Votee. Bài này giải thích topic, partition, consumer group, vì sao vote event được chia theo candidate_id, Votee cần thứ tự ở đâu và cố ý không cần ở đâu, và cách giữ hợp đồng event giữa Go và Java.'
+description: 'Năm topic của Votee, envelope và JSON Schema của event, vì sao vote event dùng candidate_id làm partition key, Murmur2 giống nhau giữa Go và Java, Votee cần thứ tự ở đâu và không cần ở đâu.'
 authors: [viethung]
 tags: [series, phan-4, messaging, architecture]
 date: 2026-12-07T04:05
 ---
 
-Vote của An cho Mai vừa commit. Ít nhất ba nơi cần biết chuyện đó: `ranking-projector` để cộng điểm cho Mai, `credit-service` nếu đây là paid vote, và `integrity-ingest` để lưu tín hiệu chống gian lận. Voting Core không gọi lần lượt từng nơi. Nó phát một event, và Kafka lo phần còn lại.
-
-Bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau) đã nói event là kênh giao tiếp mặc định giữa các bounded context. Bài này mở hộp Kafka ra: dữ liệu được tổ chức thế nào, thứ tự được bảo đảm tới đâu, và vì sao một lựa chọn nhỏ như partition key lại là một quyết định kiến trúc.
+Một `VoteAccepted` cần đến ít nhất ba consumer: `ranking-projector` cộng điểm, `credit-service` trừ credit nếu là paid vote, `integrity-ingest` lưu tín hiệu chống gian lận. Bài này mô tả các topic của Votee, contract của event, và lựa chọn partition key quyết định thứ tự và mức song song. Khái niệm topic, partition, consumer group nằm ở bài [Kafka cơ bản](/blog/kafka-co-ban).
 
 {/* truncate */}
-
-## Vì sao là Kafka
-
-`docs/architecture.md` nêu ba lý do chọn Kafka cho việc phân phối event: thứ tự trong từng partition, consumer group, và khả năng **replay** để dựng lại projection. Lý do thứ ba đáng chú ý nhất. Một message queue truyền thống xoá tin nhắn khi đã giao; Kafka giữ tin nhắn theo thời hạn cấu hình, nên một consumer mới, hoặc một consumer vừa bị xoá dữ liệu, có thể đọc lại từ đầu.
-
-Kafka trong Votee có một vai trò hẹp và rõ: phân phối **sự thật đã commit**. Nó không bao giờ được hỏi để quyết định một vote có hợp lệ hay không (bài [Transaction ghi vote](/blog/trong-tai-duy-nhat)). Khi Kafka chết, event nằm chờ trong bảng outbox của PostgreSQL và việc nhận vote không bị ảnh hưởng (bài [Transactional outbox](/blog/su-kien-khong-that-lac)).
-
-## Bốn khái niệm cần có
-
-:::info[Khái niệm: Topic, partition, offset, consumer group]
-**Topic** là một kênh event có tên, ví dụ `votee.voting.vote-events.v1`. Mỗi topic được chia thành nhiều **partition**, mỗi partition là một dãy event chỉ được ghi thêm vào cuối. Vị trí của một event trong partition là **offset**. Một **consumer group** là một nhóm tiến trình cùng đọc một topic: mỗi partition được giao cho đúng một thành viên trong nhóm, và nhóm tự ghi nhớ đã đọc tới offset nào.
-Giống một bưu cục: topic là loại thư, partition là các ngăn thư, mỗi ngăn chỉ có một nhân viên phụ trách, và nhân viên ghi sổ đã phát tới lá thư số mấy.
-:::
-
-Hai hệ quả từ định nghĩa này chi phối toàn bộ phần sau của bài:
-
-- **Thứ tự chỉ có trong một partition.** Hai event ở cùng partition được đọc đúng thứ tự ghi. Hai event ở hai partition khác nhau thì không có thứ tự nào được bảo đảm.
-- **Event cùng key luôn vào cùng partition.** Khi gửi, producer băm **key** của event để chọn partition. Chọn key chính là chọn những event nào được xếp thứ tự với nhau, và những event nào được xử lý song song.
 
 ## Năm topic của Votee
 

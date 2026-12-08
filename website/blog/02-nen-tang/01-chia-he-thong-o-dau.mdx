@@ -1,182 +1,144 @@
 ---
 slug: chia-he-thong-o-dau
 title: '2.1 — Microservices: bounded context và database-per-service'
-description: 'Votee được chia thành bảy bounded context trên năm PostgreSQL instance. Bài này giải thích ranh giới được vẽ theo tiêu chí nào, dữ liệu được phân loại ra sao, và khi nào các phần nói chuyện bằng HTTP, khi nào bằng event.'
+description: 'Monolith và microservices khác nhau ở đâu, Votee cắt hệ thống thành bảy bounded context theo quyền sở hữu dữ liệu, phân loại dữ liệu thành gốc, bản sao và tính ra, và chạy năm PostgreSQL instance. Cái giá lớn nhất: mất transaction chung.'
 authors: [viethung]
 tags: [series, phan-2, architecture]
 date: 2026-12-07T02:05
 ---
 
-Đêm chung kết, ba việc xảy ra cùng lúc: hàng nghìn người vote, Chi sửa mô tả của campaign, và `payment-service` chạy đợt đối soát với cổng thanh toán. Nếu cả ba dùng chung một database, một câu truy vấn đối soát nặng có thể làm chậm đường ghi vote đúng vào phút cao điểm.
-
-Trước khi đi vào từng kỹ thuật, series dừng lại ở câu hỏi nền móng: hệ thống được cắt thành những mảnh nào, mỗi mảnh sở hữu dữ liệu gì, và các mảnh nói chuyện với nhau bằng cách nào.
+Một hệ thống nhiều chức năng có thể là một ứng dụng với một database, hoặc nhiều service với nhiều database. Bài này nêu khác biệt giữa hai cách, cách Votee vẽ ranh giới giữa các service, và cái giá của việc tách database.
 
 {/* truncate */}
 
-## Cắt theo dữ liệu, không cắt theo màn hình
+## Monolith và microservices
 
-Có nhiều cách chia một hệ thống: theo màn hình (trang vote, trang admin), theo tầng kỹ thuật (API, xử lý, lưu trữ), hoặc theo đội phát triển. Votee chia theo một câu hỏi khác: **ai có quyền thay đổi một sự thật?**
+| | Monolith | Microservices |
+|---|---|---|
+| Triển khai | Một ứng dụng, deploy một lần | Nhiều service, deploy độc lập |
+| Database | Thường một database chung | Mỗi service một database (database-per-service) |
+| Gọi giữa các phần | Gọi hàm trong cùng process | Gọi qua mạng: HTTP hoặc message broker |
+| Transaction | Một transaction bao được mọi bảng | Transaction chỉ bao được một database |
+| Lỗi | Một process chết là cả hệ thống chết | Một service chết, phần khác có thể vẫn chạy |
+| Chi phí | Thấp: một thứ để build, chạy, giám sát | Cao: nhiều process, mạng, dữ liệu phân tán |
 
-- Một vote có hợp lệ không: chỉ Voting Core được quyết định.
-- Campaign đang mở hay đóng, rule set là gì: chỉ `campaign-service`.
-- An còn bao nhiêu credit: chỉ `credit-service`.
-- Order đã được thanh toán chưa: chỉ `payment-service`.
-- An là ai, email và số điện thoại gì: chỉ `identity-service`.
+Microservices không làm hệ thống đơn giản hơn. Nó đổi độ phức tạp trong code lấy độ phức tạp trong vận hành và dữ liệu. Với Votee, việc tách Campaign, Identity, Payment, Credit thành bốn service Spring Boot riêng là yêu cầu đặt từ đầu dự án (ghi trong `docs/architecture.md`). Câu hỏi còn lại là cắt ở đâu và trả giá thế nào.
 
-Mỗi vùng quyền như vậy gọi là một **bounded context**.
+## Cắt theo quyền sở hữu dữ liệu
+
+Có nhiều cách chia: theo màn hình, theo tầng kỹ thuật (API, xử lý, lưu trữ), theo đội. Votee chia theo câu hỏi: **ai có quyền thay đổi một sự thật?**
+
+| Sự thật | Chủ sở hữu duy nhất |
+|---|---|
+| Vote có hợp lệ không | Voting Core |
+| Campaign đang mở hay đóng, rule set là gì | `campaign-service` |
+| Tài khoản còn bao nhiêu credit | `credit-service` |
+| Order đã thanh toán chưa | `payment-service` |
+| Email, số điện thoại của tài khoản | `identity-service` |
+
+Mỗi vùng quyền như vậy là một **bounded context**.
 
 :::info[Khái niệm: Bounded context]
-Một vùng của hệ thống có mô hình dữ liệu và từ vựng riêng, và là chủ duy nhất của dữ liệu trong vùng đó. Giống các phòng ban trong công ty: phòng kế toán giữ sổ sách, phòng nhân sự giữ hồ sơ; phòng khác muốn biết thì hỏi, không tự mở tủ hồ sơ của nhau.
-Votee có bảy bounded context: Voting, Campaign & Rules, Identity, Payment, Credit, cùng hai context hạ nguồn là Ranking projection và Integrity review.
+Một vùng của hệ thống có mô hình dữ liệu và từ vựng riêng, và là chủ duy nhất của dữ liệu trong vùng đó. Context khác muốn dữ liệu thì phải hỏi qua API hoặc nghe event, không đọc thẳng bảng.
 :::
 
-Lợi ích của việc cắt theo quyền sở hữu là mọi câu hỏi "dữ liệu này đúng chưa" đều có đúng một nơi trả lời. Khi hai nơi cùng giữ một sự thật, sớm muộn chúng sẽ lệch nhau và không ai biết nơi nào đúng.
+Khi mỗi sự thật có đúng một chủ, câu hỏi "dữ liệu này đúng chưa" có đúng một nơi trả lời. Hai nơi cùng giữ một sự thật thì sớm muộn sẽ lệch nhau.
 
-Việc tách bốn context Campaign, Identity, Payment, Credit thành bốn service Spring Boot riêng là một yêu cầu đặt ra từ đầu dự án (ghi trong `docs/architecture.md`). Phần còn lại của bài giải thích hệ thống được tổ chức thế nào để yêu cầu đó không làm hỏng ba lời hứa ở bài [Yêu cầu phi chức năng](/blog/mot-nut-vote).
-
-## Bản đồ bảy context
+## Bảy context
 
 ![Bản đồ bảy bounded context của Votee: Identity (upstream, giữ PII) cấp JWKS cho Campaign & Rules, Voting và Payment; Campaign & Rules (upstream) phát CampaignSnapshotPublished và FinalizationRequested tới Voting, nhận lại FinalTallyComputed, đồng thời cung cấp vote packages đồng bộ cho Payment; Voting đứng trung tâm, gọi reserve đồng bộ sang Credit, phát VoteAccepted và CreditReleaseRequested cho Credit và nhận truy vấn resolution đồng bộ từ Credit; Voting nuôi hai context hạ nguồn là Ranking projection (dẫn xuất điểm) và Integrity review (tín hiệu 90 ngày, mở review case để operator huỷ vote theo lô).](/img/diagrams/arch-bounded-contexts.svg)
 
-*Hình 1. Context map: bảy bounded context và chiều giao tiếp giữa chúng. Nguồn: `website/diagrams/arch-bounded-contexts.html`.*
+*Hình 1. Context map: bảy bounded context và chiều giao tiếp. Nguồn: `website/diagrams/arch-bounded-contexts.html`.*
 
-**Cách đọc.** Đọc từ trên xuống theo chiều phụ thuộc:
+**Cách đọc.** Từ trên xuống theo chiều phụ thuộc:
 
-- **Identity** đứng đầu nguồn: nó phát hành token và công bố khoá công khai (JWKS) để các context khác tự kiểm tra token mà không phải hỏi lại (bài [JWT và JWKS](/blog/cong-vao-va-danh-tinh)).
-- **Campaign & Rules** đẩy toàn bộ trạng thái campaign sang Voting bằng event `CampaignSnapshotPublished`, và hai bên "bắt tay" bằng event khi đóng campaign.
-- **Voting** đứng giữa. Nó gọi `credit-service` đồng bộ để giữ credit cho paid vote, và phát event để `credit-service` trừ hẳn hoặc trả lại.
-- **Payment** đọc giá vote package từ Campaign lúc tạo order; event `PaymentConfirmed` là cách duy nhất làm tăng số dư ở Credit.
-- **Ranking** và **Integrity** là hai context hạ nguồn: chúng chỉ đọc event của Voting và không nằm trên đường ghi vote.
+1. **Identity** phát hành token và công bố public key để context khác tự kiểm tra token.
+2. **Campaign & Rules** đẩy trạng thái campaign sang Voting bằng event `CampaignSnapshotPublished`.
+3. **Voting** đứng giữa: gọi `credit-service` đồng bộ để giữ credit cho paid vote, phát event để Credit trừ hẳn hoặc trả lại.
+4. **Payment** đọc giá vote package từ Campaign khi tạo order; event `PaymentConfirmed` là cách duy nhất làm tăng số dư ở Credit.
+5. **Ranking** và **Integrity** là hai context hạ nguồn, chỉ đọc event của Voting, không nằm trên đường ghi vote.
 
-Hình không cho thấy timeout, retry và việc mỗi mũi tên event thực chất đi qua outbox rồi Kafka; bài [Transactional outbox](/blog/su-kien-khong-that-lac) đi vào phần đó.
+Bảy context chạy thành năm service: Ranking và Integrity nằm trong process và database của Voting Core.
 
-## Ba loại dữ liệu: gốc, bản sao, tính ra
+## Ba loại dữ liệu
 
-Khi đã có chủ sở hữu, bước tiếp theo là phân loại từng bảng theo **mức thẩm quyền**. Votee dùng ba nhãn, và ba nhãn này quyết định cách xử lý mọi sự cố về sau ([Bounded Contexts & Ownership](/docs/architecture/bounded-contexts)):
+Mỗi bảng được gắn một mức thẩm quyền. Mức đó quyết định cách xử lý khi dữ liệu hỏng.
 
-**Authoritative (gốc).** Dữ liệu mà context là chủ: `vote`, `vote_ledger_entry`, `credit_ledger_entry`, `campaign`, `payment_order`… Các ledger còn được khoá ở mức database: trigger `forbid_mutation()` chặn `UPDATE`, `DELETE`, `TRUNCATE` trên `voting.vote`, `voting.vote_ledger_entry` (`voting-service/migrations/00002_append_only_audit.sql`) và tương tự cho credit ledger. Mất dữ liệu loại này là mất sự thật.
+| Loại | Ví dụ | Hỏng thì |
+|---|---|---|
+| **Authoritative** (gốc) | `vote`, `vote_ledger_entry`, `credit_ledger_entry`, `campaign`, `payment_order` | Mất sự thật. Bảo vệ bằng transaction, constraint, backup |
+| **Replica** (bản sao) | `campaign_snapshot` trong database của Voting | Chờ event mới; chỉ nhận bản có `snapshot_version` lớn hơn |
+| **Derived** (tính ra) | `candidate_tally`, sorted set trong Redis, review case | Xoá và dựng lại từ ledger bằng `voting-worker ranking-rebuild` |
 
-**Replica (bản sao).** Dữ liệu của context khác được chép về để đọc tại chỗ. Ví dụ: `campaign_snapshot` trong database của Voting là bản sao trạng thái campaign. Bản sao chỉ được cập nhật khi `snapshot_version` mới lớn hơn bản đang giữ, nên event đến trễ hay đảo thứ tự cũng không làm nó lùi về trạng thái cũ.
-
-**Derived (tính ra).** Dữ liệu tính từ dữ liệu gốc: bảng `candidate_tally` của ranking, sorted set trong Redis, các review case của integrity. Có thể xoá sạch và dựng lại từ ledger bằng lệnh `voting-worker ranking-rebuild`.
-
-Ba nhãn này trả lời ngay câu hỏi "nếu nó hỏng thì sao": dữ liệu gốc phải được bảo vệ bằng transaction và backup; bản sao thì chờ event mới; dữ liệu tính ra thì dựng lại. Phần lớn sự bình tĩnh của Votee khi gặp sự cố đến từ việc biết rõ mỗi bảng thuộc loại nào.
+Ledger còn được khoá ở mức database: trigger `forbid_mutation()` chặn `UPDATE`, `DELETE`, `TRUNCATE` trên `voting.vote` và `voting.vote_ledger_entry` (`voting-service/migrations/00002_append_only_audit.sql`).
 
 ## Database per service
 
-Mỗi context sở hữu dữ liệu thì cũng sở hữu luôn database: Votee chạy **năm PostgreSQL 17 instance** độc lập, một cho mỗi service (`postgres-voting`, `postgres-campaign`, `postgres-credit`, `postgres-identity`, `postgres-payment`).
+Votee chạy **năm PostgreSQL 17 instance**, một cho mỗi service: `postgres-voting`, `postgres-campaign`, `postgres-credit`, `postgres-identity`, `postgres-payment`.
 
 :::info[Khái niệm: Transaction]
-Một nhóm câu lệnh database được xử lý như một khối: hoặc tất cả có hiệu lực (`COMMIT`), hoặc không câu nào có hiệu lực (`ROLLBACK`). Giống chuyển khoản ngân hàng: tiền rời tài khoản này và vào tài khoản kia cùng lúc, không bao giờ chỉ xảy ra một nửa.
-Một transaction chỉ bao được dữ liệu trong cùng một database. Đó là lý do việc tách database có hệ quả lớn tới toàn bộ thiết kế.
+Một nhóm câu lệnh database có hiệu lực cùng nhau (`COMMIT`) hoặc không câu nào có hiệu lực (`ROLLBACK`). Một transaction chỉ bao được dữ liệu trong một database. Bài [Transaction và lock trong PostgreSQL](/blog/postgresql-transaction-lock) đi vào chi tiết.
 :::
 
-Tách database ở mức instance, không chỉ ở mức schema, mang lại hai thứ ([Database Isolation](/docs/architecture/bounded-contexts/database-isolation)):
+Tách ở mức instance, không chỉ ở mức schema, cho hai thứ:
 
-- **Cô lập noisy neighbor.** Đợt đối soát của `payment-service` hay đợt gửi mã xác minh của `identity-service` không tranh CPU, bộ nhớ đệm, WAL hay connection slot với đường ghi vote. Cảnh mở đầu bài này không xảy ra được.
-- **Không JOIN chéo database.** Context nào muốn dữ liệu của context khác thì phải hỏi qua HTTP hoặc nghe event. Ranh giới được giữ bằng hạ tầng, không chỉ bằng quy ước trong code.
+- **Cô lập noisy neighbor.** Truy vấn đối soát của `payment-service` hay đợt gửi mã xác minh của `identity-service` không tranh CPU, buffer cache, WAL hay connection slot với đường ghi vote.
+- **Không JOIN chéo database.** Muốn dữ liệu của context khác thì phải hỏi qua HTTP hoặc nghe event. Ranh giới được giữ bằng hạ tầng, không chỉ bằng quy ước trong code.
 
-### Một ngoại lệ có lý do
+### Ngoại lệ: voting, ranking, integrity chung một instance
 
-Ba schema `voting`, `ranking` và `integrity` lại nằm **chung** instance `postgres-voting`. Suy luận từ code: lệnh `ranking-rebuild` xoá bảng tally và tổng hợp lại từ ledger của Voting trong **một câu lệnh** dưới cùng một snapshot, dùng chung advisory lock với `ranking-projector`. Nếu ranking nằm ở database khác, việc dựng lại nguyên tử như vậy sẽ cần một giao thức đồng bộ giữa hai database. Ranking và integrity là dữ liệu tính ra từ ledger của Voting, nên đặt chúng cạnh nguồn là hợp lý.
+Ba schema `voting`, `ranking`, `integrity` nằm chung `postgres-voting`. Suy luận từ code: lệnh `ranking-rebuild` xoá bảng tally và tổng hợp lại từ ledger của Voting trong một câu lệnh dưới cùng một snapshot, dùng chung advisory lock với `ranking-projector`. Đặt ranking ở database khác thì việc dựng lại nguyên tử cần một giao thức đồng bộ giữa hai database.
 
-Ở chung instance thì phải chống chuyện worker nền chiếm hết kết nối của API. File `deploy/postgres/init/voting/01-init.sql` tạo hai role riêng: `voting_service` cho `voting-api` và `voting_worker` với `CONNECTION LIMIT 40`. Pool 20 kết nối của `voting-api` vì thế luôn còn chỗ, dù chín worker chạy cùng lúc.
+Chung instance thì phải chặn worker nền chiếm hết connection của API. `deploy/postgres/init/voting/01-init.sql` tạo hai role: `voting_service` cho `voting-api`, và `voting_worker` với `CONNECTION LIMIT 40`. Pool 20 connection của `voting-api` luôn còn chỗ dù mọi worker chạy cùng lúc.
 
-### Dữ liệu cá nhân chỉ ở một nơi
+### PII chỉ ở một nơi
 
-Email, số điện thoại và mọi dữ liệu cá nhân (PII) chỉ nằm trong `identity`. Voting và Campaign không bao giờ lưu PII; Voting chỉ biết An qua một UUID lấy từ token. Hệ quả: database của Voting có thể được phân tích, sao lưu, chia sẻ cho auditor mà không lộ thông tin cá nhân của voter.
+Email, số điện thoại và mọi dữ liệu cá nhân chỉ nằm trong schema `identity`. Voting và Campaign chỉ biết tài khoản qua UUID lấy từ token. Database của Voting vì vậy có thể được phân tích, sao lưu và chia sẻ cho auditor mà không lộ PII.
 
-## Khi nào gọi HTTP, khi nào phát event
+## Hai ngôn ngữ
 
-Tách database thì các context phải nói chuyện qua mạng. Votee dùng một cây quyết định đơn giản cho mọi mũi tên trên context map:
+`docs/architecture.md` chọn ngôn ngữ theo loại công việc:
 
-![Cây quyết định chọn kiểu giao tiếp giữa các service: nếu bên gọi cần câu trả lời để quyết định bước tiếp theo thì dùng HTTP đồng bộ kèm timeout và idempotency key; nếu không, kiểm tra có phải sự thật đã xảy ra mà bên khác cần biết hay không, có thì phát event qua outbox và Kafka, không thì giữ dữ liệu tại chủ sở hữu và không giao tiếp.](/img/diagrams/arch-comm-decision.svg)
-
-*Hình 2. Cây quyết định chọn kênh giao tiếp. Nguồn: `website/diagrams/arch-comm-decision.html`.*
-
-**Cách đọc.** Câu hỏi đầu tiên: bên gọi có **cần câu trả lời ngay** để quyết định bước tiếp theo không? Nếu có, gọi HTTP đồng bộ, luôn kèm timeout và idempotency key. Nếu không, câu hỏi thứ hai: đây có phải một **sự thật đã xảy ra** mà bên khác cần biết không? Nếu có, phát event. Nếu không, dữ liệu ở yên tại chủ sở hữu.
-
-:::info[Khái niệm: Event và eventual consistency]
-**Event** là một thông báo về một việc đã xảy ra và không thể thay đổi, ví dụ "vote V đã được chấp nhận lúc 20:59". Bên phát không cần biết ai nghe. Vì event đến sau một khoảng trễ, dữ liệu ở bên nghe khớp với bên phát **sau một lúc**, không tức thì; tính chất đó gọi là **eventual consistency**. Giống thông báo dán ở bảng tin: ai đi qua thì đọc, nhưng không phải ai cũng đọc cùng lúc.
-:::
-
-Kết quả của cây quyết định là Votee có **rất ít** lời gọi HTTP nội bộ. Toàn hệ thống chỉ có năm loại ([Service Communication](/docs/architecture/communication)):
-
-| Bên gọi | Bên nhận | Để làm gì |
+| Phần | Ngôn ngữ | Loại công việc |
 |---|---|---|
-| `voting-api` | `credit-service` | Giữ credit cho một paid vote |
-| `credit-service` | `voting-api` | Hỏi kết cục của một reservation hết hạn |
-| `payment-service` | `campaign-service` | Đọc giá vote package khi tạo order |
-| `payment-service` | `credit-service` | Hoàn credit khi hoàn tiền |
-| Các service | `identity-service` | Tải khoá công khai JWKS (có cache 5 phút) |
+| Voting Core | Go, `pgx`, `franz-go` | Đường ghi có độ đồng thời cao, cần kiểm soát từng câu SQL và transaction (`SAVEPOINT`, `transaction_timeout`, câu lệnh có điều kiện); worker chạy bằng goroutine |
+| Bốn service còn lại | Spring Boot | State machine vòng đời, scheduling, quy trình admin, ledger và reservation với transaction khai báo, phát hành token, webhook |
 
-Mọi thứ khác đi bằng event: vote được chấp nhận, campaign thay đổi, thanh toán thành công, kết quả được tính.
-
-### Ví dụ quan trọng nhất: Voting không hỏi Campaign
-
-Mỗi vote cần biết campaign có đang mở không và rule set là gì. Cách tự nhiên nhất là gọi `campaign-service` mỗi lần có vote. Votee không làm vậy: `campaign-service` đẩy toàn bộ trạng thái campaign qua event, Voting giữ bản sao cục bộ và đọc trong transaction nhận vote. Kỹ thuật này có tên **event-carried state transfer**.
-
-Quyết định này có hai mặt: được lợi là việc nhận vote không phụ thuộc `campaign-service` còn sống hay không; cái giá là một lệnh tạm dừng hay kết thúc sớm bằng tay mất vài giây mới có hiệu lực ở Voting. Giờ mở và đóng thì vẫn chính xác, vì chúng là dữ liệu trong snapshot và được so với đồng hồ của database (bài [Database clock và closing barrier](/blog/thoi-gian-la-dependency)).
-
-## Thử giết từng service
-
-Cách kiểm tra một kiến trúc phân tách tốt là hỏi: nếu từng phần chết, phần còn lại ra sao? Câu trả lời của Votee ([Service Communication](/docs/architecture/communication)):
-
-- **`credit-service` chậm hoặc chết:** circuit breaker mở, paid vote nhận `503 CREDIT_UNAVAILABLE`, **free vote vẫn chạy bình thường**.
-- **Kafka mất kết nối:** event nằm chờ trong bảng outbox; transaction nhận vote và webhook vẫn commit. Khi Kafka trở lại, worker đẩy bù.
-- **`identity-service` dừng:** các service khác vẫn kiểm tra token bằng JWKS đã cache; chỉ đăng nhập và cấp token mới bị gián đoạn.
-- **`campaign-service` dừng:** Voting tiếp tục nhận vote dựa trên snapshot đã có.
-- **Redis dừng:** ranking đọc thẳng từ PostgreSQL, rate limit cho qua (bài [Transaction ghi vote](/blog/trong-tai-duy-nhat)).
-
-Không có dòng nào nói "toàn bộ hệ thống dừng", trừ khi chính `postgres-voting` dừng; khi đó Voting Core chọn **fail closed**, trả `503` thay vì ghi tạm vào đâu đó. Đó là hệ quả trực tiếp của việc chỉ có một trọng tài.
-
-## Vì sao Go cho Voting Core, Spring Boot cho phần còn lại
-
-Bản đồ có hai ngôn ngữ, và `docs/architecture.md` giải thích lựa chọn theo đặc điểm công việc:
-
-- **Voting Core (Go, `pgx`, `franz-go`):** đường nóng có độ đồng thời cao, cần kiểm soát từng câu SQL và từng transaction một cách tường minh (`SAVEPOINT`, `transaction_timeout`, câu lệnh có điều kiện), và các worker chạy bằng goroutine.
-- **Bốn service Spring Boot:** state machine vòng đời campaign, scheduling, quy trình của admin, logic ledger và reservation với transaction khai báo; phát hành token, xử lý webhook và order. Đây là loại công việc mà hệ sinh thái Spring hỗ trợ sẵn.
-
-Phía trước tất cả là **Envoy** làm gateway, cấu hình tĩnh, không đặt thêm một JVM trước đường nóng ([Overview](/docs/architecture/overview)).
-
-Hai ngôn ngữ kéo theo một rủi ro: cùng một luật validate rule set phải được viết hai lần, một bằng Java ở `campaign-service`, một bằng Go ở Voting. Votee chặn rủi ro đó bằng một bộ test vector dùng chung trong `contracts/rules/rules-validation.json` mà cả hai bên đều chạy. Bài [Hexagonal architecture](/blog/hexagonal-architecture) quay lại chi tiết này.
+Hai ngôn ngữ kéo theo rủi ro một luật bị cài đặt lệch giữa Go và Java. Votee chặn bằng bộ test vector dùng chung trong `contracts/rules/rules-validation.json` mà cả hai bên đều chạy. Bài [Hexagonal architecture](/blog/hexagonal-architecture) quay lại chi tiết này.
 
 ## Cái giá
 
-Docs liệt kê thẳng cái giá của database-per-service ([Database Isolation](/docs/architecture/bounded-contexts/database-isolation)), và có thể thêm cái giá lớn nhất ở tầng thiết kế:
-
-- Môi trường local phải chạy năm container PostgreSQL; production cần backup và giám sát riêng cho từng instance.
+- Local phải chạy năm container PostgreSQL; production cần backup và giám sát riêng cho từng instance.
 - Báo cáo cần dữ liệu từ nhiều context phải ghép qua API hoặc read model, không còn một câu `JOIN`.
-- **Không còn transaction chung.** Paid vote chạm Credit và Voting, hai database. Mua credit chạm Payment và Credit. Mọi quy trình như vậy phải được thiết kế lại thành chuỗi transaction cục bộ nối bằng saga, outbox và consumer xử lý trùng an toàn. Gần nửa series (bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan), [Partition key và thứ tự event](/blog/kafka-topic-partition), [Transactional outbox](/blog/su-kien-khong-that-lac), [Saga cho paid vote](/blog/saga-hai-database)) là để trả cái giá này.
+- **Không còn transaction chung.** Paid vote chạm Credit và Voting; mua credit chạm Payment và Credit. Mọi quy trình như vậy phải thành chuỗi transaction cục bộ nối bằng outbox, saga và consumer idempotent. Phần 3, 4 và 5 của series phần lớn là để trả cái giá này.
 
 ## Nếu bỏ cơ chế này thì
 
-- Dùng chung một database: một truy vấn đối soát nặng làm chậm đường vote lúc cao điểm.
-- Cho Voting đọc thẳng bảng của Campaign: thay đổi schema ở Campaign làm vỡ Voting, và hai service không còn triển khai độc lập.
-- Gọi `campaign-service` mỗi vote: `campaign-service` chết thì không ai vote được.
-- Không phân loại dữ liệu gốc, bản sao, tính ra: khi Redis mất dữ liệu, không ai chắc có được phép dựng lại hay không.
+- Dùng chung một database: truy vấn đối soát nặng làm chậm đường vote lúc cao điểm.
+- Cho Voting đọc thẳng bảng của Campaign: đổi schema ở Campaign làm vỡ Voting, hai service không còn deploy độc lập.
+- Không phân loại gốc, bản sao, tính ra: khi Redis mất dữ liệu, không ai chắc có được dựng lại hay không.
 
-## Rút ra
+## Tóm tắt
 
-Ranh giới tốt được vẽ theo câu hỏi "ai có quyền thay đổi sự thật này", không theo màn hình hay theo tầng kỹ thuật. Khi đã có chủ sở hữu, mỗi bảng được gắn một mức thẩm quyền (gốc, bản sao, tính ra), và mức đó quyết định cách xử lý khi hỏng. Giao tiếp mặc định là event; HTTP đồng bộ chỉ dùng khi bên gọi thực sự cần câu trả lời ngay. Cái giá lớn nhất là mất transaction chung, và phần lớn kỹ thuật trong các bài sau tồn tại để bù lại điều đó.
+- Microservices đổi độ phức tạp trong code lấy độ phức tạp trong dữ liệu và vận hành.
+- Ranh giới vẽ theo quyền sở hữu sự thật, không theo màn hình hay tầng kỹ thuật.
+- Mỗi bảng có một mức thẩm quyền: gốc, bản sao, tính ra.
+- Database per service cô lập tải và giữ ranh giới, đổi lại mất transaction chung.
 
-| Từ khoá | Nghĩa một câu |
+| Từ khoá | Nghĩa |
 |---|---|
-| `bounded context` | Vùng của hệ thống có mô hình riêng và là chủ duy nhất của dữ liệu trong vùng |
-| `context map` | Sơ đồ các bounded context và chiều phụ thuộc giữa chúng |
-| `database per service` | Mỗi service sở hữu một database riêng, không ai khác đọc ghi trực tiếp |
+| `monolith` | Một ứng dụng, một lần deploy, thường một database |
+| `bounded context` | Vùng có mô hình riêng và là chủ duy nhất của dữ liệu trong vùng |
+| `context map` | Sơ đồ các bounded context và chiều phụ thuộc |
+| `database per service` | Mỗi service sở hữu database riêng |
 | `noisy neighbor` | Tải của một bên làm chậm bên khác vì dùng chung tài nguyên |
 | `authoritative / replica / derived` | Dữ liệu gốc, bản sao, dữ liệu tính ra |
-| `event-carried state transfer` | Gửi kèm trạng thái trong event để bên nhận đọc tại chỗ |
-| `eventual consistency` | Dữ liệu ở bên nhận khớp với bên phát sau một khoảng trễ |
-| `fail closed` | Khi phần quan trọng hỏng thì từ chối, không đoán |
 
 ## Đọc sâu trong docs
 
 - [Bounded Contexts & Ownership](/docs/architecture/bounded-contexts) và [Storage Roles](/docs/architecture/bounded-contexts/storage-roles): context map và phân loại dữ liệu.
-- [Database Isolation](/docs/architecture/bounded-contexts/database-isolation): năm instance, role cap.
-- [Service Communication](/docs/architecture/communication): toàn bộ endpoint nội bộ và hành vi khi lỗi.
+- [Database Isolation](/docs/architecture/bounded-contexts/database-isolation): năm instance và role cap.
 
 ## Bài tiếp theo
 
-[Hexagonal architecture: cấu trúc bên trong một service](/blog/hexagonal-architecture) chuyển từ bản đồ toàn hệ thống vào bên trong từng service: code được chia lớp thế nào để luật nghiệp vụ không dính vào database, và các luật kiến trúc được kiểm tra tự động ra sao.
+[HTTP và event giữa các service](/blog/giao-tiep-giua-service): khi database đã tách, các service nói chuyện với nhau bằng cách nào, và chuyện gì xảy ra khi một service chết.

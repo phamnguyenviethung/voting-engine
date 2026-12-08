@@ -39,7 +39,7 @@ Hai thành phần không chứa nghiệp vụ:
 - **`platform-common`**: thư viện Java dùng chung cho bốn service Spring, chỉ chứa hạ tầng (outbox, định dạng event, xử lý lỗi Kafka, kiểm tra token nội bộ).
 
 :::info[Khái niệm: API gateway]
-Một reverse proxy đứng trước mọi service. Client chỉ biết địa chỉ gateway; gateway định tuyến request tới service đúng và áp các chính sách chung như rate limit, timeout, CORS. Votee dùng Envoy làm gateway.
+Một reverse proxy đứng trước mọi service. Client chỉ biết địa chỉ gateway; gateway định tuyến request tới service đúng và áp các chính sách chung như rate limit, timeout, CORS. Votee dùng Envoy làm gateway; chi tiết ở bài [API gateway với Envoy](/blog/api-gateway-envoy).
 :::
 
 Voting Core build ra hai binary. `voting-api` phục vụ HTTP API ở cổng `8080`, cộng một cổng nội bộ `127.0.0.1:8090` cho operator. `voting-worker` chứa các **worker** nền, mỗi worker là một lệnh con chạy thành process riêng: đẩy event lên Kafka, cập nhật ranking, đồng bộ campaign, tính final tally, dọn dữ liệu hết hạn, quét tín hiệu gian lận.
@@ -55,7 +55,7 @@ Voting Core build ra hai binary. `voting-api` phục vụ HTTP API ở cổng `8
 Không service nào đọc hay ghi database của service khác.
 
 :::info[Khái niệm: Event và Kafka]
-Event là một bản ghi "việc X đã xảy ra", ví dụ `VoteAccepted` hay `PaymentConfirmed`. Service phát event không chờ ai xử lý. Kafka là message broker lưu event theo thứ tự trong từng partition và cho nhiều service đọc độc lập. Bài [Partition key và thứ tự event](/blog/kafka-topic-partition) đi vào chi tiết.
+Event là một bản ghi "việc X đã xảy ra", ví dụ `VoteAccepted` hay `PaymentConfirmed`. Service phát event không chờ ai xử lý. Kafka là message broker lưu event theo thứ tự trong từng partition và cho nhiều service đọc độc lập. Bài [Kafka cơ bản](/blog/kafka-co-ban) đi vào chi tiết.
 :::
 
 ## Công nghệ
@@ -107,7 +107,7 @@ Với **paid vote**, trước bước 3 `voting-api` gọi HTTP sang `credit-ser
 | HTTP đồng bộ | Bên gọi cần câu trả lời ngay để quyết định | `voting-api` giữ credit ở `credit-service`; `payment-service` lấy giá vote package |
 | Event qua Kafka | Bên phát chỉ báo "việc đã xảy ra", không chờ | `VoteAccepted`, `PaymentConfirmed`, thay đổi campaign |
 
-Lời gọi HTTP giữa các service đi trên mạng nội bộ, qua route `/internal/**`, kèm một token nội bộ.
+Lời gọi HTTP giữa các service đi trên mạng nội bộ, qua route `/internal/**`, kèm một token nội bộ. Quy tắc chọn kênh nằm ở bài [HTTP và event giữa các service](/blog/giao-tiep-giua-service).
 
 ## Chạy ở đâu
 

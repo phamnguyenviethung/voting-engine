@@ -1,0 +1,219 @@
+---
+slug: kafka-co-ban
+title: '2.4 — Kafka cơ bản: topic, partition, consumer group, offset'
+description: 'Các khái niệm Kafka cần để đọc phần còn lại của series: broker, topic, partition, offset, consumer group, replication và ISR, producer acks và idempotence, commit offset và at-least-once, rebalance, retention và replay. Kèm cấu hình franz-go và Spring Kafka thật của Votee.'
+authors: [viethung]
+tags: [series, phan-2, messaging]
+date: 2026-12-07T02:20
+---
+
+Mọi event giữa các service của Votee đi qua Kafka. Bài này giải thích các khái niệm Kafka mà các bài sau dùng tới, và chỉ ra Votee cấu hình chúng thế nào trong code. Phần partition key và thứ tự event riêng của Votee nằm ở bài [Partition key và thứ tự event](/blog/kafka-topic-partition).
+
+{/* truncate */}
+
+## Vì sao Kafka
+
+`docs/architecture.md` nêu ba lý do chọn Kafka để phân phối event:
+
+1. **Thứ tự trong từng partition.**
+2. **Consumer group:** nhiều service đọc cùng một topic độc lập; trong một service, nhiều instance chia nhau partition.
+3. **Replay:** Kafka giữ message theo thời hạn cấu hình, không xoá khi đã giao. Consumer mới, hoặc consumer cần dựng lại projection, đọc lại được từ đầu.
+
+Vai trò của Kafka trong Votee hẹp: phân phối **sự thật đã commit**. Kafka không tham gia quyết định một vote có hợp lệ hay không.
+
+## Mô hình dữ liệu
+
+:::info[Khái niệm: Topic, partition, offset]
+**Topic** là một log event có tên. Mỗi topic chia thành nhiều **partition**; mỗi partition là một log chỉ ghi thêm vào cuối. Vị trí của một record trong partition là **offset**, một số nguyên tăng dần.
+:::
+
+```mermaid
+flowchart LR
+    P[Producer] -->|key = candidate_id| T
+    subgraph T[Topic votee.voting.vote-events.v1]
+      P0[Partition 0: 0 1 2 3 ...]
+      P1[Partition 1: 0 1 2 ...]
+      P5[Partition 5: 0 1 2 3 4 ...]
+    end
+    P0 --> C1[ranking-projector #1]
+    P1 --> C1
+    P5 --> C2[ranking-projector #2]
+```
+
+*Hình 1. Một topic sáu partition, hai instance của một consumer group chia nhau partition.*
+
+**Cách đọc.**
+
+1. Producer chọn partition bằng cách băm **key** của record.
+2. Mỗi partition là một dãy record có offset riêng, bắt đầu từ 0.
+3. Trong một consumer group, mỗi partition được giao cho đúng một instance.
+
+Hai hệ quả:
+
+- **Thứ tự chỉ có trong một partition.** Hai record khác partition không có thứ tự nào được bảo đảm.
+- **Cùng key thì cùng partition.** Chọn key là chọn những record nào được xếp thứ tự với nhau và những record nào xử lý song song được.
+
+Votee tạo mọi topic tường minh bằng `voting-worker kafka-topics` (mặc định `-partitions 6`), mỗi topic kèm một topic `.dlq`. Broker tắt `auto.create.topics.enable`, nên gõ sai tên topic là lỗi ngay, không lặng lẽ tạo topic mới.
+
+## Broker, replication và ISR
+
+Kafka chạy thành một cluster nhiều **broker**. Mỗi partition có một **leader** và các **follower** sao chép từ leader. Các replica theo kịp leader tạo thành **ISR** (in-sync replicas).
+
+| Cấu hình | Nghĩa |
+|---|---|
+| `replication.factor` | Số bản sao của mỗi partition |
+| `min.insync.replicas` | Số replica tối thiểu phải ghi xong thì một lần ghi với `acks=all` mới thành công |
+
+Ở local Votee chạy một broker KRaft, replication factor 1. Trên AWS, module `deploy/aws/terraform/modules/kafka/main.tf` cấu hình MSK:
+
+```hcl title="deploy/aws/terraform/modules/kafka/main.tf"
+server_properties = <<-EOT
+  auto.create.topics.enable=false
+  num.partitions=6
+  default.replication.factor=${min(local.broker_count, 3)}
+  min.insync.replicas=${max(1, min(local.broker_count, 3) - 1)}
+EOT
+```
+
+Với ba broker: replication factor 3, `min.insync.replicas` 2, nên mất một broker vẫn ghi được và không mất dữ liệu đã ghi. Với ít hơn ba broker, `min.insync.replicas` là 1: mất một broker không chặn ghi, đổi lại độ bền thấp hơn. Comment trong module ghi rõ đánh đổi này.
+
+## Producer: acks và idempotence
+
+| Cấu hình | Giá trị trong Votee | Tác dụng |
+|---|---|---|
+| `acks` | `all` | Producer chỉ coi là ghi xong khi mọi replica trong ISR đã ghi |
+| `enable.idempotence` | `true` | Broker loại bản ghi trùng khi producer retry sau lỗi mạng, trong một session producer |
+| Partitioner | Murmur2 | Cùng key ra cùng partition ở cả Go và Java |
+
+Phía Go (`franz-go`):
+
+```go title="voting-service/internal/platform/kafka/kafka.go"
+// NewClient creates a client with reliability defaults: idempotent producer (franz-go's
+// default) with acks from all in-sync replicas, and the Kafka-compatible murmur2 key
+// partitioner so keys map to the same partitions as Java clients (Spring services).
+func NewClient(brokers []string, security Security, opts ...kgo.Opt) (*kgo.Client, error) {
+	base := []kgo.Opt{
+		kgo.SeedBrokers(brokers...),
+		kgo.RequiredAcks(kgo.AllISRAcks()),
+		kgo.RecordPartitioner(kgo.StickyKeyPartitioner(nil)),
+	}
+	// ...
+}
+```
+
+Phía Spring:
+
+```yaml title="credit-service/src/main/resources/application.yml"
+kafka:
+  producer:
+    acks: all
+    # ...
+    properties:
+      enable.idempotence: true
+  consumer:
+    auto-offset-reset: earliest
+```
+
+Idempotent producer chỉ chống trùng do retry trong một session producer. Process chết rồi khởi động lại vẫn có thể gửi lại một record đã gửi. Vì vậy consumer vẫn phải tự chống trùng.
+
+## Consumer: commit offset và at-least-once
+
+:::info[Khái niệm: Consumer group và commit offset]
+Một **consumer group** là một nhóm instance cùng đọc một topic, chia nhau partition. Group lưu **committed offset** cho từng partition: vị trí đã xử lý xong. Instance mới nhận partition sẽ đọc tiếp từ offset đã commit.
+:::
+
+Thời điểm commit offset quyết định semantics giao nhận:
+
+| Commit khi nào | Process chết giữa chừng thì | Semantics |
+|---|---|---|
+| Trước khi xử lý | Record đã commit nhưng chưa xử lý: **mất** | At-most-once |
+| Sau khi xử lý xong | Record đã xử lý nhưng chưa commit: **xử lý lại** | At-least-once |
+
+Votee chọn at-least-once: commit offset **sau** side effect. Phía Go:
+
+```go title="voting-service/internal/platform/kafka/consumer.go"
+// ConsumerGroupOpts returns the client options BatchConsumer requires. Offsets are committed
+// manually after side effects, and rebalances are blocked while a polled batch is processed so
+// offsets are never committed for partitions that moved to another member mid-batch.
+func ConsumerGroupOpts(group string, topics ...string) []kgo.Opt {
+	return []kgo.Opt{
+		kgo.ConsumerGroup(group),
+		kgo.ConsumeTopics(topics...),
+		kgo.DisableAutoCommit(),
+		kgo.BlockRebalanceOnPoll(),
+		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
+		// A crashed member keeps its partitions until the session times out (franz-go default
+		// 45 s, measured in the chaos drill). 15 s shortens that lag; graceful shutdown leaves
+		// the group immediately regardless.
+		kgo.SessionTimeout(15 * time.Second),
+	}
+}
+```
+
+| Option | Tác dụng |
+|---|---|
+| `DisableAutoCommit` | Không commit theo timer; `BatchConsumer` commit sau khi handler thành công |
+| `BlockRebalanceOnPoll` | Không rebalance trong lúc đang xử lý một batch, để không commit offset của partition vừa chuyển sang instance khác |
+| `ConsumeResetOffset(AtStart)` | Group mới đọc từ đầu topic, không bỏ qua event cũ |
+| `SessionTimeout(15s)` | Instance chết bị loại khỏi group sau 15 giây thay vì 45 giây mặc định |
+
+At-least-once có nghĩa một record có thể được xử lý nhiều lần, nên **mọi handler phải idempotent**. Comment của `Handler` trong cùng file ghi rõ: "It must be idempotent." Cách Votee làm idempotent nằm ở bài [Idempotency](/blog/bam-hai-lan-tinh-mot-lan).
+
+## Rebalance
+
+Khi một instance tham gia hoặc rời group, Kafka chia lại partition giữa các instance (**rebalance**). Trong lúc rebalance, các partition bị chuyển tạm dừng tiêu thụ. Hai hệ quả trong Votee:
+
+- Số instance có ích tối đa của một consumer group bằng số partition: 6. Instance thứ 7 không nhận partition nào.
+- Quanh một lần rebalance, một vài record có thể được giao lại. Trong đợt đo tải ở `docs/performance.md`, `ranking-projector` phát hiện 32 record trùng quanh lúc join group, tất cả đều bị bỏ qua đúng.
+
+## Retention và replay
+
+Kafka giữ record theo thời hạn retention, bất kể đã có ai đọc. Votee dựa vào điều đó ở mức hạn chế: projection như ranking được dựng lại từ **ledger trong PostgreSQL** (`ranking-rebuild`), không từ việc replay Kafka từ đầu. Ledger là source of truth và không có retention; Kafka chỉ là đường phân phối.
+
+## Xử lý lỗi khi consume
+
+| Loại lỗi | Ví dụ | Xử lý |
+|---|---|---|
+| Tạm thời | Database chập chờn, timeout | Retry có backoff, không giới hạn số lần; partition đứng chờ |
+| Poison | JSON hỏng, thiếu field bắt buộc | Chuyển sang `<topic>.dlq` kèm header chẩn đoán, đi tiếp |
+
+Phía Spring dùng chung `platform-common/src/main/java/io/votee/platform/kafka/KafkaErrorHandling.java`: backoff mũ từ 200 ms tới 10 giây, không giới hạn thời gian; `PoisonEventException` không retry mà đi thẳng vào DLQ. Bỏ qua record khi lỗi tạm thời là mất dữ liệu, nên Votee chấp nhận partition bị lag thay vì bỏ qua. Chi tiết ở bài [Transactional outbox](/blog/su-kien-khong-that-lac).
+
+## Cấu hình Kafka của Votee
+
+| Thành phần | Local (`deploy/docker-compose.yml`) | AWS (MSK) |
+|---|---|---|
+| Broker | 1 broker Kafka 4.1 KRaft | 1 broker mỗi subnet |
+| Partition mỗi topic | 6 | 6 |
+| Replication factor | 1 | `min(broker, 3)` |
+| `min.insync.replicas` | 1 | `max(1, min(broker, 3) - 1)` |
+| Auto-create topic | Tắt | Tắt |
+| Bảo mật | Plaintext | TLS; SASL/SCRAM-SHA-512 khi `authentication = "scram"` |
+
+## Tóm tắt
+
+- Thứ tự chỉ có trong một partition; key quyết định partition.
+- `acks=all` và idempotent producer chống mất và trùng ở phía ghi, trong một session.
+- Commit offset sau side effect cho at-least-once; handler phải idempotent.
+- Lỗi tạm thời retry vô hạn; poison message vào DLQ.
+- Kafka là đường phân phối; projection dựng lại từ ledger trong PostgreSQL.
+
+| Từ khoá | Nghĩa |
+|---|---|
+| `topic`, `partition`, `offset` | Log có tên, phần chia của log, vị trí trong phần chia |
+| `consumer group` | Nhóm instance chia nhau partition của một topic |
+| `ISR` | Các replica đang theo kịp leader |
+| `acks=all` | Ghi chỉ thành công khi mọi replica trong ISR đã ghi |
+| `at-least-once` | Không mất record, có thể xử lý trùng |
+| `rebalance` | Chia lại partition khi thành viên group thay đổi |
+| `DLQ` | Topic chứa record không xử lý được |
+
+## Đọc sâu trong docs
+
+- [Lưu trữ độc lập, Kafka & Redis](/docs/infra/databases-and-messaging): cấu hình broker và topic.
+- [Kafka errors](/docs/platform-common/kafka-errors): retry và DLQ phía Spring.
+- [Idempotency & DLQ](/docs/architecture/event-catalog/idempotency-and-dlq): khoá chống trùng của từng consumer.
+
+## Bài tiếp theo
+
+[Transaction và lock trong PostgreSQL](/blog/postgresql-transaction-lock): database đóng vai trò source of truth, và các cơ chế transaction, isolation, lock mà Votee dựa vào.

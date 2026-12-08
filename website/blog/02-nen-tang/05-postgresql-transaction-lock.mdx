@@ -1,0 +1,177 @@
+---
+slug: postgresql-transaction-lock
+title: '2.5 — PostgreSQL: transaction, isolation level, lock và connection pool'
+description: 'Các cơ chế PostgreSQL mà Votee dựa vào để giữ dữ liệu đúng dưới concurrency: ACID, MVCC và snapshot, isolation level READ COMMITTED, row lock và câu lệnh có điều kiện, FOR UPDATE SKIP LOCKED, advisory lock, deadlock và thứ tự lock, transaction_timeout, connection pool.'
+authors: [viethung]
+tags: [series, phan-2, postgresql, concurrency]
+date: 2026-12-07T02:25
+---
+
+PostgreSQL là source of truth của Votee: mọi quyết định nghiệp vụ được đưa ra trong một transaction PostgreSQL. Bài này giải thích các cơ chế của PostgreSQL mà phần còn lại của series dùng, mỗi cơ chế kèm chỗ Votee dùng nó. Cách các cơ chế này ghép lại thành transaction ghi vote nằm ở Phần 3.
+
+{/* truncate */}
+
+## Transaction và ACID
+
+| Tính chất | Nghĩa | Ví dụ trong Votee |
+|---|---|---|
+| Atomicity | Mọi câu lệnh trong transaction cùng có hiệu lực hoặc cùng không | Ghi vote, ledger entry, quota và outbox event cùng commit |
+| Consistency | Constraint và trigger luôn đúng sau commit | Trigger `forbid_mutation()` chặn sửa ledger |
+| Isolation | Transaction đồng thời không thấy trạng thái dở dang của nhau | Hai request quota không cùng thấy "còn chỗ" |
+| Durability | Đã commit thì không mất khi crash | Vote đã trả `201` thì còn đó |
+
+Transaction chỉ bao được dữ liệu trong **một** database. Đó là lý do mọi thứ cần quyết định cùng nhau phải nằm cùng một database (bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau)).
+
+## MVCC và snapshot
+
+PostgreSQL dùng **MVCC** (multi-version concurrency control): `UPDATE` không ghi đè row mà tạo phiên bản mới; mỗi câu lệnh đọc từ một **snapshot**, tức tập phiên bản đã commit tại một thời điểm. Hệ quả:
+
+- Đọc không chặn ghi, ghi không chặn đọc.
+- Hai transaction cùng **ghi** một row thì transaction sau phải chờ row lock của transaction trước.
+
+## Isolation level
+
+| Level | Snapshot lấy khi nào | Anomaly còn lại | Khi xung đột |
+|---|---|---|---|
+| `READ COMMITTED` (mặc định) | Mỗi **câu lệnh** một snapshot | Hai câu lệnh liên tiếp có thể thấy dữ liệu khác nhau; check-then-act qua hai câu lệnh bị race | Chờ lock, rồi đánh giá lại `WHERE` trên phiên bản mới |
+| `REPEATABLE READ` | Mỗi **transaction** một snapshot | Write skew | Lỗi `40001`, phải retry cả transaction |
+| `SERIALIZABLE` | Mỗi transaction, kèm phát hiện phụ thuộc | Không có | Lỗi `40001`, phải retry cả transaction |
+
+**Votee chạy mọi transaction nghiệp vụ ở `READ COMMITTED`.** Không transaction nào dùng `SERIALIZABLE`, và không có vòng retry cho `40001`. Tính đúng được giữ bằng cách đặt mọi phép kiểm tra tranh chấp vào **một câu lệnh có điều kiện**, để PostgreSQL tự khoá và đánh giá lại.
+
+Hai quy tắc khi dùng `READ COMMITTED`:
+
+1. **Kiểm tra và ghi trong cùng một câu lệnh.** Không `SELECT` rồi `UPDATE` ở hai câu lệnh.
+2. **Đọc nhiều bảng cần nhất quán trong cùng một câu lệnh.** Voting Core đọc `campaign_snapshot` và `candidate_snapshot` bằng một câu `LEFT JOIN` để hai giá trị thuộc cùng một snapshot.
+
+## Row lock và câu lệnh có điều kiện
+
+`UPDATE`, `DELETE` và `INSERT ... ON CONFLICT DO UPDATE` khoá row chúng chạm tới. Dưới `READ COMMITTED`, transaction đến sau chờ lock; khi transaction trước commit, PostgreSQL **đánh giá lại mệnh đề `WHERE`** trên phiên bản mới nhất của row (cơ chế EvalPlanQual). Vì vậy:
+
+```sql
+-- Trừ số dư chỉ khi đủ. 0 row affected = không đủ.
+UPDATE credit_account SET available = available - :amount, reserved = reserved + :amount
+ WHERE account_id = :a AND campaign_id = :c AND available >= :amount;
+
+-- Chuyển trạng thái chỉ khi đang ở trạng thái nguồn.
+UPDATE credit_reservation SET state = 'CAPTURED' WHERE reservation_id = :id AND state = 'RESERVED';
+```
+
+Số row bị ảnh hưởng **là** kết quả kiểm tra. Không có khoảng hở giữa đọc và ghi.
+
+Ba biến thể Votee dùng:
+
+| Câu lệnh | Dùng cho |
+|---|---|
+| `INSERT ... ON CONFLICT DO NOTHING` | Claim một key: idempotency record, reservation, applied entry. Insert thứ hai cùng key chờ insert đầu commit rồi nhận 0 row |
+| `INSERT ... ON CONFLICT DO UPDATE ... WHERE` | Conditional upsert: quota, campaign snapshot theo version |
+| `UPDATE ... WHERE <điều kiện>` | Trừ số dư, chuyển trạng thái |
+
+Bài [Transaction ghi vote](/blog/trong-tai-duy-nhat) đi qua conditional upsert của quota chi tiết.
+
+## SAVEPOINT
+
+`SAVEPOINT` cho phép rollback một phần transaction. Voting Core trừ nhiều quota (theo campaign, theo candidate) trong một savepoint; nếu quota thứ hai hết, `ROLLBACK TO SAVEPOINT` hoàn tác quota thứ nhất nhưng giữ transaction ngoài để vẫn lưu được kết quả "từ chối" vào bảng idempotency.
+
+```go title="pgx"
+sp, _ := tx.Begin(ctx)   // SAVEPOINT
+// several conditional upserts ...
+sp.Rollback(ctx)         // ROLLBACK TO SAVEPOINT
+```
+
+## SELECT FOR UPDATE và SKIP LOCKED
+
+| Câu lệnh | Hành vi | Dùng cho |
+|---|---|---|
+| `SELECT ... FOR UPDATE` | Khoá row đọc được; transaction khác muốn khoá phải chờ | Serialize mọi tác nhân trên một `vote_attempt` |
+| `SELECT ... FOR UPDATE SKIP LOCKED` | Bỏ qua row đang bị khoá thay vì chờ | Hàng đợi nhiều worker: outbox relay, scheduler, sweeper, expiry |
+
+```sql
+SELECT ... FROM voting.outbox_event
+ WHERE published_at IS NULL ORDER BY id LIMIT $1
+   FOR UPDATE SKIP LOCKED;
+```
+
+Nhiều instance `outbox-relay` chạy cùng lúc, mỗi instance lấy một tập row khác nhau, không chờ nhau. Một bảng PostgreSQL thành một work queue mà không cần broker riêng.
+
+## Advisory lock
+
+Advisory lock là lock trên một **số nguyên do ứng dụng chọn**, không gắn với row nào. Dùng khi cần loại trừ theo một khái niệm nghiệp vụ.
+
+```sql
+SELECT pg_advisory_xact_lock_shared(0x52414e4b, <hash(campaign)>);   -- ranking-projector
+SELECT pg_advisory_xact_lock(0x52414e4b, <hash(campaign)>);          -- ranking-rebuild
+```
+
+`0x52414e4b` là `"RANK"` dạng hex, làm namespace. Nhiều projector giữ lock **shared** và chạy song song; `ranking-rebuild` giữ lock **exclusive** và chờ mọi projector của campaign đó xong. Biến thể `_xact_` tự nhả khi transaction kết thúc. Hash trùng chỉ làm hai campaign chờ nhau, không làm sai dữ liệu.
+
+## Deadlock và thứ tự lock
+
+Deadlock xảy ra khi transaction A giữ lock X chờ Y, trong khi B giữ Y chờ X. PostgreSQL phát hiện và huỷ một bên. Cách phòng: mọi transaction khoá theo **cùng một thứ tự**.
+
+| Nơi | Thứ tự |
+|---|---|
+| Quota claims | Sort theo `scope_key` |
+| `ranking-projector`: applied entries | `entry_id` tăng dần |
+| `ranking-projector`: tally rows | `(campaign_id, candidate_id)` |
+
+Test `TestConcurrentOverlappingApplies` chạy nhiều projector chồng lấn để kiểm tra không có deadlock.
+
+## Timeout
+
+| Tham số | Giới hạn | Votee đặt |
+|---|---|---|
+| `statement_timeout` | Một câu lệnh | |
+| `transaction_timeout` (PostgreSQL 17) | **Cả transaction**, kể cả thời gian idle giữa các câu lệnh | `5s` cho mọi transaction của Voting Core; `30s` cho `outbox-relay` |
+
+```go title="voting-service/internal/platform/postgres/postgres.go"
+// TransactionTimeout bounds every transaction opened by voting-service. Campaign finalization
+// waits longer than this after ends_at (closing barrier). Requires PostgreSQL 17+.
+const TransactionTimeout = "5s"
+```
+
+`transaction_timeout` cho Votee một bảo đảm: không transaction vote nào sống quá 5 giây. Finalizer chờ lâu hơn 5 giây sau giờ đóng thì chắc chắn không còn transaction nào có thể commit thêm vote. Đó là cơ sở của closing barrier (bài [Database clock và closing barrier](/blog/thoi-gian-la-dependency)).
+
+## Connection pool
+
+Mỗi connection PostgreSQL là một process trên server, nên số connection bị giới hạn bởi `max_connections`. Ứng dụng dùng **connection pool**: giữ sẵn một số connection và cho các request mượn.
+
+| Process | Pool | Giới hạn |
+|---|---|---|
+| `voting-api` | `pgxpool`, `MaxConns` mặc định 20 (`VOTEE_DB_MAX_CONNS`) | Role `voting_service` |
+| Mỗi worker | `pgxpool` riêng, ví dụ `outbox-relay` 4 connection | Role `voting_worker`, `CONNECTION LIMIT 40` cho mọi worker cộng lại |
+| Service Spring | HikariCP (mặc định của Spring Boot) | Instance riêng của service |
+
+Hai điều rút ra từ bảng:
+
+- **Pool nhỏ là đúng.** Transaction vote ngắn (dưới 1 ms cho mỗi câu lệnh chính, theo `docs/performance.md`), nên 20 connection phục vụ được hàng nghìn request mỗi giây. Thêm connection không làm database nhanh hơn, chỉ thêm tranh chấp.
+- **Giới hạn ở database, không chỉ ở ứng dụng.** `CONNECTION LIMIT 40` trên role `voting_worker` chặn ở phía PostgreSQL: worker cấu hình sai cũng không lấy được connection của `voting-api`.
+
+Không giữ connection trong lúc chờ mạng: transaction đang mở giữ cả connection lẫn row lock. Voting Core gọi `credit-service` **giữa** hai transaction, không trong transaction (bài [Saga cho paid vote](/blog/saga-hai-database)).
+
+## Tóm tắt
+
+- `READ COMMITTED` cộng câu lệnh có điều kiện đủ để giữ invariant, không cần `SERIALIZABLE` và retry.
+- Số row bị ảnh hưởng là kết quả kiểm tra; không đọc rồi ghi ở hai câu lệnh.
+- `SKIP LOCKED` biến bảng thành work queue; advisory lock loại trừ theo khái niệm nghiệp vụ.
+- Khoá theo thứ tự cố định để không deadlock.
+- `transaction_timeout` giới hạn tuổi transaction; pool nhỏ và giới hạn ở role.
+
+| Từ khoá | Nghĩa |
+|---|---|
+| `MVCC` | Mỗi lần ghi tạo phiên bản mới; đọc từ snapshot |
+| `READ COMMITTED` | Mỗi câu lệnh một snapshot; xung đột ghi thì chờ và đánh giá lại |
+| `EvalPlanQual` | Cơ chế đánh giá lại `WHERE` trên phiên bản mới sau khi chờ lock |
+| `SKIP LOCKED` | Bỏ qua row đang bị khoá |
+| `advisory lock` | Lock trên một số do ứng dụng chọn |
+| `connection pool` | Tập connection dùng lại giữa các request |
+
+## Đọc sâu trong docs
+
+- [Concurrency patterns](/docs/database/concurrency-patterns): chín pattern kèm SQL và nơi dùng.
+- [READ COMMITTED Concurrency](/docs/architecture/consistency/read-committed-concurrency): quota dưới READ COMMITTED.
+- [Database principles](/docs/database/principles): nguyên tắc thiết kế schema.
+
+## Bài tiếp theo
+
+[Hexagonal architecture](/blog/hexagonal-architecture): code bên trong một service được chia lớp thế nào, và vì sao các phép trừ tranh chấp nằm trong SQL thay vì trong domain.
