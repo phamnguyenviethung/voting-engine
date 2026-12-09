@@ -2,6 +2,7 @@ import {themes as prismThemes} from 'prism-react-renderer';
 import type {Config} from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
 import {FONT_OPTIONS, FONT_STORAGE_KEY} from './src/fonts';
+import blogSeriesPartsPlugin from './plugins/blog-series-parts';
 
 const config: Config = {
   title: 'Votee',
@@ -98,6 +99,7 @@ const config: Config = {
   ],
 
   plugins: [
+    blogSeriesPartsPlugin,
     [
       '@docusaurus/plugin-content-docs',
       {

@@ -1,0 +1,16 @@
+/* Series part groups in the blog sidebar: a small bold label per part, with clear space between parts. */
+.partGroup + .partGroup {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--votee-card-border);
+}
+
+.partHeading {
+  margin: 0 0 0.25rem;
+  font-family: var(--ifm-font-family-base);
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  line-height: 1.35;
+  color: var(--votee-muted);
+}

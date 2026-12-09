@@ -55,6 +55,8 @@ Series là tài liệu engineering, không phải văn kể chuyện.
 
 Series chia thành bảy phần. Mỗi phần là một thư mục trong `website/blog`; số bài đánh **trong phần**, nên thêm hoặc bớt một bài chỉ đánh số lại các bài cùng phần.
 
+Sidebar của blog nhóm bài theo tag `phan-P` của bài và dùng `label` của tag đó trong `tags.yml` làm tiêu đề nhóm (plugin `website/plugins/blog-series-parts.ts`). Bài thiếu tag `phan-P` vẫn hiện theo thứ tự `date` nhưng không có tiêu đề nhóm.
+
 | Thành phần | Quy ước |
 |---|---|
 | Thư mục | `PP-<tên-phần>/`, ví dụ `02-nen-tang/` |
