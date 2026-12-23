@@ -49,8 +49,8 @@ class ReconcileOrdersServiceTest {
     void eachOrderIsAskedAboutAtItsOwnProviderAndAppliedUnderThatName() {
         var a = order("fake");
         var b = order("sepay");
-        when(orders.findPendingOlderThan(any(), eq(List.of("fake", "sepay")), eq(ReconcileOrdersService.BATCH))).thenReturn(List.of(a, b));
-        when(fake.status(a.id())).thenReturn(Optional.of(ProviderEventType.SUCCEEDED));
+        when(orders.claimPendingForReconciliation(any(), eq(List.of("fake", "sepay")), eq(ReconcileOrdersService.BATCH), eq(NOW))).thenReturn(List.of(a, b));
+        when(fake.status(a.id())).thenReturn(Optional.of(new PaymentProvider.ChargeStatus(ProviderEventType.SUCCEEDED, null)));
         when(sepay.status(b.id())).thenReturn(Optional.empty());
         when(events.handle(eq("fake"), any(ProviderEvent.class))).thenReturn(ProviderEventService.Outcome.APPLIED);
 
@@ -69,11 +69,23 @@ class ReconcileOrdersServiceTest {
     void anOrderThatFailsToReconcileDoesNotStopTheOthers() {
         var a = order("sepay");
         var b = order("fake");
-        when(orders.findPendingOlderThan(any(), any(), eq(ReconcileOrdersService.BATCH))).thenReturn(List.of(a, b));
+        when(orders.claimPendingForReconciliation(any(), any(), eq(ReconcileOrdersService.BATCH), eq(NOW))).thenReturn(List.of(a, b));
         when(sepay.status(a.id())).thenThrow(new IllegalStateException("provider down"));
-        when(fake.status(b.id())).thenReturn(Optional.of(ProviderEventType.SUCCEEDED));
+        when(fake.status(b.id())).thenReturn(Optional.of(new PaymentProvider.ChargeStatus(ProviderEventType.SUCCEEDED, null)));
         when(events.handle(eq("fake"), any(ProviderEvent.class))).thenReturn(ProviderEventService.Outcome.APPLIED);
 
         assertThat(service.run().applied()).isEqualTo(1);
+    }
+
+    @Test
+    void theAmountTheProviderReportsIsCheckedLikeAWebhooks() {
+        var a = order("sepay");
+        when(orders.claimPendingForReconciliation(any(), any(), eq(ReconcileOrdersService.BATCH), eq(NOW))).thenReturn(List.of(a));
+        when(sepay.status(a.id())).thenReturn(Optional.of(new PaymentProvider.ChargeStatus(ProviderEventType.SUCCEEDED, 1000L)));
+        when(events.handle(any(), any())).thenReturn(ProviderEventService.Outcome.AMOUNT_MISMATCH);
+
+        assertThat(service.run().applied()).isZero();
+
+        verify(events).handle("sepay", new ProviderEvent("reconcile:" + a.id() + ":SUCCEEDED", ProviderEventType.SUCCEEDED, a.id(), 1000L, NOW));
     }
 }

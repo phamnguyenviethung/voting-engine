@@ -98,8 +98,8 @@ public class FakePaymentProvider implements PaymentProvider {
     }
 
     @Override
-    public Optional<ProviderEventType> status(UUID orderId) {
-        return Optional.ofNullable(charges.get(orderId));
+    public Optional<ChargeStatus> status(UUID orderId) {
+        return Optional.ofNullable(charges.get(orderId)).map(type -> new ChargeStatus(type, null));
     }
 
     /** Plays the provider: records what happened to the charge and returns the signed webhook body it would send. */

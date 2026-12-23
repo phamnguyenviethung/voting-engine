@@ -27,9 +27,8 @@ class HttpPackageCatalog implements PackageCatalog {
     record Entry(UUID packageId, UUID campaignId, String name, long price, String currency, long credits, boolean active,
                  String campaignStatus) {}
 
-    private static PackageOffer offer(Entry e) {
-        return new PackageOffer(e.packageId(), e.campaignId(), e.name(), e.price(), e.currency(), e.credits(), e.active(),
-                e.campaignStatus() == null || SELLING.contains(e.campaignStatus())); // the package list carries no status
+    private static PackageOffer offer(Entry e, boolean campaignOpen) {
+        return new PackageOffer(e.packageId(), e.campaignId(), e.name(), e.price(), e.currency(), e.credits(), e.active(), campaignOpen);
     }
 
     private final RestClient http;
@@ -44,14 +43,15 @@ class HttpPackageCatalog implements PackageCatalog {
     @Override
     public List<PackageOffer> listActive(UUID campaignId) {
         Entry[] entries = http.get().uri("/internal/v1/campaigns/{c}/packages", campaignId).retrieve().body(Entry[].class);
-        return entries == null ? List.of() : java.util.Arrays.stream(entries).filter(Entry::active).map(HttpPackageCatalog::offer).toList();
+        return entries == null ? List.of() : java.util.Arrays.stream(entries).filter(Entry::active)
+                .map(e -> offer(e, true)).toList(); // the list carries no status; an order asks for its package alone
     }
 
     @Override
     public Optional<PackageOffer> find(UUID campaignId, UUID packageId) {
         try {
             Entry e = http.get().uri("/internal/v1/campaigns/{c}/packages/{p}", campaignId, packageId).retrieve().body(Entry.class);
-            return Optional.ofNullable(e).map(HttpPackageCatalog::offer);
+            return Optional.ofNullable(e).map(x -> offer(x, x.campaignStatus() != null && SELLING.contains(x.campaignStatus())));
         } catch (HttpClientErrorException e) {
             if (e.getStatusCode().isSameCodeAs(HttpStatusCode.valueOf(404))) return Optional.empty();
             throw e;

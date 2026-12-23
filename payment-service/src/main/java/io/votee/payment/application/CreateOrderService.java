@@ -1,6 +1,7 @@
 package io.votee.payment.application;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.transaction.annotation.Transactional;
@@ -43,7 +44,10 @@ public class CreateOrderService {
         this.clock = clock;
     }
 
-    @Transactional
+    /**
+     * Idempotent while unpaid: the same package on the same terms yields the order that is still waiting for payment, so
+     * a double click cannot be paid twice. Not transactional: it calls campaign-service, and the order is one insert.
+     */
     public Order purchase(String accountId, UUID campaignId, UUID packageId, String providerName, String method) {
         if (campaignId == null || packageId == null) throw new InvalidInputException("campaign_id and package_id are required");
         debts.findOpen(accountId, campaignId).ifPresent(d -> {
@@ -70,9 +74,13 @@ public class CreateOrderService {
         });
     }
 
-    private Order create(Order order, PaymentProvider provider) {
-        orders.insert(order, clock.now());
-        orders.setCheckout(order.id(), provider.checkout(order), clock.now());
+    private Order create(Order draft, PaymentProvider provider) {
+        Order order = draft.withCheckout(provider.checkout(draft));
+        while (!orders.insertIfNonePending(order, clock.now())) {
+            Optional<Order> pending = orders.findPending(order.pendingKey());
+            if (pending.isPresent()) return pending.get();
+            // it stopped being PENDING in between, so there is room for this one now
+        }
         return orders.find(order.id()).orElseThrow();
     }
 

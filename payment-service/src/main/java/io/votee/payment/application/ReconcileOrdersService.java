@@ -16,7 +16,7 @@ import io.votee.payment.domain.repository.OrderRepository;
 
 /**
  * Catches up on orders whose webhook never arrived: PENDING orders older than {@code pendingAfter} are
- * compared with what their own provider reports. The answer goes through the same path as a webhook, with a
+ * compared with what their own provider reports, the amount included. The answer goes through the same path as a webhook, with a
  * synthetic event id, so it is idempotent and cannot disagree with a webhook that arrives later. An
  * order the provider knows nothing about for {@code abandonAfter} is marked FAILED (checkout abandoned).
  */
@@ -51,7 +51,7 @@ public class ReconcileOrdersService {
         Instant now = clock.now();
         // Only orders of a provider this deployment runs: orders of a provider that was removed must not fill the batch and starve the rest.
         List<String> running = providers.all().stream().map(PaymentProvider::name).toList();
-        List<Order> due = orders.findPendingOlderThan(now.minus(pendingAfter), running, BATCH);
+        List<Order> due = orders.claimPendingForReconciliation(now.minus(pendingAfter), running, BATCH, now);
         int applied = 0;
         int abandoned = 0;
         for (Order order : due) {
@@ -59,7 +59,8 @@ public class ReconcileOrdersService {
             try {
                 var status = provider.status(order.id());
                 if (status.isPresent()) {
-                    var outcome = events.handle(provider.name(), new ProviderEvent("reconcile:" + order.id() + ":" + status.get(), status.get(), order.id(), null, now));
+                    var outcome = events.handle(provider.name(), new ProviderEvent("reconcile:" + order.id() + ":" + status.get().type(),
+                            status.get().type(), order.id(), status.get().amount(), now));
                     if (outcome == ProviderEventService.Outcome.APPLIED) applied++;
                 } else if (order.createdAt().isBefore(now.minus(abandonAfter))) {
                     var outcome = events.handle(provider.name(), new ProviderEvent("reconcile:" + order.id() + ":" + ProviderEventType.FAILED,

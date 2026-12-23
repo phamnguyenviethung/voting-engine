@@ -9,7 +9,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.AfterAll;
@@ -22,6 +21,7 @@ import com.sun.net.httpserver.HttpServer;
 
 import io.votee.payment.domain.exception.InvalidInputException;
 import io.votee.payment.domain.exception.InvalidSignatureException;
+import io.votee.payment.application.port.PaymentProvider.ChargeStatus;
 import io.votee.payment.domain.model.CheckoutInstruction;
 import io.votee.payment.domain.model.Order;
 import io.votee.payment.domain.model.OrderKind;
@@ -34,6 +34,8 @@ import tools.jackson.databind.ObjectMapper;
 class SepayPaymentProviderTest {
     static final UUID ORDER = UUID.fromString("00000000-0000-0000-0000-000000000001");
     static final UUID UNKNOWN = UUID.fromString("00000000-0000-0000-0000-000000000002");
+    static final UUID CANCELLED = UUID.fromString("00000000-0000-0000-0000-000000000003");
+    static final UUID NO_AMOUNT = UUID.fromString("00000000-0000-0000-0000-000000000004");
     static final String MERCHANT = "M123";
     static final String SECRET_KEY = "test-secret";
     static final String IPN_KEY = "ipn-secret";
@@ -65,6 +67,12 @@ class SepayPaymentProviderTest {
         if (!expectedAuth.equals(ex.getRequestHeaders().getFirst("Authorization"))) {
             status = 401;
         } else if (path.equals("/v1/order/detail/" + ORDER)) {
+            status = 200;
+            body = "{\"data\":{\"order_status\":\"CAPTURED\",\"order_amount\":\"99000.00\"}}";
+        } else if (path.equals("/v1/order/detail/" + CANCELLED)) {
+            status = 200;
+            body = "{\"data\":{\"order_status\":\"CANCELLED\",\"order_amount\":\"99000.00\"}}";
+        } else if (path.equals("/v1/order/detail/" + NO_AMOUNT)) {
             status = 200;
             body = "{\"data\":{\"order_status\":\"CAPTURED\"}}";
         }
@@ -145,8 +153,13 @@ class SepayPaymentProviderTest {
 
     @Test
     void statusReadsCapturedOrdersAndIgnoresUnknownOnes() {
-        assertThat(provider.status(ORDER)).contains(ProviderEventType.SUCCEEDED);
-        Optional<ProviderEventType> unknown = provider.status(UNKNOWN);
-        assertThat(unknown).isEmpty();
+        assertThat(provider.status(ORDER)).contains(new ChargeStatus(ProviderEventType.SUCCEEDED, 99000L));
+        assertThat(provider.status(CANCELLED)).contains(new ChargeStatus(ProviderEventType.FAILED, null));
+        assertThat(provider.status(UNKNOWN)).isEmpty();
+    }
+
+    @Test
+    void aCapturedOrderWithoutAReadableAmountIsNotReportedAsPaid() {
+        assertThatThrownBy(() -> provider.status(NO_AMOUNT)).isInstanceOf(NumberFormatException.class);
     }
 }

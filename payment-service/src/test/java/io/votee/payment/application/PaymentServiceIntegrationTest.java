@@ -351,6 +351,35 @@ class PaymentServiceIntegrationTest {
     }
 
     @Test
+    void askingTwiceForTheSamePurchaseYieldsOnePayableOrder() throws Exception {
+        String account = buyer();
+        PackageOffer o = offer(CAMPAIGN, 50_000, 500);
+        List<Callable<UUID>> clicks = java.util.Collections.nCopies(8, () -> newOrder(account, o));
+        java.util.Set<UUID> ids = new java.util.HashSet<>();
+        try (var pool = Executors.newFixedThreadPool(8)) {
+            for (var f : pool.invokeAll(clicks)) ids.add(f.get());
+        }
+        assertThat(ids).hasSize(1);
+        UUID first = ids.iterator().next();
+        assertThat(newOrder(buyer(), o)).isNotEqualTo(first); // another buyer has their own
+
+        webhook(first, ProviderEventType.SUCCEEDED);
+        assertThat(newOrder(account, o)).isNotEqualTo(first); // once paid, buying again is a new purchase
+    }
+
+    @Test
+    void unpaidCheckoutsDoNotKeepReconciliationFromAPaidOrder() throws Exception {
+        PackageOffer o = offer(CAMPAIGN, 10_000, 100);
+        for (int i = 0; i < ReconcileOrdersService.BATCH; i++) newOrder(buyer(), o);
+        UUID paid = newOrder(buyer(), o);
+        provider.recordSilently(paid, ProviderEventType.SUCCEEDED);
+
+        for (int pass = 0; pass < 5 && !state(paid).equals("PAID"); pass++) reconciliation.run();
+
+        assertThat(state(paid)).isEqualTo("PAID");
+    }
+
+    @Test
     void webhooksNeedAValidSignature() throws Exception {
         UUID id = newOrder(buyer(), offer(CAMPAIGN, 10_000, 100));
         String body = provider.simulate(id, ProviderEventType.SUCCEEDED, "evt-" + UUID.randomUUID());
