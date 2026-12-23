@@ -1,0 +1,5 @@
+{
+  "_comment": "Timezone vectors shared by voting-service (Go) and campaign-service (Java). A campaign timezone is the name of an IANA time zone; offsets are refused because Voting Core cannot load them.",
+  "valid": ["Asia/Ho_Chi_Minh", "Asia/Saigon", "America/New_York", "Europe/London", "UTC", "Etc/GMT-7"],
+  "invalid": ["", "+07:00", "+7", "Z", "GMT+7", "GMT+07:00", "UTC+7", "UTC+07:00", "Local", "SystemV/EST5", "Mars/Base", "Asia/Nowhere"]
+}

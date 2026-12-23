@@ -13,7 +13,8 @@ import (
 
 // cachedNames keeps the names of a campaign for ttl so that a ranking read, the hottest public read, does not turn into
 // a database read of the snapshot. Names change rarely, and a stale one is harmless. An unknown campaign is cached too,
-// briefly, so that probing ids does not reach the database either.
+// briefly, so that probing ids does not reach the database either. While the source fails, the last known entry stays in
+// use, so that a database outage does not bring withdrawn candidates back into a ranking served from Redis.
 type cachedNames struct {
 	src NameDirectory
 	ttl time.Duration
@@ -51,6 +52,8 @@ func (c *cachedNames) CampaignNames(ctx context.Context, campaignID uuid.UUID) (
 		e = nameEntry{names: names, expires: now.Add(c.ttl)}
 	case errors.Is(err, voting.ErrCampaignNotFound):
 		e = nameEntry{missing: true, expires: now.Add(c.ttl)}
+	case ok && !e.missing:
+		return e.names, nil
 	default:
 		return voting.CampaignNames{}, err
 	}

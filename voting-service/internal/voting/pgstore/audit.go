@@ -16,7 +16,8 @@ import (
 // at the freeze instant. It is computed once, by the first read after the closing barrier of that instant, and stored
 // append-only; concurrent first reads serialize on the run's primary key and compute it once. Before the barrier it
 // answers ErrFreezePending; outside the freeze (no freeze rule, before the instant, or once the result is official)
-// ErrRankingNotFrozen. Every decision uses the database clock, like vote acceptance.
+// ErrRankingNotFrozen. The stored ranking keeps every candidate; one withdrawn since then is left out on read and the
+// others move up. Every decision uses the database clock, like vote acceptance.
 func (s *Store) FrozenRanking(ctx context.Context, campaignID uuid.UUID, limit int) (voting.FrozenRanking, error) {
 	out := voting.FrozenRanking{CampaignID: campaignID}
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
@@ -70,8 +71,12 @@ func (s *Store) FrozenRanking(ctx context.Context, campaignID uuid.UUID, limit i
 		}
 		out.ComputedAt = out.ComputedAt.UTC()
 		rows, err := tx.Query(ctx, `
-			SELECT rank, candidate_id, points, vote_count FROM voting.frozen_ranking
-			 WHERE campaign_id = $1 AND frozen_at = $2 ORDER BY rank, candidate_id LIMIT $3`, campaignID, frozenAt, limit)
+			SELECT rank() OVER (ORDER BY f.points DESC) AS rnk, f.candidate_id, f.points, f.vote_count
+			  FROM voting.frozen_ranking f
+			 WHERE f.campaign_id = $1 AND f.frozen_at = $2
+			   AND NOT EXISTS (SELECT 1 FROM voting.candidate_snapshot w
+			                    WHERE w.campaign_id = $1 AND w.candidate_id = f.candidate_id AND w.status = 'WITHDRAWN')
+			 ORDER BY rnk, f.candidate_id LIMIT $3`, campaignID, frozenAt, limit)
 		if err != nil {
 			return err
 		}

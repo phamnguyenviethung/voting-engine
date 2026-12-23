@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://votee.local/contracts/events/voting.FinalTallyComputed.v1.schema.json",
   "title": "voting.FinalTallyComputed v1 payload",
-  "description": "A new immutable final tally version. Topic votee.voting.tally-events.v1, partition key: campaign_id.",
+  "description": "A new immutable final tally version. Withdrawn candidates have no standing, although entry_count covers their votes. Topic votee.voting.tally-events.v1, partition key: campaign_id.",
   "type": "object",
   "required": [
     "campaign_id",

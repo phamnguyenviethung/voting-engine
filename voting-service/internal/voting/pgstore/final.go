@@ -17,7 +17,8 @@ import (
 
 const finalizeLockNamespace int32 = 0x46494e4c // "FINL"
 
-// ComputeFinalTally computes the final ranking of a campaign from the authoritative ledger.
+// ComputeFinalTally computes the final ranking of a campaign from the authoritative ledger. Withdrawn candidates are
+// not ranked; their votes stay in the ledger.
 //
 // Safety: it runs only when (1) the local campaign snapshot is at least as new as the
 // finalization request and closed, so this instance accepts no more votes, and (2) the
@@ -90,6 +91,8 @@ func computeTallyVersion(ctx context.Context, tx pgx.Tx, campaignID uuid.UUID, r
 		           sum(CASE l.entry_type WHEN 'VOTE_ACCEPTED' THEN v.vote_count ELSE -v.vote_count END)::bigint AS votes
 		      FROM voting.vote_ledger_entry l JOIN voting.vote v ON v.vote_id = l.vote_id
 		     WHERE l.campaign_id = $1 AND l.entry_id <= $3
+		       AND NOT EXISTS (SELECT 1 FROM voting.candidate_snapshot w
+		                        WHERE w.campaign_id = $1 AND w.candidate_id = l.candidate_id AND w.status = 'WITHDRAWN')
 		     GROUP BY l.candidate_id
 		), ranked AS (
 		    SELECT candidate_id, points, votes, rank() OVER (ORDER BY points DESC) AS rnk FROM totals

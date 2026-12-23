@@ -227,9 +227,21 @@ public class Campaign {
         events.add(new VotingWindowChanged(campaignId, startsAt, endsAt));
     }
 
+    /**
+     * Before the start every rule can change. Once voting may have begun, what a vote is worth, costs and is limited to
+     * stays as it is, so that all votes of a campaign count alike; the access policy can still be tightened or relaxed
+     * in answer to fraud.
+     */
     public void replaceRules(Rules newRules, Instant now) {
         if (status.closed()) throw new LifecycleException("rules cannot change after voting closed");
         requireRules(newRules);
+        if (!beforeStart(now)) {
+            var locked = rules.changesLockedByVoting(newRules);
+            if (!locked.isEmpty()) {
+                throw new LifecycleException("after voting has started only the access policy (min_identity, min_account_age_seconds, "
+                        + "otp_max_age_seconds) can change, not " + String.join(", ", locked));
+            }
+        }
         rules = newRules;
         ruleSetVersion++;
         touch(now);
@@ -301,11 +313,13 @@ public class Campaign {
             throw new InvalidInputException("ends_at must be after starts_at");
     }
 
+    /**
+     * A named IANA time zone, which Voting Core can load too. {@link ZoneId#of} alone also takes offsets ("+07:00",
+     * "GMT+7"), and the JDK lists "SystemV/..." names that the IANA database does not have.
+     */
     private static void requireTimezone(String tz) {
-        try {
-            ZoneId.of(tz);
-        } catch (RuntimeException e) {
-            throw new InvalidInputException("invalid timezone " + tz);
+        if (tz == null || tz.startsWith("SystemV/") || !ZoneId.getAvailableZoneIds().contains(tz)) {
+            throw new InvalidInputException("timezone must be the name of an IANA time zone, such as Asia/Ho_Chi_Minh; got " + tz);
         }
     }
 

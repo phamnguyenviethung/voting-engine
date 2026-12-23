@@ -1,6 +1,8 @@
 package io.votee.campaign.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,6 +12,7 @@ import java.util.TreeSet;
 
 import org.junit.jupiter.api.Test;
 
+import io.votee.campaign.domain.exception.InvalidInputException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -39,6 +42,20 @@ class RulesVectorsTest {
             }
         }
         assertThat(failures).isEmpty();
+    }
+
+    @Test
+    void acceptsExactlyTheTimezonesOfTheSharedVectors() throws Exception {
+        JsonNode vectors = new ObjectMapper().readTree(Files.readString(Path.of("../contracts/rules/timezone-validation.json")));
+        assertThat(vectors.path("valid").size()).isPositive();
+        assertThat(vectors.path("invalid").size()).isPositive();
+        vectors.path("valid").forEach(tz -> assertThatCode(() -> draftIn(tz.asString())).as(tz.asString()).doesNotThrowAnyException());
+        vectors.path("invalid").forEach(tz -> assertThatThrownBy(() -> draftIn(tz.asString())).as(tz.asString())
+                .isInstanceOf(InvalidInputException.class).hasMessageContaining("timezone"));
+    }
+
+    private static Campaign draftIn(String timezone) {
+        return Campaign.draft("Best song", CampaignTest.START, CampaignTest.END, timezone, CampaignTest.RULES, List.of("A"), CampaignTest.T0);
     }
 
     private static Rules toRules(JsonNode r) {

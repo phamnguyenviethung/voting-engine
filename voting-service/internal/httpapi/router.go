@@ -36,9 +36,9 @@ type AttemptResolver interface {
 	ResolveAttempt(ctx context.Context, attemptID uuid.UUID, abandonAfter time.Duration) (voting.Resolution, error)
 }
 
-// RankingService reads live rankings (eventually consistent).
+// RankingService reads live rankings (eventually consistent) without the withdrawn candidates.
 type RankingService interface {
-	Live(ctx context.Context, campaignID uuid.UUID, limit int) (ranking.LiveView, error)
+	Live(ctx context.Context, campaignID uuid.UUID, limit int, withdrawn []uuid.UUID) (ranking.LiveView, error)
 }
 
 // FinalTallyService reads final rankings (versioned, authoritative) and whether the result is official yet.
