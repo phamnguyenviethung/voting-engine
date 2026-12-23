@@ -12,7 +12,7 @@ description: Cluster EKS, một Helm chart cho mọi workload, thứ tự job tr
 
 ## Bối cảnh
 
-Chín worker dùng chung một image và khác nhau ở tham số; năm service khác nhau ở cổng, cơ sở dữ liệu và biến môi trường. Viết mười ba bộ manifest gần giống nhau dễ lệch nhau theo thời gian, nên chart khai báo từng workload một lần trong `deploy/k8s/votee/values.yaml` và dùng một template chung (`deploy/k8s/votee/templates/workloads.yaml`).
+Chín worker dùng chung một image và khác nhau ở tham số; năm service khác nhau ở cổng, cơ sở dữ liệu và biến môi trường. Viết mười bốn bộ manifest gần giống nhau dễ lệch nhau theo thời gian, nên chart khai báo từng workload một lần trong `deploy/k8s/votee/values.yaml` và dùng một template chung (`deploy/k8s/votee/templates/workloads.yaml`).
 
 ## Luồng & hành vi
 
