@@ -186,8 +186,9 @@ static_resources:
                           route: { cluster: payment, timeout: 15s }
                         - match: { safe_regex: { regex: '^/v1/campaigns/[^/]+/payment-providers/[^/]+$' }, headers: [{ name: ":method", string_match: { exact: DELETE } }] }
                           route: { cluster: payment, timeout: 15s }
-                        # Provider callbacks: signed over the raw body, so nothing here may touch the body.
-                        - match: { safe_regex: { regex: '^/v1/webhooks/[^/]+$' }, headers: *post }
+                        # Provider callbacks: signed over the raw body, so nothing here may touch the body. Only providers that
+                        # call from outside are listed; the fake provider delivers its webhooks inside payment-service.
+                        - match: { safe_regex: { regex: '^/v1/webhooks/sepay$' }, headers: *post }
                           route: { cluster: payment, timeout: 15s }
                           typed_per_filter_config:
                             envoy.filters.http.buffer:

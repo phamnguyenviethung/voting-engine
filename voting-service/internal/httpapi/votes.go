@@ -140,11 +140,11 @@ func (h *handlers) castVote(w http.ResponseWriter, r *http.Request) {
 
 	res, err := h.deps.Votes.CastVote(r.Context(), cmd)
 	if err != nil {
-		metrics.Votes.WithLabelValues(string(cmd.VoteType), "ERROR", "", "false").Inc()
+		metrics.Votes.WithLabelValues(voteTypeLabel(cmd.VoteType), "ERROR", "", "false").Inc()
 		h.writeVoteError(w, r, err)
 		return
 	}
-	metrics.Votes.WithLabelValues(string(cmd.VoteType), string(res.Outcome), string(res.Rejection), strconv.FormatBool(res.Replayed)).Inc()
+	metrics.Votes.WithLabelValues(voteTypeLabel(cmd.VoteType), string(res.Outcome), string(res.Rejection), strconv.FormatBool(res.Replayed)).Inc()
 	if res.Replayed {
 		w.Header().Set(HeaderReplayed, "true")
 	}
@@ -157,6 +157,14 @@ func (h *handlers) castVote(w http.ResponseWriter, r *http.Request) {
 		h.log.Error("unknown cast outcome", "outcome", res.Outcome)
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "internal error")
 	}
+}
+
+// voteTypeLabel keeps the metric's cardinality bounded: vote_type is the client's text until it is validated.
+func voteTypeLabel(t voting.VoteType) string {
+	if t != voting.VoteFree && t != voting.VotePaid {
+		return "INVALID"
+	}
+	return string(t)
 }
 
 func (h *handlers) writeVoteError(w http.ResponseWriter, r *http.Request, err error) {

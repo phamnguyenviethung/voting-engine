@@ -10,7 +10,7 @@ locals {
     "campaign-service" = ["internal-token", "db-campaign-service"]
     "credit-service"   = ["internal-token", "db-credit-service"]
     "identity-service" = ["internal-token", "db-identity-service", "google-client-secret"]
-    "payment-service"  = ["internal-token", "db-payment-service", "sepay-merchant-id", "sepay-secret-key", "sepay-ipn-secret-key"]
+    "payment-service"  = ["internal-token", "db-payment-service", "fake-provider-secret", "sepay-merchant-id", "sepay-secret-key", "sepay-ipn-secret-key"]
   }
 
   # PostgreSQL role of each database credential secret (the roles are created from deploy/postgres/init)
@@ -65,7 +65,7 @@ module "secrets" {
   kms_key_arn          = module.kms.key_arns["secrets"]
   recovery_window_days = var.secret_recovery_window_days
 
-  generated_secrets = ["internal-token", "signals-key", "pow-secret"]
+  generated_secrets = ["internal-token", "signals-key", "pow-secret", "fake-provider-secret"]
 
   database_credentials = local.database_role_secrets
 

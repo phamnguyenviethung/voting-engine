@@ -38,7 +38,10 @@ votee:
     enabled-providers: ${VOTEE_PAYMENT_ENABLED_PROVIDERS:}
     # used when neither the buyer nor the campaign picks one; empty: the first of enabled-providers, else fake
     provider: ${VOTEE_PAYMENT_PROVIDER:}
-    fake-provider-enabled: true    # development: /internal/v1/fake-provider/** plays the provider (fake only)
+    # required while the fake is enabled: signs its webhooks, so whoever knows it can confirm orders
+    fake-provider-secret: ${VOTEE_PAYMENT_FAKE_PROVIDER_SECRET:}
+    # development and demo environments: /internal/v1/fake-provider/** plays the provider (fake only)
+    fake-provider-enabled: ${VOTEE_PAYMENT_FAKE_PROVIDER_ENABLED:false}
     sepay:
       merchant-id: ${VOTEE_SEPAY_MERCHANT_ID:}
       secret-key: ${VOTEE_SEPAY_SECRET_KEY:}

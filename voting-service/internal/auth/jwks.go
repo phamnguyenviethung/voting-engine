@@ -36,6 +36,10 @@ func (s StaticKeys) Key(_ context.Context, kid string) (*rsa.PublicKey, bool, er
 // signed by a freshly rotated key is accepted even right after the keys were last read, while
 // a flood of unknown key ids still costs at most one read per MinRefresh. If a refresh fails the
 // previous keys stay in use.
+//
+// A read never blocks a token whose key is cached: at most one read runs at a time, outside the lock, and only
+// tokens that name an unknown key wait for it. A slow identity-service therefore cannot slow down known callers. The
+// price is that a key dropped from the JWKS is still accepted until the read after TTL completes.
 type JWKSClient struct {
 	URL        string
 	TTL        time.Duration
@@ -44,9 +48,10 @@ type JWKSClient struct {
 
 	mu        sync.Mutex
 	keys      map[string]*rsa.PublicKey
-	fetchedAt time.Time // last successful read
-	triedAt   time.Time // last read attempt of the TTL path, successful or not
-	missAt    time.Time // last read triggered by an unknown key id
+	fetchedAt time.Time     // last successful read
+	triedAt   time.Time     // last read attempt of the TTL path, successful or not
+	missAt    time.Time     // last read triggered by an unknown key id
+	reading   chan struct{} // closed when the read in progress ends; nil when none runs
 	now       func() time.Time
 }
 
@@ -58,53 +63,87 @@ func NewJWKSClient(url string) *JWKSClient {
 
 // Key implements KeySource.
 func (c *JWKSClient) Key(ctx context.Context, kid string) (*rsa.PublicKey, bool, error) {
+	k, ok, wait := c.lookup(kid)
+	if ok {
+		return k, true, nil
+	}
+	if wait != nil {
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return nil, false, ctx.Err()
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.keys == nil {
+		return nil, false, fmt.Errorf("verification keys are unavailable")
+	}
+	k, ok = c.keys[kid]
+	return k, ok, nil
+}
+
+// lookup answers from the cache and starts a read when one is due. For an unknown key id it returns the read worth
+// waiting for, or nil when the refresh floor forbids another one.
+func (c *JWKSClient) lookup(kid string) (*rsa.PublicKey, bool, <-chan struct{}) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// Initial read and TTL expiry. A failed read is not repeated on every request while identity-service is down.
-	readNow := false
 	if (c.keys == nil || c.now().Sub(c.fetchedAt) > c.TTL) && c.now().Sub(c.triedAt) >= c.MinRefresh {
-		c.fetch(ctx)
 		c.triedAt = c.now()
-		readNow = true
+		c.startRead()
 	}
 	if k, ok := c.keys[kid]; ok {
 		return k, true, nil
 	}
-	if c.keys == nil {
-		return nil, false, fmt.Errorf("verification keys are unavailable")
-	}
-	// Unknown key id: the key may have been rotated in. Re-read unless the keys were just read, and not more
-	// often than MinRefresh.
-	if !readNow && c.now().Sub(c.missAt) >= c.MinRefresh {
-		c.fetch(ctx)
+	// Unknown key id: the key may have been rotated in. Join the read in progress, or start one, but not more often
+	// than MinRefresh.
+	if c.reading == nil && c.keys != nil && c.now().Sub(c.missAt) >= c.MinRefresh {
 		c.missAt = c.now()
+		c.startRead()
 	}
-	k, ok := c.keys[kid]
-	return k, ok, nil
+	return nil, false, c.reading
 }
 
-func (c *JWKSClient) fetch(ctx context.Context) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.URL, nil)
-	if err != nil {
+// startRead reads the keys in the background unless a read is already running. The caller holds mu. The read is not
+// tied to a request: its result serves every waiting caller, so one that gives up must not cancel it.
+func (c *JWKSClient) startRead() {
+	if c.reading != nil {
 		return
 	}
-	res, err := c.HTTP.Do(req)
+	done := make(chan struct{})
+	c.reading = done
+	go func() {
+		keys := c.fetch()
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if keys != nil {
+			c.keys, c.fetchedAt = keys, c.now()
+		}
+		c.reading = nil
+		close(done)
+	}()
+}
+
+// fetch returns the published keys, or nil if they cannot be read. HTTP.Timeout bounds the whole call.
+func (c *JWKSClient) fetch() map[string]*rsa.PublicKey {
+	res, err := c.HTTP.Get(c.URL)
 	if err != nil {
-		return
+		return nil
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return
+		return nil
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if err != nil {
-		return
+		return nil
 	}
 	keys, err := ParseJWKS(body)
 	if err != nil || len(keys) == 0 {
-		return
+		return nil
 	}
-	c.keys, c.fetchedAt = keys, c.now()
+	return keys
 }
 
 type jwk struct {

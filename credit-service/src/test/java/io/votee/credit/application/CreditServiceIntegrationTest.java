@@ -145,6 +145,18 @@ class CreditServiceIntegrationTest {
         }
     }
 
+    /** Spring routes these to /internal/**, so an account token must not be enough to get there. */
+    @Test
+    void encodedInternalPathsNeedTheServiceTokenToo() throws Exception {
+        for (String prefix : List.of("/%69nternal", "/internal;x", "/%49nternal/../internal")) {
+            var req = HttpRequest.newBuilder(URI.create("http://localhost:" + port + prefix + "/v1/reservations/" + UUID.randomUUID()))
+                    .header("Authorization", "Bearer " + TOKENS.account("someone")).build();
+            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
+            assertThat(res.statusCode()).as(prefix).isEqualTo(401);
+            assertThat(res.body()).as(prefix).contains("INTERNAL_TOKEN_REQUIRED");
+        }
+    }
+
     @Test
     void aBalanceAndItsLedgerAreReadableByTheirOwnerOnly() throws Exception {
         String owner = newAccount(100);

@@ -88,6 +88,8 @@ class PaymentServiceIntegrationTest {
         r.add("spring.kafka.bootstrap-servers", KafkaFixture::brokers);
         r.add("votee.payment.payment-events-topic", () -> KafkaFixture.topic("payment-events"));
         r.add("votee.outbox.relay-enabled", () -> "false");
+        r.add("votee.payment.fake-provider-secret", () -> "test-fake-secret");
+        r.add("votee.payment.fake-provider-enabled", () -> "true");
         r.add("votee.payment.reconciliation-enabled", () -> "false");
         r.add("votee.payment.pending-after", () -> "0s");
         r.add("votee.auth.jwks", TOKENS::jwks);
