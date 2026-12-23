@@ -7,7 +7,7 @@ description: Cách Votee giữ monorepo nhưng tách độc lập Docker build c
 - **Trách nhiệm:** đóng gói image và chạy CI theo từng service.
 - **Invariant chính:** sửa một file trong service A không làm mất Docker cache của service B và không kích hoạt job CI của service B; chỉ khi sửa `platform-common`, `pom.xml` gốc hoặc `contracts` thì pipeline mới kiểm tra chéo các service phụ thuộc.
 - **Cấu hình:** `deploy/docker/spring.Dockerfile`, `deploy/docker/go.Dockerfile`, `.dockerignore`, `.github/workflows/ci.yml`, `pom.xml`.
-- **Diễn giải:** [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws), [Kiểm thử trên hạ tầng thật](/blog/kiem-thu-tren-ha-tang-that)
+- **Diễn giải:** [Docker Compose trong production](/blog/tu-laptop-len-aws), [Kiểm thử trên hạ tầng thật](/blog/kiem-thu-tren-ha-tang-that)
 :::
 
 ## Bối cảnh
@@ -34,7 +34,7 @@ flowchart TD
   AllJava --> JavaJob["Job java (matrix): ./mvnw -pl <svc> -am install + Docker build"]
   OneJava --> JavaJob
 
-  Changes -->|"deploy/gateway/** or docker-compose*.yml or init SQL"| GWJob["gateway: compose config + envoy --mode validate"]
+  Changes -->|"deploy/gateway/** or caddy/** or postgres/** or docker-compose*.yml"| GWJob["gateway: compose config + envoy --mode validate"]
   Changes -->|"website/**"| DocsJob["docs: check-paths + check-tone + docusaurus build"]
 ```
 
@@ -83,7 +83,7 @@ Trong `deploy/docker-compose.stack.yml`:
 ### Build context và CI
 
 - `.dockerignore` loại `.git`, `website`, `docs`, `*.md`, `**/target`, `bin/` và `deploy/asn/*.tsv`.
-- `.github/workflows/ci.yml`: job Java dùng `strategy.matrix.service` với `./mvnw -B -pl ${{ matrix.service }} -am install` và `docker build` tương ứng; job `gateway` chạy `docker compose ... config` và Envoy `--mode validate`; job `docs` chạy `check-paths`, `check-tone`, `docusaurus build`.
+- `.github/workflows/ci.yml`: job Java dùng `strategy.matrix.service` với `./mvnw -B -pl ${{ matrix.service }} -am install` và `docker build` tương ứng; job `gateway` chạy `docker compose ... config` cho cả stack và production, Envoy `--mode validate`, `caddy validate`; job `docs` chạy `check-paths`, `check-tone`, `docusaurus build`.
 
 ## Kiểm chứng
 

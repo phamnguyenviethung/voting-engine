@@ -4,17 +4,17 @@ description: Toàn cảnh hạ tầng container, năm PostgreSQL instance, Kafka
 ---
 
 :::tip[Tóm tắt]
-- **Trách nhiệm:** cung cấp nền tảng chạy, lưu trữ và đóng gói cho năm service ứng dụng của Votee qua `deploy/docker-compose.yml` (hạ tầng + gateway) và `deploy/docker-compose.stack.yml` (toàn bộ container).
+- **Trách nhiệm:** cung cấp nền tảng chạy, lưu trữ và đóng gói cho năm service ứng dụng của Votee qua `deploy/docker-compose.yml` (hạ tầng + gateway) `deploy/docker-compose.stack.yml` (toàn bộ container) và `deploy/docker-compose.prod.yml` (production trên một máy).
 - **Điều luôn đúng:** năm bounded context dùng **năm PostgreSQL 17 instance độc lập** (`15432`–`15436`); không có truy cập chéo DB giữa các service. Khi chạy chế độ `stack`, chỉ `gateway` (`:8000` và `127.0.0.1:8001` cho tài liệu API dev) mở cổng ứng dụng ra host.
 - **Cấu hình chính:** `deploy/docker-compose.yml`, `deploy/docker-compose.stack.yml`, `deploy/gateway/envoy.yaml`, `deploy/docker/spring.Dockerfile`, `deploy/docker/go.Dockerfile`, `.github/workflows/ci.yml`.
-- **Diễn giải:** [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws)
+- **Diễn giải:** [Docker Compose trong production](/blog/tu-laptop-len-aws)
 :::
 
 ## Bối cảnh
 
 Khi Votee vận hành đồng thời đường nhận vote tốc độ cao (`voting-api`) và các luồng quản trị, đối soát, thanh toán (`campaign-service`, `credit-service`, `identity-service`, `payment-service`), hạ tầng cần bảo đảm hai mục tiêu đối lập nhau:
 
-1. **Chạy trọn vẹn trên một máy phát triển:** bật được toàn bộ stack bằng `make infra-up` hoặc `make stack-up` mà không cần cụm Kubernetes hay dịch vụ cloud bên ngoài.
+1. **Chạy trọn vẹn trên một máy phát triển:** bật được toàn bộ stack bằng `make infra-up` hoặc `make stack-up` mà không cần dịch vụ bên ngoài.
 2. **Giữ ranh giới cô lập thật cả lúc chạy lẫn lúc build:** lỗi tải nặng ở một database không kéo chậm luồng nhận vote, và thay đổi mã nguồn ở một service không làm mất bộ nhớ đệm build hoặc bắt chạy lại pipeline của các service khác.
 
 | Vấn đề hạ tầng | Giải pháp hiện tại | Chi tiết ở |
@@ -37,7 +37,7 @@ flowchart LR
   Envoy -->|"Docker DNS"| Pay[payment-service]
 
   VAPI -->|"pgx"| PGV[(postgres-voting :15432)]
-  Workers[voting-worker x8] -->|"voting_worker cap 40"| PGV
+  Workers[voting-worker x9] -->|"voting_worker cap 40"| PGV
   VAPI --> Redis[(redis :16379)]
 
   Camp -->|"Flyway + JPA"| PGC[(postgres-campaign :15433)]
@@ -80,6 +80,9 @@ flowchart LR
 |---|---|
 | `deploy/docker-compose.yml` | Khai báo 5 PostgreSQL instance (dùng chung YAML anchor `x-postgres`), Kafka, Redis, Mailpit và `gateway` |
 | `deploy/docker-compose.stack.yml` | Build và nối toàn bộ container ứng dụng, worker, one-shot job (`migrate`, `kafka-topics`) và container `smoke` |
+| `deploy/docker-compose.prod.yml` | Lớp production: Caddy, secret bắt buộc, giới hạn bộ nhớ và log, backup ([Production trên một máy](./production-compose)) |
+| `deploy/caddy/Caddyfile` | HTTPS trước Envoy ở production |
+| `deploy/prod.env.example` | Mẫu cấu hình production cho `make prod-env` |
 | `deploy/postgres/init/voting/01-init.sql` | Tạo role `voting_service`, `voting_worker` và ba schema cho `postgres-voting` (cùng 4 script tương ứng ở `campaign`, `credit`, `identity`, `payment`) |
 | `deploy/gateway/envoy.yaml` | Toàn bộ listener, route allowlist, retry policy cho `GET`, CORS và giới hạn tốc độ ở edge |
 | `deploy/asn/README.md` | Hướng dẫn tải file offline `ip2asn` qua `make asn-download` cho biến `VOTEE_ASN_DB` |

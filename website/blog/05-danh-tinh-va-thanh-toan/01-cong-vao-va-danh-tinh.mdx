@@ -56,7 +56,7 @@ Khoá ký phải được thay định kỳ. Đổi khoá rồi restart mọi se
 - Service nhận token có `kid` lạ thì tải lại JWKS ngay.
 - Token cũ vẫn kiểm tra được bằng khoá cũ cho tới khi hết hạn.
 
-Client JWKS của `voting-api` có **hai đường tải lại**, mỗi đường một giới hạn riêng: đường theo TTL của cache, và đường khi gặp `kid` lạ (tối đa một lần mỗi 10 giây). Hai đường tách nhau để một lần đọc theo TTL không dùng mất lượt mà lần xoay khoá cần: token ký bằng khoá vừa xoay được nhận ngay, kể cả trên pod vừa khởi động. Giới hạn trên đường `kid` lạ chặn chiều ngược lại: một loạt token mang `kid` giả chỉ tốn tối đa một lần đọc JWKS mỗi 10 giây. Test xoay khoá chạy với đúng khoảng tối thiểu của production (bài [Kiểm thử trên hạ tầng thật](/blog/kiem-thu-tren-ha-tang-that)).
+Client JWKS của `voting-api` có **hai đường tải lại**, mỗi đường một giới hạn riêng: đường theo TTL của cache, và đường khi gặp `kid` lạ (tối đa một lần mỗi 10 giây). Hai đường tách nhau để một lần đọc theo TTL không dùng mất lượt mà lần xoay khoá cần: token ký bằng khoá vừa xoay được nhận ngay, kể cả trên process vừa khởi động. Giới hạn trên đường `kid` lạ chặn chiều ngược lại: một loạt token mang `kid` giả chỉ tốn tối đa một lần đọc JWKS mỗi 10 giây. Test xoay khoá chạy với đúng khoảng tối thiểu của production (bài [Kiểm thử trên hạ tầng thật](/blog/kiem-thu-tren-ha-tang-that)).
 
 ## Refresh token: dùng một lần, lộ thì thu hồi cả họ
 

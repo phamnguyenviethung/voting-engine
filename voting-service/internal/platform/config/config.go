@@ -54,11 +54,11 @@ type Config struct {
 	CreditBreakerOpen     time.Duration
 	AbandonAfter          time.Duration
 	RedisAddr             string
-	// RedisTLS makes the Redis connection use TLS (VOTEE_REDIS_TLS), as ElastiCache with in-transit encryption requires.
+	// RedisTLS makes the Redis connection use TLS (VOTEE_REDIS_TLS), for a server that requires it.
 	RedisTLS    bool
 	RedisPrefix string
 	// KafkaTLS and the SASL pair (VOTEE_KAFKA_TLS, VOTEE_KAFKA_SASL_USERNAME, VOTEE_KAFKA_SASL_PASSWORD) are for brokers
-	// that require TLS and SCRAM-SHA-512 login, such as Amazon MSK; both SASL values are set or neither is.
+	// that require TLS and SCRAM-SHA-512 login; both SASL values are set or neither is.
 	KafkaTLS           bool
 	KafkaSASLUsername  string
 	KafkaSASLPassword  string

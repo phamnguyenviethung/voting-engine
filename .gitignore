@@ -16,16 +16,10 @@ target/
 # ASN database downloaded by `make asn-download`
 /deploy/asn/*.tsv
 
-# Terraform: state holds generated secrets; the provider lock file (.terraform.lock.hcl) is committed
-.terraform/
-*.tfstate
-*.tfstate.*
-crash.log
-
 # Local env
 .env
 *.local
 
-# Helm values rendered from Terraform outputs (make k8s-values)
-/deploy/k8s/values.generated.json
-/deploy/k8s/.rendered-*.yaml
+# Production settings (secrets) and database backups
+/deploy/prod.env
+/deploy/backups/

@@ -17,7 +17,7 @@ import (
 const DLQSuffix = ".dlq"
 
 // Security is how clients reach the brokers. The zero value is a plain connection, as in the development
-// containers; Amazon MSK with SCRAM authentication needs TLS and a SASL/SCRAM-SHA-512 login.
+// containers; a broker outside the private network needs TLS and a SASL/SCRAM-SHA-512 login.
 type Security struct {
 	TLS      bool
 	Username string // SASL/SCRAM-SHA-512 user; empty: no SASL

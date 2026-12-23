@@ -37,7 +37,7 @@ static_resources:
                 stream_idle_timeout: 60s
                 server_header_transformation: OVERWRITE
                 server_name: votee-gateway
-                access_log:
+                access_log: &public_access_log
                   - name: envoy.access_loggers.stdout
                     typed_config:
                       "@type": type.googleapis.com/envoy.extensions.access_loggers.stream.v3.StdoutAccessLog
@@ -56,7 +56,7 @@ static_resources:
                           bytes_out: "%BYTES_SENT%"
                           client: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
                 # Errors the gateway produces itself (not the 200/404 direct responses) use the services' error shape.
-                local_reply_config:
+                local_reply_config: &public_local_replies
                   mappers:
                     - filter: { status_code_filter: { comparison: { op: EQ, value: { default_value: 413, runtime_key: local_reply.413 } } } }
                       body_format_override:
@@ -70,7 +70,7 @@ static_resources:
                     - filter: { status_code_filter: { comparison: { op: EQ, value: { default_value: 504, runtime_key: local_reply.504 } } } }
                       body_format_override:
                         json_format: { error: { code: UPSTREAM_TIMEOUT, message: the service did not answer in time } }
-                http_filters:
+                http_filters: &public_http_filters
                   - name: envoy.filters.http.cors
                     typed_config:
                       "@type": type.googleapis.com/envoy.extensions.filters.http.cors.v3.Cors
@@ -105,7 +105,7 @@ static_resources:
                   - name: envoy.filters.http.router
                     typed_config:
                       "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
-                route_config:
+                route_config: &public_routes
                   name: public
                   response_headers_to_add:
                     - { append_action: ADD_IF_ABSENT, header: { key: x-content-type-options, value: nosniff } }
@@ -327,6 +327,37 @@ static_resources:
                         - match: { prefix: / }
                           direct_response: *not_found
                           response_headers_to_add: *json
+
+    # The public listener for a TLS proxy in front (Caddy, docker-compose.prod.yml): same routes, limits and answers. The
+    # proxy puts the client address in X-Forwarded-For, and rate limits and services use that entry instead of the
+    # proxy's address. Whoever reaches this port can claim any address: never publish it.
+    - name: public_behind_proxy
+      address:
+        socket_address: { address: 0.0.0.0, port_value: 8002 }
+      per_connection_buffer_limit_bytes: 1048576
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: public
+                codec_type: AUTO
+                use_remote_address: true
+                xff_num_trusted_hops: 1             # the last X-Forwarded-For entry is the client the proxy saw
+                skip_xff_append: true               # keep it last: voting-api reads the last entry
+                generate_request_id: true
+                always_set_request_id_in_response: true
+                normalize_path: true
+                merge_slashes: true
+                path_with_escaped_slashes_action: REJECT_REQUEST
+                request_headers_timeout: 10s
+                stream_idle_timeout: 60s
+                server_header_transformation: OVERWRITE
+                server_name: votee-gateway
+                access_log: *public_access_log
+                local_reply_config: *public_local_replies
+                http_filters: *public_http_filters
+                route_config: *public_routes
 
     # API documentation (dev). Published by docker-compose.stack.yml on 127.0.0.1:8001 only. Each service answers on
     # <service>.localhost:8001 (browsers resolve *.localhost to the loopback), and only its documentation paths are

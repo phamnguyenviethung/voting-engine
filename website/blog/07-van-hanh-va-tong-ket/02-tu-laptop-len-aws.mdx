@@ -1,24 +1,24 @@
 ---
 slug: tu-laptop-len-aws
-title: '7.2 — Triển khai: từ Docker Compose lên AWS'
-description: 'Hai chế độ chạy local bằng Docker Compose, đóng gói monorepo thành image riêng cho từng service, bảng ánh xạ từ Compose sang EKS, RDS, MSK, ElastiCache và Secrets Manager, lớp edge CloudFront, WAF, ALB trước Envoy, và mức bằng chứng của từng phần khi kiểm chứng trên LocalStack.'
+title: '7.2 — Triển khai production bằng Docker Compose trên một máy'
+description: 'Hai chế độ chạy local, đóng gói monorepo thành image riêng cho từng service, và lớp Compose production: Caddy lo HTTPS trước Envoy, secret bắt buộc, giới hạn bộ nhớ, backup và restore, deploy riêng từng service, cùng những gì một máy không làm được.'
 authors: [viethung]
 tags: [series, phan-7, infrastructure, architecture]
 date: 2026-12-07T07:10
 ---
 
-Docker Compose chạy cả hệ thống trên một laptop. Khi chạy thật, cần thêm câu trả lời cho các câu hỏi vận hành: image được đóng gói thế nào, mỗi thành phần chạy trên dịch vụ AWS nào, request đi qua những lớp nào trước khi tới Envoy, và hạ tầng đã được kiểm chứng tới đâu. Phần Kubernetes (Helm, IRSA, NetworkPolicy, chịu mất pod) nằm ở bài [EKS và chaos test](/blog/eks-va-chaos-test).
+Docker Compose chạy cả hệ thống trên một laptop. Khi chạy thật, cần thêm câu trả lời cho các câu hỏi vận hành: image được đóng gói thế nào, ai lo HTTPS, secret đến từ đâu, dữ liệu được sao lưu ra sao, và cập nhật một service thì ảnh hưởng tới gì. Bài này trả lời các câu đó cho một máy duy nhất.
 
 {/* truncate */}
 
 ## Hai cách chạy trên một máy
 
-Trước khi lên mây, Votee đã có hai chế độ chạy local ([Tổng quan hạ tầng](/docs/infra/overview)):
+Votee có hai chế độ chạy local ([Tổng quan hạ tầng](/docs/infra/overview)):
 
 - **`deploy/docker-compose.yml`** chỉ chạy hạ tầng: năm PostgreSQL, Kafka, Redis, Mailpit và gateway. Các service chạy trực tiếp trên máy để debug.
 - **`deploy/docker-compose.stack.yml`** chạy toàn bộ stack: migrate, tạo topic, `voting-api`, mỗi worker một container, bốn service Spring, gateway và một bộ smoke test. Chỉ gateway mở cổng ra máy chủ (bài [API gateway với Envoy](/blog/api-gateway-envoy)).
 
-Chế độ thứ hai buộc thứ tự khởi động (migration và topic phải có trước khi workload chạy) và cô lập mạng trở thành một phần của cấu hình, không phải một ghi chú trong README. Phần AWS kế thừa cả hai.
+Chế độ thứ hai buộc thứ tự khởi động (migration và topic phải có trước khi workload chạy) và cô lập mạng trở thành một phần của cấu hình, không phải một ghi chú trong README. Bản production là một lớp thứ ba chồng lên hai file này.
 
 ### Đóng gói: mỗi service một image, cache không lây nhau
 
@@ -27,102 +27,94 @@ Repo là một monorepo: một Go module và một Maven multi-module chứa b�
 - **`deploy/docker/spring.Dockerfile`** nhận tên module qua `--build-arg MODULE=...` và chỉ copy POM gốc, `platform-common` và đúng module đó. Comment đầu file nêu mục tiêu: sửa một service không làm mất Docker build cache của service khác. Phương án khác là phát hành `platform-common` lên một Maven registry riêng: cô lập hoàn toàn, nhưng phải vận hành registry, và mỗi thay đổi `platform-common` thành hai bước (phát hành phiên bản, rồi nâng phiên bản ở từng service) thay vì một pull request. Cái giá của cách hiện tại: sửa `platform-common` thì cả bốn image build lại phần đó.
 - **`deploy/docker/go.Dockerfile`** có một stage `base` tải module Go một lần, và ba target `voting-api`, `voting-worker`, `voting-migrate`. Cấu hình tải module không lặp ở ba file, và mỗi image chỉ chứa đúng một binary.
 
-## Ánh xạ sang AWS
+## Vì sao một máy là đủ
 
-Docs giữ một bảng ánh xạ rõ ràng ([Triển khai trên AWS](/docs/infra/aws-overview)):
+Mục tiêu tải của Votee là khoảng 1 đến 5 nghìn vote mỗi giây trên một máy, và số đo trên laptop nằm trong khoảng đó (bài [Tải và bottleneck](/blog/tai-va-bottleneck)). Với một side project, thứ tốn nhất không phải tài nguyên mà là công vận hành. Một cluster Kubernetes giải bài toán nhiều máy: tự co giãn, thay pod không gián đoạn, danh tính riêng cho từng workload. Đổi lại phải vận hành cluster, chart, registry và lớp quyền truy cập. Một máy không có các bài toán đó, nên cũng không cần trả cái giá đó.
 
-| Trong Compose | Trên AWS | Thay đổi |
-|---|---|---|
-| Container của các service và worker | EKS, mỗi workload một Deployment | Thêm HPA, PodDisruptionBudget, probe, giới hạn quyền của pod |
-| Envoy | CloudFront + WAF + ALB phía ngoài, Envoy vẫn chạy trong cluster | Thêm một lớp chặn từ xa; cấu hình Envoy giữ nguyên |
-| 5 PostgreSQL 17 | 5 RDS PostgreSQL 17 | Mật khẩu admin do RDS sinh, giữ trong Secrets Manager |
-| Kafka | MSK | Topic giữ nguyên: tắt auto-create, 6 partition |
-| Redis | ElastiCache | Không snapshot, vì cache dựng lại được từ PostgreSQL |
-| Biến môi trường chứa secret | Secrets Manager qua External Secrets Operator | Không còn secret trong manifest |
+Ranh giới giữa các service không phụ thuộc vào lựa chọn này. Mỗi service vẫn là một image, một database và một nhóm lời gọi HTTP hoặc event.
 
-Hai dòng trong bảng là hệ quả trực tiếp của các bài trước. **Năm RDS riêng** là database-per-service của bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau), giữ nguyên trên mây. **ElastiCache không snapshot** là nhãn "derived" của Redis: mất cache thì dựng lại từ ledger (bài [Live ranking và CQRS](/blog/ranking-khong-lui)), nên trả tiền cho bản sao lưu là lãng phí. Phân loại dữ liệu ở tầng kiến trúc thành quyết định chi phí ở tầng hạ tầng.
+## Lớp production
+
+`deploy/docker-compose.prod.yml` không chép lại cấu hình của stack. File này chỉ ghi những chỗ khác, nên một thay đổi ở stack tự có mặt ở production.
 
 ```mermaid
 flowchart LR
-  Client([Client]) --> CF[CloudFront + WAF]
-  CF -->|"X-Origin-Verify"| ALB[ALB]
-  ALB --> GW[gateway: Envoy]
-  subgraph EKS[EKS cluster]
+  Client([Client]) -->|"HTTPS"| Caddy[caddy]
+  subgraph Net[private network]
+    Caddy -->|":8002"| GW[gateway: Envoy]
     GW --> API[voting-api]
     GW --> SVC[campaign / credit / identity / payment]
-    WK[voting-worker x8] --> K
-    ESO[External Secrets Operator]
+    WK[voting-worker x9]
+    PG[(PostgreSQL x5)]
+    K{{Kafka}}
+    R[(Redis)]
+    BK[backup] --> PG
   end
-  API --> PG[(RDS x5)]
-  SVC --> PG
-  WK --> PG
-  API --> R[(ElastiCache)]
-  API --> K{{MSK}}
-  SVC --> K
-  ESO -->|"IRSA"| SM[Secrets Manager]
-  SVC -->|"SMTP"| SES[SES]
 ```
 
-*Hình 1. Votee trên AWS. Dựng lại từ [Triển khai trên AWS](/docs/infra/aws-overview).*
+*Hình 1. Bản production trên một máy. Chỉ Caddy có cổng ra ngoài.*
 
-**Cách đọc.** Request vào CloudFront, qua WAF, tới ALB, rồi tới Envoy trong cluster. Envoy định tuyến tới `voting-api` và bốn service. Các worker đọc ghi PostgreSQL và Kafka. Mỗi nhóm workload chỉ nối tới kho dữ liệu của chính nó. External Secrets Operator đọc Secrets Manager bằng IAM role của từng workload.
+**Cách đọc.** Request vào Caddy qua HTTPS, tới Envoy, rồi tới service như trong chế độ stack. PostgreSQL, Kafka và Redis không mở cổng nào trên máy. Điều này quan trọng vì Docker mở cổng bằng luật iptables riêng, đi vòng qua `ufw`: một cổng database được publish là một cổng mở ra Internet, dù tường lửa của máy đang chặn.
 
-## Edge: giữ Envoy, thêm CloudFront và WAF
+### Caddy lo HTTPS, Envoy giữ nguyên
 
-Có thể thay Envoy bằng luật của ALB. Suy luận từ code: `deploy/gateway/envoy.yaml` đã chứa allowlist, CORS, giới hạn body và rate limit theo route, và bộ smoke test kiểm tra đúng những hành vi đó. Thay Envoy nghĩa là viết lại và kiểm chứng lại toàn bộ. Hành vi của cổng đã được định nghĩa và kiểm thử ở một nơi.
+Envoy đã có allowlist, CORS, giới hạn body và rate limit theo route, và smoke test kiểm tra đúng những hành vi đó. Envoy kết thúc được TLS nhưng không tự xin chứng chỉ. Caddy làm đúng phần còn thiếu: xin, gia hạn chứng chỉ và chuyển HTTP sang HTTPS.
 
-Phía ngoài, CloudFront và WAF chặn lưu lượng xấu trước khi vào cluster: chặn đường dẫn `/internal/`, giới hạn theo IP trong 5 phút, và các nhóm luật do AWS quản lý ([Edge và vận hành](/docs/infra/aws-edge-and-operations)). ALB trả `403` nếu request thiếu header `X-Origin-Verify` đúng giá trị, giá trị mà chỉ CloudFront gắn vào. Không có header này, kẻ tấn công có thể gọi thẳng ALB và đi vòng qua WAF. Đây là lớp thứ sáu xếp lên năm lớp của bài [API gateway với Envoy](/blog/api-gateway-envoy).
+Thêm một proxy phía trước tạo ra một bài toán: Envoy chỉ còn thấy địa chỉ của Caddy. Rate limit theo địa chỉ sẽ gộp mọi người vào một bucket, và tín hiệu chống gian lận của mọi vote sẽ cùng một mạng. Vì vậy Envoy có một listener riêng cho Caddy, tin entry cuối của `X-Forwarded-For`:
 
-CloudFront dùng chính sách `CachingDisabled` cho mọi request: vote và ranking không bao giờ được phục vụ từ cache của CDN, vì một kết quả sai lệch nguy hiểm hơn tải thêm cho origin. Cache ranking ngắn hạn ở edge là một tối ưu có thể xét sau. Cache của ranking hiện nằm ở Redis, nơi nó có version và không lùi (bài [Live ranking và CQRS](/blog/ranking-khong-lui)).
+```yaml title="deploy/gateway/envoy.yaml"
+xff_num_trusted_hops: 1             # the last X-Forwarded-For entry is the client the proxy saw
+skip_xff_append: true               # keep it last: voting-api reads the last entry
+```
 
-Cái giá được ghi: hai lớp cùng giới hạn tốc độ (WAF theo 5 phút, Envoy theo giây), nên ngưỡng phải được chỉnh cùng lúc; và WAF tính theo IP, nên nhiều người sau một NAT chung dùng chung một bucket.
+Listener công khai ở cổng `8000` không tin header này, vì ở đó client tự gửi được. Hai listener dùng chung route và giới hạn bằng YAML anchor, nên không thể lệch nhau.
 
-## Kiểm chứng trên LocalStack và mức bằng chứng
+### Secret: thiếu thì không chạy
 
-Toàn bộ hạ tầng được dựng bằng Terraform (`deploy/aws/terraform/`, các module `network`, `eks`, `postgres`, `kafka`, `redis`, `edge`, `iam`, `kms`, `secrets`, `mail`, `observability`, `registry`) và kiểm chứng trên LocalStack. Kết quả kiểm chứng ghi rõ **mức bằng chứng** của từng phần thay vì nói chung chung "đã chạy được trên AWS" ([Triển khai trên AWS](/docs/infra/aws-overview)):
+Chế độ stack có giá trị mặc định cho mọi secret để chạy được ngay. Production mà dùng nhầm các giá trị đó thì ai đọc repo cũng gọi được `/internal/**`. File production khai báo bằng cú pháp `${BIẾN:?}`: thiếu một giá trị thì Compose dừng và nêu tên biến. `make prod-env` sinh giá trị ngẫu nhiên cho mọi secret, người vận hành chỉ điền tên miền, SMTP và thông tin cổng thanh toán.
 
-| Phần | Mức kiểm chứng |
-|---|---|
-| Network, KMS, Secrets Manager, ECR, IAM, state S3 | Tạo được; quyền IAM được đánh giá tự động; quét tĩnh không còn phát hiện từ mức medium |
-| RDS, ElastiCache, MSK | Chạy thật: migration áp được, topic tạo được, Redis trả lời |
-| EKS và toàn bộ workload | Chart cài và nâng cấp được với NetworkPolicy và Pod Security bật; smoke test đi hết vòng đời campaign tới `FINALIZED`; chaos test không mất request |
-| CloudFront, WAF, ALB, SES, CloudWatch | Tạo được ở mức API; **chưa có lưu lượng đi qua**, chưa kiểm chứng việc chặn |
+### Backup chỉ cho nguồn sự thật
 
-Một tài nguyên tạo thành công chưa có nghĩa là nó hoạt động đúng. Bảng ghi rõ phần nào đã có lưu lượng thật đi qua và phần nào chưa.
+Container `backup` dump năm PostgreSQL mỗi ngày. Redis không được sao lưu vì dựng lại được từ ledger (bài [Live ranking và CQRS](/blog/ranking-khong-lui)). Kafka cũng không: outbox giữ event đã phát 7 ngày và consumer idempotent, nên phát lại là an toàn (bài [Transactional outbox](/blog/su-kien-khong-that-lac), bài [Idempotent consumer](/blog/idempotent-consumer)). Phân loại dữ liệu ở tầng kiến trúc quyết định thứ gì cần sao lưu.
+
+## Deploy riêng từng service
+
+`make prod-deploy SERVICE=payment-service` build một image và thay một container. Việc này an toàn nhờ các quyết định ở bài trước: database riêng nên migration của service này không đụng service khác, còn event nằm chờ trong Kafka tới khi consumer quay lại. Lời gọi HTTP đồng bộ thì không chờ được: trong lúc `credit-service` khởi động lại, paid vote nhận `503` và client gửi lại cùng key, còn free vote không bị ảnh hưởng (bài [Bulkhead và circuit breaker](/blog/bulkhead-circuit-breaker)).
 
 ## Cái giá
 
-- **Hai lớp rate limit** (WAF theo 5 phút, Envoy theo giây) phải chỉnh đồng bộ.
+- **Một máy là một điểm hỏng.** Máy dừng thì cả hệ thống dừng; phục hồi là dựng máy mới từ backup, mất dữ liệu từ lần backup cuối.
+- **Deploy có gián đoạn.** Mỗi service chỉ có một container, nên lúc thay là lúc service đó không trả lời.
+- **Backup nằm cùng máy** cho tới khi người vận hành chép đi nơi khác.
+- **Năm PostgreSQL trên một máy** vẫn dùng chung CPU và đĩa: ranh giới dữ liệu là thật, ranh giới tài nguyên thì không trọn vẹn.
 - **Sửa `platform-common`** làm cả bốn image Spring build lại phần đó.
-- **Một số phần mới kiểm chứng ở mức API** trên LocalStack.
 
 ## Nếu bỏ cơ chế này thì
 
-- Cache vote và ranking ở CDN: người xem thấy kết quả cũ hoặc sai lệch.
-- ALB không kiểm tra header của CloudFront: gọi thẳng ALB là vượt WAF.
-- Snapshot ElastiCache: trả tiền sao lưu cho dữ liệu dựng lại được.
+- Dùng thẳng file stack trên máy thật: secret nằm trong repo công khai, database mở cổng ra Internet.
+- Đặt Caddy trước Envoy mà không xử lý địa chỉ client: một người gửi nhiều request làm mọi người nhận `429`.
+- Không giới hạn bộ nhớ: một service rò rỉ bộ nhớ kéo cả PostgreSQL xuống.
 - Một Dockerfile copy cả repo: sửa một service làm mất cache build của mọi service.
 
 ## Tóm tắt
 
-- Compose có hai chế độ; chế độ stack ép thứ tự khởi động và cô lập mạng.
-- Mỗi thành phần ánh xạ sang một dịch vụ AWS; năm RDS giữ database-per-service, Redis không snapshot.
-- CloudFront và WAF đứng trước ALB; ALB chỉ nhận request mang `X-Origin-Verify`; Envoy giữ nguyên.
-- Kiểm chứng ghi rõ mức bằng chứng từng phần.
+- Compose có ba lớp: hạ tầng, stack, production; lớp sau chỉ ghi phần khác.
+- Chỉ Caddy mở cổng; Envoy lấy địa chỉ client từ Caddy qua một listener riêng.
+- Secret bắt buộc, sinh ngẫu nhiên; thiếu thì không khởi động.
+- Chỉ sao lưu PostgreSQL, vì mọi thứ khác dựng lại được.
 
 | Từ khoá | Nghĩa |
 |---|---|
 | `monorepo` | Nhiều service trong một repo |
-| `origin verify header` | Header bí mật chứng minh request đi qua CDN |
-| `Terraform` | Hạ tầng dưới dạng code |
-| `LocalStack` | Giả lập AWS chạy local |
+| `TLS termination` | Nơi HTTPS được giải mã, ở đây là Caddy |
+| `trusted hop` | Proxy mà địa chỉ client nó báo được tin |
+| `mem_limit` | Giới hạn bộ nhớ của một container |
 
 ## Đọc sâu trong docs
 
-- [Triển khai trên AWS](/docs/infra/aws-overview) và [Nền tảng và dữ liệu](/docs/infra/aws-foundation-and-data).
-- [Edge và vận hành](/docs/infra/aws-edge-and-operations) và [LocalStack](/docs/infra/localstack).
-- [Docker và CI](/docs/infra/docker-and-ci): đóng gói image.
+- [Production trên một máy](/docs/infra/production-compose): cấu hình, lệnh, failure mode.
+- [Tổng quan hạ tầng](/docs/infra/overview) và [Docker và CI](/docs/infra/docker-and-ci): đóng gói image.
 
 ## Bài tiếp theo
 
-[EKS và chaos test](/blog/eks-va-chaos-test): Helm chart, danh tính của từng workload, cô lập mạng và chịu mất pod.
+[Kỹ thuật đáng chú ý](/blog/ky-thuat-dang-chu-y): mười hai kỹ thuật cài đặt nổi bật của Votee, mỗi kỹ thuật kèm code.

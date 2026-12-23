@@ -1,0 +1,192 @@
+# Production on one machine: HTTPS in front of the gateway, no default secrets, no other published port, memory and log
+# limits, daily database backups. On top of the infrastructure and stack files, with the settings in deploy/prod.env:
+#   make prod-env   (once, then edit deploy/prod.env)
+#   make prod-up
+# Runs as its own Compose project, so it never shares volumes with a development stack on the same machine.
+name: votee-prod
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+
+x-postgres: &postgres
+  restart: unless-stopped
+  ports: !reset []
+  mem_limit: 384m
+  logging: *logging
+
+x-spring: &spring
+  mem_limit: 640m
+  logging: *logging
+
+x-worker: &worker
+  mem_limit: 128m
+  logging: *logging
+
+services:
+  # ---- the only published ports: HTTPS, and HTTP for the redirect and the certificate challenge ----
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    ports:
+      - "${VOTEE_HTTP_PORT:-80}:80"
+      - "${VOTEE_HTTPS_PORT:-443}:443"
+      - "${VOTEE_HTTPS_PORT:-443}:443/udp"   # HTTP/3
+    environment:
+      VOTEE_DOMAIN: ${VOTEE_DOMAIN:?set the public host name in deploy/prod.env}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data          # certificates and their private keys
+      - caddy-config:/config
+    mem_limit: 128m
+    logging: *logging
+    depends_on:
+      gateway: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  gateway:
+    restart: unless-stopped
+    ports: !reset []
+    mem_limit: 256m
+    logging: *logging
+
+  # ---- databases ----
+  # role-passwords.sh replaces the development passwords of 01-init.sql when a volume is created.
+  postgres-voting:
+    <<: *postgres
+    environment:
+      POSTGRES_PASSWORD: ${VOTEE_POSTGRES_PASSWORD:?run make prod-env}
+      ROLE_PASSWORD_voting_service: ${VOTEE_VOTING_DB_PASSWORD:?run make prod-env}
+      ROLE_PASSWORD_voting_worker: ${VOTEE_VOTING_WORKER_DB_PASSWORD:?run make prod-env}
+    volumes:
+      - ./postgres/role-passwords.sh:/docker-entrypoint-initdb.d/02-role-passwords.sh:ro
+  postgres-campaign:
+    <<: *postgres
+    environment:
+      POSTGRES_PASSWORD: ${VOTEE_POSTGRES_PASSWORD:?run make prod-env}
+      ROLE_PASSWORD_campaign_service: ${VOTEE_CAMPAIGN_DB_PASSWORD:?run make prod-env}
+    volumes:
+      - ./postgres/role-passwords.sh:/docker-entrypoint-initdb.d/02-role-passwords.sh:ro
+  postgres-credit:
+    <<: *postgres
+    environment:
+      POSTGRES_PASSWORD: ${VOTEE_POSTGRES_PASSWORD:?run make prod-env}
+      ROLE_PASSWORD_credit_service: ${VOTEE_CREDIT_DB_PASSWORD:?run make prod-env}
+    volumes:
+      - ./postgres/role-passwords.sh:/docker-entrypoint-initdb.d/02-role-passwords.sh:ro
+  postgres-identity:
+    <<: *postgres
+    environment:
+      POSTGRES_PASSWORD: ${VOTEE_POSTGRES_PASSWORD:?run make prod-env}
+      ROLE_PASSWORD_identity_service: ${VOTEE_IDENTITY_DB_PASSWORD:?run make prod-env}
+    volumes:
+      - ./postgres/role-passwords.sh:/docker-entrypoint-initdb.d/02-role-passwords.sh:ro
+  postgres-payment:
+    <<: *postgres
+    environment:
+      POSTGRES_PASSWORD: ${VOTEE_POSTGRES_PASSWORD:?run make prod-env}
+      ROLE_PASSWORD_payment_service: ${VOTEE_PAYMENT_DB_PASSWORD:?run make prod-env}
+    volumes:
+      - ./postgres/role-passwords.sh:/docker-entrypoint-initdb.d/02-role-passwords.sh:ro
+
+  # Dumps every database once a day to VOTEE_BACKUP_DIR and deletes dumps older than VOTEE_BACKUP_KEEP_DAYS.
+  # Copy that directory to another machine: it is lost together with this one.
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    command: ["sh", "/backup.sh", "daily"]
+    environment:
+      PGUSER: postgres
+      PGPASSWORD: ${VOTEE_POSTGRES_PASSWORD:?run make prod-env}
+      BACKUP_KEEP_DAYS: ${VOTEE_BACKUP_KEEP_DAYS:-7}
+    volumes:
+      - ./postgres/backup.sh:/backup.sh:ro
+      - ${VOTEE_BACKUP_DIR:-./backups}:/backups
+    mem_limit: 128m
+    logging: *logging
+    depends_on:
+      postgres-voting: { condition: service_healthy }
+      postgres-campaign: { condition: service_healthy }
+      postgres-credit: { condition: service_healthy }
+      postgres-identity: { condition: service_healthy }
+      postgres-payment: { condition: service_healthy }
+
+  # ---- Kafka and Redis ----
+  kafka:
+    restart: unless-stopped
+    ports: !reset []
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    mem_limit: 1g
+    logging: *logging
+
+  redis:
+    restart: unless-stopped
+    ports: !reset []
+    mem_limit: 256m
+    logging: *logging
+
+  # Development only: verification codes go through the SMTP server of prod.env.
+  mailpit:
+    profiles: ["development"]
+
+  # ---- Voting Core ----
+  migrate:
+    logging: *logging
+  kafka-topics:
+    logging: *logging
+
+  voting-api:
+    mem_limit: 512m
+    logging: *logging
+    environment:
+      VOTEE_INTERNAL_TOKEN: ${VOTEE_INTERNAL_TOKEN:?run make prod-env}
+      VOTEE_SIGNALS_KEY: ${VOTEE_SIGNALS_KEY:?run make prod-env}
+      VOTEE_POW_SECRET: ${VOTEE_POW_SECRET:?run make prod-env}
+
+  outbox-relay: *worker
+  ranking-projector: *worker
+  campaign-sync: *worker
+  finalizer: *worker
+  attempt-sweeper: *worker
+  idempotency-cleanup: *worker
+  outbox-cleanup: *worker
+  integrity-ingest: *worker
+  integrity-scan: *worker
+
+  # ---- Spring services ----
+  campaign-service: *spring
+  credit-service: *spring
+
+  identity-service:
+    <<: *spring
+    environment:
+      VOTEE_IDENTITY_BOOTSTRAP_ADMIN_EMAIL: ${VOTEE_ADMIN_EMAIL:?set the first administrator in deploy/prod.env}
+      VOTEE_IDENTITY_BOOTSTRAP_ADMIN_PASSWORD: ${VOTEE_ADMIN_PASSWORD:?run make prod-env}
+      VOTEE_IDENTITY_MAIL_PROVIDER: smtp
+      VOTEE_IDENTITY_MAIL_FROM: ${VOTEE_IDENTITY_MAIL_FROM:?set the sender address in deploy/prod.env}
+      SPRING_MAIL_HOST: ${SPRING_MAIL_HOST:?set the SMTP server in deploy/prod.env}
+      SPRING_MAIL_PORT: ${SPRING_MAIL_PORT:-587}
+      SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME:?set the SMTP login in deploy/prod.env}
+      SPRING_MAIL_PASSWORD: ${SPRING_MAIL_PASSWORD:?set the SMTP login in deploy/prod.env}
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH: "true"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "true"
+      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: "true"
+      VOTEE_GOOGLE_REDIRECT_URIS: ${VOTEE_GOOGLE_REDIRECT_URIS:-}
+    depends_on: !override
+      kafka: { condition: service_healthy }
+      postgres-identity: { condition: service_healthy }
+
+  payment-service:
+    <<: *spring
+    environment:
+      VOTEE_PAYMENT_FAKE_PROVIDER_SECRET: ${VOTEE_PAYMENT_FAKE_PROVIDER_SECRET:?run make prod-env}
+      VOTEE_PAYMENT_FAKE_PROVIDER_ENABLED: "false"   # nobody can play the provider and confirm an order
+
+volumes:
+  caddy-data:
+  caddy-config:

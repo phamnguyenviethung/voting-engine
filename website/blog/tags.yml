@@ -73,4 +73,4 @@ phan-6:
 phan-7:
   label: 'Phần 7 · Vận hành và tổng kết'
   permalink: /phan-7-van-hanh-va-tong-ket
-  description: Kiểm thử, triển khai lên AWS, các kỹ thuật đáng chú ý, danh mục design pattern và giới hạn.
+  description: Kiểm thử, triển khai production bằng Docker Compose, các kỹ thuật đáng chú ý, danh mục design pattern và giới hạn.

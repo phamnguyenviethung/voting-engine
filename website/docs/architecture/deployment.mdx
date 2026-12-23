@@ -1,12 +1,12 @@
 ---
 title: Deployment Modes
 sidebar_position: 7
-description: "Hai chế độ triển khai Docker Compose (Dev Host Mode và Isolated Stack Mode) dùng chung envoy.yaml, Port Allocation và lệnh make."
+description: "Hai chế độ chạy local bằng Docker Compose (Dev Host Mode và Isolated Stack Mode) dùng chung envoy.yaml, Port Allocation và lệnh make."
 ---
 
-Hệ thống hỗ trợ hai chế độ triển khai trên cùng một nền hạ tầng (`deploy/docker-compose.yml`) và dùng chung cấu hình gateway `deploy/gateway/envoy.yaml` cho cả phát triển cục bộ lẫn kiểm chứng cô lập mạng.
+Hệ thống có hai chế độ chạy local trên cùng một nền hạ tầng (`deploy/docker-compose.yml`) và dùng chung cấu hình gateway `deploy/gateway/envoy.yaml` cho cả phát triển cục bộ lẫn kiểm chứng cô lập mạng. Bản production thêm một lớp thứ ba lên chế độ stack: [Production trên một máy](../infra/production-compose).
 
-Diễn giải: [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws).
+Diễn giải: [Docker Compose trong production](/blog/tu-laptop-len-aws).
 
 ## Dev Host vs. Isolated Stack
 
