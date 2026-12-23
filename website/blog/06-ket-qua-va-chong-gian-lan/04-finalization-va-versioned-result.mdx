@@ -40,20 +40,20 @@ Các lần chạy được tuần tự hoá bằng advisory lock theo campaign; 
 
 ## Sửa kết quả bằng ghi thêm
 
-Sau khi kết quả đã công bố, operator cần huỷ một loạt vote gian lận ([C18](/docs/business/results#c18)). Votee không `DELETE` được: trigger `forbid_mutation()` chặn mọi `UPDATE`, `DELETE`, `TRUNCATE` trên `voting.vote` và `voting.vote_ledger_entry` (bài [Data modeling](/blog/de-database-giu-luat)).
+Sau khi kết quả đã công bố, admin cần huỷ một loạt vote gian lận ([C18](/docs/business/results#c18)). Votee không `DELETE` được: trigger `forbid_mutation()` chặn mọi `UPDATE`, `DELETE`, `TRUNCATE` trên `voting.vote` và `voting.vote_ledger_entry` (bài [Data modeling](/blog/de-database-giu-luat)).
 
 :::info[Khái niệm: Append-only ledger]
 Một sổ chỉ được ghi thêm, không bao giờ sửa hay xoá. Muốn đảo một bút toán thì ghi thêm một bút toán ngược. Mọi con số hiện tại là tổng của toàn bộ lịch sử, và lịch sử luôn đọc lại được.
 :::
 
-![Luồng tuần tự huỷ vote và hiệu chỉnh kết quả: Operator gọi POST /internal/v1/votes/{id}/invalidate tới voting-api (internal), lấy advisory lock dùng chung với finalizer, ghi thêm dòng VOTE_INVALIDATED âm vào ledger với ON CONFLICT DO NOTHING và outbox VoteInvalidated; trong nhánh OPT khi campaign đã có final tally, ghi phiên bản tally mới kèm outbox FinalTallyComputed; Kafka đưa sự kiện tới projector trừ điểm và campaign-service ghi nhận hiệu chỉnh.](/img/diagrams/flow-correction.svg)
+![Luồng tuần tự huỷ vote và hiệu chỉnh kết quả: Admin gọi POST /v1/votes/{id}/invalidate tới voting-api, lấy advisory lock dùng chung với finalizer, ghi thêm dòng VOTE_INVALIDATED âm vào ledger với ON CONFLICT DO NOTHING và outbox VoteInvalidated; trong nhánh OPT khi campaign đã có final tally, ghi phiên bản tally mới kèm outbox FinalTallyComputed; Kafka đưa sự kiện tới projector trừ điểm và campaign-service ghi nhận hiệu chỉnh.](/img/diagrams/flow-correction.svg)
 
 *Hình 2. Huỷ một vote và hiệu chỉnh kết quả. Nguồn: `website/diagrams/flow-correction.html`.*
 
-**Cách đọc.** Operator gọi endpoint nội bộ để huỷ một vote. Trong một transaction:
+**Cách đọc.** Admin gọi `POST /v1/votes/{id}/invalidate` để huỷ một vote. Trong một transaction:
 
 - `voting-api` lấy cùng advisory lock với finalizer, để việc huỷ và việc chốt không chen nhau.
-- Nó ghi thêm một dòng ledger `VOTE_INVALIDATED` với điểm âm, kèm lý do. Dòng này idempotent theo vote, nên huỷ hai lần chỉ có một dòng.
+- Nó ghi thêm một dòng ledger `VOTE_INVALIDATED` với điểm âm, kèm lý do và người huỷ. Dòng này idempotent theo vote, nên huỷ hai lần chỉ có một dòng.
 - Nó ghi event `VoteInvalidated` vào outbox.
 - Nếu campaign đã có final tally, nó tính luôn một **phiên bản kết quả mới** kèm lý do và phát `FinalTallyComputed`.
 
@@ -97,4 +97,4 @@ Hai quy tắc business đi kèm (`docs/architecture.md`): quota đã dùng **kh�
 
 ## Bài tiếp theo
 
-[Chống gian lận](/blog/fan-club-hay-vote-farm): operator biết vote nào là gian lận bằng cách nào.
+[Chống gian lận](/blog/fan-club-hay-vote-farm): admin biết vote nào là gian lận bằng cách nào.

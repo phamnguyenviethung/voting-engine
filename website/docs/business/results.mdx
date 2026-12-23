@@ -75,7 +75,7 @@ description: Đặc tả live ranking và final tally - yêu cầu, luồng dữ
 - **Hành vi bắt buộc:**
   - Vote gốc không bị sửa hay xoá; huỷ vote là ghi thêm ledger entry trừ điểm kèm lý do và tạo phiên bản kết quả mới.
   - Không shadow ban (báo thành công nhưng âm thầm không tính).
-  - Detector chỉ mở review case; chỉ operator quyết định huỷ.
+  - Detector chỉ mở review case; chỉ admin quyết định huỷ.
   - Một review case được xác nhận huỷ toàn bộ vote liên quan trong một phiên bản kết quả.
   - Campaign có `review_period_seconds` giữ kết quả tạm thời; chỉ chuyển `CERTIFIED` khi hết thời gian và mọi review case nêu đích danh tài khoản đã được quyết định. Không có hạn chót tự động.
 - **Xử lý tại:** [Finalization](../voting-service/finalization), [Integrity review](../voting-service/integrity-review), [Finalization handshake](../campaign-service/finalization-handshake).

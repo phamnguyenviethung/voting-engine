@@ -54,7 +54,7 @@ flowchart LR
 
 *Hình 1. Topology hạ tầng của Votee với năm PostgreSQL instance độc lập, Kafka KRaft, Redis, Mailpit và Envoy gateway.*
 
-**Cách đọc.** Mỗi nhóm container ứng dụng nối tới đúng một PostgreSQL instance thuộc context của mình. `voting-api` và tám worker cùng trỏ về `postgres-voting` nhưng dùng hai role khác nhau (`voting_service` và `voting_worker`). Kafka đóng vai trò xương sống sự kiện giữa các context; Redis chỉ phục vụ `voting-api` và `ranking-projector`; Mailpit chỉ chạy trong môi trường phát triển để hứng email xác minh từ `identity-service`.
+**Cách đọc.** Mỗi nhóm container ứng dụng nối tới đúng một PostgreSQL instance thuộc context của mình. `voting-api` và chín worker cùng trỏ về `postgres-voting` nhưng dùng hai role khác nhau (`voting_service` và `voting_worker`). Kafka đóng vai trò xương sống sự kiện giữa các context; Redis chỉ phục vụ `voting-api` và `ranking-projector`; Mailpit chỉ chạy trong môi trường phát triển để hứng email xác minh từ `identity-service`.
 
 **Sơ đồ không cho thấy:** thứ tự phụ thuộc khởi động (`depends_on`), các job chạy một lần (`migrate`, `kafka-topics`), cấu hình rate limit theo địa chỉ tại Envoy và luồng CI/CD. Hai phần này nằm ở [Deployment](../architecture/deployment) và hai trang chi tiết ngay sau trang này.
 

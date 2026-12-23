@@ -6,7 +6,7 @@ description: Phát hiện vote farm sau khi vote được nhận (signal, detect
 ---
 
 :::tip[Tóm tắt]
-- **Trách nhiệm:** mỗi vote ghi thêm các **signal ẩn danh** (mạng đã băm, loại trình duyệt, tuổi account). Các **detector** chạy định kỳ trên signal và mở **review case**; một operator `CONFIRM` hoặc `DISMISS`. `CONFIRM` huỷ vote của các account trong case và chặn chúng vote tiếp trong campaign đó. Vote đến từ mạng hosting hoặc mạng gửi quá nhiều vote phải kèm lời giải **proof of work**.
+- **Trách nhiệm:** mỗi vote ghi thêm các **signal ẩn danh** (mạng đã băm, loại trình duyệt, tuổi account). Các **detector** chạy định kỳ trên signal và mở **review case**; một admin `CONFIRM` hoặc `DISMISS`. `CONFIRM` huỷ vote của các account trong case và chặn chúng vote tiếp trong campaign đó. Vote đến từ mạng hosting hoặc mạng gửi quá nhiều vote phải kèm lời giải **proof of work**.
 - **Điều luôn đúng:** hệ thống không bao giờ tự huỷ vote và không bao giờ "shadow ban"; signal không tham gia quyết định vote hợp lệ; signal không chứa địa chỉ IP gốc.
 - **Case:** [C18](../business/results#c18), [C20](../business/identity#c20).
 - **Code:** `voting-service/internal/integrity/`, `voting-service/internal/asn/`, `voting-service/internal/pow/`, `voting-service/internal/httpapi/integrity.go`.
@@ -15,7 +15,7 @@ description: Phát hiện vote farm sau khi vote được nhận (signal, detect
 
 ## Phạm vi & case
 
-Hậu kiểm gian lận ngoài đường nhận vote (signal, detector, review case, quyết định của operator) và proof of work cho vote từ mạng rủi ro cao.
+Hậu kiểm gian lận ngoài đường nhận vote (signal, detector, review case, quyết định của admin) và proof of work cho vote từ mạng rủi ro cao.
 
 | Case | Tình huống | Xử lý bởi |
 |---|---|---|
@@ -28,11 +28,11 @@ Hậu kiểm gian lận ngoài đường nhận vote (signal, detector, review c
 
 ### Từ vote đến quyết định của người
 
-![Kiến trúc đường hậu kiểm gian lận sau vote: voting-api ghi sự kiện VoteSignalsRecorded trong cùng outbox transaction lên topic vote-signals, integrity-ingest lưu vào bảng integrity.vote_signal, integrity-scan quét định kỳ để mở review case trong integrity.review_case; Auditor chỉ đọc hàng đợi còn Operator quyết định CONFIRM hoặc DISMISS qua cổng nội bộ voting-api để chạy invalidation có audit.](/img/diagrams/voting-integrity-pipeline.svg)
+![Kiến trúc đường hậu kiểm gian lận sau vote: voting-api ghi sự kiện VoteSignalsRecorded trong cùng outbox transaction lên topic vote-signals, integrity-ingest lưu vào bảng integrity.vote_signal, integrity-scan quét định kỳ để mở review case trong integrity.review_case; Auditor chỉ đọc hàng đợi còn Admin quyết định CONFIRM hoặc DISMISS qua voting-api để chạy invalidation có audit.](/img/diagrams/voting-integrity-pipeline.svg)
 
 *Hình 1. Pipeline hậu kiểm từ signal ẩn danh đến review case và invalidation có audit. Nguồn: `website/diagrams/voting-integrity-pipeline.html`.*
 
-**Cách đọc.** `voting-api` dẫn xuất signal từ chính request vote và ghi sự kiện `VoteSignalsRecorded` vào outbox trong **cùng transaction** với vote, trên topic riêng. `integrity-ingest` lưu signal vào `integrity.vote_signal`. `integrity-scan` chạy các detector theo chu kỳ (stack cấu hình mỗi phút) trên các campaign có vote gần đây và upsert các case vào `integrity.review_case`. Một operator xem case rồi quyết định qua cổng nội bộ; `CONFIRM` đi qua **cùng đường invalidation có audit** như mọi lần huỷ vote khác. Auditor đọc hàng đợi case ở chế độ chỉ đọc.
+**Cách đọc.** `voting-api` dẫn xuất signal từ chính request vote và ghi sự kiện `VoteSignalsRecorded` vào outbox trong **cùng transaction** với vote, trên topic riêng. `integrity-ingest` lưu signal vào `integrity.vote_signal`. `integrity-scan` chạy các detector theo chu kỳ (stack cấu hình mỗi phút) trên các campaign có vote gần đây và upsert các case vào `integrity.review_case`. Một admin xem case (`GET /v1/integrity/cases/{id}`) rồi quyết định (`POST /v1/integrity/cases/{id}/decision`) bằng access token của mình, `decided_by` là `sub` của token; `CONFIRM` đi qua **cùng đường invalidation có audit** như mọi lần huỷ vote khác. Auditor đọc hàng đợi case ở chế độ chỉ đọc.
 
 **Sơ đồ không cho thấy:** proof of work và ASN (mục bên dưới), và cách final tally nhận phiên bản mới sau khi huỷ (xem [Finalization](./finalization)).
 
@@ -102,7 +102,7 @@ Schema `integrity` có ba bảng (migration `00009_integrity.sql`, thêm cột A
 | `voting-service/internal/asn/asn.go` | Nạp bảng ip2asn, tra ASN, phân loại hosting |
 | `voting-service/internal/pow/pow.go` | Phát và kiểm tra challenge |
 | `voting-service/internal/pow/redisguard.go` | Bảo vệ challenge dùng lại bằng Redis |
-| `voting-service/internal/httpapi/integrity.go` | Các cổng nội bộ liệt kê, quét, quyết định case; cổng đọc cho auditor |
+| `voting-service/internal/httpapi/integrity.go` | Đọc và quyết định case cho admin; hàng đợi cho auditor; cổng nội bộ liệt kê và quét |
 
 ## Failure modes
 
@@ -111,7 +111,7 @@ Schema `integrity` có ba bảng (migration `00009_integrity.sql`, thêm cột A
 | Redis lỗi khi kiểm tra proof of work | Fail open: bỏ qua đếm mạng đông; challenge có thể dùng lại tới khi hết hạn | Khôi phục Redis |
 | File ASN thiếu hoặc cũ | Không đánh dấu hosting hoặc phân loại sai mạng | `make asn-download` |
 | Quyết định `CONFIRM` hỏng giữa chừng | Chặn và huỷ chạy trước khi đóng case, nên case vẫn `OPEN` (thành viên có thể đã bị chặn) | Lặp lại quyết định |
-| Hai operator quyết định cùng một case | Quyết định thứ hai nhận `409 CASE_ALREADY_DECIDED` | Không cần thao tác |
+| Hai admin quyết định cùng một case | Quyết định thứ hai nhận `409 CASE_ALREADY_DECIDED` | Không cần thao tác |
 | Lỗi tạm thời khi quyết định (ví dụ cơ sở dữ liệu) | `503 TEMPORARILY_UNAVAILABLE`; quyết định idempotent nên gửi lại an toàn | Gửi lại cùng quyết định |
 | Signal đến `integrity-ingest` hai lần | Bỏ qua theo `vote_id` | Không cần thao tác |
 | Đổi `VOTEE_SIGNALS_KEY` | Network key cũ không khớp key mới nữa | Chấp nhận mất liên kết hoặc quét lại sau khi đổi |

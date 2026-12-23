@@ -44,11 +44,13 @@ Schema của payment-service. Schema chụp giá vào order, ghi nhận mọi th
 | `provider` | `text` | không null |
 | `method` | `text` | không null |
 | `refunded_credits` | `bigint` | `>= 0` |
+| `pending_key` | `text` | duy nhất trong các order `PENDING`; null với order có trước migration `V7` |
+| `reconciled_at` | `timestamptz` | lần gần nhất reconciliation hỏi provider |
 | `checkout_fields` | `json` | mặc định `{}` |
 
 - **`CHECK` ghép:** `PURCHASE` phải có `package_id`, `credits > 0` và không có `debt_id`; `DEBT_SETTLEMENT` phải có `debt_id` và `credits = 0`. Cơ sở dữ liệu nhờ đó chặn một order mang tổ hợp trường vô lý.
 - **`json` chứ không phải `jsonb`:** `jsonb` không giữ thứ tự khoá, mà cổng thanh toán ký các trường theo đúng thứ tự (migration ghi rõ).
-- **Index:** `payment_order_pending_idx` một phần cho các order `PENDING` (cho đối soát), `payment_order_account_idx (account_id, campaign_id)` cho danh sách order của người mua, `payment_order_debt_idx` một phần cho đơn trả nợ.
+- **Index:** `payment_order_reconcile_idx (COALESCE(reconciled_at, created_at))` một phần cho các order `PENDING` (cho đối soát), `payment_order_pending_key_idx` unique một phần theo `pending_key` cho order `PENDING`, `payment_order_history_idx (account_id, created_at DESC, order_id DESC)` cho danh sách order của người mua, `payment_order_account_idx (account_id, campaign_id)`, `payment_order_debt_idx` một phần cho đơn trả nợ.
 
 ### `campaign_payment_provider`
 

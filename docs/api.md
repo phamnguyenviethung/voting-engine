@@ -14,9 +14,9 @@ port (development). `GET /healthz` answers `{"status":"ok"}` from the gateway it
 
 | Public path | Service |
 |---|---|
-| `POST /v1/campaigns/{id}/votes`, `GET /v1/campaigns/{id}/ranking`, `GET /v1/campaigns/{id}/me/quota`, `GET /v1/me/votes`, `GET /v1/pow/challenge`, `GET /v1/audit/campaigns/{id}/{tallies,invalidations,cases}` | voting-api |
+| `POST /v1/campaigns/{id}/votes`, `GET /v1/campaigns/{id}/ranking`, `GET /v1/campaigns/{id}/me/quota`, `GET /v1/me/votes`, `GET /v1/pow/challenge`, `GET /v1/audit/campaigns/{id}/{tallies,invalidations,cases}`, `GET /v1/integrity/cases/{id}`, `POST /v1/integrity/cases/{id}/decision`, `POST /v1/votes/{id}/invalidate` | voting-api |
 | `POST /v1/accounts`, `POST /v1/accounts/email-verification[/resend]`, `GET /v1/accounts/me`, `PUT /v1/accounts/me/password`, `POST /v1/accounts/me/phone[/verification]`, `PUT /v1/accounts/me/email-otp`, `POST /v1/accounts/me/email-otp/{request,verify}`, `{POST,DELETE} /v1/accounts/me/identities/google`, `POST /v1/auth/{login,refresh,logout}`, `POST /v1/auth/password-reset/{request,verify,confirm}`, `POST /v1/auth/email-otp/{request,verify}`, `POST /v1/auth/oidc/google/{start,callback}` | identity-service |
-| `POST /v1/orders`, `GET /v1/orders/{id}`, `GET /v1/accounts/me/debts`, `POST /v1/debts/{id}/settlement`, `POST /v1/webhooks/{provider}`, `GET /v1/campaigns/{id}/payment-methods`, `/v1/campaigns/{id}/payment-providers[/{provider}]` | payment-service |
+| `POST /v1/orders`, `GET /v1/orders[/{id}]`, `GET /v1/accounts/me/debts`, `POST /v1/debts/{id}/settlement`, `POST /v1/webhooks/{provider}`, `GET /v1/campaigns/{id}/payment-methods`, `/v1/campaigns/{id}/payment-providers[/{provider}]` | payment-service |
 | `GET /v1/campaigns/{id}/packages` (the customer catalog, active packages only) | payment-service |
 | `GET /v1/accounts/{account_id}/campaigns/{campaign_id}[/ledger]` | credit-service |
 | `GET /v1/public/campaigns`, `GET /v1/public/campaigns/{id}` (no token) | campaign-service |
@@ -191,19 +191,32 @@ freeze lasts until the result is official.
 
 `campaign_name` and the `name` of each standing come from the campaign snapshot and are absent when the snapshot did not
 carry one (a campaign whose last snapshot predates names). The live ranking has them too. A candidate without any
-accepted vote is not in the live ranking: take the candidate list from `GET /v1/public/campaigns/{id}`.
+accepted vote is not in the live ranking, and a withdrawn
+candidate is in no ranking (live, frozen or final): take the candidate list from `GET /v1/public/campaigns/{id}`.
 
 ### Audit (AUDITOR or ADMIN)
 
 | Endpoint | Returns |
 |---|---|
 | `GET /v1/audit/campaigns/{id}/tallies` | `{ "campaign_id", "versions": [ { "tally_version", "ledger_watermark", "entry_count", "checksum", "reason", "computed_at" } ] }`, oldest first: every correction is a version with its reason |
-| `GET /v1/audit/campaigns/{id}/invalidations?after=&limit=` | `{ "campaign_id", "invalidations": [ { "ledger_entry_id", "vote_id", "candidate_id", "points_delta", "reason", "invalidated_at" } ], "next_after" }` in ledger order; `limit` 1–1000 (default 100); `reason` is absent for invalidations recorded before reasons were stored |
-
+| `GET /v1/audit/campaigns/{id}/invalidations?after=&limit=` | `{ "campaign_id", "invalidations": [ { "ledger_entry_id", "vote_id", "candidate_id", "points_delta", "reason", "invalidated_by", "invalidated_at" } ], "next_after" }` in ledger order; `limit` 1–1000 (default 100); `reason` and `invalidated_by` (the administrator's account id) are absent for invalidations recorded before they were stored |
 | `GET /v1/audit/campaigns/{id}/cases?status=` | the fraud review queue: `{ "campaign_id", "cases": [ { "case_id", "rule", "subject_key", "score", "evidence", "member_count", "status", "decided_by", "decision_reason", "decided_at", "invalidated_votes", … } ] }`, highest score first; `status` is `OPEN`, `CONFIRMED` or `DISMISSED` |
 
 `401 UNAUTHENTICATED`, `403 AUDITOR_REQUIRED`. Auditors may also `GET` campaigns and their transitions on
 campaign-service; they change nothing.
+
+### Corrections (ADMIN)
+
+The token subject is recorded as the person who decided. `reason` is public with a corrected final tally; the person is
+visible to auditors only.
+
+| Endpoint | Effect |
+|---|---|
+| `GET /v1/integrity/cases/{case_id}` | a case with its evidence and `members` (account ids). `404 CASE_NOT_FOUND` |
+| `POST /v1/integrity/cases/{case_id}/decision` `{ "decision": "CONFIRM" \| "DISMISS", "reason" }` | `CONFIRM` bars the members from voting further in the campaign (permanently; `409 ACTOR_BLOCKED`), invalidates every vote they cast in it (one tally version per 500 votes; no credit refund) and closes the case. Repeat a call that failed halfway. `409 CASE_ALREADY_DECIDED` with the case once decided |
+| `POST /v1/votes/{vote_id}/invalidate` `{ "reason" }` | invalidates one vote, idempotent; returns the ledger entry and, if the campaign is finalized, the new tally version. `404 VOTE_NOT_FOUND` |
+
+`401 UNAUTHENTICATED`, `403 ADMIN_REQUIRED`, `400 INVALID_REQUEST`.
 
 ### Remaining quota
 
@@ -244,11 +257,8 @@ development value `dev-internal-token-change-me` unless `VOTEE_INTERNAL_TOKEN` i
 | Endpoint | Caller | Purpose |
 |---|---|---|
 | `GET /internal/v1/vote-attempts/{attempt_id}/resolution` | credit-service | `{ "outcome": "CAPTURE" \| "RELEASE" \| "PENDING", "reason": … }` for an expired reservation |
-| `POST /internal/v1/votes/{vote_id}/invalidate` `{ "reason": … }` | operators | correction; returns the ledger entry and, if finalized, the new tally version |
 | `GET /internal/v1/integrity/campaigns/{campaign_id}/cases?status=` | operators | the review queue |
 | `POST /internal/v1/integrity/campaigns/{campaign_id}/scan` | operators | run the detectors now; `{ "open_cases_touched" }` |
-| `GET /internal/v1/integrity/cases/{case_id}` | operators | a case with its evidence and `members` |
-| `POST /internal/v1/integrity/cases/{case_id}/decision` `{ "decision": "CONFIRM" \| "DISMISS", "reason", "decided_by" }` | operators | `CONFIRM` bars the members from voting further in the campaign (permanently; `409 ACTOR_BLOCKED`), invalidates every vote they cast in it (one tally version per 500 votes; no credit refund) and closes the case; repeat a call that failed halfway; `409 CASE_ALREADY_DECIDED` with the case once decided |
 | `PUT /internal/v1/campaign-snapshots/{campaign_id}` | development only (`VOTEE_INTERNAL_API_ENABLED=true`) | seed a snapshot without campaign-service (used by `voting-load`) |
 | `GET /metrics` | Prometheus | |
 
@@ -268,16 +278,16 @@ are never listed). Nothing of the administrator view (versions, checksums, audit
 
 | Endpoint | Effect |
 |---|---|
-| `POST /v1/campaigns` | create a DRAFT: `name`, `starts_at`, `ends_at`, `timezone`, `rules`, `candidates` (names) |
+| `POST /v1/campaigns` | create a DRAFT: `name`, `starts_at`, `ends_at`, `timezone` (the name of an IANA time zone, such as `Asia/Ho_Chi_Minh`; offsets like `+07:00` are refused), `rules`, `candidates` (names) |
 | `GET /v1/campaigns/{id}` | campaign with candidates, rules, versions, final tally version/checksum |
 | `GET /v1/campaigns/{id}/transitions` | audit trail |
 | `POST /v1/campaigns/{id}/schedule` · `pause` · `resume` | lifecycle commands |
 | `POST /v1/campaigns/{id}/end` `{ "reason" }` | end voting now (audited) |
 | `POST /v1/campaigns/{id}/cancel` `{ "reason" }` | DRAFT, or SCHEDULED before start |
 | `PUT /v1/campaigns/{id}/window` `{ "starts_at", "ends_at" }` | reschedule before start; afterwards only extend `ends_at` |
-| `PUT /v1/campaigns/{id}/rules` `{ "rules" }` | new rule set version |
+| `PUT /v1/campaigns/{id}/rules` `{ "rules" }` | new rule set version. Once voting has started only `min_identity`, `min_account_age_seconds` and `otp_max_age_seconds` may change; any other change is `409 INVALID_STATE` |
 | `POST /v1/campaigns/{id}/candidates` `{ "name" }` | before start only |
-| `POST /v1/campaigns/{id}/candidates/{candidate_id}/withdraw` | until voting closes |
+| `POST /v1/campaigns/{id}/candidates/{candidate_id}/withdraw` | until voting closes; the candidate leaves every ranking, the votes stay in the ledger |
 
 Rules: `free_votes_per_period`, `free_votes_per_candidate_per_period` (optional), `quota_period`
 (`DAY` in the campaign timezone or `CAMPAIGN`), `max_votes_per_request`, `free_vote_points`,
@@ -389,7 +399,8 @@ subject is the account, and an order is visible only to its owner (`404 ORDER_NO
 |---|---|
 | `GET /v1/campaigns/{campaign_id}/packages` | packages on sale: `{ "package_id", "name", "price", "currency", "credits" }` |
 | `GET /v1/campaigns/{campaign_id}/payment-methods[?currency=VND]` | what a buyer can pay with in the campaign: `{ "default_provider", "providers": [ { "provider", "methods": [ … ] } ] }`. Only providers the deployment runs and the campaign has not switched off; `currency` keeps those that charge in it. `default_provider` is what an order without `provider` uses, `null` when the campaign has switched it off |
-| `POST /v1/orders` `{ "campaign_id", "package_id", "provider"?, "method"? }` | creates a `PENDING` order that snapshots the package price, currency and credits, and records the provider and method that charge it (they never change). Without `provider` the default provider is used when the campaign accepts it and it charges in the package currency, else the only provider that qualifies; with several and no default the buyer must name one (`400 INVALID_REQUEST`). `method` defaults to the provider's first. `201 { "order_id", "campaign_id", "package_id", "kind": "PURCHASE", "provider", "method", "state", "amount", "currency", "credits", "refunded_credits", "checkout_url", "checkout_method", "checkout_fields", "created_at" }`. The buyer goes to `checkout_url`: with `checkout_method` `GET` (fake provider) by navigating, with `POST` (SePay) by submitting `checkout_fields` as a form in the order given (SePay verifies the signature over the fields in that order), which carries the provider's signature. `404 PACKAGE_NOT_FOUND`, `409 PACKAGE_UNAVAILABLE` (not on sale), `409 CAMPAIGN_CLOSED` (the campaign is not `SCHEDULED`, `ACTIVE` or `PAUSED`: a draft does not sell yet, an ended or cancelled one no longer does), `409 PURCHASE_BLOCKED` while a chargeback debt is open for the account and campaign (the error carries `debt_id`, `amount`, `currency`), `404 UNKNOWN_PROVIDER` (the deployment does not run it), `409 PROVIDER_UNAVAILABLE` (the campaign switched it off, or it does not charge in the package currency) |
+| `POST /v1/orders` `{ "campaign_id", "package_id", "provider"?, "method"? }` | creates a `PENDING` order, or returns the one still `PENDING` for the same package, terms, provider and method, so asking twice never yields two payable orders. It snapshots the package price, currency and credits, and records the provider and method that charge it (they never change). Without `provider` the default provider is used when the campaign accepts it and it charges in the package currency, else the only provider that qualifies; with several and no default the buyer must name one (`400 INVALID_REQUEST`). `method` defaults to the provider's first. `201 { "order_id", "campaign_id", "package_id", "kind": "PURCHASE", "provider", "method", "state", "amount", "currency", "credits", "refunded_credits", "checkout_url", "checkout_method", "checkout_fields", "created_at" }`. The buyer goes to `checkout_url`: with `checkout_method` `GET` (fake provider) by navigating, with `POST` (SePay) by submitting `checkout_fields` as a form in the order given (SePay verifies the signature over the fields in that order), which carries the provider's signature. `404 PACKAGE_NOT_FOUND`, `409 PACKAGE_UNAVAILABLE` (not on sale), `409 CAMPAIGN_CLOSED` (the campaign is not `SCHEDULED`, `ACTIVE` or `PAUSED`: a draft does not sell yet, an ended or cancelled one no longer does), `409 PURCHASE_BLOCKED` while a chargeback debt is open for the account and campaign (the error carries `debt_id`, `amount`, `currency`), `404 UNKNOWN_PROVIDER` (the deployment does not run it), `409 PROVIDER_UNAVAILABLE` (the campaign switched it off, or it does not charge in the package currency) |
+| `GET /v1/orders?campaign_id=&limit=&cursor=` | the caller's orders, newest first: `{ "orders": [ … ], "next_cursor": "…" \| null }`; `campaign_id` is optional, `limit` 1–100 (default 20) |
 | `GET /v1/orders/{order_id}` | the order |
 | `GET /v1/accounts/me/debts` | the account's chargeback debts: `{ "debt_id", "campaign_id", "order_id", "amount", "currency", "state": "OPEN" \| "SETTLED" }` |
 | `POST /v1/debts/{debt_id}/settlement` `{ "provider"?, "method"? }` (body optional, as for orders) | creates (or returns the pending) `DEBT_SETTLEMENT` order for the debt amount; it grants no credit, and when it is paid the debt is `SETTLED` and purchases are possible again. `404 DEBT_NOT_FOUND`, `400` if already settled |
@@ -408,6 +419,6 @@ then opens the debt. Every delivery is recorded by `(provider, event_id)`, so a 
 a chargeback equals the order amount; the credit that order granted stays, and votes already accepted stand.
 Several providers run side by side (`votee.payment.enabled-providers`; `votee.payment.provider` is the default for
 orders that do not name one). Each provider vouches only for its own orders. Reconciliation (every minute) compares
-`PENDING` orders older than 15 minutes with what **their own** provider reports and
-applies the answer through the same path; an order the provider never heard of for 24 hours becomes `FAILED`.
+`PENDING` orders older than 15 minutes, those not compared for longest first, with what **their own** provider reports
+and applies the answer through the same path, amount check included; an order the provider never heard of for 24 hours becomes `FAILED`.
 Real settlement with a provider is not in scope.

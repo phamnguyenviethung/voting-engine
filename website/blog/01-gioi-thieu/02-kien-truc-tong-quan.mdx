@@ -19,7 +19,7 @@ Bài này liệt kê các thành phần của Votee và cách chúng nối với
 
 **Cách đọc.** Hình có ba tầng:
 
-1. **Client:** voter, admin và payment provider đều đi vào qua một **gateway**. Operator dùng cổng nội bộ của Voting Core, không mở ra ngoài.
+1. **Client:** voter, admin và payment provider đều đi vào qua một **gateway**. Operator dùng cổng nội bộ của Voting Core cho việc vận hành (chạy lại detector, đọc metrics), không mở ra ngoài.
 2. **Service:** năm service, mỗi service sở hữu một phần nghiệp vụ.
 3. **Dữ liệu:** mỗi service có PostgreSQL riêng; Kafka là đường event chung; Redis chỉ Voting Core dùng.
 

@@ -15,7 +15,7 @@ Một nhóm tài khoản thật, vote từ điện thoại, mỗi tài khoản v
 
 Votee xử lý các mẫu hình nhiều vote bằng một đường riêng, chạy **sau** khi vote đã được nhận.
 
-![Kiến trúc đường hậu kiểm gian lận sau vote: voting-api ghi sự kiện VoteSignalsRecorded trong cùng outbox transaction lên topic vote-signals, integrity-ingest lưu vào bảng integrity.vote_signal, integrity-scan quét định kỳ để mở review case trong integrity.review_case; Auditor chỉ đọc hàng đợi còn Operator quyết định CONFIRM hoặc DISMISS qua cổng nội bộ voting-api để chạy invalidation có audit.](/img/diagrams/voting-integrity-pipeline.svg)
+![Kiến trúc đường hậu kiểm gian lận sau vote: voting-api ghi sự kiện VoteSignalsRecorded trong cùng outbox transaction lên topic vote-signals, integrity-ingest lưu vào bảng integrity.vote_signal, integrity-scan quét định kỳ để mở review case trong integrity.review_case; Auditor chỉ đọc hàng đợi còn Admin quyết định CONFIRM hoặc DISMISS qua voting-api để chạy invalidation có audit.](/img/diagrams/voting-integrity-pipeline.svg)
 
 *Hình 1. Từ tín hiệu của vote tới quyết định của người. Nguồn: `website/diagrams/voting-integrity-pipeline.html`.*
 
@@ -24,7 +24,7 @@ Votee xử lý các mẫu hình nhiều vote bằng một đường riêng, ch�
 1. `voting-api` ghi event `VoteSignalsRecorded` vào outbox **cùng transaction** với vote, trên topic riêng `vote-signals`.
 2. `integrity-ingest` lưu tín hiệu vào `integrity.vote_signal`.
 3. `integrity-scan` chạy định kỳ các detector và mở hoặc cập nhật review case.
-4. Operator xem case và quyết định `CONFIRM` hoặc `DISMISS`; auditor chỉ xem.
+4. Admin xem case và quyết định `CONFIRM` hoặc `DISMISS` bằng tài khoản của mình, nên quyết định nào cũng có tên người chịu trách nhiệm; auditor chỉ xem.
 
 Toàn bộ đường này nằm ngoài đường nhận vote: nó chậm hay dừng cũng không ảnh hưởng việc nhận vote (bài [HTTP và event giữa các service](/blog/giao-tiep-giua-service)).
 

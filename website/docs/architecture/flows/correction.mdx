@@ -5,19 +5,19 @@ sidebar_position: 6
 description: "Quy trình huỷ vote gian lận bất biến: Human-in-the-Loop từ review_case, append-only ledger entry âm theo lô 500 dưới advisory lock và phiên bản tally mới."
 ---
 
-Voting Core xử lý huỷ vote gian lận qua cổng nội bộ `:8090` bằng cách thêm `ledger entry` bù trừ âm theo lô tối đa `500` vote và sinh phiên bản `final_tally` mới mà không sửa dữ liệu gốc ([C18](../../business/results#c18)).
+Voting Core xử lý huỷ vote gian lận qua API cho admin bằng cách thêm `ledger entry` bù trừ âm theo lô tối đa `500` vote và sinh phiên bản `final_tally` mới mà không sửa dữ liệu gốc ([C18](../../business/results#c18)).
 
 Diễn giải: [Finalization và versioned result](/blog/finalization-va-versioned-result), [Integrity review](/blog/integrity-review).
 
 ## Sequence
 
-![Luồng tuần tự huỷ vote và hiệu chỉnh kết quả: Operator gọi POST /internal/v1/votes/{id}/invalidate tới voting-api (internal), lấy advisory lock dùng chung với finalizer, ghi thêm dòng VOTE_INVALIDATED âm vào ledger với ON CONFLICT DO NOTHING và outbox VoteInvalidated; trong nhánh OPT khi campaign đã có final tally, ghi phiên bản tally mới kèm outbox FinalTallyComputed; Kafka đưa sự kiện tới projector trừ điểm và campaign-service ghi nhận hiệu chỉnh.](/img/diagrams/flow-correction.svg)
+![Luồng tuần tự huỷ vote và hiệu chỉnh kết quả: Admin gọi POST /v1/votes/{id}/invalidate tới voting-api, lấy advisory lock dùng chung với finalizer, ghi thêm dòng VOTE_INVALIDATED âm vào ledger với ON CONFLICT DO NOTHING và outbox VoteInvalidated; trong nhánh OPT khi campaign đã có final tally, ghi phiên bản tally mới kèm outbox FinalTallyComputed; Kafka đưa sự kiện tới projector trừ điểm và campaign-service ghi nhận hiệu chỉnh.](/img/diagrams/flow-correction.svg)
 
-*Hình 1. Quy trình huỷ vote trên `:8090`, cập nhật projection qua `VoteInvalidated` và phát hành phiên bản tally hiệu chỉnh.*
+*Hình 1. Quy trình huỷ vote của admin, cập nhật projection qua `VoteInvalidated` và phát hành phiên bản tally hiệu chỉnh.*
 
 ## Invalidation Design
 
-- **Append-Only Ledger & Trigger:** `voting.vote`, `voting.vote_ledger_entry` (`voting-service/migrations/00002_append_only_audit.sql`), `final_tally_run` và `final_tally` gắn trigger chặn `UPDATE`, `DELETE`, `TRUNCATE`. Huỷ vote chèn thêm `VOTE_INVALIDATED` có `points_delta = -vote.points`, `reason` và chặn trùng qua `UNIQUE (vote_id, entry_type) ON CONFLICT DO NOTHING`.
+- **Append-Only Ledger & Trigger:** `voting.vote`, `voting.vote_ledger_entry` (`voting-service/migrations/00002_append_only_audit.sql`), `final_tally_run` và `final_tally` gắn trigger chặn `UPDATE`, `DELETE`, `TRUNCATE`. Huỷ vote chèn thêm `VOTE_INVALIDATED` có `points_delta = -vote.points`, `reason`, `invalidated_by` (`sub` của token) và chặn trùng qua `UNIQUE (vote_id, entry_type) ON CONFLICT DO NOTHING`.
 - **Batch Size `500` & Shared Advisory Lock (`final.go`):** hằng số `invalidationBatch = 500` là số vote tối đa huỷ trong một transaction; mỗi lô tạo một phiên bản tally và chạy trong `transaction_timeout = 5s`. Dùng chung `pg_advisory_xact_lock(0x46494e4c, hashtext(campaign_id))` tuần tự hoá việc huỷ vote với `finalizer`.
 - **Human-in-the-Loop:** `integrity-ingest` lưu ẩn danh prefix mạng băm HMAC (IPv4 `/24`, IPv6 `/64`, retention `90` ngày) và `integrity-scan` (`1m` trong `stack`, cửa sổ `48h`) chỉ mở `review_case`; detector không huỷ vote, không có shadow ban, mọi `201 Created` đều nằm trong ledger ([Integrity review](../../voting-service/integrity-review)).
 - **Không hoàn quota hay credit:** huỷ vote gian lận không cộng lại quota hay hoàn credit; quy trình hoàn credit chưa tiêu tách riêng ở [Credit Purchase](./credit-purchase).
@@ -28,5 +28,5 @@ Diễn giải: [Finalization và versioned result](/blog/finalization-va-version
 |---|---|---|
 | Gọi huỷ cùng `vote_id` hai lần | `UNIQUE (vote_id, entry_type) ON CONFLICT DO NOTHING` bỏ qua | Tự động |
 | Huỷ vote trùng thời điểm `finalizer` chạy | Chờ tuần tự nhờ chung `pg_advisory_xact_lock` theo `campaign_id` | Tự động |
-| Gọi `:8090` thiếu/sai `X-Votee-Internal-Token` | `withInternalToken` từ chối `401 INTERNAL_TOKEN_REQUIRED` | Đồng bộ `VOTEE_INTERNAL_TOKEN` |
+| Token không có vai trò `ADMIN` | `403 ADMIN_REQUIRED`; thiếu hoặc sai token trả `401 UNAUTHENTICATED` | Đăng nhập bằng tài khoản admin |
 | Lô lớn hơn `500` vote | `InvalidateVotes` tự cắt nhiều lô `<= 500`, mỗi lô là một transaction và tạo một phiên bản tally | Tự động; gọi lại bỏ qua các lô đã huỷ |

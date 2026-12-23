@@ -67,7 +67,7 @@ description: Đặc tả campaign - vòng đời, yêu cầu, case C6, C7, C9 (g
 ### C9. Hai admin sửa cùng một campaign \{#c9}
 
 - **Tình huống:** hai admin, hoặc admin và scheduler, sửa cùng một campaign; có thay đổi lịch hoặc candidate sau khi đã có vote; có rule set mà Voting Core không chấp nhận.
-- **Hành vi bắt buộc:** chỉ một thay đổi được áp dụng, thay đổi còn lại nhận lỗi xung đột. Sau khi bắt đầu nhận vote chỉ được kéo dài giờ đóng và không thêm candidate. Rule set không hợp lệ bị từ chối khi lưu. Mọi thay đổi có audit trail.
+- **Hành vi bắt buộc:** chỉ một thay đổi được áp dụng, thay đổi còn lại nhận lỗi xung đột. Sau khi bắt đầu nhận vote chỉ được kéo dài giờ đóng và không thêm candidate, không đổi điểm, giá hay quota. Rule set không hợp lệ bị từ chối khi lưu. Mọi thay đổi có audit trail.
 - **Xử lý tại:** [Lifecycle & Rules](../campaign-service/lifecycle).
 
 ## Quy tắc nghiệp vụ
@@ -77,8 +77,8 @@ description: Đặc tả campaign - vòng đời, yêu cầu, case C6, C7, C9 (g
 | Khi nào nhận vote | Trạng thái `SCHEDULED` hoặc `ACTIVE` và thời điểm (đồng hồ database) thuộc `[giờ mở, giờ đóng)` | [C6](#c6) |
 | Khi nào luôn từ chối | `PAUSED`, `ENDED`, `CANCELLED` và mọi trạng thái sau `ENDED` | [C6](#c6) |
 | Gia hạn | Khi đang diễn ra chỉ được kéo dài giờ đóng; rút ngắn phải dùng lệnh kết thúc sớm, có ghi lại | [C9](#c9) |
-| Candidate | Không thêm candidate sau khi bắt đầu nhận vote; rút candidate được cho tới khi campaign đóng | [C9](#c9) |
-| Rule set | Thay đổi được cho tới khi campaign đóng; mỗi thay đổi tăng phiên bản và lưu lịch sử | [C7](#c7) |
+| Candidate | Không thêm candidate sau khi bắt đầu nhận vote; rút candidate được cho tới khi campaign đóng; candidate đã rút không có trong live, frozen và final ranking, vote vẫn nằm trong ledger | [C9](#c9) |
+| Rule set | Trước giờ mở đổi được mọi rule. Sau giờ mở chỉ đổi được identity level tối thiểu, tuổi tài khoản tối thiểu và hạn của step-up OTP; điểm, giá, quota, thời gian đóng băng và thời gian xem xét giữ nguyên. Mỗi thay đổi tăng phiên bản và lưu lịch sử | [C7](#c7) |
 | Trang công khai | Ẩn campaign `DRAFT` và `CANCELLED` | |
 
 Chi tiết: [Quy tắc nghiệp vụ](./rules#4-thời-gian-và-trạng-thái-của-campaign).

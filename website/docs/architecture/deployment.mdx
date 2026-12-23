@@ -10,7 +10,7 @@ Diễn giải: [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws).
 
 ## Dev Host vs. Isolated Stack
 
-![So sánh hai chế độ triển khai Docker Compose: bên trái là chế độ gỡ lỗi (make infra-up) chạy Go và Spring trực tiếp trên máy lập trình mở các cổng 8080 đến 8084 và 8090, Envoy dùng extra_hosts host-gateway để trỏ ngược ra host, không có cô lập mạng; bên phải là chế độ stack (make stack-up) gom cả năm service và tám worker vào mạng riêng không mở cổng host, Envoy reset extra_hosts để dùng Docker DNS, và container smoke chạy từ bên trong mạng riêng để kiểm chứng cả tuyến công khai qua gateway lẫn tuyến /internal nội bộ.](/img/diagrams/arch-local-vs-stack.svg)
+![So sánh hai chế độ triển khai Docker Compose: bên trái là chế độ gỡ lỗi (make infra-up) chạy Go và Spring trực tiếp trên máy lập trình mở các cổng 8080 đến 8084 và 8090, Envoy dùng extra_hosts host-gateway để trỏ ngược ra host, không có cô lập mạng; bên phải là chế độ stack (make stack-up) gom cả năm service và chín worker vào mạng riêng không mở cổng host, Envoy reset extra_hosts để dùng Docker DNS, và container smoke chạy từ bên trong mạng riêng để kiểm chứng cả tuyến công khai qua gateway lẫn tuyến /internal nội bộ.](/img/diagrams/arch-local-vs-stack.svg)
 
 *Hình 1. Khác biệt về Network Isolation và phân giải địa chỉ giữa Dev Host Mode và Isolated Stack Mode.*
 
@@ -37,7 +37,7 @@ Diễn giải: [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws).
 
 ```bash
 make infra-up           # bật 5 PostgreSQL, Kafka, Redis, Mailpit và Envoy
-make stack-up           # build images và chạy toàn bộ stack + 8 workers trong mạng riêng
+make stack-up           # build images và chạy toàn bộ stack + 9 workers trong mạng riêng
 make smoke              # chạy container smoke test (gateway:8000, /internal trực tiếp, mailpit:8025)
 make gateway-validate   # validate cú pháp deploy/gateway/envoy.yaml
 make stack-down         # dừng toàn bộ stack

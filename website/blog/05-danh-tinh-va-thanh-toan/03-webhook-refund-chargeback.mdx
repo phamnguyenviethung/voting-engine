@@ -60,7 +60,7 @@ Vì hàm là thuần, việc **mọi hoán vị** thứ tự event đều hội 
 
 ### Khi webhook không bao giờ đến
 
-Webhook có thể mất hẳn. Nếu chỉ chờ webhook, tiền đã thu mà order nằm `PENDING` mãi. `payment-service` chạy **đối soát** (reconciliation): định kỳ hỏi provider qua `status(orderId)`. Kết quả đối soát đi qua **cùng đường** với webhook, dưới dạng một event với id tổng hợp. Nó cũng được chặn trùng và cũng đi qua `OrderPlan`, nên không thể mâu thuẫn với một webhook đến muộn. Đối soát chỉ quét order của những provider đang chạy.
+Webhook có thể mất hẳn. Nếu chỉ chờ webhook, tiền đã thu mà order nằm `PENDING` mãi. `payment-service` chạy **đối soát** (reconciliation): định kỳ hỏi provider qua `status(orderId)`. Kết quả đối soát đi qua **cùng đường** với webhook, dưới dạng một event với id tổng hợp. Nó cũng được chặn trùng và cũng đi qua `OrderPlan`, nên không thể mâu thuẫn với một webhook đến muộn. Số tiền provider báo cũng được so với order như ở webhook: lệch thì order không được xác nhận. Đối soát chỉ quét order của những provider đang chạy, và hỏi order lâu chưa được hỏi nhất trước, để vài order treo không chiếm hết lượt.
 
 ## Credit chỉ sinh ra từ một event
 

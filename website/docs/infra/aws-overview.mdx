@@ -16,7 +16,7 @@ Bản Docker Compose chạy được cả hệ thống trên một máy, nhưng 
 
 | Thành phần trong Compose | Dịch vụ AWS | Thay đổi so với Compose |
 |---|---|---|
-| Container của 5 service và 8 worker | EKS, một Deployment mỗi workload | Có HPA, PodDisruptionBudget, probe và hạn chế quyền của pod |
+| Container của 5 service và 9 worker | EKS, một Deployment mỗi workload | Có HPA, PodDisruptionBudget, probe và hạn chế quyền của pod |
 | Envoy (`deploy/gateway/envoy.yaml`) | CloudFront + WAF + ALB phía ngoài, Envoy vẫn chạy trong cluster | Thêm lớp chặn từ xa; cấu hình Envoy dùng lại nguyên bản |
 | 5 PostgreSQL 17 | 5 RDS PostgreSQL 17 | Mật khẩu admin do RDS sinh và giữ trong Secrets Manager |
 | Kafka KRaft | MSK | Cấu hình topic giữ nguyên: tắt auto-create, 6 partition |
@@ -64,7 +64,7 @@ Môi trường kiểm chứng là LocalStack Student. Bảng dưới cho biết 
 
 | Phần | Mức kiểm chứng |
 |---|---|
-| Network, KMS, Secrets Manager, ECR, IAM, state S3 | Tạo được; `make aws-verify-iam` đánh giá quyền của 8 role trên 19 secret; trivy và tflint không còn phát hiện từ mức medium |
+| Network, KMS, Secrets Manager, ECR, IAM, state S3 | Tạo được; `make aws-verify-iam` đánh giá quyền của 8 role trên từng secret; trivy và tflint không còn phát hiện từ mức medium |
 | RDS, ElastiCache, MSK | Chạy thật: `voting-migrate` áp 11 migration, `voting-worker kafka-topics` tạo 8 topic, Redis trả `PONG` |
 | EKS và toàn bộ workload | Chart cài và nâng cấp thành công khi NetworkPolicy và Pod Security đang bật; `make k8s-smoke` đi hết luồng campaign tới FINALIZED, `make k8s-chaos` không mất request |
 | CloudFront, WAF, ALB, SES, CloudWatch | Tạo được ở mức API; chưa có lưu lượng đi qua và chưa kiểm chứng việc chặn |
