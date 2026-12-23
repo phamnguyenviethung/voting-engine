@@ -179,11 +179,13 @@ type CandidateSnapshot struct {
 	Status      CandidateStatus `json:"status"`
 }
 
-// CampaignNames are the display names of a campaign and its candidates, as the last snapshot carried them. A name that
-// the snapshot did not carry is absent.
+// CampaignNames is what a ranking shows besides points, as the last snapshot carried it: the display names of a campaign
+// and its candidates, and which candidates have withdrawn and are not ranked. A name that the snapshot did not carry is
+// absent.
 type CampaignNames struct {
 	Name       string
 	Candidates map[uuid.UUID]string
+	Withdrawn  []uuid.UUID
 }
 
 // CampaignSnapshot is Voting Core's read model of a campaign.
@@ -212,7 +214,7 @@ func (c CampaignSnapshot) Validate() error {
 	if !c.EndsAt.After(c.StartsAt) {
 		errs = append(errs, errors.New("ends_at must be after starts_at"))
 	}
-	if _, err := time.LoadLocation(c.Timezone); err != nil || c.Timezone == "" {
+	if !validTimezone(c.Timezone) {
 		errs = append(errs, fmt.Errorf("invalid timezone %q", c.Timezone))
 	}
 	if c.SnapshotVersion < 1 {
@@ -238,6 +240,16 @@ func (c CampaignSnapshot) Validate() error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// validTimezone reports whether tz names an IANA time zone. "" and "Local" load too, but mean this host's zone.
+// contracts/rules/timezone-validation.json holds the cases both services must agree on.
+func validTimezone(tz string) bool {
+	if tz == "" || tz == "Local" {
+		return false
+	}
+	_, err := time.LoadLocation(tz)
+	return err == nil
 }
 
 // ResultOfficial reports whether a final tally of the campaign, once one exists, is official: always without a

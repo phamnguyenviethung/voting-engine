@@ -37,6 +37,20 @@ public record Order(UUID id, String accountId, UUID campaignId, UUID packageId, 
                 debt.currency(), 0, OrderState.PENDING, debt.id(), null, 0, now);
     }
 
+    public Order withCheckout(CheckoutInstruction instruction) {
+        return new Order(id, accountId, campaignId, packageId, kind, provider, method, amount, currency, credits, state, debtId,
+                instruction, refundedCredits, createdAt);
+    }
+
+    /**
+     * What this order is for: two orders with the same key would sell the same thing twice, so only one of them may wait
+     * for payment. A purchase is the same package on the same terms, paid the same way; a settlement is its debt.
+     */
+    public String pendingKey() {
+        return isSettlement() ? "settlement:" + debtId
+                : String.join(":", "purchase", packageId.toString(), provider, method, Long.toString(amount), currency, Long.toString(credits), accountId);
+    }
+
     public boolean isSettlement() {
         return kind == OrderKind.DEBT_SETTLEMENT;
     }

@@ -202,6 +202,37 @@ class CampaignTest {
     }
 
     @Test
+    void onlyTheAccessPolicyChangesOnceVotingHasStarted() {
+        Campaign c = draft();
+        c.schedule(T0);
+        var worthMore = new Rules(10, null, QuotaPeriod.DAY, 5, 50, 0, 0, null);
+        // SCHEDULED at starts_at already accepts votes, even if the scheduler has not activated the campaign yet
+        assertThatThrownBy(() -> c.replaceRules(worthMore, START)).isInstanceOf(LifecycleException.class).hasMessageContaining("not free_vote_points");
+        c.advance(START, GRACE);
+        c.pullEvents();
+        for (Rules changed : List.of(worthMore,
+                new Rules(11, null, QuotaPeriod.DAY, 5, 1, 0, 0, null),
+                new Rules(10, 3, QuotaPeriod.DAY, 5, 1, 0, 0, null),
+                new Rules(10, null, QuotaPeriod.CAMPAIGN, 5, 1, 0, 0, null),
+                new Rules(10, null, QuotaPeriod.DAY, 6, 1, 0, 0, null),
+                new Rules(10, null, QuotaPeriod.DAY, 5, 1, 100, 10, null),
+                new Rules(10, null, QuotaPeriod.DAY, 5, 1, 0, 0, 7),
+                new Rules(10, null, QuotaPeriod.DAY, 5, 1, 0, 0, null, null, 0, 60, 0),
+                new Rules(10, null, QuotaPeriod.DAY, 5, 1, 0, 0, null, null, 0, 0, 60))) {
+            assertThatThrownBy(() -> c.replaceRules(changed, START)).as(changed.toString()).isInstanceOf(LifecycleException.class);
+        }
+        assertThat(c.rules()).isEqualTo(RULES);
+        assertThat(c.pullEvents()).isEmpty();
+
+        int before = c.ruleSetVersion();
+        var stricter = new Rules(10, null, QuotaPeriod.DAY, 5, 1, 0, 0, null, MinIdentity.VERIFIED_ACCOUNT, 86_400, 0, 0, 300);
+        c.replaceRules(stricter, START);
+        assertThat(c.pullEvents()).containsExactly(new RuleSetReplaced(c.id(), before + 1, stricter));
+        c.pause(START);
+        assertThatThrownBy(() -> c.replaceRules(worthMore, START)).isInstanceOf(LifecycleException.class);
+    }
+
+    @Test
     void rulesAreValidatedLikeVotingCore() {
         var paidWithoutPoints = new Rules(10, null, QuotaPeriod.DAY, 5, 1, 100, 0, null);
         assertThatThrownBy(() -> Campaign.draft("x", START, END, "UTC", paidWithoutPoints, List.of(), T0))

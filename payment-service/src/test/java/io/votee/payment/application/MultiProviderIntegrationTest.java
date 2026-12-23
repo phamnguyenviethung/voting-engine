@@ -67,6 +67,7 @@ class MultiProviderIntegrationTest {
         r.add("spring.kafka.bootstrap-servers", KafkaFixture::brokers);
         r.add("votee.payment.payment-events-topic", () -> KafkaFixture.topic("payment-events"));
         r.add("votee.outbox.relay-enabled", () -> "false");
+        r.add("votee.payment.fake-provider-secret", () -> "test-fake-secret");
         r.add("votee.payment.reconciliation-enabled", () -> "false");
         r.add("votee.auth.jwks", TOKENS::jwks);
         r.add("votee.payment.enabled-providers", () -> "fake,sepay");

@@ -350,7 +350,7 @@ type fakeRanking struct {
 	standings []ranking.Standing
 }
 
-func (f *fakeRanking) Live(_ context.Context, _ uuid.UUID, limit int) (ranking.LiveView, error) {
+func (f *fakeRanking) Live(_ context.Context, _ uuid.UUID, limit int, _ []uuid.UUID) (ranking.LiveView, error) {
 	f.limit = limit
 	return ranking.LiveView{Standings: f.standings, Source: "redis"}, nil
 }
@@ -374,6 +374,12 @@ func (fakeIntegrity) GetCase(context.Context, uuid.UUID) (integrity.Case, error)
 }
 func (fakeIntegrity) Decide(context.Context, uuid.UUID, integrity.Decision) (integrity.Case, error) {
 	return integrity.Case{}, nil
+}
+
+type fakeCorrections struct{}
+
+func (fakeCorrections) InvalidateVote(context.Context, uuid.UUID, string, string) (voting.Invalidation, error) {
+	return voting.Invalidation{}, nil
 }
 
 type fakeAudit struct{}
@@ -533,6 +539,11 @@ func TestCachedNamesReadsOncePerTTLAndRemembersUnknownCampaigns(t *testing.T) {
 	_, _ = c.CampaignNames(context.Background(), id)
 	if src.calls != 2 {
 		t.Fatalf("after the ttl the source is read again, calls = %d", src.calls)
+	}
+
+	now, src.err = now.Add(11*time.Second), errors.New("db down")
+	if n, err := c.CampaignNames(context.Background(), id); err != nil || n.Name != "X" {
+		t.Fatalf("the last known names stay in use while the source fails: %+v %v", n, err)
 	}
 
 	missing := &fakeNames{err: voting.ErrCampaignNotFound}

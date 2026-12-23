@@ -17,7 +17,8 @@ import (
 
 const finalizeLockNamespace int32 = 0x46494e4c // "FINL"
 
-// ComputeFinalTally computes the final ranking of a campaign from the authoritative ledger.
+// ComputeFinalTally computes the final ranking of a campaign from the authoritative ledger. Withdrawn candidates are
+// not ranked; their votes stay in the ledger.
 //
 // Safety: it runs only when (1) the local campaign snapshot is at least as new as the
 // finalization request and closed, so this instance accepts no more votes, and (2) the
@@ -90,6 +91,8 @@ func computeTallyVersion(ctx context.Context, tx pgx.Tx, campaignID uuid.UUID, r
 		           sum(CASE l.entry_type WHEN 'VOTE_ACCEPTED' THEN v.vote_count ELSE -v.vote_count END)::bigint AS votes
 		      FROM voting.vote_ledger_entry l JOIN voting.vote v ON v.vote_id = l.vote_id
 		     WHERE l.campaign_id = $1 AND l.entry_id <= $3
+		       AND NOT EXISTS (SELECT 1 FROM voting.candidate_snapshot w
+		                        WHERE w.campaign_id = $1 AND w.candidate_id = l.candidate_id AND w.status = 'WITHDRAWN')
 		     GROUP BY l.candidate_id
 		), ranked AS (
 		    SELECT candidate_id, points, votes, rank() OVER (ORDER BY points DESC) AS rnk FROM totals
@@ -202,9 +205,9 @@ func (s *Store) ActorVoteIDs(ctx context.Context, campaignID uuid.UUID, actorIDs
 // row itself is never modified. If the campaign already has a final tally, a new version is
 // computed in the same transaction. Quota is not refunded and paid credit is not returned
 // (refunds are a separate business process).
-func (s *Store) InvalidateVote(ctx context.Context, voteID uuid.UUID, reason string) (voting.Invalidation, error) {
-	if reason == "" {
-		return voting.Invalidation{}, &voting.ValidationError{Reason: "reason is required"}
+func (s *Store) InvalidateVote(ctx context.Context, voteID uuid.UUID, by, reason string) (voting.Invalidation, error) {
+	if reason == "" || by == "" {
+		return voting.Invalidation{}, &voting.ValidationError{Reason: "a reason and who invalidates are required"}
 	}
 	var out voting.Invalidation
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
@@ -223,7 +226,7 @@ func (s *Store) InvalidateVote(ctx context.Context, voteID uuid.UUID, reason str
 		if err != nil {
 			return err
 		}
-		out, err = appendInvalidation(ctx, tx, v, reason, now)
+		out, err = appendInvalidation(ctx, tx, v, by, reason, now)
 		if err != nil || out.AlreadyDone {
 			return err
 		}
@@ -236,13 +239,13 @@ func (s *Store) InvalidateVote(ctx context.Context, voteID uuid.UUID, reason str
 // invalidationBatch bounds one transaction of InvalidateVotes, which runs under the 5 s vote transaction timeout.
 const invalidationBatch = 500
 
-// InvalidateVotes invalidates votes of one campaign with one reason, as a review decision does. Each batch
+// InvalidateVotes invalidates votes of one campaign by one person with one reason, as a review decision does. Each batch
 // of up to 500 votes is one transaction with one corrected final tally version, instead of one version per vote.
 // Votes of other campaigns are refused; already invalidated votes are skipped. Returns how many were newly
 // invalidated. A failure leaves earlier batches committed; repeating the call completes the rest.
-func (s *Store) InvalidateVotes(ctx context.Context, campaignID uuid.UUID, voteIDs []uuid.UUID, reason string) (int, error) {
-	if reason == "" {
-		return 0, &voting.ValidationError{Reason: "reason is required"}
+func (s *Store) InvalidateVotes(ctx context.Context, campaignID uuid.UUID, voteIDs []uuid.UUID, by, reason string) (int, error) {
+	if reason == "" || by == "" {
+		return 0, &voting.ValidationError{Reason: "a reason and who invalidates are required"}
 	}
 	newly := 0
 	for batch := range slices.Chunk(voteIDs, invalidationBatch) {
@@ -271,7 +274,7 @@ func (s *Store) InvalidateVotes(ctx context.Context, campaignID uuid.UUID, voteI
 				if v.CampaignID != campaignID {
 					return &voting.ValidationError{Reason: fmt.Sprintf("vote %s belongs to another campaign", v.VoteID)}
 				}
-				inv, err := appendInvalidation(ctx, tx, v, reason, now)
+				inv, err := appendInvalidation(ctx, tx, v, by, reason, now)
 				if err != nil {
 					return err
 				}
@@ -294,13 +297,13 @@ func (s *Store) InvalidateVotes(ctx context.Context, campaignID uuid.UUID, voteI
 }
 
 // appendInvalidation appends the VOTE_INVALIDATED ledger entry and event of a vote, or reports it as already done.
-func appendInvalidation(ctx context.Context, tx pgx.Tx, v voting.Vote, reason string, now time.Time) (voting.Invalidation, error) {
+func appendInvalidation(ctx context.Context, tx pgx.Tx, v voting.Vote, by, reason string, now time.Time) (voting.Invalidation, error) {
 	out := voting.Invalidation{VoteID: v.VoteID, PointsDelta: -v.Points}
 	err := tx.QueryRow(ctx, `
-		INSERT INTO voting.vote_ledger_entry (vote_id, campaign_id, candidate_id, entry_type, points_delta, created_at, reason)
-		VALUES ($1, $2, $3, 'VOTE_INVALIDATED', $4, $5, $6)
+		INSERT INTO voting.vote_ledger_entry (vote_id, campaign_id, candidate_id, entry_type, points_delta, created_at, reason, invalidated_by)
+		VALUES ($1, $2, $3, 'VOTE_INVALIDATED', $4, $5, $6, $7)
 		ON CONFLICT (vote_id, entry_type) DO NOTHING
-		RETURNING entry_id`, v.VoteID, v.CampaignID, v.CandidateID, -v.Points, now, reason).Scan(&out.LedgerEntryID)
+		RETURNING entry_id`, v.VoteID, v.CampaignID, v.CandidateID, -v.Points, now, reason, by).Scan(&out.LedgerEntryID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		out.AlreadyDone = true
 		return out, tx.QueryRow(ctx, `SELECT entry_id FROM voting.vote_ledger_entry WHERE vote_id = $1 AND entry_type = 'VOTE_INVALIDATED'`,

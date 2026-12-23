@@ -12,7 +12,7 @@ import (
 	"github.com/votee/voting-service/internal/voting"
 )
 
-// CampaignNames reads the display names of a campaign and its candidates from the snapshot. An unknown campaign is
+// CampaignNames reads the display names of a campaign and its candidates, and the withdrawn candidates, from the snapshot. An unknown campaign is
 // voting.ErrCampaignNotFound.
 func (s *Store) CampaignNames(ctx context.Context, campaignID uuid.UUID) (voting.CampaignNames, error) {
 	var name *string
@@ -27,18 +27,24 @@ func (s *Store) CampaignNames(ctx context.Context, campaignID uuid.UUID) (voting
 	if name != nil {
 		out.Name = *name
 	}
-	rows, err := s.pool.Query(ctx, `SELECT candidate_id, name FROM voting.candidate_snapshot WHERE campaign_id = $1 AND name IS NOT NULL`, campaignID)
+	rows, err := s.pool.Query(ctx, `SELECT candidate_id, name, status = 'WITHDRAWN' FROM voting.candidate_snapshot WHERE campaign_id = $1`, campaignID)
 	if err != nil {
 		return voting.CampaignNames{}, fmt.Errorf("read candidate names: %w", err)
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id uuid.UUID
-		var n string
-		if err := rows.Scan(&id, &n); err != nil {
+		var n *string
+		var withdrawn bool
+		if err := rows.Scan(&id, &n, &withdrawn); err != nil {
 			return voting.CampaignNames{}, fmt.Errorf("scan candidate name: %w", err)
 		}
-		out.Candidates[id] = n
+		if n != nil {
+			out.Candidates[id] = *n
+		}
+		if withdrawn {
+			out.Withdrawn = append(out.Withdrawn, id)
+		}
 	}
 	return out, rows.Err()
 }

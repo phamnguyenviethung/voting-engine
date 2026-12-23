@@ -26,6 +26,10 @@ K8S_IMAGES     := voting-api voting-worker voting-migrate campaign-service credi
 VOTEE_INTERNAL_TOKEN ?= dev-internal-token-change-me
 export VOTEE_INTERNAL_TOKEN
 
+# Signs the webhooks of the fake payment provider; payment-service does not run the fake without it.
+VOTEE_PAYMENT_FAKE_PROVIDER_SECRET ?= dev-fake-provider-secret-change-me
+export VOTEE_PAYMENT_FAKE_PROVIDER_SECRET
+
 .PHONY: aws-fmt aws-validate aws-bootstrap aws-init aws-plan aws-apply aws-destroy aws-push-images aws-verify-iam aws-scan k8s-scan k8s-images-build k8s-lint k8s-restart k8s-namespace k8s-chaos k8s-kubeconfig k8s-values k8s-images-load k8s-prepare k8s-deploy k8s-smoke k8s-destroy asn-download stack-up stack-down stack-logs stack-ps smoke gateway-validate gateway-logs gateway-stats run-identity run-payment sepay-listen docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
 
 aws-fmt: ## Format the Terraform code
@@ -225,7 +229,7 @@ run-identity: java-build ## identity-service on :8083; creates the development a
 		--votee.identity.mail.provider=smtp --spring.mail.host=localhost --spring.mail.port=11025
 
 run-payment: java-build ## payment-service on :8084; VOTEE_PAYMENT_ENABLED_PROVIDERS=fake,sepay runs both (default: fake only)
-	cd $(JAVA_DIR) && $(JAVA) -jar payment-service/target/payment-service-0.1.0-SNAPSHOT.jar
+	cd $(JAVA_DIR) && VOTEE_PAYMENT_FAKE_PROVIDER_ENABLED=true $(JAVA) -jar payment-service/target/payment-service-0.1.0-SNAPSHOT.jar
 
 asn-download: ## Download the public-domain ip2asn database (iptoasn.com) to deploy/asn/ for VOTEE_ASN_DB
 	curl -fsSL https://iptoasn.com/data/ip2asn-combined.tsv.gz | gunzip > deploy/asn/ip2asn-combined.tsv

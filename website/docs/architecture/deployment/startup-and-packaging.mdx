@@ -2,7 +2,7 @@
 title: Startup Order & Packaging
 sidebar_label: Startup Order & Packaging
 sidebar_position: 1
-description: "Đồ thị depends_on trong stack mode, one-shot jobs (voting-migrate, kafka-topics), 8 workers và tóm tắt Docker build isolation."
+description: "Đồ thị depends_on trong stack mode, one-shot jobs (voting-migrate, kafka-topics), 9 workers và tóm tắt Docker build isolation."
 ---
 
 Chế độ `stack` ép thứ tự khởi động qua `depends_on` (`service_healthy` và `service_completed_successfully`) : schema, topic và healthcheck của service đều sẵn sàng trước khi Envoy nhận traffic.
@@ -11,14 +11,14 @@ Diễn giải: [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws), [EKS và
 
 ## Startup Dependency Graph
 
-![Đồ thị phụ thuộc khởi động của chế độ stack từ trái sang phải: bốn PostgreSQL Spring và Mailpit mở khoá bốn service Spring Boot; postgres-voting healthy mở khoá one-shot voting-migrate; Kafka healthy mở khoá one-shot kafka-topics và bốn service Spring; Redis healthy cùng voting-migrate và kafka-topics hoàn tất mới mở khoá voting-api và tám worker Go; cuối cùng khi cả năm service đều healthy thì Envoy gateway mới mở cổng 8000 nhận yêu cầu.](/img/diagrams/arch-stack-startup.svg)
+![Đồ thị phụ thuộc khởi động của chế độ stack từ trái sang phải: bốn PostgreSQL Spring và Mailpit mở khoá bốn service Spring Boot; postgres-voting healthy mở khoá one-shot voting-migrate; Kafka healthy mở khoá one-shot kafka-topics và bốn service Spring; Redis healthy cùng voting-migrate và kafka-topics hoàn tất mới mở khoá voting-api và chín worker Go; cuối cùng khi cả năm service đều healthy thì Envoy gateway mới mở cổng 8000 nhận yêu cầu.](/img/diagrams/arch-stack-startup.svg)
 
 *Hình 1. Đồ thị `depends_on` trong `deploy/docker-compose.stack.yml`.*
 
 - **One-shot initialization (`service_completed_successfully`):** bốn service Spring tự chạy Flyway trên database riêng (`identity-service` chờ thêm `mailpit`); nhánh Go chờ `voting-migrate` (Goose trên `postgres-voting`) và `kafka-topics` (tạo tường minh `6` partition + `.dlq`).
 - **Tắt Auto-Create Topic:** `deploy/docker-compose.yml` đặt `KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"`; mọi consumer chờ `kafka-topics` hoàn tất, nên topic luôn có đủ `6` partition và `.dlq`.
 - **Envoy Healthcheck Gate:** gateway chỉ mở `:8000` khi cả năm service báo healthy (`/healthz` ở Go, `/actuator/health` ở Spring).
-- **Workers trong `stack`:** chạy liên tục tám worker (`outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `outbox-cleanup`, `integrity-ingest`, `integrity-scan` với `-interval 1m`); worker thứ chín (`idempotency-cleanup`) chạy theo lịch hoặc qua `make cleanup-once`.
+- **Workers trong `stack`:** chạy liên tục chín worker (`outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `idempotency-cleanup`, `outbox-cleanup`, `integrity-ingest`, `integrity-scan` với `-interval 1m`).
 
 ## Docker Build Isolation
 

@@ -59,7 +59,7 @@ Thứ tự khởi động (process chạy trên host): `make infra-up` (gồm ga
 | **`429 RATE_LIMITED` từ gateway** | Một địa chỉ vượt 100 request mỗi giây (burst 200); khác với limiter theo actor của voting-api | Giảm tốc client; số đếm ở `make gateway-stats` (`edge_rate_limit`) | |
 | **`401 INTERNAL_TOKEN_REQUIRED`** | Lời gọi `/internal/**` thiếu hoặc sai `X-Votee-Internal-Token`; service không khởi động khi thiếu `VOTEE_INTERNAL_TOKEN` | Đặt cùng một giá trị cho mọi service | |
 | **Có message trong `.dlq`** | Header `dlq_error`, `dlq_original_*` (Go) hoặc `kafka_dlt-*` (Spring) | Sửa producer/thêm hỗ trợ version, re-publish về topic gốc (consumer idempotent); với projection có thể rebuild thay vì re-publish |  |
-| **Có review case `OPEN` chờ xem** | Detector của `integrity-scan` mở case; auditor đọc ở `GET /v1/audit/campaigns/{id}/cases` | Operator xem bằng chứng rồi `POST /internal/v1/integrity/cases/{id}/decision` với `CONFIRM` hoặc `DISMISS`; quyết định hỏng giữa chừng lặp lại được | [C18](../business/results#c18) |
+| **Có review case `OPEN` chờ xem** | Detector của `integrity-scan` mở case; auditor đọc ở `GET /v1/audit/campaigns/{id}/cases` | Admin xem bằng chứng (`GET /v1/integrity/cases/{id}`) rồi `POST /v1/integrity/cases/{id}/decision` với `CONFIRM` hoặc `DISMISS` và `reason`; quyết định hỏng giữa chừng lặp lại được | [C18](../business/results#c18) |
 | **Campaign ở mãi `FINALIZED` sau thời gian xem xét** | `votee_certification_blocked_campaigns`, log `certification waits for review` của `integrity-scan` | Quyết định hết case `OPEN` có actor (`DISMISS` nếu báo nhầm); nếu không có case thì kiểm tra `integrity-scan`, `outbox-relay`. Khi cần tin vào clearance, kiểm tra lag của `votee-voting-integrity-ingest` và `.dlq` | [C18](../business/results#c18) |
 | **Client nhận `428 POW_REQUIRED`** | Vote đến từ mạng hosting hoặc mạng gửi quá nhiều vote trong phút; metric `votee_pow_requests_total` | Bình thường: client giải challenge và gửi lại. Chỉ cần xem nếu số lượng bất thường hoặc file ASN cũ (`make asn-download`) | [C20](../business/identity#c20) |
 | **Outbox lag tăng** | Relay down hoặc Kafka không khả dụng | Khởi động lại relay; có thể chạy nhiều relay. Không mất gì |  |
@@ -71,7 +71,7 @@ Thứ tự khởi động (process chạy trên host): `make infra-up` (gồm ga
 | **Order `PAID` nhưng buyer chưa thấy credit** | `payment.outbox_event` chưa publish (relay), hoặc `…payment-events.v1.dlq` có event | Kiểm tra relay và consumer group `votee-credit-service-payments`; grant idempotent nên có thể re-publish | [C13](../business/payment#c13) |
 | **Buyer báo không mua được (`PURCHASE_BLOCKED`)** | `GET /v1/accounts/me/debts`: có nợ chargeback mở ở campaign đó | Buyer tạo settlement order (`POST /v1/debts/{id}/settlement`) và thanh toán | [C15](../business/payment#c15) |
 | **Refund trả `GRANT_PENDING`** | credit-service chưa áp grant của order | Chờ consumer bắt kịp rồi gọi lại (idempotent) | [C14](../business/credit#c14) |
-| **Cần huỷ vote gian lận** | — | `POST 127.0.0.1:8090/internal/v1/votes/{vote_id}/invalidate {"reason": "..."}` kèm `X-Votee-Internal-Token`. Idempotent; campaign đã finalize tự có tally version mới | [C18](../business/results#c18) |
+| **Cần huỷ vote gian lận** | — | `POST /v1/votes/{vote_id}/invalidate {"reason": "..."}` bằng token của admin. Idempotent; campaign đã finalize tự có tally version mới | [C18](../business/results#c18) |
 
 ```bash
 # Consumer lag theo group

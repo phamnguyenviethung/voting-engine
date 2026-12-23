@@ -2,6 +2,7 @@ package io.votee.campaign.domain.model;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Voting rules (value object, versioned with the campaign). Mirrors voting.Rules in Voting
@@ -63,6 +64,23 @@ public record Rules(
         this(freeVotesPerPeriod, freeVotesPerCandidatePerPeriod, quotaPeriod, maxVotesPerRequest, freeVotePoints,
                 paidVotePrice, paidVotePoints, paidVotesPerPeriod, minIdentity, minAccountAgeSeconds,
                 rankingFreezeSeconds, reviewPeriodSeconds, 0);
+    }
+
+    /** The rules that differ in {@code next} although they may not change once voting has started, by their API name. */
+    List<String> changesLockedByVoting(Rules next) {
+        var changed = new ArrayList<String>();
+        if (freeVotesPerPeriod != next.freeVotesPerPeriod) changed.add("free_votes_per_period");
+        if (!Objects.equals(freeVotesPerCandidatePerPeriod, next.freeVotesPerCandidatePerPeriod))
+            changed.add("free_votes_per_candidate_per_period");
+        if (quotaPeriod != next.quotaPeriod) changed.add("quota_period");
+        if (maxVotesPerRequest != next.maxVotesPerRequest) changed.add("max_votes_per_request");
+        if (freeVotePoints != next.freeVotePoints) changed.add("free_vote_points");
+        if (paidVotePrice != next.paidVotePrice) changed.add("paid_vote_price");
+        if (paidVotePoints != next.paidVotePoints) changed.add("paid_vote_points");
+        if (!Objects.equals(paidVotesPerPeriod, next.paidVotesPerPeriod)) changed.add("paid_votes_per_period");
+        if (rankingFreezeSeconds != next.rankingFreezeSeconds) changed.add("ranking_freeze_seconds");
+        if (reviewPeriodSeconds != next.reviewPeriodSeconds) changed.add("review_period_seconds");
+        return changed;
     }
 
     public List<String> violations() {

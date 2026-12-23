@@ -14,10 +14,15 @@ import (
 
 // Cache holds live rankings for fast reads. It is never authoritative.
 type Cache interface {
-	// Put stores absolute tallies; writes older than the cached version are ignored.
+	// Put stores the absolute tallies of every candidate of the campaigns they belong to; writes older than the
+	// cached version are ignored.
 	Put(ctx context.Context, tallies []Tally) error
-	// Top returns the best candidates; found is false when the campaign is not cached.
-	Top(ctx context.Context, campaignID uuid.UUID, limit int) (standings []Standing, found bool, err error)
+	// Update stores the tallies of some candidates of campaigns that are already cached, and returns the campaigns
+	// that are not. Those must be Put whole: a campaign cached from some of its candidates would be served as if the
+	// others had no votes.
+	Update(ctx context.Context, tallies []Tally) (missing []uuid.UUID, err error)
+	// Top returns the best candidates without the excluded ones; found is false when the campaign is not cached.
+	Top(ctx context.Context, campaignID uuid.UUID, limit int, excluded []uuid.UUID) (standings []Standing, found bool, err error)
 }
 
 // RedisCache stores each campaign as a sorted set (score = points) plus a hash with the tally
@@ -34,15 +39,17 @@ func NewRedisCache(client *redis.Client, prefix string) *RedisCache {
 }
 
 func (c *RedisCache) keys(campaignID uuid.UUID) (scores, meta string) {
-	base := c.prefix + "ranking:{" + campaignID.String() + "}"
+	base := c.prefix + "ranking:v2:{" + campaignID.String() + "}" // v2: a cached campaign is always complete
 	return base + ":points", base + ":meta"
 }
 
 // putScript writes a member only if its version is >= the cached one, so concurrent projectors
 // and rebuilds can write in any order without moving the cache backwards. Both keys share a
-// hash tag, so the script also works on Redis Cluster.
+// hash tag, so the script also works on Redis Cluster. With create = 0 it writes nothing and returns 0 unless the
+// campaign is cached; checking and writing in one script leaves no moment for the key to disappear in between.
 var putScript = redis.NewScript(`
-for i = 1, #ARGV - 1, 4 do
+if ARGV[#ARGV - 1] == '0' and redis.call('EXISTS', KEYS[1], KEYS[2]) < 2 then return 0 end
+for i = 1, #ARGV - 2, 4 do
   local member, points, version, meta = ARGV[i], ARGV[i+1], tonumber(ARGV[i+2]), ARGV[i+3]
   local current = redis.call('HGET', KEYS[2], member)
   local currentVersion = -1
@@ -60,29 +67,47 @@ return 1
 
 // Put implements Cache.
 func (c *RedisCache) Put(ctx context.Context, tallies []Tally) error {
+	_, err := c.write(ctx, tallies, true)
+	return err
+}
+
+// Update implements Cache.
+func (c *RedisCache) Update(ctx context.Context, tallies []Tally) ([]uuid.UUID, error) {
+	return c.write(ctx, tallies, false)
+}
+
+func (c *RedisCache) write(ctx context.Context, tallies []Tally, create bool) (missing []uuid.UUID, err error) {
 	byCampaign := map[uuid.UUID][]Tally{}
 	for _, t := range tallies {
 		byCampaign[t.CampaignID] = append(byCampaign[t.CampaignID], t)
 	}
+	createArg := 0
+	if create {
+		createArg = 1
+	}
 	for campaign, ts := range byCampaign {
 		scores, meta := c.keys(campaign)
-		args := make([]any, 0, len(ts)*4+1)
+		args := make([]any, 0, len(ts)*4+2)
 		for _, t := range ts {
 			args = append(args, t.CandidateID.String(), t.Points, t.Entries,
 				fmt.Sprintf("%d|%d|%d", t.Entries, t.Votes, t.UpdatedAt.UnixMilli()))
 		}
-		args = append(args, c.ttl.Milliseconds())
-		if err := putScript.Run(ctx, c.client, []string{scores, meta}, args...).Err(); err != nil {
-			return fmt.Errorf("redis put campaign %s: %w", campaign, err)
+		args = append(args, createArg, c.ttl.Milliseconds())
+		written, err := putScript.Run(ctx, c.client, []string{scores, meta}, args...).Int()
+		if err != nil {
+			return missing, fmt.Errorf("redis put campaign %s: %w", campaign, err)
+		}
+		if written == 0 {
+			missing = append(missing, campaign)
 		}
 	}
-	return nil
+	return missing, nil
 }
 
 // Top implements Cache.
-func (c *RedisCache) Top(ctx context.Context, campaignID uuid.UUID, limit int) ([]Standing, bool, error) {
+func (c *RedisCache) Top(ctx context.Context, campaignID uuid.UUID, limit int, excluded []uuid.UUID) ([]Standing, bool, error) {
 	scores, meta := c.keys(campaignID)
-	zs, err := c.client.ZRevRangeWithScores(ctx, scores, 0, int64(limit-1)).Result()
+	zs, err := c.client.ZRevRangeWithScores(ctx, scores, 0, int64(limit+len(excluded)-1)).Result()
 	if err != nil {
 		return nil, false, fmt.Errorf("redis top: %w", err)
 	}
@@ -100,7 +125,7 @@ func (c *RedisCache) Top(ctx context.Context, campaignID uuid.UUID, limit int) (
 	out := make([]Standing, 0, len(zs))
 	for i, z := range zs {
 		id, err := uuid.Parse(members[i])
-		if err != nil {
+		if err != nil || slices.Contains(excluded, id) {
 			continue
 		}
 		s := Standing{CandidateID: id, Points: int64(z.Score)}
@@ -124,6 +149,7 @@ func (c *RedisCache) Top(ctx context.Context, campaignID uuid.UUID, limit int) (
 		}
 		return strings.Compare(a.CandidateID.String(), b.CandidateID.String())
 	})
+	out = out[:min(limit, len(out))]
 	for i := range out {
 		if i > 0 && out[i].Points == out[i-1].Points {
 			out[i].Rank = out[i-1].Rank
@@ -152,14 +178,14 @@ type LiveView struct {
 	Source    string // "redis" or "postgres"
 }
 
-// Live returns the live ranking of a campaign.
-func (r *Reader) Live(ctx context.Context, campaignID uuid.UUID, limit int) (LiveView, error) {
+// Live returns the live ranking of a campaign without its withdrawn candidates; the others move up.
+func (r *Reader) Live(ctx context.Context, campaignID uuid.UUID, limit int, withdrawn []uuid.UUID) (LiveView, error) {
 	if r.cache != nil {
-		if s, found, err := r.cache.Top(ctx, campaignID, limit); err == nil && found {
+		if s, found, err := r.cache.Top(ctx, campaignID, limit, withdrawn); err == nil && found {
 			return LiveView{Standings: s, Source: "redis"}, nil
 		}
 	}
-	s, err := r.projector.LiveRanking(ctx, campaignID, limit)
+	s, err := r.projector.LiveRanking(ctx, campaignID, limit, withdrawn...)
 	if err != nil {
 		return LiveView{}, err
 	}

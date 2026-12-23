@@ -110,12 +110,21 @@ type Tally struct {
 	UpdatedAt   time.Time
 }
 
+// mirror copies the tallies of a batch, committed before, into the cache. A campaign that is not cached (never was,
+// expired, or Redis lost it) is loaded whole: the batch holds only some of its candidates. Both writes are versioned per
+// candidate, so concurrent projectors converge in any order.
 func (p *Projector) mirror(ctx context.Context, tallies []Tally) {
 	if p.cache == nil || len(tallies) == 0 {
 		return
 	}
-	if err := p.cache.Put(ctx, tallies); err != nil {
+	missing, err := p.cache.Update(ctx, tallies)
+	if err != nil {
 		p.log.Warn("ranking cache update failed", "error", err, "tallies", len(tallies))
+	}
+	for _, campaign := range missing {
+		if _, err := p.WarmCache(ctx, campaign); err != nil {
+			p.log.Warn("ranking cache load failed", "error", err, "campaign", campaign)
+		}
 	}
 }
 

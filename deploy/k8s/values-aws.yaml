@@ -51,6 +51,7 @@ workloads:
       VOTEE_CREDIT_VOTING_INTERNAL_URL: http://voting-api:8090
   payment-service:
     secrets:
+      - { env: VOTEE_PAYMENT_FAKE_PROVIDER_SECRET, secret: fake-provider-secret }
       - { env: VOTEE_SEPAY_MERCHANT_ID, secret: sepay-merchant-id }
       - { env: VOTEE_SEPAY_SECRET_KEY, secret: sepay-secret-key }
       - { env: VOTEE_SEPAY_IPN_SECRET_KEY, secret: sepay-ipn-secret-key }
@@ -60,7 +61,8 @@ workloads:
       <<: *kafkaSpring
       VOTEE_PAYMENT_CAMPAIGN_URL: http://campaign-service:8081
       VOTEE_PAYMENT_CREDIT_URL: http://credit-service:8082
-      VOTEE_PAYMENT_PROVIDER: fake
+      VOTEE_PAYMENT_PROVIDER: fake                  # demo environment: no real payments
+      VOTEE_PAYMENT_FAKE_PROVIDER_ENABLED: "true"   # /internal/v1/fake-provider/** plays the provider
   identity-service:
     # a list replaces the default one, so the Google secret is repeated
     secrets:

@@ -73,7 +73,7 @@ CREATE TABLE ranking.applied_ledger_entry (
 );
 ```
 
-Redis: `<prefix>ranking:{campaign}:points` (sorted set, score = points) và `…:meta` (hash `entries|votes|updated_ms`). Cả hai key chung **hash tag** `{campaign}` nên Lua chạy được trên Redis Cluster. TTL 30 ngày.
+Redis: `<prefix>ranking:v2:{campaign}:points` (sorted set, score = points) và `…:meta` (hash `entries|votes|updated_ms`). Cả hai key chung **hash tag** `{campaign}` nên Lua chạy được trên Redis Cluster. TTL 30 ngày.
 
 ## Code
 
@@ -81,7 +81,7 @@ Redis: `<prefix>ranking:{campaign}:points` (sorted set, score = points) và `…
 |---|---|
 | `ranking/projector.go` | `Decode`, `Apply`, `lockCampaigns`, `WarmCache` |
 | `ranking/maintenance.go` | `RebuildCampaign`, `Reconcile` (lag vs drift) |
-| `ranking/cache.go` | `RedisCache.Put` (Lua), `Top`, `Reader.Live` (fallback) |
+| `ranking/cache.go` | `RedisCache.Put` và `Update` (cùng một Lua script), `Top` (bỏ candidate `WITHDRAWN`), `Reader.Live` (fallback) |
 | `ranking/query.go` | `LiveRanking` với `rank() OVER (ORDER BY points DESC)` (đồng hạng kiểu "1224") |
 | `ranking/consumer.go` | Ghép `Decode` + `Apply` vào `BatchConsumer` |
 
@@ -100,7 +100,8 @@ rows, err := tx.Query(ctx, `
 ```
 
 ```lua title="voting-service/internal/ranking/cache.go (putScript)"
-for i = 1, #ARGV - 1, 4 do
+if ARGV[#ARGV - 1] == '0' and redis.call('EXISTS', KEYS[1], KEYS[2]) < 2 then return 0 end
+for i = 1, #ARGV - 2, 4 do
   local member, points, version, meta = ARGV[i], ARGV[i+1], tonumber(ARGV[i+2]), ARGV[i+3]
   local current = redis.call('HGET', KEYS[2], member)
   local currentVersion = -1
@@ -112,6 +113,10 @@ for i = 1, #ARGV - 1, 4 do
 end
 ```
 
+`Update` ghi một batch và chỉ có tác dụng khi campaign đã có trong cache (`create = 0`); campaign thiếu key được `WarmCache` nạp đủ mọi candidate từ Postgres. `Put` ghi toàn bộ candidate của một campaign.
+
+Candidate `WITHDRAWN` không có trong live ranking. Danh sách này đọc cùng tên candidate từ `campaign_snapshot`, giữ trong bộ nhớ của `voting-api` 10 giây.
+
 `Reconcile` chạy **một** statement: đếm entry chưa áp dụng (**lag**, bình thường) và so tally với Σ entry đã mark (**drift**, là lỗi ⇒ rebuild).
 
 ## Failure modes
@@ -121,6 +126,7 @@ end
 | Duplicate event | `ON CONFLICT DO NOTHING` ⇒ không cộng | — (metric `duplicate`) |
 | Projector `kill -9` | Offset chưa commit ⇒ redeliver | Dedup; lag ~15 s (session timeout) |
 | Hai projector chồng lấn khi rebalance | Lock theo thứ tự cố định ⇒ chờ, không deadlock | — |
+| Redis mất key của một campaign | Vote kế tiếp nạp lại đủ campaign từ Postgres; trước đó đọc fallback Postgres | Tự động |
 | Redis down | Cache write lỗi chỉ log; đọc fallback Postgres | Tự warm khi đọc, hoặc `ranking-cache-warm -all` |
 | Projection sai (drift) | `ranking-reconcile` exit 1 | `ranking-rebuild -campaign ID` (an toàn khi projector đang chạy) |
 | Event poison | DLQ, partition chạy tiếp | Re-publish hoặc rebuild |
@@ -137,6 +143,9 @@ end
 | `TestLiveRankingSharesRankOnTies` | Đồng hạng "1224" |
 | `TestCacheNeverMovesBackwards` (`cache_test.go`) | Ghi version cũ bị bỏ qua |
 | `TestReaderUsesCacheAndFallsBackToPostgres` | `source` = redis/postgres, warm lại cache |
+| `TestAVoteAfterCacheLossKeepsEveryCandidateInTheLiveRanking` | Mất một hoặc cả hai key rồi có vote mới ⇒ ranking vẫn đủ candidate |
+| `TestConcurrentProjectorsRefillALostCacheCompletely` | Nhiều projector nạp lại cache cùng lúc ⇒ cache bằng Postgres |
+| `TestWithdrawnCandidatesAreNotInTheLiveRanking` | Candidate đã rút không có trong ranking ở cả hai nguồn |
 | `TestInvalidationEntriesLowerTheTally` | `VoteInvalidated` trừ điểm |
 | `TestPipelineSurvivesDuplicatesPoisonAndReplay` (`e2e`) | Toàn pipeline qua Kafka thật |
 | `TestAccountAgeFreezeAndAuditOverHTTP` (`e2e`) | Trong barrier trả `503`; sau barrier `FROZEN` chỉ có vote trước thời điểm đóng băng, tính đúng một lần; auditor vẫn thấy `LIVE`; `FINALIZED` thì hết đóng băng |

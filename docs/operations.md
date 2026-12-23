@@ -149,17 +149,17 @@ without a definitive answer. Check that credit-service reaches voting-api's inte
 the request or the barrier has not passed. Check campaign-sync (consumer lag) and the finalizer
 logs.
 
-**Correcting a fraudulent vote.** `POST 127.0.0.1:8090/internal/v1/votes/{vote_id}/invalidate
-{"reason": "..."}`. Idempotent. A finalized campaign gets a new tally version automatically;
+**Correcting a fraudulent vote.** `POST /v1/votes/{vote_id}/invalidate {"reason": "..."}` with an
+administrator's token. Idempotent. A finalized campaign gets a new tally version automatically;
 earlier versions remain for audit.
 
 **Reviewing fraud cases**. The detectors open cases;
 nothing is invalidated until a person confirms one.
 1. `GET 127.0.0.1:8090/internal/v1/integrity/campaigns/{id}/cases?status=OPEN` lists the queue, highest score first.
    `POST …/campaigns/{id}/scan` runs the detectors now instead of waiting for `integrity-scan`.
-2. `GET …/integrity/cases/{case_id}` shows the evidence and the members. A network case on a mobile carrier or an
-   office can be real fans: check the evidence and `member_count` before confirming.
-3. `POST …/integrity/cases/{case_id}/decision {"decision": "CONFIRM" | "DISMISS", "reason": "…", "decided_by": "…"}`.
+2. `GET /v1/integrity/cases/{case_id}` with an administrator's token shows the evidence and the members. A network case
+   on a mobile carrier or an office can be real fans: check the evidence and `member_count` before confirming.
+3. `POST /v1/integrity/cases/{case_id}/decision {"decision": "CONFIRM" | "DISMISS", "reason": "…"}`, same token.
    CONFIRM invalidates every vote of the members in that campaign, with one tally version per 500 votes; paid credit
    is not refunded. If it fails halfway the case stays OPEN: repeat the same call.
 4. A campaign with `review_period_seconds` is not CERTIFIED while an `OPEN` case names actors, however long that takes:
@@ -171,6 +171,14 @@ nothing is invalidated until a person confirms one.
 `outbox-relay` run. `integrity-scan` does not check that `integrity-ingest` has caught up: before relying on a clearance
 check the lag of `votee-voting-integrity-ingest` and its `.dlq`. The warning `cleared without any integrity signal` means
 no detector had data (`VOTEE_SIGNALS_KEY` unset on voting-api, or ingest down).
+
+**A campaign takes no votes and `campaign-sync` rejects its snapshot.** A campaign created before timezones were limited to
+IANA names can hold one Voting Core cannot load. Find them on the campaign database, then recreate the campaign with a
+named zone:
+`SELECT campaign_id, name, status, timezone FROM campaign.campaign WHERE status NOT IN ('CANCELLED', 'FINALIZED', 'CERTIFIED') AND (timezone LIKE 'SystemV/%' OR timezone NOT IN (SELECT name FROM pg_timezone_names))`.
+
+**Paid after the campaign ended.** The order is confirmed and grants credit that can no longer be spent; there is no
+automatic refund.
 
 **Existing development volume and the `integrity` schema.** `deploy/postgres/init/voting` creates it only for a new volume.
 Once, before `make migrate` or `make stack-up`:

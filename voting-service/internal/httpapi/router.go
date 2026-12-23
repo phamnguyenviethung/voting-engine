@@ -36,9 +36,9 @@ type AttemptResolver interface {
 	ResolveAttempt(ctx context.Context, attemptID uuid.UUID, abandonAfter time.Duration) (voting.Resolution, error)
 }
 
-// RankingService reads live rankings (eventually consistent).
+// RankingService reads live rankings (eventually consistent) without the withdrawn candidates.
 type RankingService interface {
-	Live(ctx context.Context, campaignID uuid.UUID, limit int) (ranking.LiveView, error)
+	Live(ctx context.Context, campaignID uuid.UUID, limit int, withdrawn []uuid.UUID) (ranking.LiveView, error)
 }
 
 // FinalTallyService reads final rankings (versioned, authoritative) and whether the result is official yet.
@@ -63,9 +63,9 @@ type RateLimiter interface {
 	Allow(ctx context.Context, key string) (bool, time.Duration, error)
 }
 
-// VoteCorrector invalidates accepted votes (internal admin API).
+// VoteCorrector invalidates accepted votes for administrators.
 type VoteCorrector interface {
-	InvalidateVote(ctx context.Context, voteID uuid.UUID, reason string) (voting.Invalidation, error)
+	InvalidateVote(ctx context.Context, voteID uuid.UUID, by, reason string) (voting.Invalidation, error)
 }
 
 // NameDirectory resolves the display names of a campaign and its candidates (from the campaign snapshot).
@@ -97,8 +97,11 @@ type Deps struct {
 	Final   FinalTallyService
 	Frozen  FrozenRankingService // nil: rankings are never frozen
 	Audit   AuditReader          // nil disables /v1/audit/**
-	// Integrity serves the read-only review queue to auditors; nil disables /v1/audit/campaigns/{id}/cases.
+	// Integrity serves the review queue to auditors and its cases to administrators; nil disables
+	// /v1/audit/campaigns/{id}/cases and /v1/integrity/**.
 	Integrity IntegrityReview
+	// Corrections invalidates votes for administrators; nil disables /v1/votes/{id}/invalidate.
+	Corrections VoteCorrector
 	// Signals derives pseudonymous request signals for accepted votes; nil records none.
 	Signals *SignalSource
 	// Pow asks risky vote requests for a proof of work; nil never does.
@@ -120,7 +123,6 @@ type InternalDeps struct {
 	Snapshots    SnapshotService // nil unless development seeding is enabled
 	Attempts     AttemptResolver
 	AbandonAfter time.Duration
-	Corrections  VoteCorrector
 	Integrity    IntegrityReview // nil disables /internal/v1/integrity/**
 	Logger       *slog.Logger
 }
@@ -151,6 +153,11 @@ func NewRouter(d Deps) http.Handler {
 	}
 	if d.Integrity != nil {
 		mux.HandleFunc("GET /v1/audit/campaigns/{campaignID}/cases", h.auditCases)
+		mux.HandleFunc("GET /v1/integrity/cases/{caseID}", h.getCase)
+		mux.HandleFunc("POST /v1/integrity/cases/{caseID}/decision", h.decideCase)
+	}
+	if d.Corrections != nil {
+		mux.HandleFunc("POST /v1/votes/{voteID}/invalidate", h.invalidateVote)
 	}
 	if d.Pow != nil {
 		mux.HandleFunc("GET /v1/pow/challenge", h.powChallenge)
@@ -174,14 +181,9 @@ func NewInternalRouter(d InternalDeps) http.Handler {
 	if d.Attempts != nil {
 		mux.HandleFunc("GET /internal/v1/vote-attempts/{attemptID}/resolution", h.resolveAttempt)
 	}
-	if d.Corrections != nil {
-		mux.HandleFunc("POST /internal/v1/votes/{voteID}/invalidate", h.invalidateVote)
-	}
 	if d.Integrity != nil {
 		mux.HandleFunc("GET /internal/v1/integrity/campaigns/{campaignID}/cases", h.listCases)
 		mux.HandleFunc("POST /internal/v1/integrity/campaigns/{campaignID}/scan", h.scanCampaign)
-		mux.HandleFunc("GET /internal/v1/integrity/cases/{caseID}", h.getCase)
-		mux.HandleFunc("POST /internal/v1/integrity/cases/{caseID}/decision", h.decideCase)
 	}
 	return withRecovery(d.Logger, withAccessLog(d.Logger, withInternalToken(d.Token, mux)))
 }

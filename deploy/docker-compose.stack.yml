@@ -100,6 +100,9 @@ services:
   attempt-sweeper:
     <<: *go
     command: ["voting-worker", "attempt-sweeper"]
+  idempotency-cleanup:
+    <<: *go
+    command: ["voting-worker", "idempotency-cleanup"]
   outbox-cleanup:
     <<: *go
     command: ["voting-worker", "outbox-cleanup"]
@@ -179,6 +182,8 @@ services:
       VOTEE_PAYMENT_CREDIT_URL: http://credit-service:8082
       VOTEE_PAYMENT_PROVIDER: ${VOTEE_PAYMENT_PROVIDER:-fake}   # default provider: fake | sepay (sandbox)
       VOTEE_PAYMENT_ENABLED_PROVIDERS: ${VOTEE_PAYMENT_ENABLED_PROVIDERS:-}   # e.g. fake,sepay; empty: only the provider above
+      VOTEE_PAYMENT_FAKE_PROVIDER_SECRET: ${VOTEE_PAYMENT_FAKE_PROVIDER_SECRET:-dev-fake-provider-secret-change-me}
+      VOTEE_PAYMENT_FAKE_PROVIDER_ENABLED: "true"   # /internal/v1/fake-provider/** plays the provider (used by `make smoke`)
       VOTEE_SEPAY_MERCHANT_ID: ${VOTEE_SEPAY_MERCHANT_ID:-}
       VOTEE_SEPAY_SECRET_KEY: ${VOTEE_SEPAY_SECRET_KEY:-}
       VOTEE_SEPAY_IPN_SECRET_KEY: ${VOTEE_SEPAY_IPN_SECRET_KEY:-}

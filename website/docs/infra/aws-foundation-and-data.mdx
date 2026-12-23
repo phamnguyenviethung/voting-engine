@@ -49,7 +49,7 @@ Secret chia ba loại trong `deploy/aws/terraform/modules/secrets`:
 
 | Loại | Ví dụ | Giá trị đến từ đâu |
 |---|---|---|
-| Sinh ngẫu nhiên | `internal-token`, `signals-key`, `pow-secret` | Terraform tạo bằng `random_password` |
+| Sinh ngẫu nhiên | `internal-token`, `signals-key`, `pow-secret`, `fake-provider-secret` | Terraform tạo bằng `random_password` |
 | Thông tin đăng nhập database | `db-voting-service`, `db-identity-service` | Terraform tạo mật khẩu; lưu dạng JSON `username` và `password` |
 | Bên thứ ba | `google-client-secret`, `sepay-secret-key` | Chỉ tạo vỏ với giá trị `unset`; giá trị thật ghi ngoài Terraform |
 
@@ -57,7 +57,7 @@ Loại thứ ba dùng `ignore_changes` trên `secret_string` để giá trị th
 
 **IRSA.** Module `deploy/aws/terraform/modules/iam` tạo một role cho mỗi workload; chính sách tin cậy chỉ cho phép đúng service account `system:serviceaccount:votee:<workload>` đảo vai bằng OIDC của cluster. Quyền gồm `GetSecretValue` trên các secret của workload đó và `kms:Decrypt` trên khoá `secrets`, giới hạn theo `kms:ViaService`. Image được kéo bằng role của node, log đi ra stdout, nên role của workload không cần quyền nào khác.
 
-`make aws-verify-iam` kiểm tra điều này bằng IAM policy simulation: với 8 role và 19 secret, mỗi role phải được phép đúng các secret của nó và bị `implicitDeny` ở phần còn lại (script `deploy/aws/scripts/verify-iam-isolation.py`).
+`make aws-verify-iam` kiểm tra điều này bằng IAM policy simulation: với 8 role và 20 secret, mỗi role phải được phép đúng các secret của nó và bị `implicitDeny` ở phần còn lại (script `deploy/aws/scripts/verify-iam-isolation.py`).
 
 ### Ba kho dữ liệu
 

@@ -37,6 +37,7 @@ func TestGateway(t *testing.T) {
 			{"POST", "/internal/v1/refunds"},
 			{"POST", "/internal/v1/reservations"},
 			{"POST", "/internal/v1/votes/" + id + "/invalidate"},
+			{"POST", "/v1/webhooks/fake"}, // the fake provider never calls from outside
 			{"GET", "//internal/v1/campaigns/" + id + "/packages"},
 			{"GET", "/v1/../internal/v1/campaigns/" + id + "/packages"},
 			{"GET", "/actuator/health"},

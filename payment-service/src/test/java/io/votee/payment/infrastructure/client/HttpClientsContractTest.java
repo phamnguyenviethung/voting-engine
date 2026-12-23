@@ -101,6 +101,7 @@ class HttpClientsContractTest {
         r.add("votee.payment.campaign-url", () -> "http://127.0.0.1:" + CAMPAIGN_SERVICE.getAddress().getPort());
         r.add("votee.payment.credit-url", () -> "http://127.0.0.1:" + CREDIT_SERVICE.getAddress().getPort());
         r.add("votee.internal.token", () -> TestTokens.INTERNAL_TOKEN);
+        r.add("votee.payment.fake-provider-secret", () -> "test-fake-secret");
         r.add("votee.outbox.relay-enabled", () -> "false");
         r.add("votee.payment.reconciliation-enabled", () -> "false");
         r.add("votee.auth.jwks", TOKENS::jwks);

@@ -88,6 +88,8 @@ class PaymentServiceIntegrationTest {
         r.add("spring.kafka.bootstrap-servers", KafkaFixture::brokers);
         r.add("votee.payment.payment-events-topic", () -> KafkaFixture.topic("payment-events"));
         r.add("votee.outbox.relay-enabled", () -> "false");
+        r.add("votee.payment.fake-provider-secret", () -> "test-fake-secret");
+        r.add("votee.payment.fake-provider-enabled", () -> "true");
         r.add("votee.payment.reconciliation-enabled", () -> "false");
         r.add("votee.payment.pending-after", () -> "0s");
         r.add("votee.auth.jwks", TOKENS::jwks);
@@ -346,6 +348,64 @@ class PaymentServiceIntegrationTest {
         assertThat(confirmations(first).getFirst().get("amount").asLong()).isEqualTo(100_000);
         assertThat(confirmations(second).getFirst().get("amount").asLong()).isEqualTo(500_000);
         assertThat(call("GET", "/v1/orders/" + first, null, TOKENS.account(account)).body().get("amount").asLong()).isEqualTo(100_000);
+    }
+
+    @Test
+    void aBuyerPagesThroughTheirOwnOrders() throws Exception {
+        String account = buyer();
+        UUID elsewhere = UUID.randomUUID();
+        UUID first = newOrder(account, offer(CAMPAIGN, 10_000, 100));
+        UUID second = newOrder(account, offer(elsewhere, 10_000, 100));
+        UUID third = newOrder(account, offer(CAMPAIGN, 20_000, 200));
+        newOrder(buyer(), offer(CAMPAIGN, 10_000, 100));
+        String token = TOKENS.account(account);
+
+        Response page = call("GET", "/v1/orders?limit=2", null, token);
+        assertThat(orderIds(page)).containsExactly(third, second);
+        Response rest = call("GET", "/v1/orders?limit=2&cursor=" + page.body().get("next_cursor").asString(), null, token);
+        assertThat(orderIds(rest)).containsExactly(first);
+        assertThat(rest.body().path("next_cursor").asString("")).isEmpty();
+        assertThat(orderIds(call("GET", "/v1/orders?campaign_id=" + CAMPAIGN, null, token))).containsExactly(third, first);
+
+        assertThat(call("GET", "/v1/orders?cursor=nonsense", null, token).status()).isEqualTo(400);
+        assertThat(call("GET", "/v1/orders?limit=101", null, token).status()).isEqualTo(400);
+        assertThat(call("GET", "/v1/orders", null, null).status()).isEqualTo(401);
+    }
+
+    static List<UUID> orderIds(Response page) {
+        assertThat(page.status()).as(String.valueOf(page.body())).isEqualTo(200);
+        List<UUID> ids = new ArrayList<>();
+        page.body().get("orders").forEach(o -> ids.add(UUID.fromString(o.get("order_id").asString())));
+        return ids;
+    }
+
+    @Test
+    void askingTwiceForTheSamePurchaseYieldsOnePayableOrder() throws Exception {
+        String account = buyer();
+        PackageOffer o = offer(CAMPAIGN, 50_000, 500);
+        List<Callable<UUID>> clicks = java.util.Collections.nCopies(8, () -> newOrder(account, o));
+        java.util.Set<UUID> ids = new java.util.HashSet<>();
+        try (var pool = Executors.newFixedThreadPool(8)) {
+            for (var f : pool.invokeAll(clicks)) ids.add(f.get());
+        }
+        assertThat(ids).hasSize(1);
+        UUID first = ids.iterator().next();
+        assertThat(newOrder(buyer(), o)).isNotEqualTo(first); // another buyer has their own
+
+        webhook(first, ProviderEventType.SUCCEEDED);
+        assertThat(newOrder(account, o)).isNotEqualTo(first); // once paid, buying again is a new purchase
+    }
+
+    @Test
+    void unpaidCheckoutsDoNotKeepReconciliationFromAPaidOrder() throws Exception {
+        PackageOffer o = offer(CAMPAIGN, 10_000, 100);
+        for (int i = 0; i < ReconcileOrdersService.BATCH; i++) newOrder(buyer(), o);
+        UUID paid = newOrder(buyer(), o);
+        provider.recordSilently(paid, ProviderEventType.SUCCEEDED);
+
+        for (int pass = 0; pass < 5 && !state(paid).equals("PAID"); pass++) reconciliation.run();
+
+        assertThat(state(paid)).isEqualTo("PAID");
     }
 
     @Test

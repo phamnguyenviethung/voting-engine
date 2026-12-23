@@ -3,7 +3,11 @@ package auth_test
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -101,8 +105,16 @@ func TestJWKSClientPicksUpRotationAndRetirement(t *testing.T) {
 	// retirement: once the key leaves the JWKS and the cache is refreshed, its tokens stop verifying
 	srv.Retire("k-old")
 	client.TTL = 0
-	if _, err := v.Verify(ctx, old.Account("e")); !errors.Is(err, auth.ErrUnauthenticated) {
-		t.Fatalf("a dropped key must be refused: %v", err)
+	deadline := time.Now().Add(5 * time.Second)
+	for { // the first token after the TTL starts the refresh and is still answered from the cache
+		_, err := v.Verify(ctx, old.Account("e"))
+		if errors.Is(err, auth.ErrUnauthenticated) {
+			break
+		}
+		if err != nil || time.Now().After(deadline) {
+			t.Fatalf("a dropped key must be refused once the keys are re-read: %v", err)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 	if _, err := v.Verify(ctx, next.Account("f")); err != nil {
 		t.Fatalf("new key after retirement: %v", err)
@@ -164,6 +176,52 @@ func TestJWKSClientKeepsKeysWhenIdentityIsDown(t *testing.T) {
 	srv.Close() // identity-service goes away
 	if _, err := v.Verify(context.Background(), iss.Account("b")); err != nil {
 		t.Fatalf("verification must keep working from the cached keys: %v", err)
+	}
+}
+
+// identity-service accepting connections but never answering must not slow down tokens whose key is cached.
+func TestJWKSClientServesCachedKeysWhileIdentityHangs(t *testing.T) {
+	iss := authtest.NewIssuer("k1")
+	good := authtest.NewJWKSServer(iss)
+	defer good.Close()
+	client := auth.NewJWKSClient(good.JWKSURL())
+	v := auth.NewVerifier(client, "votee-identity", "votee")
+	if _, err := v.Verify(context.Background(), iss.Account("a")); err != nil {
+		t.Fatal(err)
+	}
+
+	release := make(chan struct{})
+	var reads atomic.Int32
+	hung := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		reads.Add(1)
+		<-release
+	}))
+	defer hung.Close()
+	defer close(release)
+	client.URL, client.TTL, client.MinRefresh = hung.URL, 0, 0
+
+	start := time.Now()
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() {
+			if _, err := v.Verify(context.Background(), iss.Account("b")); err != nil {
+				t.Errorf("cached key: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("20 tokens under a cached key took %s while identity-service hung", took)
+	}
+
+	// An unknown key does wait for the read, but no longer than its own request.
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := v.Verify(ctx, authtest.NewIssuer("k2").Account("c")); err == nil {
+		t.Fatal("a token under an unknown key was accepted")
+	}
+	if n := reads.Load(); n > 1 {
+		t.Fatalf("%d reads ran at the same time, want 1", n)
 	}
 }
 

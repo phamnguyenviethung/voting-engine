@@ -21,7 +21,7 @@ Router, xác thực, rate limit, proof of work và ánh xạ lỗi sang HTTP c�
 |---|---|---|
 | [C1](../business/voting#c1) | Retry sau lỗi tạm thời phải an toàn | Chỉ rejection nghiệp vụ (`409`) được lưu cho key; lỗi khác không |
 | [C8](../business/identity#c8) | Actor và mức identity của người gọi | Actor là `sub` của access token đã verify; thiếu verifier thì `401` |
-| [C19](../business/identity#c19) | Endpoint nội bộ (resolution, invalidate, metrics) không được lộ ra ngoài | Hai listener; internal bind `127.0.0.1` (host) hoặc network riêng của stack, thêm `X-Votee-Internal-Token` và không đi qua gateway |
+| [C19](../business/identity#c19) | Endpoint nội bộ (resolution, quét gian lận, metrics) không được lộ ra ngoài | Hai listener; internal bind `127.0.0.1` (host) hoặc network riêng của stack, thêm `X-Votee-Internal-Token` và không đi qua gateway |
 | [C3](../business/voting#c3) | Một actor spam vote | Rate limit theo `sub`, fail open; quota vẫn do PostgreSQL kiểm soát |
 
 ## Luồng & hành vi

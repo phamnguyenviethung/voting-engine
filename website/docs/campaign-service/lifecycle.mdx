@@ -38,7 +38,7 @@ Campaign là dữ liệu cấu hình mà cả admin lẫn scheduler cùng thay �
 | `endEarly` | `ACTIVE` hoặc `PAUSED` | Cắt `ends_at = now` (tối thiểu `starts_at + 1ms`), có lý do | [C6](../business/campaign#c6) |
 | `cancel` | `DRAFT`, hoặc `SCHEDULED` trước `starts_at` | | [C9](../business/campaign#c9) |
 | `reschedule` | Trước start: đổi tự do. Sau start: chỉ **kéo dài** `ends_at`, không đổi `starts_at` | Rút ngắn = `end` | [C6](../business/campaign#c6), [C9](../business/campaign#c9) |
-| `replaceRules` | Chưa đóng | `ruleSetVersion++`, ghi `rule_set_history` | [C9](../business/campaign#c9), [C7](../business/campaign#c7) |
+| `replaceRules` | Trước start: đổi tự do. Sau start: chỉ `min_identity`, `min_account_age_seconds`, `otp_max_age_seconds` | `ruleSetVersion++`, ghi `rule_set_history` | [C9](../business/campaign#c9), [C7](../business/campaign#c7) |
 | `addCandidate` | Trước start | Tên không trùng (không phân biệt hoa thường) | [C9](../business/campaign#c9) |
 | `withdrawCandidate` | Chưa đóng | Idempotent | [C9](../business/campaign#c9) |
 

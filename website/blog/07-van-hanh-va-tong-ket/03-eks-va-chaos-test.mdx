@@ -31,7 +31,7 @@ Trên AWS, câu hỏi "ai được đọc secret nào" có câu trả lời cụ
 IAM Roles for Service Accounts: gắn một IAM role của AWS với một service account của Kubernetes. Pod dùng service account đó nhận được quyền AWS tạm thời, không cần access key dài hạn nằm trong cấu hình.
 :::
 
-Mỗi workload có service account, SecretStore, ExternalSecret và IAM role cùng tên. Role của workload quyết định secret nào đọc được: `payment-service` không đọc được mật khẩu database của `credit-service`. Tám worker dùng chung một danh tính `voting-worker`, vì chúng dùng cùng image và cùng role database `voting_worker` với giới hạn 40 kết nối (bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau)). Lệnh `make aws-verify-iam` kiểm tra quyền của 8 role trên 19 secret.
+Mỗi workload có service account, SecretStore, ExternalSecret và IAM role cùng tên. Role của workload quyết định secret nào đọc được: `payment-service` không đọc được mật khẩu database của `credit-service`. Các worker dùng chung một danh tính `voting-worker`, vì chúng dùng cùng image và cùng role database `voting_worker` với giới hạn 40 kết nối (bài [Bounded context và database-per-service](/blog/chia-he-thong-o-dau)). Lệnh `make aws-verify-iam` kiểm tra quyền của 8 role trên từng secret.
 
 Khi secret được xoay, Stakater Reloader thấy Secret đổi và khởi động lại các Deployment liên quan, nên không pod nào chạy với mật khẩu cũ.
 

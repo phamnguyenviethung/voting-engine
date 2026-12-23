@@ -123,13 +123,13 @@ func (h *handlers) liveRanking(w http.ResponseWriter, r *http.Request, campaignI
 			return
 		}
 	}
-	view, err := h.deps.Ranking.Live(r.Context(), campaignID, limit)
+	names := h.names(r, campaignID)
+	view, err := h.deps.Ranking.Live(r.Context(), campaignID, limit, names.Withdrawn)
 	if err != nil {
 		h.log.Error("live ranking failed", "error", err)
 		writeError(w, http.StatusServiceUnavailable, "TEMPORARILY_UNAVAILABLE", "try again later")
 		return
 	}
-	names := h.names(r, campaignID)
 	standings := make([]liveStanding, 0, len(view.Standings))
 	for _, s := range view.Standings {
 		standings = append(standings, liveStanding{Standing: s, Name: names.Candidates[s.CandidateID]})

@@ -62,6 +62,7 @@ Các cột `campaign_id` và `candidate_id` không có khoá ngoại: campaign t
 | `entry_type` | `text` | `IN ('VOTE_ACCEPTED', 'VOTE_INVALIDATED')`, `UNIQUE (vote_id, entry_type)` |
 | `points_delta` | `integer` | `<> 0` |
 | `reason` | `text` | chỉ có khi `VOTE_INVALIDATED` |
+| `invalidated_by` | `text` | account id của admin đã huỷ vote; chỉ có khi `VOTE_INVALIDATED` |
 
 `UNIQUE (vote_id, entry_type)` làm việc huỷ một vote chỉ thực hiện được một lần: chèn lần hai không có tác dụng. Index một phần `(campaign_id, entry_id) WHERE entry_type = 'VOTE_INVALIDATED'` phục vụ trang audit chỉ quan tâm các lần huỷ.
 

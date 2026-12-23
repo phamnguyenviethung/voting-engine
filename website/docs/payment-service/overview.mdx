@@ -61,6 +61,8 @@ Vote package, order, webhook của payment provider, đối soát, hoàn tiền 
 | Mỗi order chỉ phát **một** `PaymentConfirmed` | `OrderPlan` + khoá dòng order + transition có điều kiện | [C13](../business/payment#c13) |
 | Mọi thứ tự đến của success/failure/dispute (kể cả trùng) cho cùng kết quả | `OrderPlanTest.anyArrivalOrderConvergesToTheSameOutcome` | [C13](../business/payment#c13) |
 | Order giữ giá lúc tạo | Cột `amount`, `currency`, `credits` ghi lúc insert, không có UPDATE | [C13](../business/payment#c13) |
+| Mỗi mục đích mua có tối đa một order `PENDING`: cùng account, package, giá, credit, provider và method thì trả lại order đang chờ | `payment_order_pending_key_idx`, `Order.pendingKey` | [C13](../business/payment#c13) |
+| Số tiền provider báo phải bằng `order.amount`, ở webhook lẫn reconciliation | `ProviderEventService.handle` (`AMOUNT_MISMATCH`); order SePay `CAPTURED` không đọc được số tiền thì giữ `PENDING` | [C13](../business/payment#c13) |
 | Có nợ mở ⇒ không tạo được order mua ở (account, campaign) đó | `CreateOrderService.purchase` kiểm `DebtRepository.findOpen` | [C15](../business/payment#c15) |
 | Một order bị dispute ⇒ tối đa một nợ | `payment_debt.order_id UNIQUE` | [C15](../business/payment#c15) |
 | Webhook không chữ ký đúng không có tác dụng | `FakePaymentProvider.parseWebhook` kiểm trước khi parse | [C13](../business/payment#c13) |
@@ -115,7 +117,7 @@ public static Optional<OrderPlan> of(OrderState current, ProviderEventType event
 | Cùng success với event id mới | `ignored` | — |
 | Webhook sai chữ ký / body sai | `401 INVALID_SIGNATURE` / `400`, không ghi gì | Provider gửi lại đúng |
 | Webhook cho order chưa tồn tại | `404`, transaction rollback (event id không được giữ) | Provider retry |
-| Webhook không bao giờ đến | Reconciliation (mỗi phút) lấy trạng thái từ provider cho order `PENDING` quá 15 phút; provider không biết sau 24 giờ ⇒ `FAILED` | — |
+| Webhook không bao giờ đến | Reconciliation (mỗi phút) lấy trạng thái từ provider cho order `PENDING` quá 15 phút, order lâu chưa hỏi nhất trước; provider không biết sau 24 giờ ⇒ `FAILED` | — |
 | `PaymentConfirmed` đến credit trễ | Order đã `PAID`, credit cộng sau; refund trả `409 GRANT_PENDING` tới khi grant tới | Gọi lại refund |
 | Chargeback | Nợ mở, mua tiếp bị `409 PURCHASE_BLOCKED` (kèm `debt_id`) ở campaign đó | Buyer tạo settlement order và trả |
 | Campaign không ở `SCHEDULED`, `ACTIVE` hoặc `PAUSED` (còn `DRAFT`, đã kết thúc hoặc đã huỷ) | `409 CAMPAIGN_CLOSED` | — |

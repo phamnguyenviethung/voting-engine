@@ -50,6 +50,7 @@ public class SepayPaymentProvider implements PaymentProvider {
 
     private static final String CURRENCY = "VND";
     private static final String CAPTURED = "CAPTURED";
+    private static final String CANCELLED = "CANCELLED";
     private static final String ORDER_PAID = "ORDER_PAID";
     private static final String TRANSACTION_VOID = "TRANSACTION_VOID";
 
@@ -121,9 +122,8 @@ public class SepayPaymentProvider implements PaymentProvider {
                 default -> throw new InvalidInputException("unsupported notification_type");
             };
             UUID orderId = UUID.fromString(order.path("order_invoice_number").asString(""));
-            long amount = new BigDecimal(order.path("order_amount").asString("")).longValueExact();
             Instant at = n.hasNonNull("timestamp") ? Instant.ofEpochSecond(n.get("timestamp").asLong()) : Instant.now();
-            return new ProviderEvent(type + ":" + transactionId, eventType, orderId, amount, at);
+            return new ProviderEvent(type + ":" + transactionId, eventType, orderId, amount(order), at);
         } catch (InvalidInputException e) {
             throw e;
         } catch (RuntimeException e) {
@@ -132,15 +132,26 @@ public class SepayPaymentProvider implements PaymentProvider {
     }
 
     @Override
-    public Optional<ProviderEventType> status(UUID orderId) {
+    public Optional<ChargeStatus> status(UUID orderId) {
+        JsonNode body;
         try {
-            JsonNode body = http.get().uri("/v1/order/detail/{invoice}", orderId).retrieve().body(JsonNode.class);
-            // the envelope is SePay's documented `data`; the field names are not yet confirmed against a live response
-            String orderStatus = body == null ? "" : body.path("data").path("order_status").asString("");
-            return CAPTURED.equals(orderStatus) ? Optional.of(ProviderEventType.SUCCEEDED) : Optional.empty();
+            body = http.get().uri("/v1/order/detail/{invoice}", orderId).retrieve().body(JsonNode.class);
         } catch (HttpClientErrorException.NotFound e) {
             return Optional.empty();
         }
+        JsonNode order = body == null ? mapper.missingNode() : body.path("data");
+        // field names from SePay's order-detail documentation, not yet confirmed against a live response
+        return switch (order.path("order_status").asString("")) {
+            // without a readable amount this throws and the order stays PENDING: an unknown amount must not confirm it
+            case CAPTURED -> Optional.of(new ChargeStatus(ProviderEventType.SUCCEEDED, amount(order)));
+            case CANCELLED -> Optional.of(new ChargeStatus(ProviderEventType.FAILED, null));
+            default -> Optional.empty();
+        };
+    }
+
+    /** VND has no minor unit; SePay writes the amount with decimals ("99000.00"). */
+    private static long amount(JsonNode order) {
+        return new BigDecimal(order.path("order_amount").asString("")).longValueExact();
     }
 
     private String sign(Map<String, String> fields) {

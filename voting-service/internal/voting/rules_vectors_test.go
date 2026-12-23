@@ -55,3 +55,29 @@ func TestRulesValidationVectors(t *testing.T) {
 		})
 	}
 }
+
+// contracts/rules/timezone-validation.json is shared with campaign-service: a timezone it accepts and Voting Core refuses
+// would leave the campaign without votes.
+func TestTimezoneVectors(t *testing.T) {
+	raw, err := os.ReadFile("../../../contracts/rules/timezone-validation.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct{ Valid, Invalid []string }
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Valid) == 0 || len(doc.Invalid) == 0 {
+		t.Fatal("no vectors")
+	}
+	for _, tz := range doc.Valid {
+		if !validTimezone(tz) {
+			t.Errorf("%q must be accepted", tz)
+		}
+	}
+	for _, tz := range doc.Invalid {
+		if validTimezone(tz) {
+			t.Errorf("%q must be refused", tz)
+		}
+	}
+}

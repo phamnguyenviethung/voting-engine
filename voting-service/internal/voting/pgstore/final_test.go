@@ -55,6 +55,35 @@ func TestFinalTallyFollowsTheLedgerAndIsIdempotent(t *testing.T) {
 	}
 }
 
+// A candidate who withdrew must not win: the others move up, and the votes stay in the ledger for audit.
+func TestWithdrawnCandidatesAreNotRankedInTheFinalTally(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t, nil)
+	actor := "withdrawn-" + uuid.NewString()
+	first := mustCast(t, f.votes, f.cmd(actor, "k1", 0, 5))
+	mustCast(t, f.votes, f.cmd(actor, "k2", 1, 2))
+	mustCast(t, f.votes, f.cmd(actor, "k3", 2, 1))
+	f.campaign.Candidates[0].Status = voting.CandidateWithdrawn
+
+	tally, created, err := f.store.ComputeFinalTally(ctx, closeCampaign(t, f, time.Minute), 10*time.Second)
+	if err != nil || !created {
+		t.Fatalf("compute: created=%v err=%v", created, err)
+	}
+	if tally.EntryCount != 3 || len(tally.Standings) != 2 || tally.Standings[0].CandidateID != f.candidates[1] || tally.Standings[0].Rank != 1 ||
+		tally.Standings[1].CandidateID != f.candidates[2] || tally.Standings[1].Rank != 2 {
+		t.Fatalf("tally %+v", tally)
+	}
+	if n := countRows(t, `SELECT count(*) FROM voting.vote_ledger_entry WHERE campaign_id = $1 AND candidate_id = $2`,
+		f.campaign.CampaignID, f.candidates[0]); n != 1 {
+		t.Fatalf("ledger entries of the withdrawn candidate = %d, want 1", n)
+	}
+	// A later correction ranks by the same rule.
+	inv, err := f.store.InvalidateVote(ctx, first.Vote.VoteID, "admin-1", "fraud")
+	if err != nil || inv.NewTally == nil || len(inv.NewTally.Standings) != 2 {
+		t.Fatalf("correction %+v (%v)", inv, err)
+	}
+}
+
 func TestFinalizationWaitsForSnapshotAndBarrier(t *testing.T) {
 	ctx := context.Background()
 	f := newFixture(t, nil)
@@ -91,7 +120,7 @@ func TestInvalidationIsIdempotentAndCorrectsFinalTally(t *testing.T) {
 		t.Fatalf("v1 leader = %s", v1.Standings[0].CandidateID)
 	}
 
-	inv, err := f.store.InvalidateVote(ctx, bad.VoteID, "bot network")
+	inv, err := f.store.InvalidateVote(ctx, bad.VoteID, "admin-1", "bot network")
 	if err != nil || inv.AlreadyDone || inv.PointsDelta != -5 || inv.NewTally == nil || inv.NewTally.TallyVersion != 2 {
 		t.Fatalf("invalidate: %+v %v", inv, err)
 	}
@@ -99,7 +128,7 @@ func TestInvalidationIsIdempotentAndCorrectsFinalTally(t *testing.T) {
 		t.Fatalf("v2 leader = %+v", inv.NewTally.Standings)
 	}
 
-	again, err := f.store.InvalidateVote(ctx, bad.VoteID, "bot network")
+	again, err := f.store.InvalidateVote(ctx, bad.VoteID, "admin-1", "bot network")
 	if err != nil || !again.AlreadyDone || again.NewTally != nil {
 		t.Fatalf("second invalidation: %+v %v", again, err)
 	}
@@ -114,7 +143,7 @@ func TestInvalidationIsIdempotentAndCorrectsFinalTally(t *testing.T) {
 	if n := countRows(t, `SELECT count(*) FROM voting.final_tally WHERE campaign_id = $1 AND tally_version = 1`, f.campaign.CampaignID); n != 2 {
 		t.Fatalf("v1 rows = %d", n)
 	}
-	if _, err := f.store.InvalidateVote(ctx, uuid.New(), "x"); !errors.Is(err, voting.ErrVoteNotFound) {
+	if _, err := f.store.InvalidateVote(ctx, uuid.New(), "admin-1", "x"); !errors.Is(err, voting.ErrVoteNotFound) {
 		t.Fatalf("unknown vote: %v", err)
 	}
 }

@@ -44,7 +44,7 @@ provider are out of scope.
 
 | Deployable | Language | Responsibility |
 |---|---|---|
-| `voting-api` | Go | Public API (`:8080`): votes (free and paid), vote history, live/final ranking. Internal API (`127.0.0.1:8090`): attempt resolution, vote invalidation, `/metrics`, optional dev snapshot seeding |
+| `voting-api` | Go | Public API (`:8080`): votes (free and paid), vote history, live/final ranking. Internal API (`127.0.0.1:8090`): attempt resolution, fraud detector scan, `/metrics`, optional dev snapshot seeding |
 | `voting-worker` | Go | One subcommand per worker: `outbox-relay`, `ranking-projector`, `campaign-sync`, `finalizer`, `attempt-sweeper`, `idempotency-cleanup`, `outbox-cleanup`, plus operations commands (`kafka-topics`, `ranking-rebuild`, `ranking-reconcile`, `ranking-cache-warm`) |
 | `campaign-service` | Java / Spring Boot | Campaign lifecycle, candidates, versioned rule sets, scheduler, finalization orchestration, the access policy (`min_identity`), vote packages |
 | `credit-service` | Java / Spring Boot | Credit accounts, reservations, credit ledger, capture/release, reservation expiry, balances per `(account, campaign)`, refunds of unspent credit; grants only by consuming `PaymentConfirmed` |
@@ -337,14 +337,16 @@ reservations`. Capture of a released reservation (or the reverse) is refused and
 - **Redis cache:** after each commit the projector writes the candidates' **absolute** scores to a
   sorted set plus a hash holding the version (`entries_applied`, which only grows). A Lua script
   writes a member only if its version is ≥ the cached one, so concurrent projectors, replays and
-  rebuilds can write in any order without moving the cache backwards. Reads use Redis and fall
+  rebuilds can write in any order without moving the cache backwards. A batch only updates a campaign that is
+  already cached; a missing one is loaded whole from PostgreSQL, so a cached ranking is never partial. Reads use Redis and fall
   back to PostgreSQL (re-warming the cache) when the key is missing or Redis is down; cache
   write failures never fail an apply.
+- **Withdrawn candidates** are left out of the live, frozen and final ranking; their votes stay in the ledger.
 - **Final ranking:** computed directly from `voting.vote_ledger_entry`, never from the
   projection (see Finalization in §5.4); `?kind=final` serves the latest version.
 - **Corrections:** votes are never updated or deleted (enforced by `BEFORE UPDATE/DELETE/TRUNCATE`
   triggers on `voting.vote` and `voting.vote_ledger_entry`). An invalidation appends a negative
-  ledger entry (`POST /internal/v1/votes/{id}/invalidate`, idempotent per vote) and emits
+  ledger entry (`POST /v1/votes/{id}/invalidate`, administrators, idempotent per vote) and emits
   `voting.VoteInvalidated`; if the campaign is already finalized, a new tally version with the
   reason is computed in the same transaction. Quota is not refunded and paid credit is not
   returned: refunds are a separate business process.
@@ -469,7 +471,7 @@ Deviations from the initial plan:
 | Reservation expiry | Reservations past TTL, resolved via Voting Core (credit-service job, every 5 s) |
 | Tally reconciler | Lag and drift between `candidate_tally` and the ledger (implemented: `voting-worker ranking-reconcile`) |
 | Credit invariants | Account balances = credit ledger sums (asserted in tests; no scheduled job yet) |
-| Payment reconciliation | `PENDING` orders older than 15 min versus the provider's state; applied through the webhook path with a synthetic event id; unknown to the provider for 24 h → `FAILED` (payment-service job, every minute) |
+| Payment reconciliation | `PENDING` orders older than 15 min versus the provider's state, least recently checked first; applied through the webhook path with a synthetic event id; unknown to the provider for 24 h → `FAILED` (payment-service job, every minute) |
 | Paid-order grant check *(planned)* | `PAID` orders with no matching `payment:<order_id>` GRANT in credit; today `POST /internal/v1/orders/{id}/refund` answers `GRANT_PENDING` while the grant is missing |
 | Chargeback debt *(planned)* | Open `(account, campaign)` debts that still block purchases (visible through `GET /v1/accounts/me/debts`; no job yet) |
 | Credit per campaign | `(account, campaign)` balances = ledger sums; no negative balance (asserted in tests; no scheduled job yet) |

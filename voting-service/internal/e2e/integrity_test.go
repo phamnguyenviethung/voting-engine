@@ -33,7 +33,7 @@ func TestIntegrityReviewAndCertificationOverHTTP(t *testing.T) {
 		Final: store, Audit: store, Integrity: reviewer,
 		Signals: &httpapi.SignalSource{Secret: []byte("e2e-signals"), ClientIPHeader: ipHeader}}))
 	defer srv.Close()
-	internal := httptest.NewServer(httpapi.NewInternalRouter(httpapi.InternalDeps{Snapshots: store, Corrections: store,
+	internal := httptest.NewServer(httpapi.NewInternalRouter(httpapi.InternalDeps{Snapshots: store,
 		Integrity: reviewer, Token: internalToken}))
 	defer internal.Close()
 	c := client{t: t, base: srv.URL}
@@ -130,19 +130,28 @@ func TestIntegrityReviewAndCertificationOverHTTP(t *testing.T) {
 	}
 
 	// Confirming the case invalidates the farm's votes and corrects the tally once; deciding again is refused.
-	decided := ic.do(http.MethodPost, "/internal/v1/integrity/cases/"+caseID+"/decision",
-		`{"decision":"CONFIRM","reason":"12 accounts behind one /24 voting alpha only","decided_by":"op-7"}`, nil)
-	if decided.status != 200 || decided.body["status"] != "CONFIRMED" || decided.body["invalidated_votes"] != float64(12) {
+	decision := "/v1/integrity/cases/" + caseID + "/decision"
+	confirm := `{"decision":"CONFIRM","reason":"12 accounts behind one /24 voting alpha only"}`
+	admin := map[string]string{"Authorization": bearer(issuer.WithRoles("op-7", "ADMIN"))}
+	if r := c.do(http.MethodPost, decision, confirm, auditor); r.status != http.StatusForbidden || errCode(r) != "ADMIN_REQUIRED" {
+		t.Fatalf("an auditor cannot decide: %d %v", r.status, r.body)
+	}
+	if r := c.do(http.MethodGet, "/v1/integrity/cases/"+caseID, "", admin); r.status != 200 || len(r.body["members"].([]any)) != 12 {
+		t.Fatalf("case with members: %d %v", r.status, r.body)
+	}
+	decided := c.do(http.MethodPost, decision, confirm, admin)
+	if decided.status != 200 || decided.body["decided_by"] != "op-7" || decided.body["status"] != "CONFIRMED" || decided.body["invalidated_votes"] != float64(12) {
 		t.Fatalf("confirm: %d %v", decided.status, decided.body)
 	}
-	again := ic.do(http.MethodPost, "/internal/v1/integrity/cases/"+caseID+"/decision",
-		`{"decision":"DISMISS","reason":"second thoughts","decided_by":"op-8"}`, nil)
+	again := c.do(http.MethodPost, decision, `{"decision":"DISMISS","reason":"second thoughts"}`,
+		map[string]string{"Authorization": bearer(issuer.WithRoles("op-8", "ADMIN"))})
 	if again.status != http.StatusConflict || errCode(again) != "CASE_ALREADY_DECIDED" {
 		t.Fatalf("second decision: %d %v", again.status, again.body)
 	}
 	inv := c.do(http.MethodGet, "/v1/audit/campaigns/"+campaign.String()+"/invalidations", "", auditor)
 	items, _ := inv.body["invalidations"].([]any)
-	if len(items) != 12 || !strings.Contains(items[0].(map[string]any)["reason"].(string), caseID) {
+	if len(items) != 12 || !strings.Contains(items[0].(map[string]any)["reason"].(string), caseID) ||
+		items[0].(map[string]any)["invalidated_by"] != "op-7" {
 		t.Fatalf("invalidations name the case: %v", inv.body)
 	}
 
@@ -202,7 +211,7 @@ func TestIntegrityReviewAndCertificationOverHTTP(t *testing.T) {
 		campaign, beta).Scan(&fanVote); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.InvalidateVote(ctx, fanVote, "correction after clearance"); err != nil {
+	if _, err := store.InvalidateVote(ctx, fanVote, "admin-1", "correction after clearance"); err != nil {
 		t.Fatal(err)
 	}
 	if !awaiting() {
@@ -220,6 +229,9 @@ func TestIntegrityReviewAndCertificationOverHTTP(t *testing.T) {
 	official := c.do(http.MethodGet, final, "", nil)
 	if official.status != 200 || official.body["official"] != true || official.body["tally_version"] != float64(3) {
 		t.Fatalf("official result: %d %v", official.status, official.body)
+	}
+	if strings.Contains(official.body["reason"].(string), "admin-1") {
+		t.Fatalf("the public result must not name the administrator: %v", official.body["reason"])
 	}
 	standings, _ := official.body["standings"].([]any)
 	top := standings[0].(map[string]any)

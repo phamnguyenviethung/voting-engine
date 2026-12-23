@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 
 class PaymentPropertiesTest {
     static PaymentProperties props(String provider, List<String> enabled) {
-        return new PaymentProperties(null, null, provider, enabled, null, false, null, null, null, false, null, null);
+        return new PaymentProperties(null, null, provider, enabled, "test-secret", false, null, null, null, false, null, null);
     }
 
     @Test
@@ -37,6 +37,16 @@ class PaymentPropertiesTest {
     @Test
     void namesAreTrimmedAndDeduplicated() {
         assertThat(props(null, List.of(" fake ", "sepay", "fake", "")).enabledProviders()).containsExactly("fake", "sepay");
+    }
+
+    @Test
+    void theFakeDoesNotStartWithoutItsOwnSecret() {
+        for (String secret : new String[] {null, " "}) {
+            assertThatThrownBy(() -> new PaymentProperties(null, null, "sepay", List.of("sepay", "fake"), secret, false, null, null, null, false, null, null))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("fake-provider-secret");
+        }
+        assertThat(new PaymentProperties(null, null, "sepay", null, null, false, null, null, null, false, null, null).enabledProviders())
+                .containsExactly("sepay");
     }
 
     @Test

@@ -26,7 +26,8 @@ class InternalAuthFilterTest {
     @Test
     void internalPathsNeedTheToken() throws Exception {
         for (String uri : new String[] {"/internal/v1/refunds", "/internal", "//internal/v1/refunds", "/v1/../internal/v1/x",
-                "/./internal/v1/x", "/internal//v1/x"}) {
+                "/./internal/v1/x", "/internal//v1/x", "/%69nternal/v1/refunds", "/%69%6E%74%65%72%6E%61%6C/v1/x", "/internal;x/v1/refunds",
+                "/internal;a=b;c/v1/x", "/;x/internal/v1/x", "/%2Finternal/v1/x", "/v1/%2e%2e/internal/v1/x", "/%zz/v1/x"}) {
             var denied = call(uri, null);
             assertThat(denied.getStatus()).as(uri).isEqualTo(401);
             assertThat(denied.getContentAsString()).contains("INTERNAL_TOKEN_REQUIRED");

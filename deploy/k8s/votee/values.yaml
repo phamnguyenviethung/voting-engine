@@ -141,13 +141,15 @@ workloads:
     hpa: { max: 6, cpu: 70 }
     database: { context: payment, secret: db-payment-service, spring: true }
     secrets:
+      - { env: VOTEE_PAYMENT_FAKE_PROVIDER_SECRET, secret: fake-provider-secret }
       - { env: VOTEE_SEPAY_MERCHANT_ID, secret: sepay-merchant-id }
       - { env: VOTEE_SEPAY_SECRET_KEY, secret: sepay-secret-key }
       - { env: VOTEE_SEPAY_IPN_SECRET_KEY, secret: sepay-ipn-secret-key }
     env:
       VOTEE_PAYMENT_CAMPAIGN_URL: http://campaign-service:8081
       VOTEE_PAYMENT_CREDIT_URL: http://credit-service:8082
-      VOTEE_PAYMENT_PROVIDER: fake
+      VOTEE_PAYMENT_PROVIDER: fake                  # demo environment: no real payments
+      VOTEE_PAYMENT_FAKE_PROVIDER_ENABLED: "true"   # /internal/v1/fake-provider/** plays the provider
 
 # Background workers: one image (voting-worker), one subcommand each. They expose no port.
 workers:
@@ -156,6 +158,7 @@ workers:
   campaign-sync: { args: [campaign-sync] }
   finalizer: { args: [finalizer] }
   attempt-sweeper: { args: [attempt-sweeper] }
+  idempotency-cleanup: { args: [idempotency-cleanup] }
   outbox-cleanup: { args: [outbox-cleanup] }
   integrity-ingest: { args: [integrity-ingest] }
   integrity-scan: { args: [integrity-scan, -interval, 1m] }
