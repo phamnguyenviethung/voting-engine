@@ -473,7 +473,7 @@ func TestFullFlow(t *testing.T) {
 
 	// 6. Correction: invalidating the paid vote produces tally v2, recorded by campaign-service.
 	voteID := str(paid.body, "vote_id")
-	inv := call(t, "POST", internalURL+"/internal/v1/votes/"+voteID+"/invalidate", map[string]any{"reason": "chargeback"}, nil)
+	inv := call(t, "POST", voteURL+"/v1/votes/"+voteID+"/invalidate", map[string]any{"reason": "chargeback"}, admin)
 	if inv.status != 200 {
 		t.Fatalf("invalidate: %d %s", inv.status, inv.raw)
 	}

@@ -27,6 +27,9 @@ final class PaymentResponses {
         }
     }
 
+    /** {@code nextCursor} is null on the last page. */
+    record OrderPage(List<OrderResponse> orders, String nextCursor) {}
+
     record DebtResponse(UUID debtId, UUID campaignId, UUID orderId, long amount, String currency, String state, Instant createdAt) {
         static DebtResponse of(Debt d) {
             return new DebtResponse(d.id(), d.campaignId(), d.orderId(), d.amount(), d.currency(), d.state().name(), d.createdAt());

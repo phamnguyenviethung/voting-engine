@@ -1,5 +1,6 @@
 package io.votee.payment.infrastructure.web;
 
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
@@ -20,7 +21,11 @@ import io.votee.payment.application.CreateOrderService;
 import io.votee.payment.application.OrderQueryService;
 import io.votee.payment.application.port.PackageCatalog;
 import io.votee.payment.application.port.PaymentProvider;
+import io.votee.payment.domain.exception.InvalidInputException;
+import io.votee.payment.domain.model.Order;
+import io.votee.payment.domain.repository.OrderRepository;
 import io.votee.platform.auth.Caller;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * The buyer's API. The shared auth filter requires an account-level token; the token subject is the
@@ -32,13 +37,15 @@ class OrderController {
     private final OrderQueryService queries;
     private final PackageCatalog catalog;
     private final CampaignProviderService campaignProviders;
+    private final ObjectMapper mapper;
 
     OrderController(CreateOrderService creation, OrderQueryService queries, PackageCatalog catalog,
-                    CampaignProviderService campaignProviders) {
+                    CampaignProviderService campaignProviders, ObjectMapper mapper) {
         this.creation = creation;
         this.queries = queries;
         this.catalog = catalog;
         this.campaignProviders = campaignProviders;
+        this.mapper = mapper;
     }
 
     /** {@code provider} and {@code method} are optional: left out, the campaign's default provider and its first method are used. */
@@ -51,6 +58,33 @@ class OrderController {
     @ResponseStatus(HttpStatus.CREATED)
     PaymentResponses.OrderResponse create(Caller caller, @Valid @RequestBody CreateOrderRequest req) {
         return PaymentResponses.OrderResponse.of(creation.purchase(caller.subject(), req.campaignId(), req.packageId(), req.provider(), req.method()));
+    }
+
+    /** The caller's orders, newest first. {@code cursor} is the {@code next_cursor} of the previous page. */
+    @GetMapping("/v1/orders")
+    PaymentResponses.OrderPage list(Caller caller, @RequestParam(name = "campaign_id", required = false) UUID campaignId,
+                                    @RequestParam(defaultValue = "20") int limit, @RequestParam(required = false) String cursor) {
+        List<Order> rows = queries.list(caller.subject(), campaignId, decode(cursor), limit);
+        boolean more = rows.size() > limit;
+        List<Order> page = more ? rows.subList(0, limit) : rows;
+        return new PaymentResponses.OrderPage(page.stream().map(PaymentResponses.OrderResponse::of).toList(),
+                more ? encode(page.get(page.size() - 1)) : null);
+    }
+
+    private String encode(Order last) {
+        byte[] json = mapper.writeValueAsBytes(new OrderRepository.After(last.createdAt(), last.id()));
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(json);
+    }
+
+    private OrderRepository.After decode(String cursor) {
+        if (cursor == null || cursor.isBlank()) return null;
+        try {
+            var after = mapper.readValue(Base64.getUrlDecoder().decode(cursor), OrderRepository.After.class);
+            if (after.createdAt() == null || after.orderId() == null) throw new IllegalArgumentException("incomplete cursor");
+            return after;
+        } catch (RuntimeException e) {
+            throw new InvalidInputException("cursor is not valid");
+        }
     }
 
     @GetMapping("/v1/orders/{orderId}")

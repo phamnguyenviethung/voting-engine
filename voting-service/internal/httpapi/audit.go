@@ -41,6 +41,19 @@ func (h *handlers) auditor(w http.ResponseWriter, r *http.Request) (uuid.UUID, b
 	return campaignID, true
 }
 
+// admin answers 401 or 403 itself unless the caller is an ADMIN. The subject it returns is recorded with what they change.
+func (h *handlers) admin(w http.ResponseWriter, r *http.Request) (subject string, ok bool) {
+	who, ok := h.principal(w, r)
+	if !ok {
+		return "", false
+	}
+	if !who.IsAdmin() {
+		writeError(w, http.StatusForbidden, "ADMIN_REQUIRED", "the ADMIN role is required")
+		return "", false
+	}
+	return who.Subject, true
+}
+
 // auditTallies answers GET /v1/audit/campaigns/{id}/tallies: every final tally version with its watermark, checksum and
 // reason, so an auditor can follow each correction.
 func (h *handlers) auditTallies(w http.ResponseWriter, r *http.Request) {

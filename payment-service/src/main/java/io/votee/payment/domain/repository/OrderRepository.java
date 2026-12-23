@@ -18,6 +18,12 @@ public interface OrderRepository {
 
     Optional<Order> find(UUID id);
 
+    /** The last order of the previous page. */
+    record After(Instant createdAt, UUID orderId) {}
+
+    /** Orders of the account, newest first, after {@code after}; {@code campaignId} and {@code after} may be null. */
+    List<Order> listByAccount(String accountId, UUID campaignId, After after, int limit);
+
     /** Locks the row until the transaction ends, so concurrent provider events for one order serialize. */
     Optional<Order> findForUpdate(UUID id);
 

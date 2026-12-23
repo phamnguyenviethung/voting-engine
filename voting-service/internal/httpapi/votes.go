@@ -343,7 +343,13 @@ type invalidateRequest struct {
 	Reason string `json:"reason"`
 }
 
-func (h *internalHandlers) invalidateVote(w http.ResponseWriter, r *http.Request) {
+// invalidateVote answers POST /v1/votes/{voteID}/invalidate {reason} to an administrator, whose token subject is
+// recorded with the invalidation. Repeating it changes nothing.
+func (h *handlers) invalidateVote(w http.ResponseWriter, r *http.Request) {
+	by, ok := h.admin(w, r)
+	if !ok {
+		return
+	}
 	id, err := uuid.Parse(r.PathValue("voteID"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "vote id must be a UUID")
@@ -354,7 +360,11 @@ func (h *internalHandlers) invalidateVote(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "malformed JSON body")
 		return
 	}
-	res, err := h.deps.Corrections.InvalidateVote(r.Context(), id, req.Reason)
+	if strings.TrimSpace(req.Reason) == "" {
+		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "reason is required")
+		return
+	}
+	res, err := h.deps.Corrections.InvalidateVote(r.Context(), id, by, req.Reason)
 	var ve *voting.ValidationError
 	switch {
 	case errors.As(err, &ve):

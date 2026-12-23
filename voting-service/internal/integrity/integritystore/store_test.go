@@ -274,9 +274,9 @@ func (f *fakeVotes) ActorVoteIDs(_ context.Context, _ uuid.UUID, actors []string
 	return ids, nil
 }
 
-func (f *fakeVotes) InvalidateVotes(_ context.Context, _ uuid.UUID, ids []uuid.UUID, reason string) (int, error) {
-	if reason == "" {
-		return 0, errors.New("reason required")
+func (f *fakeVotes) InvalidateVotes(_ context.Context, _ uuid.UUID, ids []uuid.UUID, by, reason string) (int, error) {
+	if by == "" || reason == "" {
+		return 0, errors.New("who and reason required")
 	}
 	f.invalidated = append(f.invalidated, ids...)
 	return len(ids), nil

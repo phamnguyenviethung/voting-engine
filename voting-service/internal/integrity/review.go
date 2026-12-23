@@ -94,9 +94,9 @@ type Votes interface {
 	// BlockActors bars actors from voting further in the campaign, after waiting for their votes in flight.
 	BlockActors(ctx context.Context, campaignID uuid.UUID, actorIDs []string, reason string) error
 	ActorVoteIDs(ctx context.Context, campaignID uuid.UUID, actorIDs []string) ([]uuid.UUID, error)
-	// InvalidateVotes invalidates votes of one campaign with one reason and one corrected tally version per batch;
+	// InvalidateVotes invalidates votes of one campaign by one person with one reason and one corrected tally version per batch;
 	// already invalidated votes are skipped. Returns how many were newly invalidated.
-	InvalidateVotes(ctx context.Context, campaignID uuid.UUID, voteIDs []uuid.UUID, reason string) (int, error)
+	InvalidateVotes(ctx context.Context, campaignID uuid.UUID, voteIDs []uuid.UUID, by, reason string) (int, error)
 }
 
 // Reviewer runs scans and carries out decisions on cases.
@@ -146,7 +146,7 @@ func (r *Reviewer) Decide(ctx context.Context, caseID uuid.UUID, d Decision) (Ca
 	}
 	invalidated := 0
 	if len(c.Members) > 0 {
-		reason := fmt.Sprintf("integrity case %s (%s) confirmed by %s: %s", c.CaseID, c.Rule, d.DecidedBy, d.Reason)
+		reason := fmt.Sprintf("integrity case %s (%s) confirmed: %s", c.CaseID, c.Rule, d.Reason) // public with the corrected tally: names no one
 		// Block first: the votes listed next are then all the actors will ever have.
 		if err := r.votes.BlockActors(ctx, c.CampaignID, c.Members, reason); err != nil {
 			return Case{}, err
@@ -155,7 +155,7 @@ func (r *Reviewer) Decide(ctx context.Context, caseID uuid.UUID, d Decision) (Ca
 		if err != nil {
 			return Case{}, err
 		}
-		if invalidated, err = r.votes.InvalidateVotes(ctx, c.CampaignID, ids, reason); err != nil {
+		if invalidated, err = r.votes.InvalidateVotes(ctx, c.CampaignID, ids, d.DecidedBy, reason); err != nil {
 			return Case{}, fmt.Errorf("invalidate votes: %w", err)
 		}
 	}

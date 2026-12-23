@@ -107,11 +107,12 @@ func run(logger *slog.Logger) error {
 	}
 	reviewer := integrity.NewReviewer(integritystore.New(pool), store, integrity.DefaultThresholds())
 	deps.Integrity = reviewer
+	deps.Corrections = store
 	if cfg.RateLimitPerSecond > 0 {
 		deps.Limiter = ratelimit.New(rdb, cfg.RedisPrefix, cfg.RateLimitPerSecond, time.Second)
 	}
 	public := httpapi.NewRouter(deps)
-	internalDeps := httpapi.InternalDeps{Token: cfg.InternalToken, Attempts: votes, AbandonAfter: cfg.AbandonAfter, Corrections: store,
+	internalDeps := httpapi.InternalDeps{Token: cfg.InternalToken, Attempts: votes, AbandonAfter: cfg.AbandonAfter,
 		Integrity: reviewer, Logger: logger}
 	if cfg.InternalAPIEnabled {
 		internalDeps.Snapshots = store

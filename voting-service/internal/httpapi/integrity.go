@@ -122,8 +122,11 @@ func (h *internalHandlers) scanCampaign(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, map[string]any{"campaign_id": campaignID, "open_cases_touched": n})
 }
 
-// getCase answers GET /internal/v1/integrity/cases/{caseID}, members included.
-func (h *internalHandlers) getCase(w http.ResponseWriter, r *http.Request) {
+// getCase answers GET /v1/integrity/cases/{caseID} to an administrator, members included.
+func (h *handlers) getCase(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.admin(w, r); !ok {
+		return
+	}
 	caseID, err := uuid.Parse(r.PathValue("caseID"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "case id must be a UUID")
@@ -134,15 +137,19 @@ func (h *internalHandlers) getCase(w http.ResponseWriter, r *http.Request) {
 }
 
 type decisionRequest struct {
-	Decision  string `json:"decision"`
-	Reason    string `json:"reason"`
-	DecidedBy string `json:"decided_by"`
+	Decision string `json:"decision"`
+	Reason   string `json:"reason"`
 }
 
-// decideCase answers POST /internal/v1/integrity/cases/{caseID}/decision {decision: CONFIRM|DISMISS, reason,
-// decided_by}. CONFIRM invalidates every vote of the case's actors in the campaign. Repeating a decision that failed
-// halfway is safe; a case already decided answers 409 with its current state.
-func (h *internalHandlers) decideCase(w http.ResponseWriter, r *http.Request) {
+// decideCase answers POST /v1/integrity/cases/{caseID}/decision {decision: CONFIRM|DISMISS, reason} to an
+// administrator, whose token subject becomes the case's decided_by. CONFIRM invalidates every vote of the case's actors
+// in the campaign. Repeating a decision that failed halfway is safe; a case already decided answers 409 with its
+// current state.
+func (h *handlers) decideCase(w http.ResponseWriter, r *http.Request) {
+	by, ok := h.admin(w, r)
+	if !ok {
+		return
+	}
 	caseID, err := uuid.Parse(r.PathValue("caseID"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "case id must be a UUID")
@@ -158,11 +165,11 @@ func (h *internalHandlers) decideCase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, err := h.deps.Integrity.Decide(r.Context(), caseID, integrity.Decision{
-		Confirm: req.Decision == "CONFIRM", Reason: req.Reason, DecidedBy: req.DecidedBy})
+		Confirm: req.Decision == "CONFIRM", Reason: req.Reason, DecidedBy: by})
 	h.writeCase(w, c, err)
 }
 
-func (h *internalHandlers) writeCase(w http.ResponseWriter, c integrity.Case, err error) {
+func (h *handlers) writeCase(w http.ResponseWriter, c integrity.Case, err error) {
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, c)

@@ -44,5 +44,6 @@ type InvalidationRecord struct {
 	CandidateID   uuid.UUID `json:"candidate_id"`
 	PointsDelta   int       `json:"points_delta"`
 	Reason        string    `json:"reason,omitempty"`
+	InvalidatedBy string    `json:"invalidated_by,omitempty"`
 	InvalidatedAt time.Time `json:"invalidated_at"`
 }

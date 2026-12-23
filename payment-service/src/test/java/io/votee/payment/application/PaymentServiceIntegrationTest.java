@@ -351,6 +351,35 @@ class PaymentServiceIntegrationTest {
     }
 
     @Test
+    void aBuyerPagesThroughTheirOwnOrders() throws Exception {
+        String account = buyer();
+        UUID elsewhere = UUID.randomUUID();
+        UUID first = newOrder(account, offer(CAMPAIGN, 10_000, 100));
+        UUID second = newOrder(account, offer(elsewhere, 10_000, 100));
+        UUID third = newOrder(account, offer(CAMPAIGN, 20_000, 200));
+        newOrder(buyer(), offer(CAMPAIGN, 10_000, 100));
+        String token = TOKENS.account(account);
+
+        Response page = call("GET", "/v1/orders?limit=2", null, token);
+        assertThat(orderIds(page)).containsExactly(third, second);
+        Response rest = call("GET", "/v1/orders?limit=2&cursor=" + page.body().get("next_cursor").asString(), null, token);
+        assertThat(orderIds(rest)).containsExactly(first);
+        assertThat(rest.body().path("next_cursor").asString("")).isEmpty();
+        assertThat(orderIds(call("GET", "/v1/orders?campaign_id=" + CAMPAIGN, null, token))).containsExactly(third, first);
+
+        assertThat(call("GET", "/v1/orders?cursor=nonsense", null, token).status()).isEqualTo(400);
+        assertThat(call("GET", "/v1/orders?limit=101", null, token).status()).isEqualTo(400);
+        assertThat(call("GET", "/v1/orders", null, null).status()).isEqualTo(401);
+    }
+
+    static List<UUID> orderIds(Response page) {
+        assertThat(page.status()).as(String.valueOf(page.body())).isEqualTo(200);
+        List<UUID> ids = new ArrayList<>();
+        page.body().get("orders").forEach(o -> ids.add(UUID.fromString(o.get("order_id").asString())));
+        return ids;
+    }
+
+    @Test
     void askingTwiceForTheSamePurchaseYieldsOnePayableOrder() throws Exception {
         String account = buyer();
         PackageOffer o = offer(CAMPAIGN, 50_000, 500);

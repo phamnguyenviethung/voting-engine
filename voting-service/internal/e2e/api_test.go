@@ -259,9 +259,10 @@ func TestAccessPolicyOverHTTP(t *testing.T) {
 func TestAccountAgeFreezeAndAuditOverHTTP(t *testing.T) {
 	store := pgstore.New(pool)
 	srv := httptest.NewServer(httpapi.NewRouter(httpapi.Deps{Auth: issuer.Verifier(), Votes: app.New(store, store), Ready: store,
-		Ranking: ranking.NewReader(ranking.NewProjector(pool), nil), Quota: store, Final: store, Frozen: store, Audit: store}))
+		Ranking: ranking.NewReader(ranking.NewProjector(pool), nil), Quota: store, Final: store, Frozen: store, Audit: store,
+		Corrections: store}))
 	defer srv.Close()
-	internal := httptest.NewServer(httpapi.NewInternalRouter(httpapi.InternalDeps{Snapshots: store, Corrections: store, Token: internalToken}))
+	internal := httptest.NewServer(httpapi.NewInternalRouter(httpapi.InternalDeps{Snapshots: store, Token: internalToken}))
 	defer internal.Close()
 	c := client{t: t, base: srv.URL}
 	ic := client{t: t, base: internal.URL, token: internalToken}
@@ -402,7 +403,17 @@ func TestAccountAgeFreezeAndAuditOverHTTP(t *testing.T) {
 		put(campaign, a, b, 1, "ACTIVE", time.Now().Add(time.Hour), `{`+free+`}`)
 		voted := vote(campaign, a, issuer.Account("fraud-"+uuid.NewString()[:8]))
 		voteID, _ := voted.body["vote_id"].(string)
-		if r := ic.do(http.MethodPost, "/internal/v1/votes/"+voteID+"/invalidate", `{"reason":"review: bot cluster"}`, nil); r.status != 200 {
+		invalidate := func(role, body string) response {
+			return c.do(http.MethodPost, "/v1/votes/"+voteID+"/invalidate", body,
+				map[string]string{"Authorization": bearer(issuer.WithRoles("staff-7", role))})
+		}
+		if r := invalidate("AUDITOR", `{"reason":"review: bot cluster"}`); r.status != http.StatusForbidden || errCode(r) != "ADMIN_REQUIRED" {
+			t.Fatalf("an auditor cannot invalidate: %d %v", r.status, r.body)
+		}
+		if r := invalidate("ADMIN", `{"reason":" "}`); r.status != http.StatusBadRequest {
+			t.Fatalf("a reason is required: %d %v", r.status, r.body)
+		}
+		if r := invalidate("ADMIN", `{"reason":"review: bot cluster"}`); r.status != 200 {
 			t.Fatalf("invalidate: %d %v", r.status, r.body)
 		}
 		base := "/v1/audit/campaigns/" + campaign.String()
@@ -414,6 +425,7 @@ func TestAccountAgeFreezeAndAuditOverHTTP(t *testing.T) {
 			r := c.do(http.MethodGet, base+"/invalidations", "", h)
 			items, _ := r.body["invalidations"].([]any)
 			if r.status != 200 || len(items) != 1 || items[0].(map[string]any)["reason"] != "review: bot cluster" ||
+				items[0].(map[string]any)["invalidated_by"] != "staff-7" ||
 				items[0].(map[string]any)["vote_id"] != voteID {
 				t.Fatalf("%s invalidations: %d %v", role, r.status, r.body)
 			}

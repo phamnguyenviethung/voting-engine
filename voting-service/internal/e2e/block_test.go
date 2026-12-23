@@ -24,10 +24,9 @@ func TestConfirmedAccountCannotVoteAgainOverHTTP(t *testing.T) {
 	store := pgstore.New(pool)
 	reviewer := integrity.NewReviewer(integritystore.New(pool), store, integrity.DefaultThresholds())
 	srv := httptest.NewServer(httpapi.NewRouter(httpapi.Deps{Auth: issuer.Verifier(), Votes: app.New(store, store),
-		Ready: store, Quota: store}))
+		Ready: store, Quota: store, Integrity: reviewer}))
 	defer srv.Close()
-	internal := httptest.NewServer(httpapi.NewInternalRouter(httpapi.InternalDeps{Snapshots: store, Corrections: store,
-		Integrity: reviewer, Token: internalToken}))
+	internal := httptest.NewServer(httpapi.NewInternalRouter(httpapi.InternalDeps{Snapshots: store, Token: internalToken}))
 	defer internal.Close()
 	c := client{t: t, base: srv.URL}
 	ic := client{t: t, base: internal.URL, token: internalToken}
@@ -60,8 +59,8 @@ func TestConfirmedAccountCannotVoteAgainOverHTTP(t *testing.T) {
 		campaign, cheat).Scan(&caseID); err != nil {
 		t.Fatal(err)
 	}
-	decided := ic.do(http.MethodPost, "/internal/v1/integrity/cases/"+caseID.String()+"/decision",
-		`{"decision":"CONFIRM","reason":"scripted","decided_by":"op-7"}`, nil)
+	decided := c.do(http.MethodPost, "/v1/integrity/cases/"+caseID.String()+"/decision", `{"decision":"CONFIRM","reason":"scripted"}`,
+		map[string]string{"Authorization": bearer(issuer.WithRoles("op-7", "ADMIN"))})
 	if decided.status != 200 || decided.body["invalidated_votes"] != float64(1) {
 		t.Fatalf("confirm: %d %v", decided.status, decided.body)
 	}

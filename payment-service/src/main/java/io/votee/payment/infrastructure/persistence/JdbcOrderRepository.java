@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -65,6 +66,23 @@ class JdbcOrderRepository implements OrderRepository {
     public Optional<Order> find(UUID id) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM payment_order WHERE order_id = :id").param("id", id)
                 .query((rs, i) -> map(rs)).optional();
+    }
+
+    @Override
+    public List<Order> listByAccount(String accountId, UUID campaignId, After after, int limit) {
+        var sql = new StringBuilder("SELECT " + COLUMNS + " FROM payment_order WHERE account_id = :account");
+        var params = new HashMap<String, Object>(Map.of("account", accountId, "n", limit));
+        if (campaignId != null) {
+            sql.append(" AND campaign_id = :campaign");
+            params.put("campaign", campaignId);
+        }
+        if (after != null) {
+            sql.append(" AND (created_at, order_id) < (:created, :order)");
+            params.put("created", Timestamp.from(after.createdAt()));
+            params.put("order", after.orderId());
+        }
+        return jdbc.sql(sql.append(" ORDER BY created_at DESC, order_id DESC LIMIT :n").toString()).params(params)
+                .query((rs, i) -> map(rs)).list();
     }
 
     @Override

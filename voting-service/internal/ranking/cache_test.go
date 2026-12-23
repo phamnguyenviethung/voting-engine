@@ -186,7 +186,7 @@ func TestInvalidationEntriesLowerTheTally(t *testing.T) {
 	if _, err := p.Apply(ctx, ledgerEntries(t, c.ID)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Store.InvalidateVote(ctx, v.VoteID, "test"); err != nil {
+	if _, err := c.Store.InvalidateVote(ctx, v.VoteID, "admin-1", "test"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.Apply(ctx, ledgerEntries(t, c.ID)); err != nil {

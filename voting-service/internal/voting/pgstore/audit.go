@@ -108,7 +108,7 @@ func (s *Store) TallyVersions(ctx context.Context, campaignID uuid.UUID) ([]voti
 // Invalidations lists the invalidated votes of a campaign in ledger order, after ledger entry afterEntryID.
 func (s *Store) Invalidations(ctx context.Context, campaignID uuid.UUID, afterEntryID int64, limit int) ([]voting.InvalidationRecord, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT entry_id, vote_id, candidate_id, points_delta, coalesce(reason, ''), created_at
+		SELECT entry_id, vote_id, candidate_id, points_delta, coalesce(reason, ''), coalesce(invalidated_by, ''), created_at
 		  FROM voting.vote_ledger_entry
 		 WHERE campaign_id = $1 AND entry_type = 'VOTE_INVALIDATED' AND entry_id > $2
 		 ORDER BY entry_id LIMIT $3`, campaignID, afterEntryID, limit)
@@ -117,7 +117,7 @@ func (s *Store) Invalidations(ctx context.Context, campaignID uuid.UUID, afterEn
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (voting.InvalidationRecord, error) {
 		var rec voting.InvalidationRecord
-		err := r.Scan(&rec.LedgerEntryID, &rec.VoteID, &rec.CandidateID, &rec.PointsDelta, &rec.Reason, &rec.InvalidatedAt)
+		err := r.Scan(&rec.LedgerEntryID, &rec.VoteID, &rec.CandidateID, &rec.PointsDelta, &rec.Reason, &rec.InvalidatedBy, &rec.InvalidatedAt)
 		rec.InvalidatedAt = rec.InvalidatedAt.UTC()
 		return rec, err
 	})

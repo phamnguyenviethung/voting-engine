@@ -376,6 +376,12 @@ func (fakeIntegrity) Decide(context.Context, uuid.UUID, integrity.Decision) (int
 	return integrity.Case{}, nil
 }
 
+type fakeCorrections struct{}
+
+func (fakeCorrections) InvalidateVote(context.Context, uuid.UUID, string, string) (voting.Invalidation, error) {
+	return voting.Invalidation{}, nil
+}
+
 type fakeAudit struct{}
 
 func (fakeAudit) TallyVersions(context.Context, uuid.UUID) ([]voting.TallyVersion, error) {

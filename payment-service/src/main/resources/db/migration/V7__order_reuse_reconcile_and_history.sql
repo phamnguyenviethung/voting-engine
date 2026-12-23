@@ -8,3 +8,6 @@ CREATE UNIQUE INDEX payment_order_pending_key_idx ON payment_order (pending_key)
 ALTER TABLE payment_order ADD COLUMN reconciled_at timestamptz;
 DROP INDEX payment_order_pending_idx;
 CREATE INDEX payment_order_reconcile_idx ON payment_order ((COALESCE(reconciled_at, created_at))) WHERE state = 'PENDING';
+
+-- A buyer's own order list, newest first.
+CREATE INDEX payment_order_history_idx ON payment_order (account_id, created_at DESC, order_id DESC);

@@ -17,6 +17,8 @@ tags:
   - name: Operations
   - name: Votes
   - name: Rankings
+  - name: Audit
+  - name: Integrity
 paths:
   /healthz:
     get:
@@ -453,6 +455,167 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+  /v1/integrity/cases/{case_id}:
+    get:
+      tags: [Integrity]
+      operationId: getReviewCase
+      summary: A review case with the accounts it names
+      description: ADMIN only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CaseId"
+      responses:
+        "200":
+          description: The case.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReviewCaseDetail" }
+        "400":
+          description: Invalid `case_id`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401":
+          description: No valid access token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403":
+          description: The token does not have the ADMIN role (`ADMIN_REQUIRED`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Unknown case (`CASE_NOT_FOUND`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/integrity/cases/{case_id}/decision:
+    post:
+      tags: [Integrity]
+      operationId: decideReviewCase
+      summary: Confirm or dismiss a review case
+      description: |
+        `CONFIRM` bars the accounts of the case from the campaign and invalidates every vote they cast in it; a campaign
+        that already has a final tally gets a corrected version. The token subject is recorded as `decided_by`. A decision
+        that failed halfway can be sent again. ADMIN only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CaseId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, reason]
+              additionalProperties: false
+              properties:
+                decision: { type: string, enum: [CONFIRM, DISMISS] }
+                reason: { type: string, minLength: 1, description: Public with a corrected final tally. }
+      responses:
+        "200":
+          description: The decided case.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ReviewCaseDetail" }
+        "400":
+          description: Invalid `case_id`, `decision` or `reason`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401":
+          description: No valid access token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403":
+          description: The token does not have the ADMIN role (`ADMIN_REQUIRED`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Unknown case (`CASE_NOT_FOUND`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: The case is already decided (`CASE_ALREADY_DECIDED`); the body also carries it under `case`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: The decision may be incomplete; send it again.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /v1/votes/{vote_id}/invalidate:
+    post:
+      tags: [Integrity]
+      operationId: invalidateVote
+      summary: Invalidate one accepted vote
+      description: |
+        Appends a compensating ledger entry with the reason and the token subject; the vote itself, its quota and its
+        credit do not change. A campaign that already has a final tally gets a corrected version. Repeating the request
+        changes nothing. ADMIN only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: vote_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              additionalProperties: false
+              properties:
+                reason: { type: string, minLength: 1, description: Public with a corrected final tally. }
+      responses:
+        "200":
+          description: The invalidation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [vote_id, ledger_entry_id, points_delta, already_invalidated]
+                properties:
+                  vote_id: { type: string, format: uuid }
+                  ledger_entry_id: { type: integer, format: int64 }
+                  points_delta: { type: integer }
+                  already_invalidated: { type: boolean }
+                  new_final_tally: { type: object, additionalProperties: true, description: Present when the final tally was corrected. }
+        "400":
+          description: Invalid `vote_id` or `reason`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401":
+          description: No valid access token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "403":
+          description: The token does not have the ADMIN role (`ADMIN_REQUIRED`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: Unknown vote (`VOTE_NOT_FOUND`).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "503":
+          description: Try again later.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 components:
   securitySchemes:
     bearerAuth:
@@ -462,6 +625,11 @@ components:
   parameters:
     CampaignId:
       name: campaign_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    CaseId:
+      name: case_id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -621,6 +789,15 @@ components:
         decision_reason: { type: string }
         decided_at: { type: string, format: date-time }
         invalidated_votes: { type: integer }
+    ReviewCaseDetail:
+      allOf:
+        - $ref: "#/components/schemas/ReviewCase"
+        - type: object
+          properties:
+            members:
+              type: array
+              description: Account ids whose votes a confirmation invalidates.
+              items: { type: string }
     TallyVersion:
       type: object
       required: [tally_version, ledger_watermark, entry_count, checksum, reason, computed_at]
@@ -640,6 +817,7 @@ components:
         candidate_id: { type: string, format: uuid }
         points_delta: { type: integer }
         reason: { type: string, description: Absent for invalidations recorded before reasons were kept. }
+        invalidated_by: { type: string, description: Account id of the administrator; absent for older invalidations. }
         invalidated_at: { type: string, format: date-time }
     FinalRanking:
       type: object
