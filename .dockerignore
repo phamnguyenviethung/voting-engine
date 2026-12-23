@@ -10,3 +10,5 @@ docs
 **/target
 voting-service/bin
 deploy/asn/*.tsv
+deploy/prod.env
+deploy/backups

@@ -1,0 +1,7 @@
+# TLS in front of the gateway (docker-compose.prod.yml). Caddy obtains and renews the certificate of VOTEE_DOMAIN and
+# redirects HTTP to HTTPS. It replaces X-Forwarded-For with the address of the client, which the gateway's listener on
+# 8002 relies on. Routes, CORS and limits stay in deploy/gateway/envoy.yaml.
+{$VOTEE_DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy gateway:8002
+}

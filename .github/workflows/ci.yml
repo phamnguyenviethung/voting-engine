@@ -43,8 +43,10 @@ jobs:
               - 'payment-service/**'
             gateway:
               - 'deploy/gateway/**'
+              - 'deploy/caddy/**'
               - 'deploy/docker-compose*.yml'
-              - 'deploy/postgres/init/**'
+              - 'deploy/prod*'
+              - 'deploy/postgres/**'
             docs:
               - 'website/**'
       - id: java-matrix
@@ -196,6 +198,15 @@ jobs:
         run: |
           docker compose -f deploy/docker-compose.yml -f deploy/docker-compose.stack.yml config >/dev/null
           docker compose -f deploy/docker-compose.yml run --rm --no-deps gateway --mode validate -c /etc/envoy/envoy.yaml
+      - name: Validate the production configuration
+        run: |
+          sh deploy/prod-env.sh
+          sed -i -E 's/^([A-Z_]+)=$/\1=example.test/' deploy/prod.env
+          prod="docker compose --env-file deploy/prod.env -f deploy/docker-compose.yml -f deploy/docker-compose.stack.yml -f deploy/docker-compose.prod.yml"
+          $prod config >/dev/null
+          if $prod config | grep -q 'change-me'; then echo 'a development secret reached production'; exit 1; fi
+          $prod run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile
+          sh -n deploy/postgres/backup.sh deploy/postgres/restore.sh deploy/postgres/role-passwords.sh
 
   docs:
     needs: changes

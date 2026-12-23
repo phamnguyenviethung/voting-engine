@@ -1,0 +1,99 @@
+---
+title: Production trên một máy
+description: Lớp Compose production của Votee gồm HTTPS bằng Caddy, secret bắt buộc, giới hạn bộ nhớ và log, backup và restore, deploy riêng từng service.
+---
+
+:::tip[Tóm tắt]
+- **Trách nhiệm:** chạy cả hệ thống trên một máy Linux bằng `deploy/docker-compose.prod.yml`, chồng lên file hạ tầng và file stack.
+- **Điều luôn đúng:** chỉ Caddy mở cổng ra ngoài (`80`, `443`); Compose không khởi động khi thiếu một giá trị bắt buộc; không secret mặc định nào của môi trường phát triển được dùng.
+- **Cấu hình:** `deploy/docker-compose.prod.yml`, `deploy/caddy/Caddyfile`, `deploy/prod.env.example`, `deploy/prod-env.sh`, `deploy/postgres/role-passwords.sh`, `deploy/postgres/backup.sh`, `deploy/postgres/restore.sh`.
+- **Diễn giải:** [Docker Compose trong production](/blog/tu-laptop-len-aws)
+:::
+
+## Topology
+
+```mermaid
+flowchart LR
+  Client([Client]) -->|"HTTPS :443"| Caddy[caddy]
+  subgraph Net[Compose network votee-prod]
+    Caddy -->|"HTTP :8002, X-Forwarded-For"| Envoy[gateway: Envoy]
+    Envoy --> API[voting-api]
+    Envoy --> Spring[campaign / credit / identity / payment]
+    API --> PGV[(postgres-voting)]
+    Workers[voting-worker x9] --> PGV
+    Spring --> PGS[(4 PostgreSQL)]
+    API --> Redis[(redis)]
+    Workers --> Kafka{{kafka}}
+    Spring --> Kafka
+    Backup[backup] --> PGV
+    Backup --> PGS
+  end
+  Backup --> Disk[/VOTEE_BACKUP_DIR/]
+```
+
+*Hình 1. Các container của project `votee-prod`; chỉ `caddy` có cổng trên host.*
+
+1. Caddy nhận HTTPS, chuyển HTTP sang HTTPS, tự lấy và gia hạn chứng chỉ của `VOTEE_DOMAIN`.
+2. Caddy thay `X-Forwarded-For` bằng địa chỉ client rồi gọi listener `8002` của Envoy. Listener này dùng chung route, giới hạn và câu trả lời lỗi với listener `8000`, và lấy địa chỉ client từ entry cuối của `X-Forwarded-For`.
+3. Envoy định tuyến tới năm service qua Docker DNS.
+4. `backup` dump năm database ra thư mục trên host mỗi 24 giờ.
+
+## Khác biệt so với chế độ stack
+
+| Phần | Chế độ stack | Production |
+|---|---|---|
+| Tên project | `votee` | `votee-prod`, volume riêng |
+| Cổng trên host | Envoy, Swagger UI, PostgreSQL, Kafka, Redis, Mailpit | Chỉ `80` và `443` của Caddy |
+| Secret | Có giá trị mặc định cho phát triển | Bắt buộc, `make prod-env` sinh ngẫu nhiên |
+| Mật khẩu role PostgreSQL | Như trong `01-init.sql` | `role-passwords.sh` đặt lại khi volume được tạo |
+| Email | Mailpit | SMTP có STARTTLS |
+| `/internal/v1/fake-provider/**` | Bật | Tắt |
+| Bộ nhớ, log | Không giới hạn | `mem_limit` mỗi container; log tối đa 3 file 10 MB |
+| Khởi động lại | Chỉ các service ứng dụng | Mọi container chạy liên tục (`unless-stopped`) |
+
+## Cấu hình
+
+`make prod-env` tạo file `prod.env` trong thư mục `deploy`; file này không nằm trong git. Các giá trị phải điền:
+
+| Khoá | Nội dung |
+|---|---|
+| `VOTEE_DOMAIN` | Tên miền của API |
+| `VOTEE_ADMIN_EMAIL` | Admin đầu tiên, tạo ở lần khởi động đầu |
+| `SPRING_MAIL_HOST`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD`, `VOTEE_IDENTITY_MAIL_FROM` | SMTP gửi mã xác minh |
+| `VOTEE_SEPAY_MERCHANT_ID`, `VOTEE_SEPAY_SECRET_KEY`, `VOTEE_SEPAY_IPN_SECRET_KEY` | SePay sandbox, khi `VOTEE_PAYMENT_PROVIDER=sepay` |
+
+Origin của web client được phép gọi API nằm ở `allow_origin_string_match` trong `deploy/gateway/envoy.yaml`.
+
+## Lệnh
+
+| Lệnh | Tác dụng |
+|---|---|
+| `make prod-env` | Tạo `prod.env`; không ghi đè file đã có |
+| `make prod-up` | Build image và khởi động, chờ mọi healthcheck |
+| `make prod-deploy SERVICE=payment-service` | Build và khởi động lại đúng một service |
+| `make prod-deploy SERVICE=voting` | Chạy migration, rồi khởi động lại `voting-api` và chín worker |
+| `make prod-backup` | Tạo một backup ngay |
+| `make prod-restore BACKUP=<thư mục>` | Dừng service, thay nội dung năm database, khởi động lại |
+| `make prod-ps`, `make prod-logs`, `make prod-down` | Trạng thái, log, dừng (giữ volume) |
+
+## Backup và restore
+
+- Mỗi backup là một thư mục tên theo giờ UTC, gồm năm file `pg_dump` định dạng custom. Thư mục chỉ có tên chính thức khi cả năm file đã xong.
+- Backup cũ hơn `VOTEE_BACKUP_KEEP_DAYS` ngày bị xoá sau khi một backup mới thành công. Backup lỗi được ghi log và thử lại sau một giờ.
+- Restore từng database trong một transaction, thay toàn bộ schema: file hỏng thì database đó giữ nguyên.
+- Kafka không có backup. Outbox giữ event đã phát 7 ngày; đặt lại `published_at = NULL` thì relay phát lại, consumer bỏ qua event đã áp dụng.
+
+## Failure modes
+
+| Tình huống | Hệ thống làm gì | Phục hồi |
+|---|---|---|
+| Thiếu giá trị bắt buộc | Compose dừng và nêu tên biến | Điền `prod.env` |
+| Một container chết | Docker khởi động lại | Tự động |
+| Container vượt `mem_limit` | Bị kill rồi khởi động lại | Tăng `mem_limit` trong `deploy/docker-compose.prod.yml` |
+| Deploy một service | Service đó không trả lời trong lúc khởi động lại; gateway trả `503` | Tự động khi healthcheck qua |
+| Mất cả máy | Hệ thống dừng | Dựng máy mới, chép backup, `make prod-up`, `make prod-restore` |
+
+## Liên quan
+
+- [Tổng quan hạ tầng](./overview), [Đóng gói Docker & CI pipeline](./docker-and-ci), [Deployment Modes](../architecture/deployment)
+- `docs/operations.md`

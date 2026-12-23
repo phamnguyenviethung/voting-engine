@@ -123,7 +123,7 @@ Mỗi bên nghe là một consumer group riêng, theo `docs/architecture.md`: `v
 
 - **Hot partition** khi một candidate nhận đa số vote, như đã phân tích.
 - **Không có thứ tự toàn cục.** Mọi consumer phải được thiết kế để chịu thứ tự bất kỳ; một consumer mới viết thiếu cẩn thận có thể sai mà không test đơn luồng nào phát hiện.
-- **Thêm một hệ thống phải vận hành**: broker, topic, DLQ, consumer lag. Phần vận hành ở bài [Từ Docker Compose lên AWS](/blog/tu-laptop-len-aws).
+- **Thêm một hệ thống phải vận hành**: broker, topic, DLQ, consumer lag. Phần vận hành ở bài [Docker Compose trong production](/blog/tu-laptop-len-aws).
 - **Hợp đồng phải được giữ ở hai ngôn ngữ**: schema, partitioner, quy tắc phiên bản.
 
 ## Nếu bỏ cơ chế này thì

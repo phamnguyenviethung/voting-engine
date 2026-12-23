@@ -4,23 +4,13 @@ GO_DIR   := voting-service
 JAVA_DIR := .
 DOCS_DIR := website
 JAVA     ?= $(if $(JAVA_HOME),$(JAVA_HOME)/bin/java,java)
-AWS_DIR  := deploy/aws/terraform
-# `lstk terraform` runs Terraform against LocalStack (needs `lstk start` and a LocalStack login)
-TF_LOCAL := lstk terraform -chdir=$(AWS_DIR)
-
-# Kubernetes on LocalStack EKS: `kubectl`/`helm` reach the cluster through the EKS endpoint, which presents a
-# self-signed certificate and authenticates with the aws CLI (test credentials)
-K8S_DIR        := deploy/k8s
-K8S_NAMESPACE  := votee
-K8S_KUBECONFIG := $(CURDIR)/$(K8S_DIR)/kubeconfig.local
-K8S_CLUSTER    := votee-local
-K3D_CLUSTER    ?= votee-spike
-K8S_ENV        := KUBECONFIG=$(K8S_KUBECONFIG) AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1 AWS_ENDPOINT_URL=http://localhost:4566
-KUBECTL_LOCAL  := $(K8S_ENV) kubectl --insecure-skip-tls-verify
-HELM_LOCAL     := $(K8S_ENV) helm --kube-insecure-skip-tls-verify
-# Images are tagged with the git SHA (dirty trees get a suffix), like the immutable ECR tags
-IMAGE_TAG      ?= $(shell git rev-parse --short HEAD)$(shell git diff --quiet HEAD -- || echo -dirty)
-K8S_IMAGES     := voting-api voting-worker voting-migrate campaign-service credit-service identity-service payment-service
+# Production: the Compose project of deploy/docker-compose.prod.yml with the settings of deploy/prod.env. The development
+# secrets exported below would win over that file, so they are taken out of the environment.
+PROD     := env -u VOTEE_INTERNAL_TOKEN -u VOTEE_PAYMENT_FAKE_PROVIDER_SECRET docker compose --env-file deploy/prod.env \
+            -f deploy/docker-compose.yml -f deploy/docker-compose.stack.yml -f deploy/docker-compose.prod.yml
+VOTING_WORKERS := outbox-relay ranking-projector campaign-sync finalizer attempt-sweeper idempotency-cleanup outbox-cleanup \
+            integrity-ingest integrity-scan
+PROD_APPS := caddy gateway voting-api $(VOTING_WORKERS) campaign-service credit-service identity-service payment-service
 
 # Secret for /internal/**; every service started from here gets it. Change it outside development.
 VOTEE_INTERNAL_TOKEN ?= dev-internal-token-change-me
@@ -30,116 +20,7 @@ export VOTEE_INTERNAL_TOKEN
 VOTEE_PAYMENT_FAKE_PROVIDER_SECRET ?= dev-fake-provider-secret-change-me
 export VOTEE_PAYMENT_FAKE_PROVIDER_SECRET
 
-.PHONY: aws-fmt aws-validate aws-bootstrap aws-init aws-plan aws-apply aws-destroy aws-push-images aws-verify-iam aws-scan k8s-scan k8s-images-build k8s-lint k8s-restart k8s-namespace k8s-chaos k8s-kubeconfig k8s-values k8s-images-load k8s-prepare k8s-deploy k8s-smoke k8s-destroy asn-download stack-up stack-down stack-logs stack-ps smoke gateway-validate gateway-logs gateway-stats run-identity run-payment sepay-listen docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
-
-aws-fmt: ## Format the Terraform code
-	terraform -chdir=$(AWS_DIR) fmt -recursive
-	terraform -chdir=deploy/aws/bootstrap fmt
-
-aws-validate: ## Check the Terraform code without any cloud or LocalStack (formatting and syntax)
-	terraform -chdir=$(AWS_DIR) fmt -recursive -check
-	terraform -chdir=$(AWS_DIR) init -backend=false -input=false
-	terraform -chdir=$(AWS_DIR) validate
-	terraform -chdir=deploy/aws/bootstrap fmt -check
-	terraform -chdir=deploy/aws/bootstrap init -backend=false -input=false
-	terraform -chdir=deploy/aws/bootstrap validate
-
-# The state lives in S3 (bucket from `make aws-bootstrap`); the backend settings of the environment are in a file
-AWS_ENV ?= local
-
-aws-bootstrap: ## Creates the state bucket (once per environment; its own state stays local)
-	lstk terraform -chdir=deploy/aws/bootstrap init -input=false
-	lstk terraform -chdir=deploy/aws/bootstrap apply -var-file=$(AWS_ENV).tfvars
-
-aws-init:
-	$(TF_LOCAL) init -input=false -backend-config=environments/$(AWS_ENV).backend.hcl
-
-aws-plan: aws-init
-	$(TF_LOCAL) plan -var-file=environments/$(AWS_ENV).tfvars
-
-aws-apply: aws-init ## Creates the AWS resources in LocalStack
-	$(TF_LOCAL) apply -var-file=environments/$(AWS_ENV).tfvars
-
-aws-destroy: ## Removes everything aws-apply created
-	$(TF_LOCAL) destroy -var-file=environments/$(AWS_ENV).tfvars
-
-aws-push-images: ## Pushes the locally built votee/*:dev images to the ECR repositories, tagged with the git SHA
-	$(TF_LOCAL) output -json | $(K8S_ENV) IMAGE_TAG=$(IMAGE_TAG) deploy/aws/scripts/push-images.sh
-
-aws-scan: ## tflint and trivy on the Terraform code (medium severity and above fails)
-	cd $(AWS_DIR) && tflint --init && tflint --recursive
-	trivy config --severity MEDIUM,HIGH,CRITICAL --exit-code 1 --quiet deploy/aws
-
-aws-verify-iam: ## Checks that every workload role reads its own secrets and no others (IAM policy simulation)
-	$(TF_LOCAL) output -json | $(K8S_ENV) python3 -I deploy/aws/scripts/verify-iam-isolation.py
-
-k8s-lint: ## Lints and renders the chart for the local and AWS environments, without a cluster
-	for env in local aws; do \
-		helm lint $(K8S_DIR)/votee -f $(K8S_DIR)/values-$$env.yaml -f $(K8S_DIR)/testdata/values-ci.yaml || exit 1; \
-		helm template votee $(K8S_DIR)/votee -f $(K8S_DIR)/values-$$env.yaml -f $(K8S_DIR)/testdata/values-ci.yaml \
-			--set-file gateway.config=deploy/gateway/envoy.yaml >/dev/null || exit 1; \
-	done
-
-k8s-scan: ## kube-linter and kubeconform on the rendered chart, for the local and AWS environments
-	for env in local aws; do \
-		helm template votee $(K8S_DIR)/votee -f $(K8S_DIR)/values-$$env.yaml -f $(K8S_DIR)/testdata/values-ci.yaml \
-			--set-file gateway.config=deploy/gateway/envoy.yaml > $(CURDIR)/$(K8S_DIR)/.rendered-$$env.yaml || exit 1; \
-		kube-linter lint $(K8S_DIR)/.rendered-$$env.yaml || exit 1; \
-		kubeconform -strict -summary -ignore-missing-schemas $(K8S_DIR)/.rendered-$$env.yaml || exit 1; \
-	done; rm -f $(K8S_DIR)/.rendered-*.yaml
-
-k8s-chaos: ## Replaces gateway and voting-api pods under load and reports the request failure rate
-	$(K8S_ENV) deploy/k8s/scripts/chaos.sh
-
-k8s-kubeconfig: ## Writes the kubeconfig of the LocalStack EKS cluster
-	$(K8S_ENV) lstk aws eks update-kubeconfig --name $(K8S_CLUSTER) --kubeconfig $(K8S_KUBECONFIG)
-
-k8s-values: ## Renders Helm values (endpoints, IAM role ARNs) from the Terraform outputs
-	$(TF_LOCAL) output -json | python3 -I $(K8S_DIR)/scripts/values-from-terraform.py > $(K8S_DIR)/values.generated.json
-
-k8s-images-build: ## Builds the seven images from the current source (layer cache makes an unchanged tree fast)
-	docker build -q -f deploy/docker/go.Dockerfile --target voting-api -t votee/voting-api:dev .
-	docker build -q -f deploy/docker/go.Dockerfile --target voting-worker -t votee/voting-worker:dev .
-	docker build -q -f deploy/docker/go.Dockerfile --target voting-migrate -t votee/voting-migrate:dev .
-	for module in campaign-service credit-service identity-service payment-service; do \
-		docker build -q -f deploy/docker/spring.Dockerfile --build-arg MODULE=$$module -t votee/$$module:dev . || exit 1; \
-	done
-
-k8s-images-load: k8s-images-build ## Tags the locally built images with IMAGE_TAG and imports them into the k3d node behind the LocalStack EKS endpoint
-	for image in $(K8S_IMAGES); do docker tag votee/$$image:dev votee/$$image:$(IMAGE_TAG) || exit 1; done
-	k3d image import $(addprefix votee/,$(addsuffix :$(IMAGE_TAG),$(K8S_IMAGES))) -c $(K3D_CLUSTER)
-
-k8s-prepare: ## One-time cluster setup: DNS for *.localhost.localstack.cloud, Reloader and External Secrets Operator
-	$(KUBECTL_LOCAL) apply -f $(K8S_DIR)/local/coredns-custom.yaml
-	$(KUBECTL_LOCAL) -n kube-system rollout restart deploy/coredns
-	$(HELM_LOCAL) repo add external-secrets https://charts.external-secrets.io
-	$(HELM_LOCAL) repo add stakater https://stakater.github.io/stakater-charts
-	$(HELM_LOCAL) upgrade --install reloader stakater/reloader -n reloader --create-namespace --wait
-	$(HELM_LOCAL) upgrade --install external-secrets external-secrets/external-secrets -n external-secrets --create-namespace \
-		--set installCRDs=true --set 'extraEnv[0].name=AWS_SECRETSMANAGER_ENDPOINT' --set 'extraEnv[0].value=http://host.docker.internal:4566' --wait
-
-# The namespace enforces the restricted Pod Security Standard: no root, no privilege escalation, all capabilities dropped
-k8s-namespace:
-	$(KUBECTL_LOCAL) create namespace $(K8S_NAMESPACE) --dry-run=client -o yaml | $(KUBECTL_LOCAL) apply -f -
-	$(KUBECTL_LOCAL) label namespace $(K8S_NAMESPACE) --overwrite \
-		pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/audit=restricted pod-security.kubernetes.io/warn=restricted
-
-k8s-restart: ## Restarts every workload (after re-importing images under an unchanged dirty tag)
-	$(KUBECTL_LOCAL) -n $(K8S_NAMESPACE) rollout restart deployment
-
-k8s-deploy: k8s-images-load k8s-values k8s-namespace ## Installs or upgrades the Votee release (jobs first, then workloads)
-	$(HELM_LOCAL) upgrade --install votee $(K8S_DIR)/votee -n $(K8S_NAMESPACE) --wait --timeout 15m \
-		--set image.tag=$(IMAGE_TAG) \
-		-f $(K8S_DIR)/values-local.yaml -f $(K8S_DIR)/values.generated.json \
-		--set-file gateway.config=deploy/gateway/envoy.yaml \
-		$(foreach ctx,voting campaign credit identity payment,--set-file dbBootstrap.sql.$(ctx)=deploy/postgres/init/$(ctx)/01-init.sql)
-
-k8s-smoke: ## Full-flow smoke test against the release in the cluster
-	$(K8S_ENV) deploy/k8s/scripts/smoke.sh
-
-k8s-destroy: ## Removes the release and its namespace
-	-$(HELM_LOCAL) uninstall votee -n $(K8S_NAMESPACE)
-	-$(KUBECTL_LOCAL) delete namespace $(K8S_NAMESPACE)
+.PHONY: prod-env prod-up prod-deploy prod-down prod-ps prod-logs prod-backup prod-restore asn-download stack-up stack-down stack-logs stack-ps smoke gateway-validate gateway-logs gateway-stats run-identity run-payment sepay-listen docs-install docs-dev docs-build docs-check run-finalizer cache-warm java-test java-build run-campaign run-credit run-sync run-sweeper infra-up infra-down infra-reset infra-ps migrate kafka-topics run-api run-relay run-projector cleanup-once reconcile test test-unit vet fmt build
 
 infra-up:
 	$(COMPOSE) up -d --wait
@@ -167,6 +48,38 @@ stack-logs:
 
 smoke: ## Full-flow smoke test from inside the stack network (needs make stack-up)
 	$(STACK) run --rm smoke
+
+prod-env: ## Creates deploy/prod.env with random secrets (never overwrites it)
+	sh deploy/prod-env.sh
+
+prod-up: ## Builds the images and starts production: HTTPS on VOTEE_DOMAIN, nothing else published
+	$(PROD) up -d --build --wait
+
+prod-deploy: ## Rebuilds and restarts one service only: make prod-deploy SERVICE=payment-service, or SERVICE=voting for the Go processes
+	@test -n "$(SERVICE)" || { echo "usage: make prod-deploy SERVICE=<service>"; exit 1; }
+ifeq ($(SERVICE),voting)
+	$(PROD) up -d --build --wait voting-api $(VOTING_WORKERS)   # with its dependencies: the migration runs first
+else
+	$(PROD) up -d --build --no-deps --wait $(SERVICE)
+endif
+
+prod-down: ## Stops production; the volumes stay
+	$(PROD) down
+
+prod-ps:
+	$(PROD) ps
+
+prod-logs: ## All logs, or one service: make prod-logs SERVICE=payment-service
+	$(PROD) logs -f --tail 100 $(SERVICE)
+
+prod-backup: ## One backup of the five databases now
+	$(PROD) exec backup sh /backup.sh
+
+prod-restore: ## Replaces the databases with a backup: make prod-restore BACKUP=20261223T120000Z
+	@test -n "$(BACKUP)" || { echo "usage: make prod-restore BACKUP=<directory in the backup folder>"; exit 1; }
+	$(PROD) stop $(PROD_APPS)
+	$(PROD) run --rm --no-deps -v "$(CURDIR)/deploy/postgres/restore.sh:/restore.sh:ro" --entrypoint sh backup /restore.sh $(BACKUP)
+	$(PROD) up -d --wait
 
 gateway-validate: ## Check deploy/gateway/envoy.yaml with the Envoy image of the compose file
 	$(STACK) run --rm --no-deps gateway --mode validate -c /etc/envoy/envoy.yaml

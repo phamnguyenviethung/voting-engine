@@ -111,11 +111,10 @@ Chèn một bài: tạo file trong thư mục phần với `date` nằm giữa h
 | 6.6 | `integrity-review` | Integrity review và certification | Integrity review |
 | | | **Phần 7 · Vận hành và tổng kết** (`07-van-hanh-va-tong-ket`, `phan-7`) | |
 | 7.1 | `kiem-thu-tren-ha-tang-that` | Kiểm thử trên PostgreSQL, Kafka và Redis thật | Kiểm thử trên hạ tầng thật |
-| 7.2 | `tu-laptop-len-aws` | Triển khai: từ Docker Compose lên AWS | Từ Docker Compose lên AWS |
-| 7.3 | `eks-va-chaos-test` | EKS: IRSA, NetworkPolicy, chịu mất pod và chaos test | EKS và chaos test |
-| 7.4 | `ky-thuat-dang-chu-y` | Các kỹ thuật đáng chú ý trong Votee | Kỹ thuật đáng chú ý |
-| 7.5 | `ban-do-design-pattern` | Danh mục design pattern trong Votee | Danh mục design pattern |
-| 7.6 | `nhin-lai` | Giới hạn hiện tại và hướng scale | Giới hạn và hướng scale |
+| 7.2 | `tu-laptop-len-aws` | Triển khai production bằng Docker Compose trên một máy | Docker Compose trong production |
+| 7.3 | `ky-thuat-dang-chu-y` | Các kỹ thuật đáng chú ý trong Votee | Kỹ thuật đáng chú ý |
+| 7.4 | `ban-do-design-pattern` | Danh mục design pattern trong Votee | Danh mục design pattern |
+| 7.5 | `nhin-lai` | Giới hạn hiện tại và hướng scale | Giới hạn và hướng scale |
 
 ## 5. Kiểm tra trước khi báo hoàn thành
 

@@ -5,7 +5,7 @@ x-postgres: &postgres
   environment:
     POSTGRES_DB: votee
     POSTGRES_USER: postgres
-    POSTGRES_PASSWORD: postgres
+    POSTGRES_PASSWORD: ${VOTEE_POSTGRES_PASSWORD:-postgres}
   command:
     - postgres
     - -c
@@ -26,7 +26,7 @@ services:
     ports:
       - "${VOTEE_VOTING_PG_PORT:-${VOTEE_PG_PORT:-15432}}:5432"
     volumes:
-      - ./postgres/init/voting:/docker-entrypoint-initdb.d:ro
+      - ./postgres/init/voting/01-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
       - postgres-voting-data:/var/lib/postgresql/data
 
   postgres-campaign:
@@ -34,7 +34,7 @@ services:
     ports:
       - "${VOTEE_CAMPAIGN_PG_PORT:-15433}:5432"
     volumes:
-      - ./postgres/init/campaign:/docker-entrypoint-initdb.d:ro
+      - ./postgres/init/campaign/01-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
       - postgres-campaign-data:/var/lib/postgresql/data
 
   postgres-credit:
@@ -42,7 +42,7 @@ services:
     ports:
       - "${VOTEE_CREDIT_PG_PORT:-15434}:5432"
     volumes:
-      - ./postgres/init/credit:/docker-entrypoint-initdb.d:ro
+      - ./postgres/init/credit/01-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
       - postgres-credit-data:/var/lib/postgresql/data
 
   postgres-identity:
@@ -50,7 +50,7 @@ services:
     ports:
       - "${VOTEE_IDENTITY_PG_PORT:-15435}:5432"
     volumes:
-      - ./postgres/init/identity:/docker-entrypoint-initdb.d:ro
+      - ./postgres/init/identity/01-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
       - postgres-identity-data:/var/lib/postgresql/data
 
   postgres-payment:
@@ -58,7 +58,7 @@ services:
     ports:
       - "${VOTEE_PAYMENT_PG_PORT:-15436}:5432"
     volumes:
-      - ./postgres/init/payment:/docker-entrypoint-initdb.d:ro
+      - ./postgres/init/payment/01-init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
       - postgres-payment-data:/var/lib/postgresql/data
 
   kafka:

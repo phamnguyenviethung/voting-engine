@@ -160,7 +160,7 @@ Filter `buffer` đặt `max_request_bytes: 65536` (64 KiB) cho mọi route. Rout
       - { max_connections: 1024, max_pending_requests: 1024, max_requests: 4096, max_retries: 16 }
 ```
 
-`STRICT_DNS` phân giải tên service (`voting-api`) qua DNS: Docker DNS ở local, Kubernetes Service trên EKS. `circuit_breakers` của Envoy là giới hạn tài nguyên mỗi cluster: vượt `max_requests` thì Envoy trả `503` ngay thay vì xếp hàng vô hạn. `max_retries: 16` giới hạn số retry đồng thời, chống retry storm.
+`STRICT_DNS` phân giải tên service (`voting-api`) qua Docker DNS. `circuit_breakers` của Envoy là giới hạn tài nguyên mỗi cluster: vượt `max_requests` thì Envoy trả `503` ngay thay vì xếp hàng vô hạn. `max_retries: 16` giới hạn số retry đồng thời, chống retry storm.
 
 ## Retry chỉ cho GET
 
@@ -197,7 +197,7 @@ CORS dùng cùng nguyên tắc: preflight từ origin không nằm trong danh s�
 
 ## Cái giá
 
-- Gateway là một hop thêm trên mọi request và là điểm hỏng chung; trên AWS nó chạy nhiều replica sau ALB.
+- Gateway là một hop thêm trên mọi request và là điểm hỏng chung: gateway dừng thì mọi API công khai dừng theo.
 - Thêm một endpoint public phải sửa hai nơi: service và `envoy.yaml`.
 - Rate limit local không chính xác khi scale gateway ngang; giới hạn chính xác theo tài khoản phải nằm trong service.
 

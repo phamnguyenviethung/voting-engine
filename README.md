@@ -68,20 +68,19 @@ API documentation of each service, in development: `http://voting.localhost:8001
 Host ports avoid clashing with other local services: PostgreSQL `15432` (voting, `VOTEE_VOTING_PG_PORT` / `VOTEE_PG_PORT`), `15433` (campaign), `15434` (credit), `15435` (identity), `15436` (payment),
 Kafka `19092`, Redis `16379` (`VOTEE_REDIS_PORT`).
 
-## Run on AWS (LocalStack)
+## Run in production (one machine)
 
-The same system runs on EKS, RDS, MSK, ElastiCache, CloudFront and WAF, defined in Terraform (`deploy/aws`) and a Helm chart
-(`deploy/k8s/votee`) and verified on LocalStack. Needs a LocalStack license (the free student plan is enough), `lstk`, Terraform 1.10+,
-Helm, kubectl, k3d and the AWS CLI. The study site describes the design (Hạ tầng, "Triển khai trên AWS").
+Docker Compose on one Linux machine with 8 GB of memory, a domain name and an SMTP account. Caddy serves HTTPS and is the only
+thing with published ports.
 
 ```bash
-make aws-bootstrap aws-init aws-apply   # state bucket, then the whole infrastructure
-make k8s-kubeconfig k8s-prepare         # cluster access, DNS, Reloader and External Secrets Operator (once)
-make k8s-deploy                         # build and import images, run the jobs, start the workloads
-make k8s-smoke                          # full-flow smoke test from inside the cluster
-make aws-verify-iam k8s-chaos           # IAM isolation of the workloads; pod loss under load
-make aws-scan k8s-scan                  # tflint, trivy, kube-linter, kubeconform
+make prod-env      # creates deploy/prod.env with random secrets; fill in the domain, administrator, SMTP and SePay values
+make prod-up       # builds the images and starts everything
+make prod-deploy SERVICE=payment-service   # rebuilds and restarts one service (SERVICE=voting: the Go processes)
+make prod-backup   # one backup now; the backup container makes one a day
 ```
+
+Payments run against the SePay sandbox only. Details, restore and limits: [Operations runbook](docs/operations.md#production-on-one-machine).
 
 ## Test
 

@@ -75,6 +75,7 @@ stack reads the same variables.
 | Mode | Command | What is reachable |
 |---|---|---|
 | Stack (everything in containers) | `make stack-up`, `make stack-down`, `make stack-ps`, `make stack-logs` | the gateway on `:8000` and the documentation listener on `127.0.0.1:8001`; the services publish nothing. PostgreSQL, Kafka and Redis keep their host ports for tooling |
+| Production on one machine | `make prod-up`, `make prod-down`, `make prod-ps`, `make prod-logs` | Caddy on `:80` and `:443`; nothing else |
 | Services on the host | `make infra-up` and `make run-*` | the gateway on `:8000` plus every service on its own port (`:8080`–`:8084`): convenient for debugging, **not isolated** |
 
 `make smoke` runs the full-flow smoke test from a container inside the stack network (the services have no host port to
@@ -82,6 +83,42 @@ call). All services share one secret for `/internal/**`, `VOTEE_INTERNAL_TOKEN` 
 `dev-internal-token-change-me`); see [api.md](api.md#internal-apis-and-the-internal-token). The Go image runs
 `voting-api`, `voting-worker <subcommand>` and `voting-migrate`; the `migrate` and `kafka-topics` one-shot services run
 before the others.
+
+## Production on one machine
+
+`deploy/docker-compose.prod.yml` on top of the infrastructure and stack files, with the settings of `deploy/prod.env`. It is a
+Compose project of its own (`votee-prod`), so it shares no volume with a development stack.
+
+Before the first start:
+
+1. A Linux machine with Docker and 8 GB of memory (the memory limits add up to about 8 GB; right after a start the containers
+   used about 2 GB). Open the ports 80 and 443. Docker publishes ports past `ufw`, which is why nothing else is published.
+2. A DNS A record for the API host name. Add an AAAA record only if IPv6 is enabled for Docker's network; otherwise every IPv6
+   client has the same address and shares one rate limit.
+3. `make prod-env`, then fill in the empty values of `deploy/prod.env`. Compose refuses to start while a required one is missing.
+4. Replace the development origins in `deploy/gateway/envoy.yaml` (`allow_origin_string_match`) with the origin of the web client.
+5. `make prod-up`. Caddy obtains the certificate at the first start and renews it.
+
+| Task | Command |
+|---|---|
+| Deploy one service | `make prod-deploy SERVICE=payment-service`: builds its image and restarts that container only. It is unavailable while it restarts; the others keep running |
+| Deploy the Go processes | `make prod-deploy SERVICE=voting`: runs the migration, then restarts voting-api and the nine workers |
+| Deploy everything | `git pull && make prod-up` |
+| Back up now | `make prod-backup` |
+| Restore | `make prod-restore BACKUP=<directory in VOTEE_BACKUP_DIR>`: stops the services, replaces the five databases, starts everything |
+
+**Backups.** The `backup` container dumps the five databases every 24 hours (and when it starts) to `VOTEE_BACKUP_DIR` and keeps
+`VOTEE_BACKUP_KEEP_DAYS` days. The dumps hold account data and token signing keys: readable by root only. Copy them to another
+machine; they are lost together with this one. The databases are dumped one after the other, so a restored set can differ by the
+seconds in between.
+
+Kafka is not backed up. After a restore on a new machine, events that were published but not yet consumed are gone. Every outbox
+keeps published events for 7 days; setting `published_at = NULL` for the affected rows sends them again, and the consumers skip
+what they have already applied.
+
+**Limits.** One machine: when it stops, everything stops, and a deploy interrupts the service being replaced. Payments use the
+SePay sandbox (the production hosts are not configured), and phone codes are only written to the log. Database passwords apply when
+a volume is created; to change one later run `ALTER ROLE … PASSWORD` as well.
 
 ## Gateway
 
@@ -100,7 +137,8 @@ The gateway reaches each service by its name (`voting-api`, `campaign-service`, 
 (`make infra-up`, `make run-*`) `extra_hosts` points the names at the host. A `503` with response flag
 `UF` or `UH` means that service is down or not listening on all interfaces; `UT` or a `504` means it did not answer
 within the route timeout. A new public endpoint answers `404 ROUTE_NOT_FOUND` through the gateway until its route is
-added to `envoy.yaml`. The address rate limit is kept per gateway instance.
+added to `envoy.yaml`. Port `8002` serves the same routes to Caddy and takes the client address from `X-Forwarded-For`; it is
+never published. The address rate limit is kept per gateway instance.
 
 ## Metrics
 

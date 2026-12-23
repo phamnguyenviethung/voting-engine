@@ -66,7 +66,7 @@ Event là một bản ghi "việc X đã xảy ra", ví dụ `VoteAccepted` hay 
 | Bốn service Spring | Java 25, Spring Boot 4.2, Spring Data JPA hoặc `JdbcClient`, Flyway, Spring Kafka |
 | Hạ tầng | PostgreSQL 17, Kafka 4.1 (KRaft), Redis 7, Envoy 1.40 |
 | Contract | `contracts/events` (JSON Schema cho mọi event), `contracts/rules` (schema rule set) |
-| Triển khai | Docker Compose ở local; EKS, RDS, MSK, ElastiCache trên AWS qua Terraform và Helm |
+| Triển khai | Docker Compose, cho cả local và production trên một máy |
 | Quan sát | Metric Prometheus ở mọi process, log JSON có cấu trúc; chưa có distributed tracing |
 
 ## Luồng 1: một free vote
@@ -112,7 +112,7 @@ Lời gọi HTTP giữa các service đi trên mạng nội bộ, qua route `/in
 ## Chạy ở đâu
 
 - **Local:** `make infra-up` chạy PostgreSQL, Kafka, Redis, Envoy, Mailpit; service chạy trực tiếp trên máy. `make stack-up` chạy toàn bộ trong một Docker network riêng, chỉ gateway mở cổng.
-- **AWS:** mỗi workload là một Deployment trên EKS; PostgreSQL thành RDS, Kafka thành MSK, Redis thành ElastiCache; trước Envoy có CloudFront, WAF và ALB. Hạ tầng dựng bằng Terraform và kiểm chứng trên LocalStack, chưa chạy trên tài khoản AWS thật.
+- **Production:** cùng các container đó trên một máy, thêm Caddy lo HTTPS, secret riêng, giới hạn bộ nhớ và backup hằng ngày (bài [Docker Compose trong production](/blog/tu-laptop-len-aws)).
 
 ## Tóm tắt
 

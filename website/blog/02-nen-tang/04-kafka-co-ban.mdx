@@ -64,18 +64,9 @@ Kafka chạy thành một cluster nhiều **broker**. Mỗi partition có một 
 | `replication.factor` | Số bản sao của mỗi partition |
 | `min.insync.replicas` | Số replica tối thiểu phải ghi xong thì một lần ghi với `acks=all` mới thành công |
 
-Ở local Votee chạy một broker KRaft, replication factor 1. Trên AWS, module `deploy/aws/terraform/modules/kafka/main.tf` cấu hình MSK:
+Votee chạy một broker KRaft, replication factor 1, cho cả local và production trên một máy. Mất đĩa của broker là mất các event chưa được đọc. Outbox trong PostgreSQL vẫn giữ event đã phát 7 ngày, nên phát lại được (bài [Transactional outbox](/blog/su-kien-khong-that-lac)).
 
-```hcl title="deploy/aws/terraform/modules/kafka/main.tf"
-server_properties = <<-EOT
-  auto.create.topics.enable=false
-  num.partitions=6
-  default.replication.factor=${min(local.broker_count, 3)}
-  min.insync.replicas=${max(1, min(local.broker_count, 3) - 1)}
-EOT
-```
-
-Với ba broker: replication factor 3, `min.insync.replicas` 2, nên mất một broker vẫn ghi được và không mất dữ liệu đã ghi. Với ít hơn ba broker, `min.insync.replicas` là 1: mất một broker không chặn ghi, đổi lại độ bền thấp hơn. Comment trong module ghi rõ đánh đổi này.
+Với ba broker, cấu hình thường dùng là replication factor 3 và `min.insync.replicas` 2: mất một broker vẫn ghi được và không mất dữ liệu đã ghi.
 
 ## Producer: acks và idempotence
 
@@ -181,14 +172,13 @@ Phía Spring dùng chung `platform-common/src/main/java/io/votee/platform/kafka/
 
 ## Cấu hình Kafka của Votee
 
-| Thành phần | Local (`deploy/docker-compose.yml`) | AWS (MSK) |
-|---|---|---|
-| Broker | 1 broker Kafka 4.1 KRaft | 1 broker mỗi subnet |
-| Partition mỗi topic | 6 | 6 |
-| Replication factor | 1 | `min(broker, 3)` |
-| `min.insync.replicas` | 1 | `max(1, min(broker, 3) - 1)` |
-| Auto-create topic | Tắt | Tắt |
-| Bảo mật | Plaintext | TLS; SASL/SCRAM-SHA-512 khi `authentication = "scram"` |
+| Thành phần | Giá trị (`deploy/docker-compose.yml`) |
+|---|---|
+| Broker | 1 broker Kafka 4.1 KRaft |
+| Partition mỗi topic | 6 |
+| Replication factor | 1 |
+| Auto-create topic | Tắt |
+| Bảo mật | Plaintext trong mạng riêng của Compose |
 
 ## Tóm tắt
 
